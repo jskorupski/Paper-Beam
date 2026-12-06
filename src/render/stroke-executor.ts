@@ -1,7 +1,8 @@
 import { BRUSH_SPECS, getDabStepPx } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
+import { expandSymmetryPoint } from '../core/fold-math';
 import { sampleSplineDabs } from '../core/spline';
-import type { BrushToolId, QuantizedPoint, RainbowSubMode, StrokeCommand } from '../core/types';
+import type { BrushToolId, QuantizedPoint, RainbowSubMode, StrokeCommand, SymmetryMode } from '../core/types';
 import { renderBrushDab } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
@@ -17,6 +18,8 @@ export interface ActiveStrokeState {
   sizePx: number;
   opacity: number;
   seed: number;
+  symmetry: SymmetryMode;
+  symmetryCenter: { x: number; y: number };
   points: QuantizedPoint[];
   committedSegIdx: number;
   carry: number;
@@ -60,48 +63,66 @@ export function stampStrokeDab(params: {
   hasClipMask: boolean;
   logicalWidth: number;
   logicalHeight: number;
+  symmetry?: SymmetryMode;
+  symmetryCenter?: { x: number; y: number };
 }): void {
   const effectiveTool = params.tool === 'eraser' && params.hasClipMask ? 'crayon' : params.tool;
-  if (params.isWet) {
-    const margin = params.sizePx * 1.5;
-    const entries = params.wetPool.touchBounds(
-      params.poolStrokeId,
-      params.dab.x - margin,
-      params.dab.y - margin,
-      params.dab.x + margin,
-      params.dab.y + margin,
-      params.logicalWidth,
-      params.logicalHeight
-    );
-    for (const entry of entries) {
-      renderBrushDab(
-        entry.tile.ctx,
-        params.dab,
-        {
-          tool: effectiveTool,
-          subMode: params.subMode,
-          color: params.color,
-          sizePx: params.sizePx,
-          opacity: params.opacity,
-          slotIndex: params.slotIndex,
-          strokeSeed: params.seed,
-          dabIndex: params.dabIndex,
-        },
-        entry.tx * WET_TILE_SIZE,
-        entry.ty * WET_TILE_SIZE
+  const sym = params.symmetry ?? 'none';
+  const cx = params.symmetryCenter?.x ?? params.logicalWidth * 0.5;
+  const cy = params.symmetryCenter?.y ?? params.logicalHeight * 0.5;
+  const copies = expandSymmetryPoint(params.dab.x, params.dab.y, cx, cy, sym, params.dab.arcDist);
+
+  for (const copy of copies) {
+    const copyDab: DabSample = {
+      ...params.dab,
+      x: copy.x,
+      y: copy.y,
+      a: params.dab.a + copy.angleDeltaRad,
+    };
+    const copySeed =
+      copy.copyIndex === 0 ? params.seed : (params.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
+
+    if (params.isWet) {
+      const margin = params.sizePx * 1.5;
+      const entries = params.wetPool.touchBounds(
+        params.poolStrokeId,
+        copyDab.x - margin,
+        copyDab.y - margin,
+        copyDab.x + margin,
+        copyDab.y + margin,
+        params.logicalWidth,
+        params.logicalHeight
       );
+      for (const entry of entries) {
+        renderBrushDab(
+          entry.tile.ctx,
+          copyDab,
+          {
+            tool: effectiveTool,
+            subMode: params.subMode,
+            color: params.color,
+            sizePx: params.sizePx,
+            opacity: params.opacity,
+            slotIndex: params.slotIndex,
+            strokeSeed: copySeed,
+            dabIndex: params.dabIndex,
+          },
+          entry.tx * WET_TILE_SIZE,
+          entry.ty * WET_TILE_SIZE
+        );
+      }
+    } else {
+      renderBrushDab(params.layerCtx, copyDab, {
+        tool: params.tool,
+        subMode: params.subMode,
+        color: params.color,
+        sizePx: params.sizePx,
+        opacity: params.opacity,
+        slotIndex: params.slotIndex,
+        strokeSeed: copySeed,
+        dabIndex: params.dabIndex,
+      });
     }
-  } else {
-    renderBrushDab(params.layerCtx, params.dab, {
-      tool: params.tool,
-      subMode: params.subMode,
-      color: params.color,
-      sizePx: params.sizePx,
-      opacity: params.opacity,
-      slotIndex: params.slotIndex,
-      strokeSeed: params.seed,
-      dabIndex: params.dabIndex,
-    });
   }
 }
 
@@ -145,6 +166,8 @@ export function replayStrokeCommand(params: {
       hasClipMask: clipMask !== null,
       logicalWidth,
       logicalHeight,
+      symmetry: cmd.symmetry,
+      symmetryCenter: cmd.symmetryCenter,
     });
   }
   if (useWet) {

@@ -1,0 +1,96 @@
+@font-face {
+  font-family: "Fraunces";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/fraunces-latin-var.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-latin-var.woff2") format("woff2");
+}
+
+:root {
+  --desk-bg: #f2eae0;
+  --desk-bg-accent: #eadecd;
+  --paper-bg: #fcf9f2;
+  --clay-bg: #fffdf9;
+  --clay-border: #e5d9c8;
+  --clay-lip: #d6c5ae;
+  --ink-primary: #2d241c;
+  --accent-coral: #e86a33;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --bezel-inline: max(20px, var(--safe-left), var(--safe-right));
+  --app-height: 100dvh;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: var(--app-height);
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: radial-gradient(circle at 22% 14%, #faf4e8 0%, var(--desk-bg) 55%, var(--desk-bg-accent) 100%);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sr-svg-sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.clay-btn[hidden],
+.swatch-btn[hidden],
+[hidden] {
+  display: none;
+}
+
+#app-shell {
+  position: relative;
+  width: 100%;
+  height: var(--app-height);
+  display: flex;
+  flex-direction: column;
+  padding-top: max(10px, var(--safe-top));
+  padding-bottom: max(12px, calc(var(--safe-bottom) + 8px));
+  padding-inline: var(--bezel-inline);
+  gap: 10px;
+}
+
+body.high-contrast {
+  --desk-bg: #ebe3d5;
+  --clay-border: #1b365d;
+  --clay-lip: #1b365d;
+  --ink-primary: #111111;
+  --accent-coral: #1b365d;
+}
+
+body.high-contrast .clay-btn,
+body.high-contrast .swatch-btn {
+  border-width: 3px;
+}

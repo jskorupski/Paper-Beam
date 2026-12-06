@@ -138,6 +138,36 @@ export interface ClearLayerCommand {
   layerIndex: number;
 }
 
+export type FoldMode = 'fold_2' | 'fold_4' | 'fold_6' | 'fold_8' | 'accordion_4' | 'accordion_6';
+
+export type FoldPunchKind = 'circle' | 'star' | 'heart' | 'diamond' | 'crescent' | 'scallop';
+
+export type FoldCutOp =
+  | {
+      kind: 'punch';
+      punch: FoldPunchKind;
+      x: number;
+      y: number;
+      radius: number;
+    }
+  | {
+      kind: 'snip';
+      points: { x: number; y: number }[];
+      safetySlit?: boolean;
+    };
+
+export interface StampCutoutCommand {
+  kind: 'stamp_cutout';
+  id: number;
+  layerIndex: number;
+  foldMode: FoldMode;
+  paperColor: string;
+  cx: number;
+  cy: number;
+  sizePx: number;
+  cuts: FoldCutOp[];
+}
+
 export interface SetPaperCommand {
   kind: 'set_paper';
   id: number;
@@ -148,6 +178,7 @@ export type StudioCommand =
   | StrokeCommand
   | FillCommand
   | ShapeCommand
+  | StampCutoutCommand
   | SetColoringCommand
   | ClearLayerCommand
   | SetPaperCommand;
@@ -232,6 +263,9 @@ export interface StudioDebugApi {
   setStayInsideLines: (enabled: boolean) => void;
   getColoringRegionAt: (x: number, y: number) => number;
   placeShape: (kind: ShapeKind, cx: number, cy: number, rx: number, ry: number) => void;
+  getSymmetryMode: () => SymmetryMode;
+  setSymmetryMode: (mode: SymmetryMode) => void;
+  stampFoldCutout: (foldMode: FoldMode, paperColor: string, cuts: FoldCutOp[]) => void;
   openParentGate: () => void;
   closeModals: () => void;
 }

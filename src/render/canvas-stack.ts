@@ -6,23 +6,29 @@ import {
   MAX_PAINT_LAYERS_BY_TIER,
   WET_TILE_SIZE,
 } from '../core/constants';
+import { getSymmetryGuideLines } from '../core/fold-math';
 import { decompressRgba32 } from '../core/rle-codec';
 import { renderShapeCommand } from '../core/shapes';
 import { sampleSegmentDabs } from '../core/spline';
 import type {
   BrushToolId,
   FillCommand,
+  FoldCutOp,
+  FoldMode,
   PaperId,
   QuantizedPoint,
   RainbowSubMode,
   ShapeCommand,
   ShapeKind,
   ShapeStyleMode,
+  StampCutoutCommand,
   StudioCommand,
   StudioTier,
+  SymmetryMode,
 } from '../core/types';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { ColoringLayerController } from './coloring-layer-controller';
+import { stampCutoutOntoLayer } from './fold-renderer';
 import { getPaperTileCanvas } from './paper-textures';
 import {
   type ActiveStrokeState,
@@ -67,8 +73,9 @@ export class CanvasStack {
   private panX = 0;
   private panY = 0;
 
-  // L2 Smart Coloring Controller
+  // L2 Smart Coloring & Symmetry State
   private readonly coloring = new ColoringLayerController();
+  private symmetryMode: SymmetryMode = 'none';
   private previewClipTileCanvas: HTMLCanvasElement | null = null;
   private previewClipTileCtx: CanvasRenderingContext2D | null = null;
   private ripples: RippleEffect[] = [];
@@ -112,6 +119,16 @@ export class CanvasStack {
 
   getColoringRegionAt(x: number, y: number): number {
     return this.coloring.getRegionAt(x, y);
+  }
+
+  getSymmetryMode(): SymmetryMode {
+    return this.symmetryMode;
+  }
+
+  setSymmetryMode(mode: SymmetryMode): void {
+    this.symmetryMode = mode;
+    this.markDirty();
+    this.renderImmediate();
   }
 
   setPaper(paperId: PaperId, recordCommand = true): void {
@@ -158,6 +175,7 @@ export class CanvasStack {
       this.ensureLayerCount(needed);
     }
     if (tier === 'play') {
+      this.symmetryMode = 'none';
       let topVisible = 0;
       for (let i = this.layers.length - 1; i >= 0; i--) {
         if (this.layerVisible[i]) {
@@ -288,6 +306,34 @@ export class CanvasStack {
     return cmd;
   }
 
+  stampFoldCutout(
+    foldMode: FoldMode,
+    paperColor: string,
+    cuts: readonly FoldCutOp[],
+    tier: StudioTier,
+    sizePx?: number
+  ): StampCutoutCommand {
+    const dim = Math.round(sizePx ?? Math.min(this.logicalWidth, this.logicalHeight) * 0.72);
+    const cmd: StampCutoutCommand = {
+      kind: 'stamp_cutout',
+      id: this.history.allocateCommandId(),
+      layerIndex: this.activeLayerIndex,
+      foldMode,
+      paperColor,
+      cx: Math.round(this.logicalWidth * 0.5),
+      cy: Math.round(this.logicalHeight * 0.5),
+      sizePx: dim,
+      cuts: cuts.map((op) =>
+        op.kind === 'punch' ? { ...op } : { ...op, points: op.points.map((p) => ({ ...p })) }
+      ),
+    };
+    this.executeCommand(cmd);
+    this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
+    this.markDirty();
+    this.renderImmediate();
+    return cmd;
+  }
+
   beginStroke(
     pointerId: number,
     slotIndex: number,
@@ -313,6 +359,11 @@ export class CanvasStack {
       sizePx,
       opacity,
       seed,
+      symmetry: this.symmetryMode,
+      symmetryCenter: {
+        x: Math.round(this.logicalWidth * 0.5),
+        y: Math.round(this.logicalHeight * 0.5),
+      },
       points: [pt],
       committedSegIdx: 0,
       carry: 0,
@@ -375,7 +426,8 @@ export class CanvasStack {
       color: stroke.color,
       size: stroke.sizePx,
       opacity: stroke.opacity,
-      symmetry: 'none',
+      symmetry: stroke.symmetry,
+      symmetryCenter: stroke.symmetryCenter,
       lockedRegionId: stroke.lockedRegionId > 0 ? stroke.lockedRegionId : undefined,
       slotIndex: stroke.slotIndex,
       seed: stroke.seed,
@@ -504,6 +556,11 @@ export class CanvasStack {
       if (ctx) renderShapeCommand(ctx, cmd);
       return;
     }
+    if (cmd.kind === 'stamp_cutout') {
+      const ctx = this.layerCtxs[cmd.layerIndex];
+      if (ctx) stampCutoutOntoLayer(ctx, cmd.foldMode, cmd.paperColor, cmd.cuts, cmd.cx, cmd.cy, cmd.sizePx);
+      return;
+    }
     if (cmd.kind === 'stroke') {
       const targetCtx = this.layerCtxs[cmd.layerIndex];
       if (!targetCtx) return;
@@ -542,6 +599,8 @@ export class CanvasStack {
       hasClipMask: stroke.clipMask !== null,
       logicalWidth: this.logicalWidth,
       logicalHeight: this.logicalHeight,
+      symmetry: stroke.symmetry,
+      symmetryCenter: stroke.symmetryCenter,
     });
     stroke.dabIndex += 1;
   }
@@ -631,6 +690,29 @@ export class CanvasStack {
     const lineArtCanvas = this.coloring.getLineArtCanvas();
     if (lineArtCanvas) {
       ctx.drawImage(lineArtCanvas, 0, 0);
+    }
+
+    // Display-only faint dashed Symmetry guide overlay (zero ink committed to L1)
+    if (this.symmetryMode !== 'none') {
+      const cx = this.logicalWidth * 0.5;
+      const cy = this.logicalHeight * 0.5;
+      const guides = getSymmetryGuideLines(cx, cy, this.logicalWidth, this.logicalHeight, this.symmetryMode);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(232, 106, 51, 0.34)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 10]);
+      for (const seg of guides) {
+        ctx.beginPath();
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(232, 106, 51, 0.55)';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Brief 160ms bucket fill ripple

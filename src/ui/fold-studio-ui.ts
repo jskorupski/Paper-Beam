@@ -1,0 +1,364 @@
+import { FOLD_WEDGE_SIZE, getFoldModesForTier, normalizeScissorSnip, type Point2D } from '../core/fold-math';
+import type { FoldCutOp, FoldMode, FoldPunchKind, StudioTier } from '../core/types';
+import { bindTactileButtonTap } from '../input/pointer-controller';
+import { buildUnfoldedCutoutCanvas, renderFoldedWedgePreview } from '../render/fold-renderer';
+
+const FOLD_PAPER_SWATCHES = ['#FCF9F2', '#EE3233', '#FCD116', '#00AEEF', '#7B4BB7', '#00A86B'];
+
+const FOLD_MODE_META: Record<FoldMode, { label: string; icon: string }> = {
+  fold_2: { label: 'Half Fold (2-way)', icon: '#icon-fold-2' },
+  fold_4: { label: 'Quarter Fold (4-way)', icon: '#icon-fold-4' },
+  fold_6: { label: 'Snowflake Fold (6-way)', icon: '#icon-fold-6' },
+  fold_8: { label: 'Mandala Fold (8-way)', icon: '#icon-fold-8' },
+  accordion_4: { label: '4-Panel Paper Chain', icon: '#icon-fold-acc4' },
+  accordion_6: { label: '6-Panel Paper Chain', icon: '#icon-fold-acc6' },
+};
+
+const PUNCH_META: Record<FoldPunchKind, { label: string; icon: string }> = {
+  circle: { label: 'Circle Punch', icon: '#icon-shape-circle' },
+  star: { label: 'Star Punch', icon: '#icon-shape-star' },
+  heart: { label: 'Heart Punch', icon: '#icon-shape-heart' },
+  diamond: { label: 'Diamond Punch', icon: '#icon-punch-diamond' },
+  crescent: { label: 'Moon Crescent Punch', icon: '#icon-punch-crescent' },
+  scallop: { label: 'Flower Scallop Punch', icon: '#icon-theme-nature' },
+};
+
+/**
+ * Interactive Virtual Folded-Paper Cutout Studio (`#fold-studio-dialog`).
+ * Zero reading required: tactile fold modes, 1-tap craft punches, safety scissors, unfold preview,
+ * and 1-tap Put on Paper handoff to the main artboard.
+ */
+export class FoldStudioModal {
+  private dialog: HTMLDialogElement;
+  private previewCanvas: HTMLCanvasElement;
+  private modeTabsEl: HTMLElement;
+  private punchRowEl: HTMLElement;
+  private paperRowEl: HTMLElement;
+  private shell: HTMLElement;
+  private scissorsBtn: HTMLButtonElement;
+  private unfoldBtn: HTMLButtonElement;
+  private undoBtn: HTMLButtonElement;
+
+  private activeTier: StudioTier = 'play';
+  private foldMode: FoldMode = 'fold_6';
+  private activePunch: FoldPunchKind = 'heart';
+  private useScissors = false;
+  private isUnfolded = false;
+  private paperColor = '#00AEEF';
+  private ops: FoldCutOp[] = [];
+  private activeSnip: Point2D[] = [];
+  private activePointerId: number | null = null;
+
+  private onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => void;
+  private onTapFeedback: () => void;
+  private onCutFeedback: () => void;
+
+  constructor(
+    shell: HTMLElement,
+    callbacks: {
+      onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => void;
+      onTapFeedback: () => void;
+      onCutFeedback: () => void;
+    }
+  ) {
+    this.shell = shell;
+    this.onCommit = callbacks.onCommit;
+    this.onTapFeedback = callbacks.onTapFeedback;
+    this.onCutFeedback = callbacks.onCutFeedback;
+
+    const dlg = document.getElementById('fold-studio-dialog');
+    const canvas = document.getElementById('fold-preview-canvas');
+    const modes = document.getElementById('fold-mode-tabs');
+    const punches = document.getElementById('fold-punch-row');
+    const papers = document.getElementById('fold-paper-row');
+    const scissors = document.getElementById('btn-fold-scissors');
+    const unfold = document.getElementById('btn-fold-unfold');
+    const undo = document.getElementById('btn-fold-undo');
+    const commit = document.getElementById('btn-fold-commit');
+    const close = document.getElementById('btn-close-fold-studio');
+
+    if (
+      !(dlg instanceof HTMLDialogElement) ||
+      !(canvas instanceof HTMLCanvasElement) ||
+      !modes ||
+      !punches ||
+      !papers ||
+      !(scissors instanceof HTMLButtonElement) ||
+      !(unfold instanceof HTMLButtonElement) ||
+      !(undo instanceof HTMLButtonElement) ||
+      !(commit instanceof HTMLButtonElement) ||
+      !(close instanceof HTMLButtonElement)
+    ) {
+      throw new Error('Missing fold studio dialog DOM elements');
+    }
+
+    this.dialog = dlg;
+    this.previewCanvas = canvas;
+    this.modeTabsEl = modes;
+    this.punchRowEl = punches;
+    this.paperRowEl = papers;
+    this.scissorsBtn = scissors;
+    this.unfoldBtn = unfold;
+    this.undoBtn = undo;
+
+    bindTactileButtonTap(close, this.shell, () => {
+      this.onTapFeedback();
+      this.close();
+    });
+
+    bindTactileButtonTap(this.scissorsBtn, this.shell, () => {
+      this.useScissors = !this.useScissors;
+      this.isUnfolded = false;
+      this.onTapFeedback();
+      this.syncControls();
+      this.redrawPreview();
+    });
+
+    bindTactileButtonTap(this.unfoldBtn, this.shell, () => {
+      this.isUnfolded = !this.isUnfolded;
+      this.onTapFeedback();
+      this.syncControls();
+      this.redrawPreview();
+    });
+
+    bindTactileButtonTap(this.undoBtn, this.shell, () => {
+      if (this.ops.length > 0) {
+        this.ops.pop();
+        this.onTapFeedback();
+        this.syncControls();
+        this.redrawPreview();
+      }
+    });
+
+    bindTactileButtonTap(commit, this.shell, () => {
+      const committedMode = this.foldMode;
+      const committedColor = this.paperColor;
+      const committedOps = [...this.ops];
+      this.onCutFeedback();
+      this.close();
+      this.onCommit(committedMode, committedColor, committedOps);
+    });
+
+    this.bindCanvasPointers();
+  }
+
+  open(tier: StudioTier): void {
+    this.activeTier = tier;
+    const allowed = getFoldModesForTier(tier);
+    if (!allowed.includes(this.foldMode)) {
+      this.foldMode = allowed[0] ?? 'fold_6';
+    }
+    this.isUnfolded = false;
+    this.ops = [];
+    this.activeSnip = [];
+    this.previewCanvas.width = 420;
+    this.previewCanvas.height = 420;
+    this.renderModeTabs();
+    this.renderPunchButtons();
+    this.renderPaperRow();
+    this.syncControls();
+    this.redrawPreview();
+    if (!this.dialog.open) {
+      this.dialog.showModal();
+    }
+  }
+
+  close(): void {
+    this.activePointerId = null;
+    this.activeSnip = [];
+    // Release preview backing store on close (`CANVAS-MEM-01`)
+    this.previewCanvas.width = 0;
+    this.previewCanvas.height = 0;
+    if (this.dialog.open) {
+      this.dialog.close();
+    }
+  }
+
+  private renderModeTabs(): void {
+    this.modeTabsEl.innerHTML = '';
+    for (const mode of getFoldModesForTier(this.activeTier)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = mode === this.foldMode;
+      btn.className = active ? 'clay-btn fold-mode-btn active' : 'clay-btn fold-mode-btn';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.foldMode = mode;
+      btn.setAttribute('aria-label', FOLD_MODE_META[mode].label);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'btn-svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', FOLD_MODE_META[mode].icon);
+      svg.appendChild(use);
+      btn.appendChild(svg);
+
+      bindTactileButtonTap(btn, this.shell, () => {
+        this.foldMode = mode;
+        this.isUnfolded = false;
+        this.onTapFeedback();
+        this.renderModeTabs();
+        this.syncControls();
+        this.redrawPreview();
+      });
+      this.modeTabsEl.appendChild(btn);
+    }
+  }
+
+  private renderPunchButtons(): void {
+    this.punchRowEl.innerHTML = '';
+    for (const punch of Object.keys(PUNCH_META) as FoldPunchKind[]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = !this.useScissors && punch === this.activePunch;
+      btn.className = active ? 'clay-btn fold-punch-btn active' : 'clay-btn fold-punch-btn';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.foldPunch = punch;
+      btn.setAttribute('aria-label', PUNCH_META[punch].label);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'btn-svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', PUNCH_META[punch].icon);
+      svg.appendChild(use);
+      btn.appendChild(svg);
+
+      bindTactileButtonTap(btn, this.shell, () => {
+        this.useScissors = false;
+        this.activePunch = punch;
+        this.isUnfolded = false;
+        this.onTapFeedback();
+        this.syncControls();
+        this.redrawPreview();
+      });
+      this.punchRowEl.appendChild(btn);
+    }
+  }
+
+  private renderPaperRow(): void {
+    this.paperRowEl.innerHTML = '';
+    for (const hex of FOLD_PAPER_SWATCHES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = hex === this.paperColor;
+      btn.className = active ? 'swatch-btn fold-paper-btn active' : 'swatch-btn fold-paper-btn';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.foldColor = hex;
+      btn.setAttribute('aria-label', `Fold paper color ${hex}`);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.style.setProperty('background', hex);
+
+      bindTactileButtonTap(btn, this.shell, () => {
+        this.paperColor = hex;
+        this.onTapFeedback();
+        this.renderPaperRow();
+        this.redrawPreview();
+      });
+      this.paperRowEl.appendChild(btn);
+    }
+  }
+
+  private syncControls(): void {
+    this.scissorsBtn.classList.toggle('active', this.useScissors);
+    this.scissorsBtn.setAttribute('aria-pressed', this.useScissors ? 'true' : 'false');
+    this.unfoldBtn.classList.toggle('active', this.isUnfolded);
+    this.unfoldBtn.setAttribute('aria-pressed', this.isUnfolded ? 'true' : 'false');
+    this.undoBtn.disabled = this.ops.length === 0;
+    this.undoBtn.classList.toggle('is-disabled', this.ops.length === 0);
+    this.previewCanvas.dataset.unfolded = this.isUnfolded ? 'true' : 'false';
+    this.renderPunchButtons();
+  }
+
+  private clientToWedge(clientX: number, clientY: number, isTouch: boolean): Point2D {
+    const rect = this.previewCanvas.getBoundingClientRect();
+    // Safety Scissors lift tip `36px` above finger on touch (`CHILD-ERGONOMICS-01`)
+    const adjustedY = isTouch && this.useScissors ? clientY - 36 : clientY;
+    const nx = (clientX - rect.left) / Math.max(1, rect.width);
+    const ny = (adjustedY - rect.top) / Math.max(1, rect.height);
+    return {
+      x: Math.max(0, Math.min(FOLD_WEDGE_SIZE, Math.round(nx * FOLD_WEDGE_SIZE))),
+      y: Math.max(0, Math.min(FOLD_WEDGE_SIZE, Math.round(ny * FOLD_WEDGE_SIZE))),
+    };
+  }
+
+  private bindCanvasPointers(): void {
+    this.previewCanvas.addEventListener('pointerdown', (e) => {
+      if (this.isUnfolded) {
+        this.isUnfolded = false;
+        this.syncControls();
+        this.redrawPreview();
+        return;
+      }
+      const pt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
+      if (!this.useScissors) {
+        this.ops.push({ kind: 'punch', punch: this.activePunch, x: pt.x, y: pt.y, radius: 34 });
+        this.onCutFeedback();
+        this.syncControls();
+        this.redrawPreview();
+        return;
+      }
+      this.activePointerId = e.pointerId;
+      this.activeSnip = [pt];
+      this.redrawPreview();
+    });
+
+    this.previewCanvas.addEventListener('pointermove', (e) => {
+      if (this.activePointerId !== e.pointerId || !this.useScissors) return;
+      const pt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
+      const last = this.activeSnip[this.activeSnip.length - 1];
+      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 8) {
+        this.activeSnip.push(pt);
+        this.redrawPreview();
+      }
+    });
+
+    const finishSnip = (e: PointerEvent) => {
+      if (this.activePointerId !== e.pointerId) return;
+      this.activePointerId = null;
+      const normalized = normalizeScissorSnip(this.activeSnip, this.foldMode);
+      this.activeSnip = [];
+      if (normalized) {
+        this.ops.push(normalized);
+        this.onCutFeedback();
+        this.syncControls();
+      }
+      this.redrawPreview();
+    };
+
+    this.previewCanvas.addEventListener('pointerup', finishSnip);
+    this.previewCanvas.addEventListener('pointercancel', () => {
+      this.activePointerId = null;
+      this.activeSnip = [];
+      this.redrawPreview();
+    });
+  }
+
+  private redrawPreview(): void {
+    if (this.previewCanvas.width <= 0) return;
+    const ctx = this.previewCanvas.getContext('2d');
+    if (!ctx) return;
+
+    if (this.isUnfolded) {
+      const built = buildUnfoldedCutoutCanvas(this.foldMode, this.paperColor, this.ops, 420);
+      ctx.clearRect(0, 0, this.previewCanvas.width, this.previewCanvas.height);
+      ctx.drawImage(built.canvas, 0, 0);
+      built.canvas.width = 0;
+      built.canvas.height = 0;
+      return;
+    }
+
+    renderFoldedWedgePreview(
+      ctx,
+      this.previewCanvas.width,
+      this.foldMode,
+      this.paperColor,
+      this.ops,
+      this.activeSnip
+    );
+  }
+}

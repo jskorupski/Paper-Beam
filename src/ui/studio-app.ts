@@ -13,6 +13,7 @@ import type {
   StudioMode,
   StudioPreferences,
   StudioTier,
+  SymmetryMode,
 } from '../core/types';
 import { bindTactileButtonTap, PointerController } from '../input/pointer-controller';
 import { installViewportGuard } from '../input/viewport-guard';
@@ -20,6 +21,8 @@ import { CanvasStack } from '../render/canvas-stack';
 import { loadPreferences, savePreferences } from '../storage/prefs-store';
 import { StudioDatabase } from '../storage/studio-db';
 import { ColoringPickerModal } from './coloring-picker';
+import { FoldStudioModal } from './fold-studio-ui';
+import { SymmetryPopover } from './symmetry-popover';
 
 /**
  * Main Paperbeam application orchestrator (`src/ui/studio-app.ts`).
@@ -31,6 +34,8 @@ export class StudioApp {
   readonly stack: CanvasStack;
   readonly pointerCtrl: PointerController;
   readonly coloringPicker: ColoringPickerModal;
+  readonly foldStudio: FoldStudioModal;
+  readonly symmetryPopover: SymmetryPopover;
 
   private prefs: StudioPreferences;
   private shell: HTMLElement;
@@ -72,6 +77,31 @@ export class StudioApp {
         this.haptics.trigger('tap');
       }
     );
+
+    this.foldStudio = new FoldStudioModal(shell, {
+      onCommit: (foldMode, paperColor, ops) => {
+        const cmd = this.stack.stampFoldCutout(foldMode, paperColor, ops, this.prefs.tier);
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+        this.syncUndoRedoUi();
+        void this.persistCommand(cmd);
+      },
+      onTapFeedback: () => {
+        this.sound.playButtonTap();
+        this.haptics.trigger('tap');
+      },
+      onCutFeedback: () => {
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+      },
+    });
+
+    this.symmetryPopover = new SymmetryPopover(shell, 'symmetry-popover-grid', (mode) => {
+      this.setSymmetryMode(mode);
+      this.sound.playButtonTap();
+      this.haptics.trigger('tap');
+      this.closePopovers();
+    });
 
     this.pointerCtrl = new PointerController(canvas, stage, shell, this.stack, {
       getParams: () => ({
@@ -265,6 +295,29 @@ export class StudioApp {
           this.coloringPicker.open();
         });
       }
+    }
+
+    const modeFoldBtn = document.getElementById('btn-mode-fold');
+    const mobileFoldBtn = document.getElementById('btn-mobile-mode-fold');
+    for (const btn of [modeFoldBtn, mobileFoldBtn]) {
+      if (btn instanceof HTMLButtonElement) {
+        bindTactileButtonTap(btn, this.shell, () => {
+          this.closePopovers();
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.foldStudio.open(this.prefs.tier);
+        });
+      }
+    }
+
+    const symBtn = document.getElementById('btn-symmetry');
+    if (symBtn instanceof HTMLButtonElement) {
+      bindTactileButtonTap(symBtn, this.shell, () => {
+        this.sound.playButtonTap();
+        this.haptics.trigger('tap');
+        this.symmetryPopover.render(this.prefs.tier, this.stack.getSymmetryMode());
+        this.togglePopover('symmetry-popover');
+      });
     }
 
     const mobileDrawBtn = document.getElementById('btn-mobile-mode-draw');
@@ -508,6 +561,13 @@ export class StudioApp {
       el.classList.toggle('active', active);
       el.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
+    const symBtn = document.getElementById('btn-symmetry');
+    if (symBtn) {
+      const active = this.stack.getSymmetryMode() !== 'none';
+      symBtn.classList.toggle('active', active);
+      symBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    this.symmetryPopover.render(this.prefs.tier, this.stack.getSymmetryMode());
   }
 
   private syncUndoRedoUi(): void {
@@ -554,12 +614,18 @@ export class StudioApp {
     }
   }
 
+  private setSymmetryMode(mode: SymmetryMode): void {
+    this.stack.setSymmetryMode(mode);
+    this.syncPopoverUi();
+  }
+
   private setTier(tier: StudioTier): void {
     this.prefs.tier = tier;
     savePreferences(this.prefs);
     this.stack.syncTier(tier);
     this.applyBodyPrefs();
     this.renderSwatches();
+    this.syncPopoverUi();
   }
 
   private installDebugApi(): void {
@@ -571,6 +637,7 @@ export class StudioApp {
         this.currentMode = mode;
         this.shell.dataset.mode = mode;
         if (mode === 'color') this.coloringPicker.open();
+        if (mode === 'fold') this.foldStudio.open(this.prefs.tier);
       },
       setHighContrast: (enabled) => {
         this.prefs.highContrast = enabled;
@@ -636,10 +703,18 @@ export class StudioApp {
         void this.persistCommand(cmd);
         this.syncUndoRedoUi();
       },
+      getSymmetryMode: () => this.stack.getSymmetryMode(),
+      setSymmetryMode: (mode) => this.setSymmetryMode(mode),
+      stampFoldCutout: (foldMode, paperColor, cuts) => {
+        const cmd = this.stack.stampFoldCutout(foldMode, paperColor, cuts, this.prefs.tier);
+        void this.persistCommand(cmd);
+        this.syncUndoRedoUi();
+      },
       openParentGate: () => undefined,
       closeModals: () => {
         this.closePopovers();
         this.coloringPicker.close();
+        this.foldStudio.close();
         const dlg = document.getElementById('confirm-clear-dialog');
         if (dlg instanceof HTMLDialogElement && dlg.open) dlg.close();
       },

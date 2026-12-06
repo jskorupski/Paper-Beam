@@ -1,0 +1,211 @@
+import { join } from 'node:path';
+import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
+import { dragStroke, type FlowResult } from './types';
+
+export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
+  browser: Browser;
+  page: Page;
+  preset: ViewportPreset;
+  outDir: string;
+}): Promise<FlowResult> {
+  const { browser, page, preset, outDir } = ctx;
+  const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+  // Open Fold Studio (handles desktop mode strip and portrait phone mode popover)
+  const desktopFoldBtn = page.locator('#btn-mode-fold');
+  if (await desktopFoldBtn.isVisible()) {
+    await desktopFoldBtn.click();
+  } else {
+    await page.locator('#btn-mode-draw').click();
+    await page.locator('#btn-mobile-mode-fold').click();
+  }
+  await page.locator('#fold-studio-dialog[open]').waitFor({ state: 'visible' });
+
+  const foldBox = await page.locator('#fold-preview-canvas').boundingBox();
+  if (!foldBox) throw new Error('Missing #fold-preview-canvas boundingBox');
+  const modalBox = await page.locator('.fold-studio-card').boundingBox();
+  if (!modalBox) throw new Error('Missing .fold-studio-card boundingBox');
+
+  const vpHeight = page.viewportSize()?.height ?? 800;
+  const fitsViewport = modalBox.y >= -1 && modalBox.y + modalBox.height <= vpHeight + 2;
+
+  // Punch 2 heart/star cutouts on the folded wedge
+  await page.locator('[data-fold-punch="heart"]').click();
+  await page.mouse.click(foldBox.x + foldBox.width * 0.54, foldBox.y + foldBox.height * 0.3);
+  await page.locator('[data-fold-punch="star"]').click();
+  await page.mouse.click(foldBox.x + foldBox.width * 0.62, foldBox.y + foldBox.height * 0.36);
+
+  // Switch to Safety Scissors and snip across the wedge corner
+  await page.locator('#btn-fold-scissors').click();
+  await dragStroke(
+    page,
+    foldBox.x + foldBox.width * 0.5,
+    foldBox.y + foldBox.height * 0.16,
+    foldBox.x + foldBox.width * 0.72,
+    foldBox.y + foldBox.height * 0.24,
+    8
+  );
+  const foldedPng = await page.screenshot({ type: 'png' });
+
+  // Preview unfolded snowflake
+  await page.locator('#btn-fold-unfold').click();
+  await page.locator('#fold-preview-canvas[data-unfolded="true"]').waitFor({ state: 'attached' });
+  const unfoldedPng = await page.screenshot({ type: 'png' });
+
+  // Commit ("Put Cutout on Paper") onto main canvas
+  await page.locator('#btn-fold-commit').click();
+  await page.waitForTimeout(60);
+  const stampedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  const stampedPng = await page.screenshot({ type: 'png' });
+
+  // Undo cutout cleanly restores blank paper
+  await page.locator('#btn-undo').click();
+  await page.waitForTimeout(40);
+  const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+  const filmstrip = await saveActionFilmstrip(
+    browser,
+    [
+      { label: 'Folded Punches + Scissors', png: foldedPng },
+      { label: 'Unfolded Preview', png: unfoldedPng },
+      { label: 'Put on Paper', png: stampedPng },
+    ],
+    join(outDir, `filmstrip-foldcut-${preset.name}.jpg`)
+  );
+
+  const passed = fitsViewport && stampedHash !== blankHash && afterUndoHash === blankHash;
+
+  return {
+    flow: 'foldcut-snip-unfold-and-handoff',
+    viewport: preset.name,
+    passed,
+    details: `fitsVp=${fitsViewport}, stampedDiff=${stampedHash !== blankHash}, undoRestored=${afterUndoHash === blankHash}`,
+    filmstripPath: filmstrip.path,
+    filmstripBytes: filmstrip.bytes,
+  };
+}
+
+export async function runSymmetryMandalaLive(ctx: {
+  browser: Browser;
+  page: Page;
+  preset: ViewportPreset;
+  outDir: string;
+}): Promise<FlowResult> {
+  const { browser, page, preset, outDir } = ctx;
+
+  await page.evaluate(() => {
+    window.__STUDIO_DEBUG__?.setTier('create');
+  });
+  await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+  await page.locator('#btn-symmetry').waitFor({ state: 'visible' });
+
+  const initialBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+  await page.locator('#btn-symmetry').click();
+  await page.locator('[data-symmetry-mode="radial_6"]').click();
+  await page.waitForTimeout(40);
+  const beforeDrawHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  const symBefore = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryMode());
+  const guidePng = await page.screenshot({ type: 'png' });
+
+  const box = await page.locator('#studio-canvas').boundingBox();
+  if (!box) throw new Error('Missing #studio-canvas boundingBox');
+
+  await page.locator('[data-swatch-id="violet"]').click();
+  await page.locator('[data-tool="marker"]').click();
+
+  // Stroke strictly inside top-right area around center
+  const startX = box.x + box.width * 0.62;
+  const startY = box.y + box.height * 0.36;
+  const endX = box.x + box.width * 0.7;
+  const endY = box.y + box.height * 0.44;
+  await dragStroke(page, startX, startY, endX, endY, 10);
+  const mandalaPng = await page.screenshot({ type: 'png' });
+
+  // Verify violet ink (#7B4BB7 -> B > G + 25) painted BOTH the touched top-right area AND its left-side reflection across cx
+  const probe = await page.evaluate(() => {
+    const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!canvas || !dbg) return null;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    let rightInk = false;
+    let leftMirrorInk = false;
+    for (let y = Math.round(ch * 0.32); y <= Math.round(ch * 0.48); y += 6) {
+      for (let x = Math.round(cw * 0.6); x <= Math.round(cw * 0.72); x += 6) {
+        const p = dbg.readCanvasPixel(x, y);
+        if (p[2] > p[1] + 25) rightInk = true;
+      }
+      for (let x = Math.round(cw * 0.28); x <= Math.round(cw * 0.4); x += 6) {
+        const p = dbg.readCanvasPixel(x, y);
+        if (p[2] > p[1] + 25) leftMirrorInk = true;
+      }
+    }
+    return {
+      rightInk,
+      leftMirrorInk,
+      symMode: dbg.getSymmetryMode(),
+      afterDrawHash: dbg.getCanvasPixelHash(),
+    };
+  });
+
+  await page.locator('#btn-undo').click();
+  await page.waitForTimeout(80);
+  const afterUndoInfo = await page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    let remainingVioletPixels = 0;
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const ctx = c?.getContext('2d');
+    if (c && ctx) {
+      const cur = ctx.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < cur.length; i += 4) {
+        if (cur[i + 2] > cur[i + 1] + 25) remainingVioletPixels++;
+      }
+    }
+    return {
+      undoDepth: dbg?.getUndoDepth() ?? -1,
+      redoDepth: dbg?.getRedoDepth() ?? -1,
+      sym: dbg?.getSymmetryMode(),
+      remainingVioletPixels,
+    };
+  });
+  const undoPng = await page.screenshot({ type: 'png' });
+
+  // Verify bit-exact underlying canvas match once guide overlay is turned off
+  const finalBlankHash = await page.evaluate(() => {
+    window.__STUDIO_DEBUG__?.setSymmetryMode('none');
+    return window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '';
+  });
+
+  const filmstrip = await saveActionFilmstrip(
+    browser,
+    [
+      { label: '6-Way Mandala Guides', png: guidePng },
+      { label: 'Symmetric Strokes', png: mandalaPng },
+      { label: 'After Undo', png: undoPng },
+    ],
+    join(outDir, `filmstrip-symmetry-${preset.name}.jpg`)
+  );
+
+  const undoClearedStroke =
+    afterUndoInfo.undoDepth === 0 &&
+    afterUndoInfo.redoDepth === 1 &&
+    afterUndoInfo.remainingVioletPixels === 0 &&
+    finalBlankHash === initialBlankHash;
+
+  const passed =
+    Boolean(probe?.rightInk) &&
+    Boolean(probe?.leftMirrorInk) &&
+    probe?.symMode === 'radial_6' &&
+    probe?.afterDrawHash !== beforeDrawHash &&
+    undoClearedStroke;
+
+  return {
+    flow: 'symmetry-mandala-live',
+    viewport: preset.name,
+    passed,
+    details: `sym=${symBefore}->${probe?.symMode}, right=${probe?.rightInk}, left=${probe?.leftMirrorInk}, remViolet=${afterUndoInfo.remainingVioletPixels}, exactBlank=${finalBlankHash === initialBlankHash}, d=${afterUndoInfo.undoDepth}/${afterUndoInfo.redoDepth}`,
+    filmstripPath: filmstrip.path,
+    filmstripBytes: filmstrip.bytes,
+  };
+}
