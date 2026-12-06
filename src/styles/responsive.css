@@ -1,3 +1,165 @@
+/* Responsive Zero-Scroll Layout Rules across all 10 Viewport Presets */
+
+/* --- Tablet & Desktop (>= 700px and >= 451px height): Flattened Ceramic Paint Dish at Bottom --- */
+@media (min-width: 700px) and (min-height: 451px) {
+  .color-tray-popover {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--touch-gap);
+    padding: 6px 12px;
+    border-radius: 20px;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+    box-shadow:
+      0 3px 0 var(--clay-bevel),
+      0 6px 14px var(--clay-shadow);
+  }
+
+  .color-tray-popover .color-tray-head {
+    flex-shrink: 0;
+  }
+
+  .color-tray-popover .crayon-rack {
+    flex: 1 1 auto;
+    min-width: 0;
+    justify-content: center;
+  }
+
+  .color-tray-popover .tier-color-controls:not([hidden]) {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(720px, calc(100vw - var(--bezel-inline) * 2));
+    max-height: calc(100dvh - 200px);
+    overflow-y: auto;
+    padding: 12px 14px;
+    border-radius: 20px;
+    background: var(--ceramic-cream);
+    border: 2px solid var(--walnut-outline);
+    box-shadow:
+      0 5px 0 var(--clay-bevel),
+      0 18px 34px rgba(45, 35, 27, 0.24);
+    z-index: 26;
+  }
+
+  .tablet-only-actions {
+    display: flex;
+  }
+
+  .layers-popover {
+    top: 64px;
+    right: 16px;
+  }
+
+  .gallery-action-btn {
+    min-width: 56px;
+    min-height: 56px;
+    height: 56px;
+  }
+
+  .gallery-action-btn:not(.gallery-delete-btn),
+  .studio-saved-swatch,
+  .studio-save-swatch-btn,
+  .opacity-chip {
+    width: 56px;
+    height: 56px;
+    min-width: 56px;
+    min-height: 56px;
+  }
+
+  .studio-sb-grid {
+    grid-template-columns: repeat(4, minmax(56px, 1fr));
+  }
+
+  .studio-sb-cell {
+    min-width: 56px;
+    min-height: 56px;
+    height: 56px;
+  }
+
+  .fold-mode-btn,
+  .pattern-starter-btn,
+  .layer-move-btn {
+    min-width: 56px;
+    min-height: 56px;
+  }
+
+  .parent-action-btn {
+    min-width: 56px;
+    min-height: 56px;
+    height: 56px;
+  }
+}
+
+/* Hide redundant dish quick actions below 1240px so 1024-1133px tablets keep 1-row Paint Dish */
+@media (max-width: 1239px) {
+  .dish-quick-actions {
+    display: none;
+  }
+}
+
+/* iPad mini Landscape & compact tablets (700px+, height <= 780px): keep generous canvas & 0-scroll shelf */
+@media (min-width: 700px) and (min-height: 451px) and (max-height: 780px) {
+  #app-shell {
+    padding-top: max(6px, var(--safe-top));
+    padding-bottom: max(6px, var(--safe-bottom));
+    gap: 6px;
+  }
+
+  .desk-workspace {
+    gap: 6px;
+  }
+
+  .binder-tab {
+    height: 56px;
+    margin-top: 0;
+  }
+
+  .binder-tab.active {
+    height: 58px;
+  }
+
+  .paper-mat {
+    padding: 3px;
+  }
+
+  .color-tray-popover {
+    padding: 4px 10px;
+  }
+
+  .folio-header {
+    padding: 2px 10px;
+  }
+
+  .sticker-gallery-grid {
+    max-height: 36dvh;
+  }
+}
+
+/* iPad mini Portrait (744x1133) & iPad Portrait (768x1024) */
+@media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) {
+  .color-tray-popover {
+    justify-content: center;
+  }
+
+  .color-tray-popover .crayon-rack {
+    flex-basis: 100%;
+    order: 3;
+    row-gap: 18px;
+  }
+}
+
+/* --- Modals on Medium/Small Screens --- */
 @media (max-width: 820px) {
   .sticker-studio-body {
     grid-template-columns: 1fr;
@@ -8,166 +170,19 @@
   }
 }
 
-@media (max-width: 760px), (max-height: 450px) and (orientation: landscape) {
-  .phone-only-btn {
-    display: inline-flex;
-  }
-}
-
-@media (max-width: 760px) and (orientation: portrait) {
-  #app-shell {
-    padding-inline: max(20px, var(--safe-left), var(--safe-right));
-    gap: 8px;
+/* --- Phones & Phone Landscape (<= 699px OR <= 450px height in landscape) --- */
+@media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  :root {
+    --touch-gap: 8px;
   }
 
-  .top-calm-bar {
-    min-height: 48px;
-    gap: 6px;
-  }
-
-  .top-group-left,
-  .top-group-right,
-  .mode-strip {
-    gap: 6px;
-  }
-
-  .desktop-mode-pill {
-    display: none;
-  }
-
-  .floating-stay-inside,
-  .floating-redo {
-    position: absolute;
-    top: 56px;
-    left: 0;
-    z-index: 15;
-  }
-
-  .coloring-pages-grid {
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-    gap: 10px;
-  }
-
-  .desk-workspace {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1fr auto auto;
-    grid-template-areas:
-      "stage"
-      "tools"
-      "colors";
-    gap: 8px;
-  }
-
-  body.left-handed .desk-workspace {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "stage"
-      "tools"
-      "colors";
-  }
-
-  .tool-rail {
-    flex-direction: row;
-    justify-content: safe center;
-    overflow-x: auto;
-    overflow-y: hidden;
-    gap: 8px;
-    padding: 8px 6px;
-  }
-
-  .tool-rail.can-scroll-end {
-    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
-    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
-  }
-
-  .crayon-rack {
-    justify-content: safe center;
-    gap: 8px;
-    min-height: 62px;
-    padding: 8px 6px;
-  }
-
-  .desk-popover {
-    top: auto;
-    bottom: 136px;
-    left: 12px;
-    right: 12px;
-    max-width: calc(100% - 24px);
-    max-height: calc(var(--app-height, 100dvh) - 164px);
-    overflow-x: auto;
-    overflow-y: auto;
-  }
-
-  .clay-btn,
-  .swatch-btn {
-    width: 48px;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
-    border-radius: 14px;
-  }
-
-  .swatch-btn {
-    border-radius: 999px;
-  }
-
-  .btn-svg {
-    width: 24px;
-    height: 24px;
-  }
-}
-
-@media (max-width: 345px) and (orientation: portrait) {
-  #app-shell {
-    padding-inline: max(16px, var(--safe-left), var(--safe-right));
-  }
-
-  #btn-tier {
-    display: none;
-  }
-}
-
-@media (max-height: 450px) and (orientation: landscape) {
   #app-shell {
     gap: 6px;
     padding-top: max(6px, var(--safe-top));
     padding-bottom: max(8px, var(--safe-bottom));
   }
 
-  .top-calm-bar {
-    min-height: 48px;
-  }
-
-  .top-group-left,
-  .top-group-right,
-  .mode-strip {
-    gap: 8px;
-  }
-
-  .desk-workspace {
-    grid-template-columns: auto 1fr auto;
-    grid-template-rows: 1fr;
-    grid-template-areas: "tools stage colors";
-    gap: 8px;
-  }
-
-  body.left-handed .desk-workspace {
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas: "colors stage tools";
-  }
-
-  .tool-rail,
-  .crayon-rack {
-    flex-direction: column;
-    justify-content: flex-start;
-    overflow-y: auto;
-    overflow-x: hidden;
-    gap: 8px;
-    padding: 8px 6px;
-  }
-
-  .clay-btn,
-  .swatch-btn {
+  .clay-btn {
     width: 48px;
     height: 48px;
     min-width: 48px;
@@ -175,12 +190,435 @@
     border-radius: 14px;
   }
 
+  .phone-only-btn {
+    display: inline-flex;
+  }
+
+  .tablet-only-actions {
+    display: none;
+  }
+
+  .top-calm-bar {
+    min-height: 48px;
+    gap: 4px;
+  }
+
+  .top-group-left,
+  .top-group-right {
+    gap: var(--touch-gap);
+  }
+
+  .util-btn,
+  .tier-btn,
+  .rocker-btn {
+    width: auto;
+    min-width: 48px;
+    min-height: 48px;
+    height: 48px;
+    padding: 3px 6px;
+    border-radius: 13px;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .util-btn .btn-svg,
+  .tier-btn .btn-svg,
+  .rocker-btn .btn-svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .tier-pips {
+    display: none;
+  }
+
+  .cta-label {
+    font-size: 9.5px;
+  }
+
+  .history-rocker {
+    gap: var(--touch-gap);
+    padding: 2px;
+    border-radius: 14px;
+  }
+
+  .rocker-divider {
+    height: 22px;
+  }
+
+  .binder-tabs-row {
+    gap: var(--touch-gap);
+    padding: 0 2px;
+  }
+
+  .binder-tab {
+    width: auto;
+    min-width: 48px;
+    min-height: 48px;
+    height: 48px;
+    padding: 2px 3px;
+    border-radius: 12px 12px 0 0;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .binder-tab .btn-svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .binder-tab.active {
+    height: 52px;
+    padding-top: 3px;
+  }
+
+  .folio-header {
+    min-height: 32px;
+    padding: 2px 8px;
+    gap: var(--touch-gap);
+  }
+
+  .folio-status-label {
+    font-size: 11.5px;
+  }
+
+  .folio-pill {
+    width: auto;
+    min-width: 48px;
+    min-height: 48px;
+    height: 48px;
+    padding: 0 9px;
+    gap: 4px;
+  }
+
+  .folio-pill .btn-svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .paper-mat {
+    padding: 3px;
+  }
+
+  .color-tray-popover {
+    padding: 4px 10px;
+  }
+
+  .folio-header {
+    padding: 2px 10px;
+  }
+
+  .tool-btn,
+  .box-cta,
+  .paint-pot-cta {
+    width: 100%;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 2px;
+    border-radius: 14px;
+  }
+
+  .tool-btn .btn-svg,
+  .box-cta .btn-svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .paint-pot-well {
+    width: 24px;
+    height: 24px;
+  }
+
+  .paint-pot-core {
+    width: 17px;
+    height: 17px;
+  }
+
+  .pot-palette-badge {
+    width: 13px;
+    height: 13px;
+    top: -3px;
+    right: -4px;
+  }
+
+  .badge-svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .pips-2-mini {
+    top: 3px;
+    right: 4px;
+  }
+
+  .pips-2-mini .pip {
+    width: 4px;
+    height: 4px;
+  }
+
+  .palette-tab,
+  .done-pill-btn,
+  .size-pebble,
+  .paper-chip,
+  .sheet-new-btn,
+  .danger-chip,
+  .compact-only-tier-btn,
+  .craft-tile-btn {
+    width: auto;
+    min-width: 48px;
+    min-height: 48px;
+    height: 48px;
+  }
+
+  .crayon-rack {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(48px, 1fr));
+    gap: var(--touch-gap);
+    row-gap: 14px;
+    justify-items: center;
+    padding: 2px;
+  }
+
   .swatch-btn {
-    border-radius: 999px;
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  .box-brushes-grid {
+    grid-template-columns: repeat(3, minmax(48px, 1fr));
+  }
+
+  .box-brushes-grid .tool-btn {
+    min-width: 48px;
+    min-height: 48px;
+    height: 48px;
+  }
+
+  .box-craft-grid {
+    grid-template-columns: repeat(3, minmax(48px, 1fr));
+  }
+
+  .paper-swatches-grid {
+    grid-template-columns: repeat(4, minmax(48px, 1fr));
+  }
+
+  .coloring-pages-grid {
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    gap: var(--touch-gap);
+  }
+
+  .coloring-card-btn {
+    height: 86px;
+  }
+
+  .sticker-gallery-grid {
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  }
+
+  .sticker-card-btn {
+    height: 64px;
+  }
+
+  .coloring-picker-card,
+  .fold-studio-card,
+  .sticker-studio-card,
+  .pattern-studio-card,
+  .tier-dialog-card,
+  .gallery-dialog-card,
+  .replay-dialog-card,
+  .parent-gate-card {
+    padding: 12px;
+    gap: 8px;
+    border-radius: 22px;
+  }
+
+  .replay-canvas {
+    max-height: min(50dvh, calc(var(--app-height, 100dvh) - 170px));
+  }
+}
+
+/* --- Phone Portrait (<= 699px portrait): 4x2 Zero-Scroll Tool Dock --- */
+@media (max-width: 699px) and (orientation: portrait) {
+  .desk-workspace {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "stage"
+      "tools";
+    gap: 6px;
+  }
+
+  .tool-rail {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(48px, 1fr));
+    gap: var(--touch-gap);
+    padding: 0;
+  }
+
+  .desk-popover,
+  .color-tray-popover {
+    top: auto;
+    bottom: 112px;
+    left: 0;
+    right: 0;
+    max-width: 100%;
+    max-height: calc(100% - 118px);
+    overflow-y: auto;
+    padding: 10px;
+  }
+
+  .paper-popover {
+    overflow: hidden;
+  }
+
+  .layers-popover {
+    top: 98px;
+    bottom: auto;
+    left: auto;
+    right: 6px;
+  }
+}
+
+/* --- Portrait Phones (<= 390px): protect folio status label from pill crush --- */
+@media (max-width: 390px) and (orientation: portrait) {
+  .folio-header {
+    flex-wrap: wrap;
+  }
+
+  .folio-pill {
+    padding: 0 8px;
+  }
+}
+
+/* --- Compact Phones (<= 365px, e.g. 320px iPhone SE & 360px Android): Move Tier into Studio Box --- */
+@media (max-width: 365px) {
+  #btn-tier {
+    display: none;
+  }
+
+  .compact-only-tier-btn {
+    display: inline-flex;
+  }
+
+  .compact-only-tier-btn .tier-pips {
+    display: inline-flex;
+  }
+
+  #btn-phone-zoom .cta-label,
+  #btn-layers .cta-label,
+  #btn-sticker-delete .cta-label {
+    display: none;
+  }
+
+  #btn-phone-zoom,
+  #btn-layers,
+  #btn-sticker-delete {
+    width: 48px;
+    padding: 0;
+  }
+
+  .sheet-actions-row {
+    flex-wrap: wrap;
+  }
+
+  .paper-swatches-grid {
+    grid-template-columns: repeat(2, minmax(48px, 1fr));
+  }
+}
+
+/* --- Narrowest 320px-340px Phone Crayon Grid & Bezel --- */
+@media (max-width: 340px) {
+  .crayon-rack {
+    grid-template-columns: repeat(4, minmax(48px, 1fr));
+  }
+}
+
+@media (max-width: 320px) {
+  #app-shell {
+    padding-inline: max(16px, var(--safe-left), var(--safe-right));
+    padding-top: max(4px, var(--safe-top));
+    padding-bottom: max(6px, var(--safe-bottom));
+    gap: 4px;
+  }
+}
+
+/* --- Phone Landscape (max-height: 450px): 2x4 Zero-Scroll Tool Dock --- */
+@media (max-height: 450px) and (orientation: landscape) {
+  #app-shell {
+    gap: 4px;
+    padding-top: max(4px, var(--safe-top));
+    padding-bottom: max(4px, var(--safe-bottom));
+  }
+
+  .desk-workspace {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "tools stage";
+    gap: 6px;
+  }
+
+  .binder-tab {
+    margin-top: 0;
+  }
+
+  .binder-tab.active {
+    height: 48px;
+    padding-top: 2px;
+  }
+
+  .folio-header {
+    padding: 2px 6px;
+  }
+
+  .paper-mat {
+    padding: 2px;
+  }
+
+  .tool-rail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(48px, 1fr));
+    gap: var(--touch-gap);
+    align-content: center;
+    padding: 0;
+  }
+
+  .desk-popover,
+  .color-tray-popover {
+    top: auto;
+    bottom: 4px;
+    left: 114px;
+    right: 4px;
+    max-width: calc(100% - 118px);
+    max-height: calc(100% - 8px);
+    overflow-y: auto;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .paper-popover {
+    overflow: hidden;
+  }
+
+  .crayon-rack {
+    grid-template-columns: repeat(6, minmax(48px, 1fr));
+  }
+
+  .box-brushes-grid {
+    grid-template-columns: repeat(6, minmax(48px, 1fr));
+  }
+
+  .layers-popover {
+    top: 52px;
+    bottom: auto;
+    left: auto;
+    right: 8px;
   }
 
   .fold-studio-card {
-    width: min(94vw, 720px);
+    width: min(calc(100vw - 16px), 720px);
     padding: 10px 14px;
     gap: 8px;
   }
@@ -192,28 +630,27 @@
   }
 
   #fold-preview-canvas {
-    width: min(46dvh, 210px);
-    height: min(46dvh, 210px);
-    max-width: none;
-    max-height: none;
+    width: clamp(132px, 42dvh, 200px);
+    height: clamp(132px, 42dvh, 200px);
+  }
+
+  .sticker-gallery-grid {
+    max-height: 220px;
   }
 
   #sticker-draw-canvas {
-    width: min(42dvh, 170px);
-    height: min(42dvh, 170px);
+    width: clamp(128px, 36dvh, 170px);
+    height: clamp(128px, 36dvh, 170px);
+  }
+
+  #pattern-starter-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
   }
 
   #pattern-draw-canvas,
   #pattern-tiled-preview {
-    width: min(40dvh, 150px);
-    height: min(40dvh, 150px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .clay-btn,
-  .swatch-btn,
-  #fold-preview-canvas {
-    transition: none;
+    width: clamp(124px, 34dvh, 150px);
+    height: clamp(124px, 34dvh, 150px);
   }
 }

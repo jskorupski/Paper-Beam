@@ -1,7 +1,27 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import {
+  applySimulatedSafeArea,
+  auditViewportGeometry,
+  VIEWPORT_PRESETS,
+} from '../../scripts/lib/agent-harness';
+
+async function assertPhoneZoomToggle(page: Page, isPhone: boolean): Promise<void> {
+  const zoomBtn = page.locator('#btn-phone-zoom');
+  if (isPhone) {
+    await expect(zoomBtn).toBeVisible();
+    await expect(zoomBtn).toHaveAttribute('aria-pressed', 'false');
+    await zoomBtn.click();
+    await expect(zoomBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(zoomBtn).toHaveClass(/active/);
+    await zoomBtn.click();
+    await expect(zoomBtn).toHaveAttribute('aria-pressed', 'false');
+  } else {
+    await expect(zoomBtn).not.toBeVisible();
+  }
+}
 
 test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
-  test('zero overflow, touch target floors, bezel guard, canvas area, and phone 2x magnifier', async ({
+  test('zero overflow, zero rail clip, zero canvas occlusion, touch ergonomics, bezel guard, and phone 2x magnifier', async ({
     page,
   }) => {
     const externalRequests: string[] = [];
@@ -19,99 +39,66 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.evaluate(() => document.fonts.ready);
 
-    const geom = await page.evaluate(() => {
-      const width = window.innerWidth;
-      const height = window.innerHeight;
-      const scrollWidth = document.documentElement.scrollWidth;
-      const scrollHeight = document.documentElement.scrollHeight;
-      const isTabletOrDesktop = Math.min(width, height) >= 700;
-      const minTargetPx = isTabletOrDesktop ? 54 : 46;
-      const minBezelPx = 14;
-
-      const smallTargets: string[] = [];
-      const bezelViolations: string[] = [];
-      const clippedControls: string[] = [];
-
-      const controls = document.querySelectorAll<HTMLElement>('[data-touch-role="primary"]');
-      for (const ctrl of controls) {
-        if (ctrl.closest('[hidden]')) continue;
-        const cs = getComputedStyle(ctrl);
-        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-        const r = ctrl.getBoundingClientRect();
-        if (r.width === 0 || r.height === 0) continue;
-
-        const label = ctrl.id ? `#${ctrl.id}` : ctrl.getAttribute('aria-label') || ctrl.tagName.toLowerCase();
-
-        if (r.width < minTargetPx || r.height < minTargetPx) {
-          smallTargets.push(`${label}(${Math.round(r.width)}x${Math.round(r.height)}<${minTargetPx})`);
-        }
-
-        let insideHScroll = false;
-        let insideVScroll = false;
-        let cur = ctrl.parentElement;
-        while (cur) {
-          const curStyle = getComputedStyle(cur);
-          if (curStyle.overflowX === 'auto' || curStyle.overflowX === 'scroll') {
-            insideHScroll = true;
-          }
-          if (curStyle.overflowY === 'auto' || curStyle.overflowY === 'scroll') {
-            insideVScroll = true;
-          }
-          cur = cur.parentElement;
-        }
-
-        if (
-          (!insideHScroll && (r.left < -1 || r.right > width + 1)) ||
-          (!insideVScroll && (r.top < -1 || r.bottom > height + 1))
-        ) {
-          clippedControls.push(label);
-        }
-
-        if (!insideHScroll && (r.left < minBezelPx || width - r.right < minBezelPx)) {
-          bezelViolations.push(`${label}(left=${Math.round(r.left)},right=${Math.round(width - r.right)})`);
-        }
-      }
-
-      const canvas = document.getElementById('studio-canvas');
-      let canvasAreaRatio = 0;
-      if (canvas) {
-        const cr = canvas.getBoundingClientRect();
-        canvasAreaRatio = (cr.width * cr.height) / (width * height);
-      }
-
-      return {
-        width,
-        height,
-        scrollWidth,
-        scrollHeight,
-        isPhoneViewport: width <= 760,
-        smallTargets,
-        bezelViolations,
-        clippedControls,
-        canvasAreaRatio,
-      };
+    const report = await auditViewportGeometry(page, 'project-default', {
+      state: 'play-default',
+      stateKind: 'clean',
+      checkReachability: true,
     });
 
-    expect(geom.scrollWidth).toBeLessThanOrEqual(geom.width);
-    expect(geom.scrollHeight).toBeLessThanOrEqual(geom.height + 1);
-    expect(geom.smallTargets).toEqual([]);
-    expect(geom.bezelViolations).toEqual([]);
-    expect(geom.clippedControls).toEqual([]);
-    expect(geom.canvasAreaRatio).toBeGreaterThanOrEqual(0.35);
+    expect(report.docOverflowPx).toBe(0);
+    expect(report.smallHitboxes).toEqual([]);
+    expect(report.bezelViolations).toEqual([]);
+    expect(report.outOfBoundsControls).toEqual([]);
+    expect(report.canvasOcclusions).toEqual([]);
+    expect(report.railClips).toEqual([]);
+    expect(report.gapViolations).toEqual([]);
+    expect(report.reachabilityViolations).toEqual([]);
+    expect(report.canvasAreaRatio).toBeGreaterThanOrEqual(report.canvasAreaFloor);
 
-    const zoomBtn = page.locator('#btn-phone-zoom');
-    if (geom.isPhoneViewport) {
-      await expect(zoomBtn).toBeVisible();
-      await expect(zoomBtn).toHaveAttribute('aria-pressed', 'false');
-      await zoomBtn.click();
-      await expect(zoomBtn).toHaveAttribute('aria-pressed', 'true');
-      await expect(zoomBtn).toHaveClass(/active/);
-      await zoomBtn.click();
-      await expect(zoomBtn).toHaveAttribute('aria-pressed', 'false');
-    } else {
-      await expect(zoomBtn).not.toBeVisible();
-    }
-
+    const isPhone = report.width <= 699 || (report.appHeight <= 450 && report.width > report.appHeight);
+    await assertPhoneZoomToggle(page, isPhone);
     expect(externalRequests).toEqual([]);
+  });
+
+  test('covers S24 Ultra, iPhone 13 Pro, iPad mini portrait/landscape, and iPad Pro without rail-scroll skips', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Runs matrix sweep once on desktop-chrome');
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.evaluate(() => document.fonts.ready);
+
+    const keys = [
+      's24-ultra-portrait',
+      's24-ultra-chrome',
+      'iphone-13-pro',
+      's24-ultra-landscape',
+      'ipad-mini-portrait',
+      'ipad-mini-landscape',
+      'ipad-pro-portrait',
+      'ipad-pro-landscape',
+    ] as const;
+
+    for (const key of keys) {
+      const preset = VIEWPORT_PRESETS[key];
+      await page.setViewportSize({ width: preset.width, height: preset.height });
+      await applySimulatedSafeArea(page, preset.safeArea);
+      await page.waitForTimeout(60);
+
+      const report = await auditViewportGeometry(page, preset.name, {
+        state: 'play-default',
+        stateKind: 'clean',
+        checkReachability: true,
+      });
+      expect(report.docOverflowPx, `${preset.name} docOverflowPx`).toBe(0);
+      expect(report.smallHitboxes, `${preset.name} smallHitboxes`).toEqual([]);
+      expect(report.bezelViolations, `${preset.name} bezelViolations`).toEqual([]);
+      expect(report.outOfBoundsControls, `${preset.name} outOfBoundsControls`).toEqual([]);
+      expect(report.canvasOcclusions, `${preset.name} canvasOcclusions`).toEqual([]);
+      expect(report.railClips, `${preset.name} railClips`).toEqual([]);
+      expect(report.gapViolations, `${preset.name} gapViolations`).toEqual([]);
+      expect(report.reachabilityViolations, `${preset.name} reachabilityViolations`).toEqual([]);
+    }
   });
 });

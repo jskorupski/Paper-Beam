@@ -48,7 +48,12 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     expect(canvasBox).not.toBeNull();
     if (!canvasBox) return;
 
-    await page.locator('[data-swatch-id="vermilion"]').click();
+    const vermilion = page.locator('[data-swatch-id="vermilion"]');
+    if (!(await vermilion.isVisible())) {
+      const pot = page.locator('#btn-color-pot');
+      if (await pot.isVisible()) await pot.click();
+    }
+    await vermilion.click();
     await page.mouse.move(canvasBox.x + canvasBox.width * 0.25, canvasBox.y + canvasBox.height * 0.4);
     await page.mouse.down();
     await page.mouse.move(canvasBox.x + canvasBox.width * 0.72, canvasBox.y + canvasBox.height * 0.55, {
@@ -63,21 +68,22 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     const hashAfterStroke = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(hashAfterStroke).not.toBe(blankHash);
 
-    if (swActive && hasController) {
-      await context.setOffline(true);
-      await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('#app-shell[data-restored="true"]');
-      await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    expect(swActive).toBe(true);
+    expect(hasController).toBe(true);
 
-      const offlineCommandCount = await page.evaluate(
-        async () => (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0
-      );
-      const offlineHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-      expect(offlineCommandCount).toBeGreaterThanOrEqual(1);
-      expect(offlineHash).toBe(hashAfterStroke);
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
 
-      await context.setOffline(false);
-    }
+    const offlineCommandCount = await page.evaluate(
+      async () => (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0
+    );
+    const offlineHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(offlineCommandCount).toBeGreaterThanOrEqual(1);
+    expect(offlineHash).toBe(hashAfterStroke);
+
+    await context.setOffline(false);
 
     // Full JSON backup export -> clear -> import restore
     const backupJson = await page.evaluate(

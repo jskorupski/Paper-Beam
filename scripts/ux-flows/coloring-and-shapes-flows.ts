@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult } from './types';
+import { dragStroke, type FlowResult, openBoxControl, openModeTab, selectSwatch, selectTool } from './types';
 
 export async function runSmartColoringStayInsideAndBucket(ctx: {
   browser: Browser;
@@ -16,14 +16,7 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     return bar.scrollWidth <= bar.clientWidth + 2;
   });
 
-  const desktopColorBtn = page.locator('#btn-mode-color');
-  if (await desktopColorBtn.isVisible()) {
-    await desktopColorBtn.click();
-  } else {
-    await page.locator('#btn-mode-draw').click();
-    await page.locator('#btn-mobile-mode-color').click();
-  }
-  await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
+  await openModeTab(page, '#btn-mode-color', '#coloring-picker-dialog[open]');
   const pickerPng = await page.screenshot({ type: 'png' });
 
   await page.locator('[data-page-id="animals-puppy"]').click();
@@ -84,8 +77,8 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     { x: regions.bx, y: regions.by }
   );
 
-  await page.locator('[data-tool="marker"]').click();
-  await page.locator('[data-swatch-id="vermilion"]').click();
+  await selectTool(page, 'marker');
+  await selectSwatch(page, 'vermilion');
   await dragStroke(page, axClient, ayClient, bxClient, byClient, 10);
 
   const afterStroke = await page.evaluate(
@@ -100,8 +93,8 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   const regionBUnchanged =
     afterStroke.b[0] === beforeB[0] && afterStroke.b[1] === beforeB[1] && afterStroke.b[2] === beforeB[2];
 
-  await page.locator('[data-tool="bucket"]').click();
-  await page.locator('[data-swatch-id="cobalt"]').click();
+  await selectTool(page, 'bucket');
+  await selectSwatch(page, 'cobalt');
   await page.mouse.click(bxClient, byClient);
   await page.waitForTimeout(40);
 
@@ -151,13 +144,12 @@ export async function runShapesAndSceneStamps(ctx: {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
-  await page.locator('#btn-shapes').waitFor({ state: 'visible' });
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const beforePng = await page.screenshot({ type: 'png' });
 
-  await page.locator('[data-swatch-id="sunshine"]').click();
-  await page.locator('#btn-shapes').click();
+  await selectSwatch(page, 'sunshine');
+  await openBoxControl(page, '#btn-shapes');
   await page.locator('[data-shape-stamp="star"]').waitFor({ state: 'visible' });
   await page.locator('[data-shape-stamp="star"]').click();
 

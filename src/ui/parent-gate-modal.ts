@@ -439,17 +439,7 @@ export class ParentGateModal {
 
     const restoreLabel = document.createElement('label');
     restoreLabel.className = 'parent-action-btn parent-file-label';
-    restoreLabel.style.setProperty('display', 'inline-flex');
-    restoreLabel.style.setProperty('align-items', 'center');
-    restoreLabel.style.setProperty('justify-content', 'center');
-    restoreLabel.style.setProperty('gap', '8px');
-    restoreLabel.style.setProperty('min-height', '48px');
-    restoreLabel.style.setProperty('padding', '10px 14px');
-    restoreLabel.style.setProperty('border-radius', '16px');
-    restoreLabel.style.setProperty('border', '2px solid var(--clay-border)');
-    restoreLabel.style.setProperty('background', 'var(--clay-bg)');
-    restoreLabel.style.setProperty('font-weight', '700');
-    restoreLabel.style.setProperty('cursor', 'pointer');
+    restoreLabel.dataset.touchRole = 'primary';
     restoreLabel.textContent = 'Restore Backup File';
 
     const restoreInput = document.createElement('input');
@@ -590,22 +580,12 @@ export class ParentGateModal {
     btn.id = id;
     btn.className = 'parent-action-btn';
     btn.dataset.touchRole = 'primary';
-    btn.style.setProperty('display', 'inline-flex');
-    btn.style.setProperty('align-items', 'center');
-    btn.style.setProperty('justify-content', 'center');
-    btn.style.setProperty('gap', '8px');
-    btn.style.setProperty('min-height', '48px');
-    btn.style.setProperty('padding', '10px 14px');
-    btn.style.setProperty('border-radius', '16px');
-    btn.style.setProperty('border', '2px solid var(--clay-border)');
-    btn.style.setProperty('background', 'var(--clay-bg)');
-    btn.style.setProperty('color', 'var(--ink-primary)');
-    btn.style.setProperty('font-family', 'var(--font-ui)');
-    btn.style.setProperty('font-weight', '700');
-    btn.style.setProperty('cursor', 'pointer');
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'btn-svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
+    const sym = typeof document !== 'undefined' ? document.querySelector(iconHref) : null;
+    const viewBox =
+      sym?.getAttribute('viewBox') ?? (iconHref === '#icon-new-sheet' ? '0 0 48 48' : '0 0 24 24');
+    svg.setAttribute('viewBox', viewBox);
     svg.setAttribute('aria-hidden', 'true');
     const useEl = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     useEl.setAttribute('href', iconHref);

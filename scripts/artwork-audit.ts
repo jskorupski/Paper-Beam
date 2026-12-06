@@ -306,13 +306,22 @@ async function main(): Promise<void> {
           if (!sym || sym.innerHTML.trim().length < 8) {
             iconIssues.push(`Empty symbol #${id}`);
           }
-          const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96" color="#2D241C">${sym?.innerHTML ?? ''}</svg>`;
+          const viewBox = sym?.getAttribute('viewBox') ?? '0 0 24 24';
           const fill = sym?.getAttribute('fill') ?? 'none';
-          const sw = sym?.getAttribute('stroke-width') ?? '2';
-          const wrapped = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96" color="#2D241C" fill="${fill}" stroke="#2D241C" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${sym?.innerHTML ?? ''}</svg>`;
+          const rawStroke = sym?.getAttribute('stroke');
+          const strokeAttr = rawStroke
+            ? `stroke="${rawStroke === 'currentColor' ? '#2D231B' : rawStroke}"`
+            : '';
+          const sw = sym?.getAttribute('stroke-width');
+          const swAttr = sw ? `stroke-width="${sw}"` : '';
+          const cap = sym?.getAttribute('stroke-linecap');
+          const capAttr = cap ? `stroke-linecap="${cap}"` : '';
+          const join = sym?.getAttribute('stroke-linejoin');
+          const joinAttr = join ? `stroke-linejoin="${join}"` : '';
+          const wrapped = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="96" height="96" color="#2D231B" fill="${fill}" ${strokeAttr} ${swAttr} ${capAttr} ${joinAttr}>${sym?.innerHTML ?? ''}</svg>`;
           iconEntries.push({
             label: id.replace(/^icon-/, ''),
-            dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgStr.includes('stroke=') ? wrapped : wrapped)}`,
+            dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(wrapped)}`,
             badgeOk: Boolean(sym && sym.innerHTML.trim().length >= 8),
           });
         }

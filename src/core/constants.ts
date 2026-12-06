@@ -34,8 +34,8 @@ export const MAX_PAINT_LAYERS_BY_TIER = {
   studio: 3,
 } as const;
 export const MAX_BACKING_STORE_BYTES = 96 * 1024 * 1024; // 96 MB incl. 2x display double-buffering
-export const WET_TILE_SIZE = 256;
-export const WET_TILE_POOL_CAP = 48; // 48 * 256*256*4 = 12.58 MB
+export const WET_TILE_SIZE = 128;
+export const WET_TILE_POOL_CAP = 192; // 192 * 128*128*4 = 12.58 MB
 
 /** Undo / Redo & Replay checkpoints */
 export const UNDO_DEPTH_BY_TIER = {

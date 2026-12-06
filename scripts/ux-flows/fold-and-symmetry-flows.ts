@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult } from './types';
+import { dragStroke, type FlowResult, openBoxControl, openModeTab, selectSwatch, selectTool } from './types';
 
 export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   browser: Browser;
@@ -11,15 +11,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   const { browser, page, preset, outDir } = ctx;
   const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  // Open Fold Studio (handles desktop mode strip and portrait phone mode popover)
-  const desktopFoldBtn = page.locator('#btn-mode-fold');
-  if (await desktopFoldBtn.isVisible()) {
-    await desktopFoldBtn.click();
-  } else {
-    await page.locator('#btn-mode-draw').click();
-    await page.locator('#btn-mobile-mode-fold').click();
-  }
-  await page.locator('#fold-studio-dialog[open]').waitFor({ state: 'visible' });
+  await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
 
   const foldBox = await page.locator('#fold-preview-canvas').boundingBox();
   if (!foldBox) throw new Error('Missing #fold-preview-canvas boundingBox');
@@ -97,11 +89,10 @@ export async function runSymmetryMandalaLive(ctx: {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
-  await page.locator('#btn-symmetry').waitFor({ state: 'visible' });
 
   const initialBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  await page.locator('#btn-symmetry').click();
+  await openBoxControl(page, '#btn-symmetry');
   await page.locator('[data-symmetry-mode="radial_6"]').click();
   await page.waitForTimeout(40);
   const beforeDrawHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -111,8 +102,8 @@ export async function runSymmetryMandalaLive(ctx: {
   const box = await page.locator('#studio-canvas').boundingBox();
   if (!box) throw new Error('Missing #studio-canvas boundingBox');
 
-  await page.locator('[data-swatch-id="violet"]').click();
-  await page.locator('[data-tool="marker"]').click();
+  await selectSwatch(page, 'violet');
+  await selectTool(page, 'marker');
 
   // Stroke strictly inside top-right area around center
   const startX = box.x + box.width * 0.62;

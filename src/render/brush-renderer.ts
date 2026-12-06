@@ -17,6 +17,8 @@ export interface DabRenderParams {
   prevX?: number;
   prevY?: number;
   patternTile?: HTMLCanvasElement | null;
+  eraseAsMask?: boolean;
+  sourceLayerCtx?: CanvasRenderingContext2D;
 }
 
 function drawFourPointStar(
@@ -66,7 +68,7 @@ export function renderBrushDab(
   switch (params.tool) {
     case 'eraser': {
       ctx.save();
-      ctx.globalCompositeOperation = 'destination-out';
+      ctx.globalCompositeOperation = params.eraseAsMask ? 'source-over' : 'destination-out';
       ctx.globalAlpha = 1;
       const grad = ctx.createRadialGradient(lx, ly, geom.radiusX * 0.35, lx, ly, geom.radiusX);
       grad.addColorStop(0, 'rgba(0,0,0,1)');
@@ -111,10 +113,11 @@ export function renderBrushDab(
 
     case 'rainbow_glitter': {
       const sub = params.subMode ?? 'rainbow';
+      const alphaScale = Math.max(0.08, Math.min(1, params.opacity));
       if (sub === 'glitter') {
         ctx.save();
         const [cr, cg, cb] = hexToRgba(params.color);
-        ctx.fillStyle = `rgba(${cr},${cg},${cb},0.22)`;
+        ctx.fillStyle = `rgba(${cr},${cg},${cb},${(0.22 * alphaScale).toFixed(3)})`;
         ctx.beginPath();
         ctx.arc(lx, ly, geom.radiusX * 0.68, 0, Math.PI * 2);
         ctx.fill();
@@ -127,7 +130,10 @@ export function renderBrushDab(
           const sx = lx + Math.cos(ang) * dist;
           const sy = ly + Math.sin(ang) * dist;
           const sr = rng.range(Math.max(2.5, geom.radiusX * 0.16), Math.max(5, geom.radiusX * 0.42));
-          ctx.fillStyle = i % 2 === 0 ? '#FFFDF5' : hslToCss(hueBase + rng.range(-28, 28), 95, 65, 0.96);
+          ctx.fillStyle =
+            i % 2 === 0
+              ? `rgba(255,253,245,${alphaScale.toFixed(3)})`
+              : hslToCss(hueBase + rng.range(-28, 28), 95, 65, 0.96 * alphaScale);
           drawFourPointStar(ctx, sx, sy, sr, rng.range(0, Math.PI));
         }
         ctx.restore();
@@ -136,11 +142,11 @@ export function renderBrushDab(
 
       ctx.save();
       const hue = computeRainbowHue(params.slotIndex, dab.arcDist, params.strokeSeed);
-      ctx.fillStyle = hslToCss(hue, 92, 54, 0.94);
+      ctx.fillStyle = hslToCss(hue, 92, 54, 0.94 * alphaScale);
       ctx.beginPath();
       ctx.arc(lx, ly, geom.radiusX, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = hslToCss(hue, 98, 76, 0.48);
+      ctx.fillStyle = hslToCss(hue, 98, 76, 0.48 * alphaScale);
       ctx.beginPath();
       ctx.arc(lx - geom.radiusX * 0.18, ly - geom.radiusX * 0.18, geom.radiusX * 0.45, 0, Math.PI * 2);
       ctx.fill();
@@ -166,6 +172,7 @@ export function renderBrushDab(
           prevX: params.prevX,
           prevY: params.prevY,
           patternTile: params.patternTile,
+          sourceLayerCtx: params.sourceLayerCtx,
         },
         originX,
         originY

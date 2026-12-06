@@ -1,7 +1,7 @@
 @font-face {
   font-family: "Fraunces";
   font-style: normal;
-  font-weight: 400 800;
+  font-weight: 100 900;
   font-display: swap;
   src: url("/fonts/fraunces-latin-var.woff2") format("woff2");
 }
@@ -9,28 +9,60 @@
 @font-face {
   font-family: "Plus Jakarta Sans";
   font-style: normal;
-  font-weight: 400 800;
+  font-weight: 200 800;
   font-display: swap;
   src: url("/fonts/plus-jakarta-sans-latin-var.woff2") format("woff2");
 }
 
 :root {
-  --desk-bg: #f2eae0;
-  --desk-bg-accent: #eadecd;
-  --paper-bg: #fcf9f2;
-  --clay-bg: #fffdf9;
-  --clay-border: #e5d9c8;
-  --clay-lip: #d6c5ae;
-  --ink-primary: #2d241c;
-  --accent-coral: #e86a33;
+  /* Atelier Storybook Design Tokens */
+  --birch-oat: #f4ece0;
+  --birch-light: #faf4eb;
+  --birch-grain: #e8dcc9;
+  --ceramic-cream: #fffdf8;
+  --ceramic-soft: #fbf7ee;
+  --walnut-outline: #d9ccb8;
+  --walnut-deep: #b5a186;
+  --clay-bevel: #e4d6c1;
+  --clay-shadow: rgba(88, 63, 38, 0.14);
+  --espresso-ink: #2d231b;
+  --espresso-muted: #6c5b4d;
+  --terracotta: #d95d39;
+  --terracotta-deep: #c54d2b;
+  --terracotta-soft: #fce8e1;
+  --sage: #3e7c67;
+  --sage-deep: #2a5b4b;
+  --sage-soft: #e3f2ec;
+  --honey: #e9a825;
+  --honey-soft: #fdf3d7;
+  --indigo-studio: #475896;
+  --indigo-soft: #e9edfa;
+  --paper-ivory: #fcf9f2;
+  --danger-berry: #c94044;
+  --danger-soft: #fdeaea;
+
+  /* Backwards-compatible aliases for M1-M5 views */
+  --desk-bg: var(--birch-oat);
+  --desk-bg-accent: var(--birch-grain);
+  --paper-bg: var(--paper-ivory);
+  --clay-bg: var(--ceramic-cream);
+  --clay-border: var(--walnut-outline);
+  --clay-lip: var(--clay-bevel);
+  --ink-primary: var(--espresso-ink);
+  --ink-muted: var(--espresso-muted);
+  --accent-coral: var(--terracotta);
+  --active-color: #ee3233;
+
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --bezel-inline: max(20px, var(--safe-left), var(--safe-right));
+  --touch-gap: 12px;
   --app-height: 100dvh;
   --font-display: "Fraunces", Georgia, serif;
-  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-display);
+  --font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 }
 
 *,
@@ -48,9 +80,10 @@ body {
   height: var(--app-height);
   overflow: hidden;
   overscroll-behavior: none;
-  background: radial-gradient(circle at 22% 14%, #faf4e8 0%, var(--desk-bg) 55%, var(--desk-bg-accent) 100%);
-  color: var(--ink-primary);
+  background-color: var(--birch-oat);
+  color: var(--espresso-ink);
   font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -64,10 +97,22 @@ body {
   overflow: hidden;
 }
 
-.clay-btn[hidden],
-.swatch-btn[hidden],
 [hidden] {
   display: none;
+}
+
+.birch-desk {
+  background-color: var(--birch-oat);
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(255, 253, 248, 0.72) 0%, transparent 45%),
+    radial-gradient(circle at 86% 85%, rgba(217, 204, 184, 0.35) 0%, transparent 50%),
+    repeating-linear-gradient(
+      92deg,
+      rgba(181, 161, 134, 0.045) 0px,
+      rgba(181, 161, 134, 0.045) 2px,
+      transparent 2px,
+      transparent 14px
+    );
 }
 
 #app-shell {
@@ -76,21 +121,8 @@ body {
   height: var(--app-height);
   display: flex;
   flex-direction: column;
-  padding-top: max(10px, var(--safe-top));
-  padding-bottom: max(12px, calc(var(--safe-bottom) + 8px));
+  padding-top: max(8px, var(--safe-top));
+  padding-bottom: max(10px, calc(var(--safe-bottom) + 6px));
   padding-inline: var(--bezel-inline);
-  gap: 10px;
-}
-
-body.high-contrast {
-  --desk-bg: #ebe3d5;
-  --clay-border: #1b365d;
-  --clay-lip: #1b365d;
-  --ink-primary: #111111;
-  --accent-coral: #1b365d;
-}
-
-body.high-contrast .clay-btn,
-body.high-contrast .swatch-btn {
-  border-width: 3px;
+  gap: 8px;
 }

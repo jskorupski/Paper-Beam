@@ -1,5 +1,6 @@
+import { getColoringPageById } from '../content/coloring';
 import { SIZE_PEBBLE_PX } from '../core/brush-math';
-import { getSwatchesForTier, PAPER_STOCKS } from '../core/color-palettes';
+import { PAPER_STOCKS, SWATCH_PALETTE } from '../core/color-palettes';
 import type {
   BrushSizePreset,
   BrushToolId,
@@ -7,14 +8,20 @@ import type {
   RainbowSubMode,
   ShapeKind,
   StudioPreferences,
+  SwatchDef,
+  SymmetryMode,
 } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 
+export type PaletteTabId = 'brights' | 'softs' | 'mix';
+
 export interface DeskToolbarActions {
   onSelectColor: (hex: string) => void;
+  onSelectRainbowSwirl: () => void;
+  onSelectPaletteTab: (tab: PaletteTabId) => void;
+  onToggleColorTray: () => void;
   onSelectTool: (toolId: BrushToolId, wasActive: boolean) => void;
   onOpenDrawMode: () => void;
-  onOpenMobileModePopover: () => void;
   onOpenColoringPicker: () => void;
   onOpenFoldStudio: () => void;
   onOpenStickerStudio: () => void;
@@ -36,7 +43,57 @@ export interface DeskToolbarActions {
   onTogglePhoneZoom: () => void;
   onOpenGallery: () => void;
   onOpenMobileTier: () => void;
+  onDeleteSelectedSticker?: () => void;
+  onClosePopovers: () => void;
   onTapFeedback: () => void;
+}
+
+const EXTRA_BOX_BRUSH_META: Partial<Record<BrushToolId, { icon: string; label: string }>> = {
+  chalk: { icon: '#icon-tool-chalk', label: 'Chalk' },
+  spray: { icon: '#icon-tool-spray', label: 'Spray' },
+  eyedropper: { icon: '#icon-tool-eyedropper', label: 'Picker' },
+  pattern_brush: { icon: '#icon-tool-pattern-brush', label: 'Pattern' },
+  fineliner: { icon: '#icon-tool-fineliner', label: 'Ink' },
+  smudge: { icon: '#icon-tool-smudge', label: 'Blend' },
+};
+
+const PAPER_SHORT_NAMES: Record<PaperId, string> = {
+  warm_ivory: 'Warm Ivory',
+  cold_press: 'Cotton',
+  kraft_tan: 'Kraft',
+  starry_midnight: 'Midnight',
+};
+
+const SYMMETRY_SHORT_NAMES: Record<SymmetryMode, string> = {
+  none: '',
+  mirror_x: 'Mirror X',
+  mirror_y: 'Mirror Y',
+  quad: '4-Way Mirror',
+  radial_6: '6-Way',
+  radial_8: '8-Way Mandala',
+  radial_12: '12-Way Mandala',
+  pinwheel_6: '6-Pinwheel',
+  pinwheel_8: '8-Pinwheel',
+  spiral: 'Spiral',
+};
+
+export function isPhoneViewport(): boolean {
+  return window.innerWidth <= 699 || (window.innerHeight <= 450 && window.innerWidth > window.innerHeight);
+}
+
+export function isPortraitPhoneViewport(): boolean {
+  return window.innerWidth <= 699 && window.innerHeight > window.innerWidth;
+}
+
+export function setElementHidden(el: HTMLElement | null, hidden: boolean): void {
+  if (!el) return;
+  el.hidden = hidden;
+  if (hidden) el.style.setProperty('display', 'none');
+  else el.style.removeProperty('display');
+}
+
+export function syncActiveColorVar(shell: HTMLElement, hex: string): void {
+  shell.style.setProperty('--active-color', hex);
 }
 
 export function syncContainerScrollCue(el: HTMLElement | null): void {
@@ -48,35 +105,397 @@ export function syncContainerScrollCue(el: HTMLElement | null): void {
   el.classList.toggle('can-scroll-end', hasMoreX || hasMoreY);
 }
 
+export function syncDeskPopoverTriggers(): void {
+  const map: ReadonlyArray<readonly [string, string]> = [
+    ['btn-shapes', 'shapes-popover'],
+    ['btn-symmetry', 'symmetry-popover'],
+    ['btn-paper-sheet', 'paper-popover'],
+    ['btn-dish-paper', 'paper-popover'],
+    ['btn-layers', 'layers-popover'],
+  ];
+  for (const [btnId, popId] of map) {
+    const pop = document.getElementById(popId);
+    const btn = document.getElementById(btnId);
+    if (btn && pop) {
+      const isOpen = !pop.hidden;
+      btn.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
+      if (btnId === 'btn-layers') {
+        btn.classList.toggle('active', isOpen);
+      } else if (btnId === 'btn-paper-sheet') {
+        btn.classList.toggle('active', isOpen || btn.dataset.extraBrushActive === 'true');
+      }
+    }
+  }
+  const potBtn = document.getElementById('btn-color-pot');
+  const colorTray = document.getElementById('color-tray-popover');
+  if (potBtn && colorTray) {
+    const openOnPhone = isPhoneViewport() && !colorTray.hidden;
+    potBtn.classList.toggle('active', openOnPhone);
+    potBtn.setAttribute('aria-pressed', openOnPhone ? 'true' : 'false');
+  }
+}
+
+export function closeDeskPopovers(): void {
+  const phone = isPhoneViewport();
+  for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
+    if (pop.id === 'color-tray-popover' && !phone) {
+      pop.hidden = false;
+    } else {
+      pop.hidden = true;
+    }
+    pop.style.removeProperty('display');
+  }
+  syncDeskPopoverTriggers();
+}
+
+export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
+  const pairs: ReadonlyArray<readonly [string, boolean]> = [
+    ['btn-undo', canUndo],
+    ['btn-redo', canRedo],
+  ];
+  for (const [id, enabled] of pairs) {
+    const btn = document.getElementById(id);
+    if (!(btn instanceof HTMLButtonElement)) continue;
+    btn.hidden = false;
+    btn.disabled = !enabled;
+    btn.classList.toggle('is-disabled', !enabled);
+    btn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  }
+}
+
+export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false): void {
+  for (const el of document.querySelectorAll<HTMLButtonElement>('.tool-btn')) {
+    const active = el.dataset.tool === activeTool;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+
+  const boxBtn = document.getElementById('btn-paper-sheet');
+  const paperPopover = document.getElementById('paper-popover');
+  if (boxBtn) {
+    const extra = EXTRA_BOX_BRUSH_META[activeTool];
+    boxBtn.dataset.extraBrushActive = extra ? 'true' : 'false';
+    const boxOpen = paperPopover ? !paperPopover.hidden : false;
+    boxBtn.classList.toggle('active', Boolean(extra) || boxOpen);
+    const iconUse = document.querySelector('#box-btn-icon > use') ?? boxBtn.querySelector('svg > use');
+    if (iconUse) {
+      iconUse.setAttribute('href', extra ? extra.icon : '#icon-studio-box');
+    }
+    const labelEl = document.getElementById('box-btn-label') ?? boxBtn.querySelector('.cta-label');
+    if (labelEl) {
+      labelEl.textContent = extra ? extra.label : 'Box';
+    }
+  }
+
+  const bucketBtn = document.querySelector<HTMLButtonElement>('.tool-btn[data-tool="bucket"]');
+  if (bucketBtn) {
+    bucketBtn.classList.toggle('pattern-active', patternActive);
+    bucketBtn.dataset.patternActive = patternActive ? 'true' : 'false';
+  }
+  const potBtn = document.getElementById('btn-color-pot');
+  if (potBtn) {
+    potBtn.classList.toggle('pattern-active', patternActive);
+    potBtn.dataset.patternActive = patternActive ? 'true' : 'false';
+  }
+}
+
+export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boolean): void {
+  for (const el of document.querySelectorAll<HTMLButtonElement>('[data-size-preset]')) {
+    const preset = el.dataset.sizePreset as BrushSizePreset | undefined;
+    const active = preset ? SIZE_PEBBLE_PX[preset] === prefs.brushSizePx : false;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  const subGroup = document.getElementById('rainbow-sub-toggle');
+  if (subGroup) {
+    setElementHidden(subGroup, prefs.activeTool !== 'rainbow_glitter');
+  }
+  for (const el of document.querySelectorAll<HTMLButtonElement>('[data-rainbow-sub]')) {
+    const active = el.dataset.rainbowSub === prefs.rainbowSubMode;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  for (const el of document.querySelectorAll<HTMLButtonElement>('[data-paper-stock]')) {
+    const active = el.dataset.paperStock === prefs.activePaper;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  const symBtn = document.getElementById('btn-symmetry');
+  if (symBtn) {
+    symBtn.classList.toggle('active', symmetryActive);
+    symBtn.setAttribute('aria-pressed', symmetryActive ? 'true' : 'false');
+  }
+}
+
+export function syncMuteButtonUi(sfxEnabled: boolean): void {
+  const muteBtn = document.getElementById('btn-mute');
+  if (!muteBtn) return;
+  muteBtn.setAttribute('aria-pressed', sfxEnabled ? 'true' : 'false');
+  muteBtn.classList.toggle('muted', !sfxEnabled);
+  const useEl = muteBtn.querySelector('use');
+  if (useEl) {
+    useEl.setAttribute('href', sfxEnabled ? '#icon-sound-on' : '#icon-sound-off');
+  }
+}
+
+export function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+      : clean.padEnd(6, '0');
+  const r = (Number.parseInt(full.slice(0, 2), 16) || 0) / 255;
+  const g = (Number.parseInt(full.slice(2, 4), 16) || 0) / 255;
+  const b = (Number.parseInt(full.slice(4, 6), 16) || 0) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    else if (max === g) h = ((b - r) / d + 2) * 60;
+    else h = ((r - g) / d + 4) * 60;
+  }
+  const s = max === 0 ? 0 : d / max;
+  return { h: Math.round(h), s, v: max };
+}
+
+export function svgNode<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, v);
+  }
+  return el;
+}
+
+export function createStrokeIcon(
+  paths: ReadonlyArray<[string, Record<string, string>]>,
+  strokeWidth = '2'
+): SVGSVGElement {
+  const svg = svgNode('svg', {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': strokeWidth,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+    class: 'btn-svg',
+  });
+  for (const [tag, attrs] of paths) {
+    svg.appendChild(svgNode(tag as keyof SVGElementTagNameMap, attrs));
+  }
+  return svg;
+}
+
+export function makeRangeInput(
+  min: string,
+  max: string,
+  step: string,
+  value: string,
+  className: string,
+  ariaLabel: string
+): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.min = min;
+  input.max = max;
+  input.step = step;
+  input.value = value;
+  input.className = className;
+  input.setAttribute('aria-label', ariaLabel);
+  return input;
+}
+
+export interface FolioHeaderState {
+  prefs: StudioPreferences;
+  coloringPageId: string | null;
+  symmetryMode: SymmetryMode;
+  layerIndex: number;
+  layerCount: number;
+  zoom: number;
+  hasSelectedSticker?: boolean;
+}
+
+export function syncFolioHeaderUi(state: FolioHeaderState): void {
+  const { prefs, coloringPageId, symmetryMode, layerIndex, layerCount, zoom } = state;
+  const hasColoring = coloringPageId !== null;
+
+  const stayBtn = document.getElementById('btn-stay-inside');
+  if (stayBtn) {
+    setElementHidden(stayBtn, !hasColoring);
+    stayBtn.classList.toggle('active', prefs.stayInsideLines);
+    stayBtn.setAttribute('aria-pressed', prefs.stayInsideLines ? 'true' : 'false');
+  }
+  const stayLabel = document.getElementById('stay-inside-label');
+  if (stayLabel) {
+    stayLabel.textContent = prefs.stayInsideLines ? 'Inside: ON' : 'Inside: OFF';
+  }
+
+  const zoomed = zoom > 1.2;
+  const zoomBtn = document.getElementById('btn-phone-zoom');
+  if (zoomBtn) {
+    zoomBtn.classList.toggle('active', zoomed);
+    zoomBtn.setAttribute('aria-pressed', zoomed ? 'true' : 'false');
+  }
+  const zoomLabel = document.getElementById('zoom-label');
+  if (zoomLabel) {
+    zoomLabel.textContent = zoomed ? '2\u00d7 Zoom' : '1\u00d7 Zoom';
+  }
+
+  const statusLabel = document.getElementById('folio-status-label');
+  if (statusLabel) {
+    const symName = SYMMETRY_SHORT_NAMES[symmetryMode];
+    if (coloringPageId) {
+      const title = getColoringPageById(coloringPageId)?.title ?? 'My Coloring Page';
+      statusLabel.textContent = symName ? `${title} \u00b7 ${symName}` : title;
+    } else if (prefs.tier === 'studio') {
+      const layerText = `Layer ${layerIndex + 1} / ${Math.max(1, layerCount)}`;
+      statusLabel.textContent = symName ? `${layerText} \u00b7 ${symName}` : layerText;
+    } else if (prefs.tier === 'create' && symName) {
+      statusLabel.textContent = `Layer ${layerIndex + 1} / ${Math.max(1, layerCount)} \u00b7 ${symName}`;
+    } else {
+      statusLabel.textContent = PAPER_SHORT_NAMES[prefs.activePaper];
+    }
+  }
+
+  const stickerDelBtn = document.getElementById('btn-sticker-delete');
+  if (stickerDelBtn) {
+    setElementHidden(stickerDelBtn, !state.hasSelectedSticker);
+  }
+
+  for (const [id, active] of [
+    ['btn-mode-color', hasColoring],
+    ['btn-mode-draw', !hasColoring],
+  ] as const) {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+}
+
+function appendSwatchButton(
+  rack: HTMLElement,
+  shell: HTMLElement,
+  sw: SwatchDef,
+  isActive: boolean,
+  onClick: () => void
+): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = isActive ? 'swatch-btn active' : 'swatch-btn';
+  btn.dataset.touchRole = 'primary';
+  btn.dataset.swatchId = sw.id;
+  btn.dataset.shapeHint = sw.shapeHint;
+  btn.setAttribute('aria-label', sw.label);
+  btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  btn.style.setProperty('background-color', sw.hex);
+  bindTactileButtonTap(btn, shell, onClick);
+  rack.appendChild(btn);
+  return btn;
+}
+
 export function renderDeskSwatches(
   rack: HTMLElement,
   shell: HTMLElement,
   prefs: StudioPreferences,
-  onSelectColor: (hex: string) => void
+  opts: {
+    paletteTab: PaletteTabId;
+    recentColors: readonly string[];
+    onSelectColor: (hex: string) => void;
+    onSelectRainbowSwirl: () => void;
+  }
 ): void {
   rack.innerHTML = '';
-  const swatches = getSwatchesForTier(prefs.tier);
-  for (const sw of swatches) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    const isActive = sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
-    btn.className = isActive ? 'swatch-btn active' : 'swatch-btn';
-    btn.dataset.touchRole = 'primary';
-    btn.dataset.swatchId = sw.id;
-    btn.dataset.shapeHint = sw.shapeHint;
-    btn.setAttribute('aria-label', sw.label);
-    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-    btn.style.setProperty('background-color', sw.hex);
-    bindTactileButtonTap(btn, shell, () => {
-      onSelectColor(sw.hex);
-      for (const el of rack.querySelectorAll('.swatch-btn')) {
-        const active = el === btn;
-        el.classList.toggle('active', active);
-        el.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }
+  const whiteSwatch = SWATCH_PALETTE.find((s) => s.id === 'white');
+  const effectiveTab: PaletteTabId =
+    prefs.tier === 'play'
+      ? 'brights'
+      : opts.paletteTab === 'mix' && prefs.tier !== 'studio'
+        ? 'brights'
+        : opts.paletteTab;
+
+  const setActiveSwatchInRack = (activeBtn: HTMLButtonElement) => {
+    for (const el of rack.querySelectorAll('.swatch-btn')) {
+      const active = el === activeBtn;
+      el.classList.toggle('active', active);
+      el.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  };
+
+  if (effectiveTab === 'softs') {
+    const softList = SWATCH_PALETTE.filter((s) => s.tab === 'pastel' || s.tab === 'nature');
+    const softHexSet = new Set(softList.map((s) => s.hex.toUpperCase()));
+    if (whiteSwatch) softHexSet.add(whiteSwatch.hex.toUpperCase());
+
+    for (const sw of softList) {
+      const isActive =
+        prefs.activeTool !== 'rainbow_glitter' && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const btn = appendSwatchButton(rack, shell, sw, isActive, () => {
+        opts.onSelectColor(sw.hex);
+        setActiveSwatchInRack(btn);
+      });
+    }
+    if (whiteSwatch) {
+      const isWhiteActive =
+        prefs.activeTool !== 'rainbow_glitter' &&
+        whiteSwatch.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const whiteBtn = appendSwatchButton(rack, shell, whiteSwatch, isWhiteActive, () => {
+        opts.onSelectColor(whiteSwatch.hex);
+        setActiveSwatchInRack(whiteBtn);
+      });
+    }
+    const recentExtra = opts.recentColors.filter((hex) => !softHexSet.has(hex.toUpperCase())).slice(0, 3);
+    recentExtra.forEach((hex, idx) => {
+      const isActive =
+        prefs.activeTool !== 'rainbow_glitter' && hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const recSw: SwatchDef = {
+        id: `recent-${idx}`,
+        hex,
+        label: `Recent Color ${hex}`,
+        shapeHint: 'circle',
+        tab: 'pastel',
+      };
+      const btn = appendSwatchButton(rack, shell, recSw, isActive, () => {
+        opts.onSelectColor(hex);
+        setActiveSwatchInRack(btn);
+      });
     });
-    rack.appendChild(btn);
+  } else {
+    const coreSwatches = SWATCH_PALETTE.filter((s) => s.tab === 'play');
+    for (const sw of coreSwatches) {
+      const isActive =
+        prefs.activeTool !== 'rainbow_glitter' && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const btn = appendSwatchButton(rack, shell, sw, isActive, () => {
+        opts.onSelectColor(sw.hex);
+        setActiveSwatchInRack(btn);
+      });
+    }
+    // 12th slot: Rainbow Swirl trigger for rainbow_glitter tool
+    const rainbowBtn = document.createElement('button');
+    rainbowBtn.type = 'button';
+    const isRainbow = prefs.activeTool === 'rainbow_glitter';
+    rainbowBtn.className = isRainbow ? 'swatch-btn active' : 'swatch-btn';
+    rainbowBtn.dataset.touchRole = 'primary';
+    rainbowBtn.dataset.swatchId = 'rainbow-swirl';
+    rainbowBtn.setAttribute('aria-label', 'Rainbow Magic Brush');
+    rainbowBtn.setAttribute('aria-pressed', isRainbow ? 'true' : 'false');
+    rainbowBtn.style.setProperty(
+      'background',
+      'conic-gradient(#ee3233, #ff7a1a, #fcd116, #00a86b, #00aeef, #7b4bb7, #ff69b4, #ee3233)'
+    );
+    bindTactileButtonTap(rainbowBtn, shell, () => {
+      opts.onSelectRainbowSwirl();
+      setActiveSwatchInRack(rainbowBtn);
+    });
+    rack.appendChild(rainbowBtn);
   }
+
   syncContainerScrollCue(rack);
 }
 
@@ -98,66 +517,58 @@ export function bindDeskToolbarEvents(
     const el = document.getElementById(id);
     if (el instanceof HTMLButtonElement) bindTactileButtonTap(el, shell, fn);
   };
+  const idBindings: ReadonlyArray<readonly [string, () => void]> = [
+    ['btn-mode-draw', actions.onOpenDrawMode],
+    ['btn-mode-color', actions.onOpenColoringPicker],
+    ['btn-mode-fold', actions.onOpenFoldStudio],
+    ['btn-mode-stickers', actions.onOpenStickerStudio],
+    ['btn-mode-pattern', actions.onOpenPatternStudio],
+    ['btn-color-pot', actions.onToggleColorTray],
+    ['btn-close-color-tray', actions.onClosePopovers],
+    ['btn-close-paper-popover', actions.onClosePopovers],
+    ['btn-dish-paper', actions.onTogglePaperPopover],
+    ['btn-dish-new', actions.onNewSheet],
+    ['btn-symmetry', actions.onToggleSymmetryPopover],
+    ['btn-stay-inside', actions.onToggleStayInside],
+    ['btn-shapes', actions.onToggleShapesPopover],
+    ['btn-undo', actions.onUndo],
+    ['btn-redo', actions.onRedo],
+    ['btn-mute', actions.onToggleMute],
+    ['btn-paper-sheet', actions.onTogglePaperPopover],
+    ['btn-new-sheet', actions.onNewSheet],
+    ['btn-drawing-to-coloring', actions.onConvertDrawingToColoring],
+    ['btn-phone-zoom', actions.onTogglePhoneZoom],
+    ['btn-gallery', actions.onOpenGallery],
+    ['btn-mobile-tier', actions.onOpenMobileTier],
+    ['btn-sticker-delete', () => actions.onDeleteSelectedSticker?.()],
+  ];
+  for (const [id, fn] of idBindings) bindById(id, fn);
 
-  bindById('btn-mode-draw', () => {
-    if (window.innerWidth <= 760) actions.onOpenMobileModePopover();
-    else actions.onOpenDrawMode();
+  const bindQuery = (selector: string, handler: (btn: HTMLButtonElement) => void) => {
+    for (const el of document.querySelectorAll<HTMLButtonElement>(selector)) {
+      bindTactileButtonTap(el, shell, () => handler(el));
+    }
+  };
+  bindQuery('[data-palette-tab]', (b) => {
+    const tab = b.dataset.paletteTab as PaletteTabId | undefined;
+    if (tab) actions.onSelectPaletteTab(tab);
   });
-  bindById('btn-mobile-mode-draw', actions.onOpenDrawMode);
-
-  for (const id of ['btn-mode-color', 'btn-mobile-mode-color']) {
-    bindById(id, actions.onOpenColoringPicker);
-  }
-  for (const id of ['btn-mode-fold', 'btn-mobile-mode-fold']) {
-    bindById(id, actions.onOpenFoldStudio);
-  }
-  for (const id of ['btn-mode-stickers', 'btn-mobile-mode-stickers']) {
-    bindById(id, actions.onOpenStickerStudio);
-  }
-  for (const id of ['btn-mode-pattern', 'btn-mobile-mode-pattern']) {
-    bindById(id, actions.onOpenPatternStudio);
-  }
-
-  bindById('btn-symmetry', actions.onToggleSymmetryPopover);
-  bindById('btn-stay-inside', actions.onToggleStayInside);
-  bindById('btn-shapes', actions.onToggleShapesPopover);
-  bindById('btn-undo', actions.onUndo);
-  bindById('btn-redo', actions.onRedo);
-  bindById('btn-mute', actions.onToggleMute);
-  bindById('btn-paper-sheet', actions.onTogglePaperPopover);
-  bindById('btn-new-sheet', actions.onNewSheet);
-  bindById('btn-drawing-to-coloring', actions.onConvertDrawingToColoring);
-  bindById('btn-phone-zoom', actions.onTogglePhoneZoom);
-  bindById('btn-gallery', actions.onOpenGallery);
-  bindById('btn-mobile-tier', actions.onOpenMobileTier);
-
-  for (const stampBtn of document.querySelectorAll<HTMLButtonElement>('[data-shape-stamp]')) {
-    bindTactileButtonTap(stampBtn, shell, () => {
-      const kind = stampBtn.dataset.shapeStamp as ShapeKind | undefined;
-      if (kind) actions.onStampShape(kind);
-    });
-  }
-
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-size-preset]')) {
-    bindTactileButtonTap(btn, shell, () => {
-      const preset = btn.dataset.sizePreset as BrushSizePreset | undefined;
-      if (preset && SIZE_PEBBLE_PX[preset]) actions.onSelectSizePreset(preset);
-    });
-  }
-
-  for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-rainbow-sub]')) {
-    bindTactileButtonTap(btn, shell, () => {
-      const sub = btn.dataset.rainbowSub as RainbowSubMode | undefined;
-      if (sub) actions.onSelectRainbowSub(sub);
-    });
-  }
-
-  for (const stockBtn of document.querySelectorAll<HTMLButtonElement>('[data-paper-stock]')) {
-    bindTactileButtonTap(stockBtn, shell, () => {
-      const paperId = stockBtn.dataset.paperStock as PaperId | undefined;
-      if (paperId && PAPER_STOCKS[paperId]) actions.onSelectPaperStock(paperId);
-    });
-  }
+  bindQuery('[data-shape-stamp]', (b) => {
+    const kind = b.dataset.shapeStamp as ShapeKind | undefined;
+    if (kind) actions.onStampShape(kind);
+  });
+  bindQuery('[data-size-preset]', (b) => {
+    const preset = b.dataset.sizePreset as BrushSizePreset | undefined;
+    if (preset && SIZE_PEBBLE_PX[preset]) actions.onSelectSizePreset(preset);
+  });
+  bindQuery('[data-rainbow-sub]', (b) => {
+    const sub = b.dataset.rainbowSub as RainbowSubMode | undefined;
+    if (sub) actions.onSelectRainbowSub(sub);
+  });
+  bindQuery('[data-paper-stock]', (b) => {
+    const paperId = b.dataset.paperStock as PaperId | undefined;
+    if (paperId && PAPER_STOCKS[paperId]) actions.onSelectPaperStock(paperId);
+  });
 
   const clearTriggerBtn = document.getElementById('btn-clear-trigger');
   const clearDialog = document.getElementById('confirm-clear-dialog');

@@ -239,6 +239,8 @@ export class PatternStudioModal {
       const active = swatch.hex === this.activeColor;
       btn.className = active ? 'swatch-btn pattern-color-btn active' : 'swatch-btn pattern-color-btn';
       btn.dataset.touchRole = 'primary';
+      btn.dataset.swatchId = swatch.id;
+      btn.dataset.shapeHint = swatch.shapeHint;
       btn.dataset.patternColor = swatch.hex;
       btn.setAttribute('aria-label', swatch.label);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');

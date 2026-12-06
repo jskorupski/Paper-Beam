@@ -80,10 +80,11 @@ async function main(): Promise<void> {
   }
 
   const probeViewports = opts.mode === 'quick' ? 'quick' : 'matrix';
-  await execStep(`ui-probe (${probeViewports})`, './node_modules/.bin/tsx', [
+  await execStep(`ui-probe (${probeViewports} --all-states)`, './node_modules/.bin/tsx', [
     'scripts/ui-probe.ts',
     '--viewports',
     probeViewports,
+    '--all-states',
     '--out-dir',
     probeDir,
   ]);

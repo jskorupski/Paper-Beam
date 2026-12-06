@@ -46,21 +46,39 @@ async function holdLocator(page: Page, selector: string, durationMs: number): Pr
 }
 
 async function selectToolIfInactive(page: Page, toolId: string): Promise<void> {
-  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`);
-  const pressed = await btn.getAttribute('aria-pressed');
-  if (pressed !== 'true') {
-    await btn.click();
+  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`).first();
+  if ((await btn.getAttribute('aria-pressed')) === 'true') return;
+  if (!(await btn.isVisible())) {
+    await page.locator('#btn-paper-sheet').click();
+  }
+  await btn.waitFor({ state: 'visible' });
+  await btn.click();
+  if (await page.locator('#paper-popover').isVisible()) {
+    await page.locator('#btn-close-paper-popover').click();
   }
 }
 
-async function openCreativeMode(page: Page, desktopSelector: string, mobileSelector: string): Promise<void> {
-  const desktopBtn = page.locator(desktopSelector);
-  if (await desktopBtn.isVisible()) {
-    await desktopBtn.click();
-    return;
+async function selectSwatch(page: Page, swatchId: string): Promise<void> {
+  const swatch = page.locator(`[data-swatch-id="${swatchId}"]`).first();
+  if (!(await swatch.isVisible())) {
+    const pot = page.locator('#btn-color-pot');
+    if (await pot.isVisible()) await pot.click();
   }
-  await page.locator('#btn-mode-draw').click();
-  await page.locator(mobileSelector).click();
+  await swatch.waitFor({ state: 'visible' });
+  await swatch.click();
+}
+
+async function openBoxControl(page: Page, selector: string): Promise<void> {
+  const target = page.locator(selector).first();
+  if (!(await target.isVisible())) {
+    await page.locator('#btn-paper-sheet').click();
+  }
+  await target.waitFor({ state: 'visible' });
+  await target.click();
+}
+
+async function openCreativeMode(page: Page, tabSelector: string): Promise<void> {
+  await page.locator(tabSelector).click();
 }
 
 test.describe('Paperbeam Studio Core Flows', () => {
@@ -75,7 +93,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     if (!canvasBox) return;
 
     await selectToolIfInactive(page, 'crayon');
-    await page.locator('[data-swatch-id="vermilion"]').click();
+    await selectSwatch(page, 'vermilion');
     await dragStroke(
       page,
       canvasBox.x + canvasBox.width * 0.2,
@@ -89,7 +107,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(afterFirstStrokeHash).not.toBe(blankHash);
 
     await selectToolIfInactive(page, 'watercolor');
-    await page.locator('[data-swatch-id="mint"]').click();
+    await selectSwatch(page, 'mint');
     await dragStroke(
       page,
       canvasBox.x + canvasBox.width * 0.22,
@@ -138,7 +156,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
   }) => {
     const externalRequests = await waitForStudioReady(page);
 
-    await openCreativeMode(page, '#btn-mode-color', '#btn-mobile-mode-color');
+    await openCreativeMode(page, '#btn-mode-color');
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await page.locator('[data-page-id="animals-puppy"]').click();
     await expect(page.locator('#btn-stay-inside[aria-pressed="true"]')).toBeVisible();
@@ -201,7 +219,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     );
 
     await selectToolIfInactive(page, 'marker');
-    await page.locator('[data-swatch-id="vermilion"]').click();
+    await selectSwatch(page, 'vermilion');
     await dragStroke(page, axClient, ayClient, bxClient, byClient, 10);
 
     const afterStroke = await page.evaluate(
@@ -216,7 +234,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(afterStroke.b).toEqual(beforeB);
 
     await selectToolIfInactive(page, 'bucket');
-    await page.locator('[data-swatch-id="cobalt"]').click();
+    await selectSwatch(page, 'cobalt');
     await page.mouse.click(bxClient, byClient);
 
     const afterBucketB = await page.evaluate(
@@ -234,7 +252,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
     // 1. Fold-Cut Studio: punch + safety scissors + unfold + commit + undo
-    await openCreativeMode(page, '#btn-mode-fold', '#btn-mobile-mode-fold');
+    await openCreativeMode(page, '#btn-mode-fold');
     await expect(page.locator('#fold-studio-dialog[open]')).toBeVisible();
     const foldBox = await page.locator('#fold-preview-canvas').boundingBox();
     expect(foldBox).not.toBeNull();
@@ -263,15 +281,14 @@ test.describe('Paperbeam Studio Core Flows', () => {
     // 2. Live Symmetry in Create tier
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await expect(page.locator('#app-shell[data-tier="create"]')).toBeAttached();
-    await expect(page.locator('#btn-symmetry')).toBeVisible();
 
-    await page.locator('#btn-symmetry').click();
+    await openBoxControl(page, '#btn-symmetry');
     await page.locator('[data-symmetry-mode="radial_6"]').click();
     const canvasBox = await page.locator('#studio-canvas').boundingBox();
     expect(canvasBox).not.toBeNull();
     if (!canvasBox) return;
 
-    await page.locator('[data-swatch-id="violet"]').click();
+    await selectSwatch(page, 'violet');
     await selectToolIfInactive(page, 'marker');
     await dragStroke(
       page,
@@ -313,13 +330,13 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(afterSymUndoHash).toBe(blankHash);
 
     // 3. Sticker Maker: curated sticker + custom sparkle die-cut sticker
-    await openCreativeMode(page, '#btn-mode-stickers', '#btn-mobile-mode-stickers');
+    await openCreativeMode(page, '#btn-mode-stickers');
     await expect(page.locator('#sticker-studio-dialog[open]')).toBeVisible();
     await page.locator('.sticker-card-btn').first().click();
     const stickerCount1 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
     expect(stickerCount1).toBe(1);
 
-    await openCreativeMode(page, '#btn-mode-stickers', '#btn-mobile-mode-stickers');
+    await openCreativeMode(page, '#btn-mode-stickers');
     await expect(page.locator('#sticker-studio-dialog[open]')).toBeVisible();
     const stickerBox = await page.locator('#sticker-draw-canvas').boundingBox();
     expect(stickerBox).not.toBeNull();
@@ -347,7 +364,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(stickerCountAfterUndo).toBe(0);
 
     // 4. Pattern Maker fill
-    await openCreativeMode(page, '#btn-mode-pattern', '#btn-mobile-mode-pattern');
+    await openCreativeMode(page, '#btn-mode-pattern');
     await expect(page.locator('#pattern-studio-dialog[open]')).toBeVisible();
     await page.locator('[data-pattern-tiling="brick"]').click();
     const patBox = await page.locator('#pattern-draw-canvas').boundingBox();
@@ -374,11 +391,15 @@ test.describe('Paperbeam Studio Core Flows', () => {
   }) => {
     const externalRequests = await waitForStudioReady(page);
 
-    // 1. Short tap on #btn-tier stays closed; >= 800ms hold switches Play -> Create -> Studio
-    await holdLocator(page, '#btn-tier', 180);
-    await expect(page.locator('#tier-dialog[open]')).not.toBeVisible();
-
-    await holdLocator(page, '#btn-tier', 920);
+    // 1. Short tap on #btn-tier stays closed; >= 800ms hold (or #btn-mobile-tier at <= 365px) switches Play -> Create -> Studio
+    if (await page.locator('#btn-tier').isVisible()) {
+      await holdLocator(page, '#btn-tier', 180);
+      await expect(page.locator('#tier-dialog[open]')).not.toBeVisible();
+      await holdLocator(page, '#btn-tier', 920);
+    } else {
+      await page.locator('#btn-paper-sheet').click();
+      await page.locator('#btn-mobile-tier').click();
+    }
     await expect(page.locator('#tier-dialog[open]')).toBeVisible();
     await page.locator('[data-tier-option="create"]').click();
     const tierCreateInfo = await page.evaluate(() => ({
@@ -388,7 +409,12 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(tierCreateInfo.tier).toBe('create');
     expect(tierCreateInfo.layers).toBe(2);
 
-    await holdLocator(page, '#btn-tier', 920);
+    if (await page.locator('#btn-tier').isVisible()) {
+      await holdLocator(page, '#btn-tier', 920);
+    } else {
+      await page.locator('#btn-paper-sheet').click();
+      await page.locator('#btn-mobile-tier').click();
+    }
     await expect(page.locator('#tier-dialog[open]')).toBeVisible();
     await page.locator('[data-tier-option="studio"]').click();
     const tierStudioInfo = await page.evaluate(() => ({
@@ -409,7 +435,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     const ry = canvasBox.height * 0.22;
 
     await selectToolIfInactive(page, 'fineliner');
-    await page.locator('[data-swatch-id="ink"]').click();
+    await selectSwatch(page, 'ink');
     await dragStroke(page, cx - rx, cy - ry, cx + rx, cy - ry);
     await dragStroke(page, cx + rx, cy - ry, cx + rx, cy + ry);
     await dragStroke(page, cx + rx, cy + ry, cx - rx, cy + ry);
@@ -421,7 +447,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
       window.__STUDIO_DEBUG__?.reorderLayer(1, 2);
     });
     await selectToolIfInactive(page, 'chalk');
-    await page.locator('[data-swatch-id="tangerine"]').click();
+    await selectSwatch(page, 'tangerine');
     await dragStroke(page, cx - rx * 0.4, cy, cx + rx * 0.4, cy);
 
     const regionCount = await page.evaluate(

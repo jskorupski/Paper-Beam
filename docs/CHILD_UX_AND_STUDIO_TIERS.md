@@ -4,15 +4,15 @@ Deep-dive specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across
 
 ---
 
-## 1. Sunlit Tactile Art Desk Visual System
+## 1. Atelier Storybook Option C Visual System
 
 - **Surface & Palette Tokens:**
-  - Desk Surface: `#F2EAE0` (warm oat linen, subtle grain).
+  - Desk Surface: `#F4ECE0` (birch oat linen, subtle grain).
   - Default Paper: `#FCF9F2` (Warm Ivory, plus Cold-Press, Kraft Tan `#E8D4B7`, Starry Midnight `#1E2542`).
-  - Clay/Wooden Buttons: `#FFFDF9`, `#E5D9C8` bevel, `3px` bottom lip depressing `2px` on press, `16px–20px` squircle radius.
-  - Active Tool Cues (3 redundant colorblind-safe signals): `6px` lift toward paper + `#E86A33` warm coral ring (`#1B365D` in High Contrast) + `< 50ms` bounce & sound.
-- **Typography (`public/fonts/`):** Self-hosted `Fraunces` (parent/brand accents) + `Plus Jakarta Sans` (clean adult parent controls). Kid-facing workspace uses **zero required reading**.
-- **100% Distinct Zero-Text Silhouettes:** Every tool icon has a unique silhouette (stubby wax crayon, angled chisel marker, wide bristle brush, starburst rainbow/glitter, pouring bucket, pink block eraser, open safety scissors + folded wedge, peeling white-bordered heart sticker, repeating tile grid, framed coloring magnet, subtle padlock-gear Parent Gate).
+  - Clay/Ceramic Buttons: `#FFFDF8` (`--ceramic-cream`), `#E4D6C1` bevel (`--clay-bevel`), `3px` bottom lip depressing `2px` on press, `16px–20px` squircle radius.
+  - Active Tool Cues (3 redundant colorblind-safe signals): crisp `#D95D39` terracotta ring + subtle warm highlight + `< 50ms` bounce & sound (`#1B365D` in High Contrast). No `translateY`/`scale` layout shift on active buttons or swatches so neighbor touch gaps never shrink.
+- **Typography (`public/fonts/`):** Self-hosted `Fraunces` (folio/brand headers) + `Plus Jakarta Sans` (early-reader 1–2 word labels & adult parent controls). Kid-facing workspace requires zero reading mastery.
+- **Distinct Multicolor Illustrations + Simple Early-Reader CTAs:** Every tool (`Crayon`, `Marker`, `Paint`, `Magic`, `Fill`, `Eraser`, `Box`, `Colors`), Binder Notebook Index Tab (`Draw`, `Color`, `Cut`, `Stickers`, `Patterns`), and action pill pairs a distinctive multicolor SVG illustration (`src/content/ui-tool-icons.ts`, `src/content/ui-icons.ts`) with a simple 1–2 word label (`<= 2` short words) and full `aria-label`.
 
 ---
 
@@ -35,16 +35,16 @@ Deep-dive specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across
 
 ## 3. Cross-Platform Breakpoints & Ergonomic Floors
 
-- **Tablet Landscape (`>= 1024px`: iPad `1024×768`, iPad Air `1180×820`, Android Tablet `1280×800`):**
-  - Top Calm Bar (`56–60px`): Gallery, Studio Tier Badge (`0.8s` hold / preview card), 4 Mode Pills (`Draw`, `Color`, `Fold`, `Stickers`, + `Create/Studio` overflow), Undo, Redo (appears after Undo in Play), Mute, Parent Hold-Gate (`2.0s`).
-  - Left Rail (`76–84px`, mirrors Right in Left-Handed mode): 6 primary tools (`>= 56×56px`, `>= 12px` gap); size pebbles & paper/clear sit in anchored tool/paper popovers so vertical rail fits `768px` cleanly.
-  - Bottom Centered Crayon Rack (`68–76px`): all swatches accessible with `>= 20px` bezel clearance.
-- **Tablet Portrait (`768×1024`, `800×1280`):** Collapses direct mode pills into single chunky Studio Mode Pill; horizontal-scroll Crayon Rack with subtle edge affordance if `> 10` swatches.
-- **Phone Portrait (`320–430px`: iPhone SE `320×568`, Android `360×800`, iPhone Pro `393×852`):**
-  - Uses `height: var(--app-height, 100dvh)` (frozen when dialogs open) and defaults new sheets to **`1200×1600` (3:4 portrait)** so canvas keeps `~58–62%` area! Enables 1-tap `1× / 2×` Magnifier pill in ALL tiers (incl. Play) for tapping small coloring details.
-  - Slim 4–5 slot Top Bar (`48px` hitboxes, `8px` gaps, `16px` min inset on `320px`); on `height <= 600px` (`iphone-se`), compact bottom dock toggles `[Tools | Colors]` with live active swatch badge.
-- **Phone Landscape (`800×360`, `844×390`):**
-  - Slim `48px` Top Strip + `52px` Left Tool Rail + `52px` Right Color Rail mounted strictly *below* top strip (`top: 52px`) and *inside* `max(20px, env(safe-area-inset-left/right))` — zero Dynamic Island / corner pill overlap!
+- **Tablet & Desktop (`>= 700px` width & `>= 451px` height — iPad mini `744×1133`/`1133×744`, iPad `1024×768`, iPad Pro `1024×1366`/`1366×1024`, Android Tablet `1280×800`):**
+  - Top Calm Bar (`56px+`): `Gallery`, Studio Tier Pill (`0.8s` hold / preview card), docked wooden `[Undo | Redo]` rocker (dims `.is-disabled` instead of hiding to eliminate bar layout shift), `Sound`, `Lock` (`2.0s` hold).
+  - Permanent **Binder Notebook Index Tabs** (`Draw`, `Color`, `Cut`, `Stickers`, `Patterns`) attached directly atop the ivory folio paper (`0` hidden studio menus, `0` horizontal scrollbars).
+  - Left Rail (`>= 56×56px`, `>= 12px` gap, mirrors Right in Left-Handed mode): 6 primary brushes + `Box` (`Paper`, extra tier brushes, `New`, `Clear`); anchored popovers open clear of the top bar.
+  - Flattened Ceramic **Paint Dish** along bottom (`Brights` / `Softs` / `Mix` tabs + wrap-free crayon wells + `>= 20px` bezel clearance); Studio `Mix` floats upward above the Paint Dish (`bottom: calc(100% + 10px)`) so active tool rails & canvas area stay unobstructed.
+- **Phone Portrait (`<= 699px`: iPhone SE `320×568`, Android `360×800`, iPhone 13 Pro `390×844`, Galaxy S24 Ultra `412×915` / `412×783` Chrome):**
+  - Uses `height: var(--app-height, 100dvh)` (frozen when dialogs open) and defaults blank sheets (and blank coloring exits) to **`1200×1600` (3:4 portrait)**. Enables 1-tap `1× / 2×` Magnifier pill in ALL tiers (incl. Play).
+  - Zero-scroll **`4×2` Paint-Pot Dock** (`Colors`, `Crayon`, `Marker`, `Paint`, `Magic`, `Fill`, `Eraser`, `Box`) with `48×48px+` hitboxes and `>= 8px` gaps; tapping `Colors` opens the anchored 5-column (4-col `<= 340px`) color tray popover. Compact phones (`<= 365px`) tuck Tier Switcher cleanly inside `Box` so top-bar `[Undo | Redo]` never crowds.
+- **Phone Landscape (`height <= 450px` in landscape: `844×390`, `915×412`):**
+  - Slim `48px` Top Strip + zero-scroll **`2×4` Left Dock** + full-width Binder Tabs atop folio, strictly inside `max(20px, env(safe-area-inset-left/right))` with floating `6-col` Paint Dish & Box popovers anchored right of the dock.
 
 ---
 

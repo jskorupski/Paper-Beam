@@ -1,4 +1,5 @@
-import { WET_TILE_POOL_CAP, WET_TILE_SIZE } from '../core/constants';
+import { MAX_BACKING_STORE_BYTES, WET_TILE_POOL_CAP, WET_TILE_SIZE } from '../core/constants';
+import type { RegionClipMask } from './coloring-layer-controller';
 
 interface PoolTile {
   canvas: HTMLCanvasElement;
@@ -11,15 +12,80 @@ export interface StrokeTileEntry {
   tile: PoolTile;
 }
 
+export interface ClipTileIntersection {
+  sx: number;
+  sy: number;
+  dx: number;
+  dy: number;
+  w: number;
+  h: number;
+}
+
+export function computeClipTileIntersection(
+  tx: number,
+  ty: number,
+  clipMask: RegionClipMask
+): ClipTileIntersection | null {
+  const tileX = tx * WET_TILE_SIZE;
+  const tileY = ty * WET_TILE_SIZE;
+  const ix0 = Math.max(tileX, clipMask.offsetX);
+  const iy0 = Math.max(tileY, clipMask.offsetY);
+  const ix1 = Math.min(tileX + WET_TILE_SIZE, clipMask.offsetX + clipMask.width);
+  const iy1 = Math.min(tileY + WET_TILE_SIZE, clipMask.offsetY + clipMask.height);
+  const w = ix1 - ix0;
+  const h = iy1 - iy0;
+  if (w <= 0 || h <= 0) return null;
+  return {
+    sx: ix0 - clipMask.offsetX,
+    sy: iy0 - clipMask.offsetY,
+    dx: ix0 - tileX,
+    dy: iy0 - tileY,
+    w,
+    h,
+  };
+}
+
 /**
- * Sparse `256x256` tile-backed per-stroke scratch pool (`CANVAS-MEM-01`, hard cap 48 tiles = 12.58 MB).
- * Isolates concurrent multi-finger wet strokes, Stay-Inside-Lines regions, and `pointercancel`
- * rollbacks so lifting or canceling Finger 1 never corrupts Finger 2.
+ * Masks `tileCtx` (`WET_TILE_SIZE x WET_TILE_SIZE`) in-place against `clipMask`.
+ * Returns `false` if the tile does not intersect `clipMask` (and clears the tile).
+ */
+export function maskTileCtxWithClip(
+  tileCtx: CanvasRenderingContext2D,
+  tx: number,
+  ty: number,
+  clipMask: RegionClipMask
+): boolean {
+  const rect = computeClipTileIntersection(tx, ty, clipMask);
+  if (!rect) {
+    tileCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+    return false;
+  }
+  if (rect.dx > 0) tileCtx.clearRect(0, 0, rect.dx, WET_TILE_SIZE);
+  if (rect.dx + rect.w < WET_TILE_SIZE) {
+    tileCtx.clearRect(rect.dx + rect.w, 0, WET_TILE_SIZE - (rect.dx + rect.w), WET_TILE_SIZE);
+  }
+  if (rect.dy > 0) tileCtx.clearRect(rect.dx, 0, rect.w, rect.dy);
+  if (rect.dy + rect.h < WET_TILE_SIZE) {
+    tileCtx.clearRect(rect.dx, rect.dy + rect.h, rect.w, WET_TILE_SIZE - (rect.dy + rect.h));
+  }
+  tileCtx.save();
+  tileCtx.globalCompositeOperation = 'destination-in';
+  tileCtx.globalAlpha = 1;
+  tileCtx.drawImage(clipMask.canvas, rect.sx, rect.sy, rect.w, rect.h, rect.dx, rect.dy, rect.w, rect.h);
+  tileCtx.restore();
+  return true;
+}
+
+/**
+ * Sparse `128x128` tile-backed per-stroke scratch pool (`CANVAS-MEM-01`, soft cap 192 tiles = 12.58 MB).
+ * Allows bounded temporary overflow under the 96 MB registry ceiling mid-stroke and trims back on release.
  */
 export class WetTilePool {
   private freeTiles: PoolTile[] = [];
   private allocatedCount = 0;
   private sessions = new Map<number, Map<string, StrokeTileEntry>>();
+
+  constructor(private readonly getExternalBytes: () => number = () => 0) {}
 
   private borrowTile(): PoolTile | null {
     const recycled = this.freeTiles.pop();
@@ -27,8 +93,12 @@ export class WetTilePool {
       recycled.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
       return recycled;
     }
+    const tileBytes = WET_TILE_SIZE * WET_TILE_SIZE * 4;
     if (this.allocatedCount >= WET_TILE_POOL_CAP) {
-      return null;
+      const projected = this.getExternalBytes() + this.getBackingStoreBytes() + tileBytes;
+      if (projected > MAX_BACKING_STORE_BYTES) {
+        return null;
+      }
     }
     const canvas = document.createElement('canvas');
     canvas.width = WET_TILE_SIZE;
@@ -37,6 +107,16 @@ export class WetTilePool {
     if (!ctx) return null;
     this.allocatedCount += 1;
     return { canvas, ctx };
+  }
+
+  private trimExcessFreeTiles(): void {
+    while (this.allocatedCount > WET_TILE_POOL_CAP && this.freeTiles.length > 0) {
+      const excess = this.freeTiles.pop();
+      if (!excess) break;
+      excess.canvas.width = 0;
+      excess.canvas.height = 0;
+      this.allocatedCount -= 1;
+    }
   }
 
   beginStroke(pointerId: number): void {
@@ -106,7 +186,7 @@ export class WetTilePool {
     targetCtx: CanvasRenderingContext2D,
     compositeOp: GlobalCompositeOperation,
     alpha: number,
-    clipMask?: HTMLCanvasElement | null
+    clipMask?: RegionClipMask | null
   ): void {
     const map = this.sessions.get(pointerId);
     if (!map) return;
@@ -115,27 +195,16 @@ export class WetTilePool {
     targetCtx.globalCompositeOperation = compositeOp;
     targetCtx.globalAlpha = alpha;
     for (const entry of map.values()) {
-      if (clipMask) {
-        entry.tile.ctx.save();
-        entry.tile.ctx.globalCompositeOperation = 'destination-in';
-        entry.tile.ctx.drawImage(
-          clipMask,
-          entry.tx * WET_TILE_SIZE,
-          entry.ty * WET_TILE_SIZE,
-          WET_TILE_SIZE,
-          WET_TILE_SIZE,
-          0,
-          0,
-          WET_TILE_SIZE,
-          WET_TILE_SIZE
-        );
-        entry.tile.ctx.restore();
+      if (clipMask && !maskTileCtxWithClip(entry.tile.ctx, entry.tx, entry.ty, clipMask)) {
+        this.freeTiles.push(entry.tile);
+        continue;
       }
       targetCtx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
       this.freeTiles.push(entry.tile);
     }
     targetCtx.restore();
     this.sessions.delete(pointerId);
+    this.trimExcessFreeTiles();
   }
 
   rollbackStroke(pointerId: number): void {
@@ -146,6 +215,7 @@ export class WetTilePool {
       this.freeTiles.push(entry.tile);
     }
     this.sessions.delete(pointerId);
+    this.trimExcessFreeTiles();
   }
 
   getAllocatedTileCount(): number {

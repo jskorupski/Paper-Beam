@@ -20,6 +20,7 @@ export interface PwaLifecycleHost {
 
 export class PwaUpdateStateMachine {
   private interacted = false;
+  private approved = false;
   private reloadTriggered = false;
   private waitingWorker: ServiceWorker | null = null;
   private listeners = new Set<(waiting: boolean) => void>();
@@ -32,6 +33,10 @@ export class PwaUpdateStateMachine {
 
   hasUserInteracted(): boolean {
     return this.interacted;
+  }
+
+  isUpdateApproved(): boolean {
+    return this.approved;
   }
 
   hasWaitingWorker(): boolean {
@@ -56,6 +61,13 @@ export class PwaUpdateStateMachine {
     return !this.interacted && !this.host.isStrokeActive() && this.host.hadControllerAtBoot;
   }
 
+  canAutoReloadOnControllerChange(hasWaiting = this.waitingWorker !== null): boolean {
+    if (this.host.isStrokeActive()) return false;
+    if (this.approved) return true;
+    if (this.interacted) return false;
+    return this.host.hadControllerAtBoot || hasWaiting;
+  }
+
   triggerSafeReload(): void {
     if (this.reloadTriggered || this.host.isStrokeActive()) return;
     this.reloadTriggered = true;
@@ -65,6 +77,7 @@ export class PwaUpdateStateMachine {
   applyPendingUpdate(fallbackTimerMs = 1500): boolean {
     const waiting = this.waitingWorker;
     if (!waiting || this.host.isStrokeActive()) return false;
+    this.approved = true;
 
     const onStateChange = () => {
       if (waiting.state === 'activated') {
@@ -111,13 +124,9 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.location.port !== '8443') {
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      // Triple-guard: never auto-reload after user interacted or while stroke is active
-      if (machine.hasWaitingWorker() || machine.canAutoReloadColdBoot()) {
-        if (!machine.hasUserInteracted() || machine.hasWaitingWorker()) {
-          if (!isStrokeActive()) {
-            machine.triggerSafeReload();
-          }
-        }
+      // Multi-tab & stroke guard: reload only if explicitly approved or before first user interaction
+      if (machine.canAutoReloadOnControllerChange()) {
+        machine.triggerSafeReload();
       }
     });
 
@@ -125,17 +134,22 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
       navigator.serviceWorker
         .register('/sw.js', { updateViaCache: 'none' })
         .then((reg) => {
-          if (reg.waiting) {
-            machine.setWaitingWorker(reg.waiting);
-          }
-          reg.addEventListener('updatefound', () => {
-            const installing = reg.installing;
+          const watchInstalling = (installing: ServiceWorker | null) => {
             if (!installing) return;
             installing.addEventListener('statechange', () => {
               if (installing.state === 'installed' && navigator.serviceWorker.controller) {
                 machine.setWaitingWorker(installing);
               }
             });
+          };
+          if (reg.waiting) {
+            machine.setWaitingWorker(reg.waiting);
+          }
+          if (reg.installing) {
+            watchInstalling(reg.installing);
+          }
+          reg.addEventListener('updatefound', () => {
+            watchInstalling(reg.installing);
           });
         })
         .catch(() => undefined);

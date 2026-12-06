@@ -21,6 +21,7 @@ export interface DebugApiAdapter {
   stack: CanvasStack;
   getStoredCommandCount: () => Promise<number>;
   syncUndoRedoUi: () => void;
+  syncFolioHeader?: () => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
   setStayInsideLines: (enabled: boolean) => void;
   placeShape: (kind: ShapeKind, cx: number, cy: number, rx: number, ry: number) => void;
@@ -90,9 +91,18 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     closeModals: adapter.closeAllModals,
     getActiveLayerIndex: () => adapter.stack.getActiveLayerIndex(),
     getLayerCount: () => adapter.stack.getLayerCount(),
-    setActiveLayer: (i) => adapter.stack.setActiveLayer(i),
-    toggleLayerVisibility: (i) => adapter.stack.toggleLayerVisibility(i),
-    reorderLayer: (from, to) => adapter.stack.reorderLayer(from, to),
+    setActiveLayer: (i) => {
+      adapter.stack.setActiveLayer(i);
+      adapter.syncFolioHeader?.();
+    },
+    toggleLayerVisibility: (i) => {
+      adapter.stack.toggleLayerVisibility(i);
+      adapter.syncFolioHeader?.();
+    },
+    reorderLayer: (from, to) => {
+      adapter.stack.reorderLayer(from, to);
+      adapter.syncFolioHeader?.();
+    },
     convertDrawingToColoringPage: adapter.convertDrawingToColoringPage,
     getActiveColor: adapter.getActiveColor,
     getBrushOpacity: adapter.getBrushOpacity,

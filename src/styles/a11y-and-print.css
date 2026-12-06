@@ -1,46 +1,48 @@
-/* Accessibility (Keyboard Focus, High Contrast, Reduced Motion, Color-Shape Helpers), Left-Handed & Print */
+/* Accessibility (Focus, Left-Handed, Color-Shape Helpers, High Contrast, Reduced Motion) & Print */
 
-.clay-btn:focus-visible,
-.swatch-btn:focus-visible,
-.tier-card:focus-visible,
-.gallery-thumb-btn:focus-visible,
-.parent-action-btn:focus-visible,
-.parent-switch-input:focus-visible,
-.studio-sb-cell:focus-visible,
-.studio-saved-swatch:focus-visible,
-.sticker-card-btn:focus-visible,
-.coloring-card-btn:focus-visible,
-.studio-range:focus-visible,
-.replay-scrubber:focus-visible,
+button:focus-visible,
+input:focus-visible,
+[role="slider"]:focus-visible,
 .parent-file-label:has(:focus-visible) {
-  outline: 3px solid var(--accent-coral);
+  outline: 3px solid var(--terracotta);
   outline-offset: 2px;
 }
 
-/* Desktop & Tablet Left-Handed Mirror (phones keep bottom layout in responsive.css) */
-@media (min-width: 761px) {
+/* Tablet & Desktop Left-Handed Mirror (scoped strictly away from phone landscape!) */
+@media (min-width: 700px) and (min-height: 451px) {
   body.left-handed .desk-workspace {
-    grid-template-columns: minmax(0, 1fr) 82px;
+    grid-template-columns: minmax(0, 1fr) 88px;
     grid-template-areas:
       "stage tools"
       "colors colors";
   }
 
-  body.left-handed .brush-popover,
-  body.left-handed .shapes-popover,
-  body.left-handed .symmetry-popover,
-  body.left-handed .paper-popover,
+  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover) {
+    left: auto;
+    right: 96px;
+  }
+}
+
+/* Phone Landscape Left-Handed Mirror */
+@media (max-height: 450px) and (orientation: landscape) {
+  body.left-handed .desk-workspace {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "stage tools";
+  }
+
+  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover),
+  body.left-handed .color-tray-popover {
+    left: 4px;
+    right: 114px;
+  }
+
   body.left-handed .layers-popover {
     left: auto;
-    right: 98px;
+    right: 114px;
   }
 }
 
 /* Color-Shape Crayon Symbols (including Create/Studio light pastels) */
-body.color-shape-helpers .swatch-btn {
-  position: relative;
-}
-
 body.color-shape-helpers .swatch-btn::after {
   position: absolute;
   inset: 0;
@@ -69,41 +71,68 @@ body.color-shape-helpers .swatch-btn[data-swatch-id="peach_skin"]::after {
 body.color-shape-helpers .swatch-btn[data-shape-hint="circle"]::after {
   content: "\25CF";
 }
+
 body.color-shape-helpers .swatch-btn[data-shape-hint="triangle"]::after {
   content: "\25B2";
 }
+
 body.color-shape-helpers .swatch-btn[data-shape-hint="square"]::after {
   content: "\25A0";
 }
+
 body.color-shape-helpers .swatch-btn[data-shape-hint="diamond"]::after {
   content: "\25C6";
 }
+
 body.color-shape-helpers .swatch-btn[data-shape-hint="star"]::after {
   content: "\2605";
 }
+
 body.color-shape-helpers .swatch-btn[data-shape-hint="hex"]::after {
   content: "\2B22";
 }
 
-/* High Contrast Theme (#1B365D crisp borders across every swatch, card & tile) */
+/* High Contrast Theme (#1B365D crisp borders across every tile, binder tab, swatch & card) */
 body.high-contrast {
+  --birch-oat: #ebe3d5;
+  --walnut-outline: #1b365d;
+  --clay-bevel: #1b365d;
+  --espresso-ink: #10203a;
+  --terracotta: #1b365d;
+  --terracotta-deep: #10203a;
   --clay-border: #1b365d;
   --clay-lip: #1b365d;
+  --ink-primary: #10203a;
   --accent-coral: #1b365d;
 }
 
 body.high-contrast .clay-btn,
+body.high-contrast .binder-tab,
 body.high-contrast .tier-card,
 body.high-contrast .gallery-card,
 body.high-contrast .parent-action-btn,
 body.high-contrast .coloring-card-btn,
-body.high-contrast .sticker-card-btn {
-  border-width: 3px;
+body.high-contrast .sticker-card-btn,
+body.high-contrast .folio-card,
+body.high-contrast .history-rocker,
+body.high-contrast .desk-popover,
+body.high-contrast .tier-color-controls {
+  border-width: 2.5px;
   border-color: #1b365d;
+  color: #10203a;
+}
+
+body.high-contrast #app-shell .tier-btn {
+  border-color: #1b365d;
+  box-shadow: 0 3px 0 #1b365d;
+}
+
+body.high-contrast .binder-tab.active {
+  border-bottom: none;
+  margin-bottom: -2.5px;
 }
 
 body.high-contrast .swatch-btn,
-body.high-contrast .paper-chip,
 body.high-contrast .studio-sb-cell,
 body.high-contrast .studio-saved-swatch {
   border: 2.5px solid #1b365d;
@@ -112,11 +141,32 @@ body.high-contrast .studio-saved-swatch {
 
 body.high-contrast .swatch-btn.active {
   box-shadow:
+    inset 0 0 0 2px #fffdf8,
     0 5px 0 #1b365d,
     0 0 0 4px #1b365d;
 }
 
-/* Reduced Motion toggle (`body.reduced-motion` targets `#app-shell` & nested dialogs) */
+body.high-contrast button:focus-visible,
+body.high-contrast input:focus-visible,
+body.high-contrast [role="slider"]:focus-visible,
+body.high-contrast .parent-file-label:has(:focus-visible) {
+  outline: 3px solid #1b365d;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px #fffdf8,
+    0 0 0 5px #1b365d;
+}
+
+/* Reduced Motion (`prefers-reduced-motion` + `body.reduced-motion` across `#app-shell` & dialogs) */
+@media (prefers-reduced-motion: reduce) {
+  html body #app-shell *,
+  html body #app-shell *::before,
+  html body #app-shell *::after {
+    animation: none;
+    transition: none;
+  }
+}
+
 html body.reduced-motion #app-shell *,
 html body.reduced-motion #app-shell *::before,
 html body.reduced-motion #app-shell *::after {
@@ -124,7 +174,7 @@ html body.reduced-motion #app-shell *::after {
   transition: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 699px) {
   .tier-cards-grid {
     grid-template-columns: 1fr;
   }
@@ -142,19 +192,20 @@ html body.reduced-motion #app-shell *::after {
   .parent-actions-grid {
     grid-template-columns: 1fr;
   }
+}
 
-  .layers-popover {
-    left: 12px;
-    right: 12px;
-    top: auto;
-    bottom: 136px;
+@media (max-width: 449px) {
+  .gallery-grid {
+    grid-template-columns: 1fr;
   }
 }
 
 @media print {
   body #app-shell header,
+  body #app-shell .binder-tabs-row,
+  body #app-shell .folio-header,
   body #app-shell .tool-rail,
-  body #app-shell .crayon-rack,
+  body #app-shell .color-tray-popover,
   body #app-shell .desk-popover,
   body #app-shell dialog,
   body #app-shell .undo-toast {
@@ -164,9 +215,12 @@ html body.reduced-motion #app-shell *::after {
   body,
   body #app-shell,
   body #app-shell .desk-workspace,
-  body #app-shell .canvas-stage,
+  body #app-shell .folio-stage,
+  body #app-shell .folio-card,
   body #app-shell .paper-mat {
     background: #ffffff;
+    border: none;
+    box-shadow: none;
     display: block;
     width: 100%;
     height: auto;

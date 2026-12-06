@@ -69,6 +69,7 @@ export class ColoringPickerModal {
   }
 
   private renderThemeTabs(): void {
+    this.tabsContainer.removeAttribute('role');
     this.tabsContainer.innerHTML = '';
     for (const theme of STUDIO_THEMES) {
       const btn = document.createElement('button');
@@ -110,7 +111,7 @@ export class ColoringPickerModal {
     blankBtn.dataset.touchRole = 'primary';
     blankBtn.setAttribute('aria-label', 'Blank Paper Sheet');
     const blankSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    blankSvg.setAttribute('viewBox', '0 0 24 24');
+    blankSvg.setAttribute('viewBox', '0 0 48 48');
     blankSvg.setAttribute('class', 'blank-card-svg');
     blankSvg.setAttribute('aria-hidden', 'true');
     const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');

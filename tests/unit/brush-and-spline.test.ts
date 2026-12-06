@@ -1,12 +1,24 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  BRUSH_SPECS,
   computeDabGeometry,
   computeRainbowHue,
   getDabStepPx,
   SIZE_PEBBLE_PX,
 } from '../../src/core/brush-math';
+import { MAX_BACKING_STORE_BYTES, WET_TILE_POOL_CAP, WET_TILE_SIZE } from '../../src/core/constants';
 import { createPrng, deriveSeed, hexToRgba } from '../../src/core/prng';
+import { buildRegionIdMap } from '../../src/core/region-mask';
 import { quantizeCoord, quantizePoint, sampleSegmentDabs, sampleSplineDabs } from '../../src/core/spline';
+import { renderBrushDab } from '../../src/render/brush-renderer';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
+import { ColoringLayerController, type RegionClipMask } from '../../src/render/coloring-layer-controller';
+import { executeStudioCommand, restoreCommandsWithCheckpoint } from '../../src/render/command-runner';
+import { StickerLayerManager } from '../../src/render/sticker-layer';
+import { getWetCommitAlpha, getWetCompositeOp, stampStrokeDab } from '../../src/render/stroke-executor';
+import { computeClipTileIntersection, WetTilePool } from '../../src/render/wet-tile-pool';
 
 describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () => {
   it('REPLAY-DET-01: produces deterministic seeded PRNG sequences and 0.25px quantized coordinates', () => {
@@ -87,5 +99,332 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
       arc = seg.nextArcDist;
     }
     expect(inc).toEqual(full);
+  });
+
+  it('uses associative source-over compositing for wet color brushes and destination-out for eraser', () => {
+    expect(getWetCompositeOp('marker')).toBe('source-over');
+    expect(getWetCompositeOp('watercolor')).toBe('source-over');
+    expect(getWetCompositeOp('eraser')).toBe('destination-out');
+  });
+
+  it('acquires synchronized 2D display context (desynchronized: false) in canvas-stack.ts', () => {
+    const canvasStackSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/render/canvas-stack.ts'), 'utf8');
+    expect(canvasStackSrc).toContain("getContext('2d', { alpha: false, desynchronized: false })");
+    expect(canvasStackSrc).not.toContain('desynchronized: true');
+    expect(canvasStackSrc).not.toContain('!isWebKit');
+  });
+
+  it('computes single-application wet commit alpha and eraser/rainbow opacity parity', () => {
+    expect(getWetCommitAlpha('marker', 0.5)).toBeCloseTo(BRUSH_SPECS.marker.defaultAlpha * 0.5, 5);
+    expect(getWetCommitAlpha('watercolor', 0.4)).toBeCloseTo(BRUSH_SPECS.watercolor.defaultAlpha * 0.4, 5);
+    for (const tool of [
+      'crayon',
+      'chalk',
+      'spray',
+      'fineliner',
+      'pattern_brush',
+      'rainbow_glitter',
+      'smudge',
+      'eraser',
+    ] as const) {
+      expect(getWetCommitAlpha(tool, 0.3)).toBe(1);
+    }
+
+    const recordedOps: string[] = [];
+    const recordedFillStyles: string[] = [];
+    const fakeCtxObj = {
+      canvas: { width: 128, height: 128 },
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000000',
+      save: () => undefined,
+      restore: () => undefined,
+      beginPath: () => undefined,
+      arc: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      closePath: () => undefined,
+      createRadialGradient: () => ({ addColorStop: () => undefined }),
+      fill: () => {
+        recordedOps.push(fakeCtxObj.globalCompositeOperation);
+        recordedFillStyles.push(String(fakeCtxObj.fillStyle));
+      },
+    };
+    const fakeCtx = fakeCtxObj as unknown as CanvasRenderingContext2D;
+
+    const dab = { x: 40, y: 40, p: 0.5, t: 0, a: 0, arcDist: 10, velocityPxPerMs: 0.2 };
+    renderBrushDab(fakeCtx, dab, {
+      tool: 'eraser',
+      color: '#000000',
+      sizePx: 26,
+      opacity: 1,
+      slotIndex: 0,
+      strokeSeed: 1,
+      dabIndex: 0,
+      eraseAsMask: true,
+    });
+    renderBrushDab(fakeCtx, dab, {
+      tool: 'eraser',
+      color: '#000000',
+      sizePx: 26,
+      opacity: 1,
+      slotIndex: 0,
+      strokeSeed: 1,
+      dabIndex: 0,
+      eraseAsMask: false,
+    });
+    expect(recordedOps).toEqual(['source-over', 'destination-out']);
+
+    recordedFillStyles.length = 0;
+    renderBrushDab(fakeCtx, dab, {
+      tool: 'rainbow_glitter',
+      subMode: 'rainbow',
+      color: '#EE3233',
+      sizePx: 26,
+      opacity: 0.25,
+      slotIndex: 0,
+      strokeSeed: 1,
+      dabIndex: 0,
+    });
+    expect(recordedFillStyles[0]).toContain('0.235');
+    expect(recordedFillStyles[1]).toContain('0.12');
+  });
+
+  it('computes tight-bounds clip mask intersections, pins active regions, and trims WetTilePool overflow', () => {
+    const mask: RegionClipMask = {
+      canvas: {} as HTMLCanvasElement,
+      offsetX: 100,
+      offsetY: 140,
+      width: 120,
+      height: 80,
+    };
+    expect(computeClipTileIntersection(0, 0, mask)).toBeNull();
+    expect(computeClipTileIntersection(0, 1, mask)).toEqual({
+      sx: 0,
+      sy: 0,
+      dx: 100,
+      dy: 12,
+      w: 28,
+      h: 80,
+    });
+    expect(computeClipTileIntersection(1, 1, mask)).toEqual({
+      sx: 28,
+      sy: 0,
+      dx: 0,
+      dy: 12,
+      w: 92,
+      h: 80,
+    });
+
+    const prevDoc = globalThis.document;
+    const fakeCanvas = () => {
+      const c = {
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          clearRect: () => undefined,
+          save: () => undefined,
+          restore: () => undefined,
+          drawImage: () => undefined,
+          createImageData: (w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4),
+            width: w,
+            height: h,
+          }),
+          getImageData: (_x: number, _y: number, w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4),
+            width: w,
+            height: h,
+          }),
+          putImageData: () => undefined,
+        }),
+      };
+      return c;
+    };
+    globalThis.document = { createElement: () => fakeCanvas() } as unknown as Document;
+    try {
+      const pool = new WetTilePool(
+        () => MAX_BACKING_STORE_BYTES - (WET_TILE_POOL_CAP + 4) * WET_TILE_SIZE * WET_TILE_SIZE * 4
+      );
+      pool.beginStroke(1);
+      // Touch 194 tiles (> cap 192, within 196 budget)
+      pool.touchBounds(1, 0, 0, 1600, 1200, 1600, 1200);
+      pool.touchBounds(1, 0, 0, 2000, 1600, 2048, 2048);
+      expect(pool.getAllocatedTileCount()).toBeGreaterThan(WET_TILE_POOL_CAP);
+      pool.rollbackStroke(1);
+      expect(pool.getAllocatedTileCount()).toBeLessThanOrEqual(WET_TILE_POOL_CAP);
+
+      // Multi-region tight bounds + pinning
+      const w = 120;
+      const h = 40;
+      const rgba = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (const x of [0, 20, 40, 60, 80, 100, 119]) {
+          const p = (y * w + x) * 4;
+          rgba[p + 3] = 255;
+        }
+      }
+      const map = buildRegionIdMap(rgba, w, h);
+      const ctrl = new ColoringLayerController();
+      const reg = new CanvasSurfaceRegistry();
+      ctrl.setCustomColoringLayer('test-page', fakeCanvas() as unknown as HTMLCanvasElement, map, reg);
+      const pinned = new Set<number>();
+      for (let i = 0; i < 5; i++) {
+        const rid = map.regions[i].id;
+        const m = ctrl.getOrBuildRegionClipMask(rid, reg, pinned);
+        expect(m).not.toBeNull();
+        expect(m?.width).toBeLessThan(w);
+        pinned.add(rid);
+      }
+      const m6 = ctrl.getOrBuildRegionClipMask(map.regions[5].id, reg, pinned);
+      expect(m6).not.toBeNull();
+      for (const rid of pinned) {
+        expect(ctrl.getOrBuildRegionClipMask(rid, reg, pinned)?.canvas.width).toBeGreaterThan(0);
+      }
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('tracks independent prevCopies per symmetry arm for smudge and restores coloring/paper/stickers cleanly', () => {
+    const sampledPositions: Array<{ sx: number; sy: number }> = [];
+    const mockLayerCtx = {
+      canvas: { width: 400, height: 400 },
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      save: () => undefined,
+      restore: () => undefined,
+      drawImage: () => undefined,
+      clearRect: () => undefined,
+      getImageData: (x: number, y: number, w: number, h: number) => {
+        sampledPositions.push({ sx: x, sy: y });
+        const data = new Uint8ClampedArray(w * h * 4);
+        data.fill(200);
+        return { data, width: w, height: h };
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const prevCopies = new Map<number, { x: number; y: number }>();
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 96,
+        height: 96,
+        getContext: () => ({
+          save: () => undefined,
+          restore: () => undefined,
+          setTransform: () => undefined,
+          clearRect: () => undefined,
+          putImageData: () => undefined,
+          drawImage: () => undefined,
+          createRadialGradient: () => ({ addColorStop: () => undefined }),
+          fillRect: () => undefined,
+        }),
+      }),
+    } as unknown as Document;
+    try {
+      const pool = new WetTilePool();
+      stampStrokeDab({
+        layerCtx: mockLayerCtx,
+        wetPool: pool,
+        poolStrokeId: 1,
+        tool: 'smudge',
+        subMode: 'rainbow',
+        color: '#EE3233',
+        sizePx: 20,
+        opacity: 0.8,
+        slotIndex: 0,
+        seed: 7,
+        dabIndex: 0,
+        dab: { x: 100, y: 100, p: 0.5, t: 0, a: 0, arcDist: 0, velocityPxPerMs: 0 },
+        prevCopies,
+        isWet: false,
+        hasClipMask: false,
+        logicalWidth: 400,
+        logicalHeight: 400,
+        symmetry: 'mirror_x',
+        symmetryCenter: { x: 200, y: 200 },
+      });
+      stampStrokeDab({
+        layerCtx: mockLayerCtx,
+        wetPool: pool,
+        poolStrokeId: 1,
+        tool: 'smudge',
+        subMode: 'rainbow',
+        color: '#EE3233',
+        sizePx: 20,
+        opacity: 0.8,
+        slotIndex: 0,
+        seed: 7,
+        dabIndex: 1,
+        dab: { x: 120, y: 100, p: 0.5, t: 0, a: 0, arcDist: 20, velocityPxPerMs: 0.2 },
+        prevCopies,
+        isWet: false,
+        hasClipMask: false,
+        logicalWidth: 400,
+        logicalHeight: 400,
+        symmetry: 'mirror_x',
+        symmetryCenter: { x: 200, y: 200 },
+      });
+      // Arm 0 sampled from prev x=100; Arm 1 sampled from mirrored prev x=300!
+      expect(sampledPositions).toHaveLength(2);
+      expect(sampledPositions[0].sx).toBeLessThan(120);
+      expect(sampledPositions[1].sx).toBeGreaterThan(260);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+
+    let paper: string = 'warm_ivory';
+    const stickers = new StickerLayerManager();
+    const coloring = new ColoringLayerController();
+    const reg = new CanvasSurfaceRegistry();
+    const host = {
+      registry: reg,
+      wetPool: new WetTilePool(),
+      coloring,
+      stickers,
+      customPatternTiles: new Map<string, HTMLCanvasElement>(),
+      getLogicalSize: () => ({ width: 400, height: 400 }),
+      getLayerCtx: () => mockLayerCtx,
+      getAllLayerCtxs: () => [mockLayerCtx],
+      getInitialPaper: () => 'warm_ivory' as const,
+      setActivePaper: (p: string) => {
+        paper = p;
+      },
+      clearSelectedSticker: () => undefined,
+    };
+
+    const cmds = [
+      { kind: 'set_paper' as const, id: 1, paperId: 'kraft_tan' as const },
+      {
+        kind: 'place_sticker' as const,
+        id: 2,
+        instance: {
+          instanceId: 's1',
+          assetId: 'star',
+          cx: 100,
+          cy: 100,
+          scale: 1,
+          rotationRad: 0,
+          finish: 'matte' as const,
+        },
+      },
+      { kind: 'clear_layer' as const, id: 3, layerIndex: 0 },
+    ];
+    restoreCommandsWithCheckpoint(host, cmds, 3, null);
+    expect(paper).toBe('kraft_tan');
+    expect(stickers.getInstances()).toHaveLength(0);
+
+    // Undo clear_layer -> cursor 2 restores sticker
+    restoreCommandsWithCheckpoint(host, cmds, 2, null);
+    expect(stickers.getInstances()).toHaveLength(1);
+
+    // Undo set_paper -> cursor 0 resets paper to initialPaper ('warm_ivory')
+    restoreCommandsWithCheckpoint(host, cmds, 0, null);
+    expect(paper).toBe('warm_ivory');
+    expect(stickers.getInstances()).toHaveLength(0);
+
+    executeStudioCommand(host, { kind: 'set_coloring', id: 4, pageId: null });
+    expect(coloring.getActivePageId()).toBeNull();
   });
 });

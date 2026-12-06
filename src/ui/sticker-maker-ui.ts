@@ -198,6 +198,7 @@ export class StickerStudioModal {
   }
 
   private renderThemeTabs(): void {
+    this.tabsEl.removeAttribute('role');
     this.tabsEl.innerHTML = '';
     for (const theme of STUDIO_THEMES) {
       const btn = document.createElement('button');
@@ -321,6 +322,8 @@ export class StickerStudioModal {
       const active = swatch.hex.toLowerCase() === this.activeColor.toLowerCase();
       btn.className = active ? 'swatch-btn sticker-color-btn active' : 'swatch-btn sticker-color-btn';
       btn.dataset.touchRole = 'primary';
+      btn.dataset.swatchId = swatch.id;
+      btn.dataset.shapeHint = swatch.shapeHint;
       btn.dataset.stickerColor = swatch.hex;
       btn.setAttribute('aria-label', `${swatch.label} sticker ink`);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');

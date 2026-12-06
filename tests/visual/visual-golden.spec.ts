@@ -37,20 +37,37 @@ async function dragStroke(
   await page.mouse.up();
 }
 
-async function openModeDialog(
-  page: Page,
-  desktopBtnSelector: string,
-  mobileBtnSelector: string,
-  dialogSelector: string
-): Promise<void> {
-  const desktopBtn = page.locator(desktopBtnSelector);
-  if (await desktopBtn.isVisible()) {
-    await desktopBtn.click();
-  } else {
-    await page.locator('#btn-mode-draw').click();
-    await page.locator(mobileBtnSelector).click();
-  }
+async function openModeDialog(page: Page, tabBtnSelector: string, dialogSelector: string): Promise<void> {
+  await page.locator(tabBtnSelector).click();
   await page.locator(dialogSelector).waitFor({ state: 'visible' });
+}
+
+async function selectSwatch(page: Page, swatchId: string): Promise<void> {
+  const swatch = page.locator(`[data-swatch-id="${swatchId}"]`).first();
+  if (!(await swatch.isVisible())) {
+    const pot = page.locator('#btn-color-pot');
+    if (await pot.isVisible()) await pot.click();
+  }
+  await swatch.waitFor({ state: 'visible' });
+  await swatch.click();
+}
+
+async function selectTool(page: Page, toolId: string): Promise<void> {
+  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`).first();
+  if ((await btn.getAttribute('aria-pressed')) === 'true') return;
+  if (!(await btn.isVisible())) await page.locator('#btn-paper-sheet').click();
+  await btn.waitFor({ state: 'visible' });
+  await btn.click();
+  if (await page.locator('#paper-popover').isVisible()) {
+    await page.locator('#btn-close-paper-popover').click();
+  }
+}
+
+async function openBoxControl(page: Page, selector: string): Promise<void> {
+  const target = page.locator(selector).first();
+  if (!(await target.isVisible())) await page.locator('#btn-paper-sheet').click();
+  await target.waitFor({ state: 'visible' });
+  await target.click();
 }
 
 async function snapGolden(page: Page, filename: string): Promise<void> {
@@ -61,7 +78,7 @@ async function snapGolden(page: Page, filename: string): Promise<void> {
 }
 
 async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
-  await openModeDialog(page, '#btn-mode-color', '#btn-mobile-mode-color', '#coloring-picker-dialog[open]');
+  await openModeDialog(page, '#btn-mode-color', '#coloring-picker-dialog[open]');
   await page.locator('[data-page-id="animals-kitten"]').click();
   await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
   await page.waitForTimeout(80);
@@ -128,12 +145,12 @@ async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
   const bxClient = box.x + (regions.bx / regions.cw) * box.width;
   const byClient = box.y + (regions.by / regions.ch) * box.height;
 
-  await page.locator('[data-tool="marker"]').click();
-  await page.locator('[data-swatch-id="vermilion"]').click();
+  await selectTool(page, 'marker');
+  await selectSwatch(page, 'vermilion');
   await dragStroke(page, axClient, ayClient, bxClient, byClient, 10);
 
-  await page.locator('[data-tool="bucket"]').click();
-  await page.locator('[data-swatch-id="cobalt"]').click();
+  await selectTool(page, 'bucket');
+  await selectSwatch(page, 'cobalt');
   await page.mouse.click(bxClient, byClient);
   await page.waitForTimeout(BUCKET_RIPPLE_SETTLE_MS);
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
@@ -163,7 +180,7 @@ test.describe('golden-ipad-landscape', () => {
   });
 
   test('2. coloring-picker-animals', async ({ page }) => {
-    await openModeDialog(page, '#btn-mode-color', '#btn-mobile-mode-color', '#coloring-picker-dialog[open]');
+    await openModeDialog(page, '#btn-mode-color', '#coloring-picker-dialog[open]');
     await page.locator('[data-theme-id="animals"]').click();
     await page.locator('[data-page-id="animals-kitten"]').waitFor({ state: 'visible' });
     await page.waitForTimeout(40);
@@ -176,7 +193,7 @@ test.describe('golden-ipad-landscape', () => {
   });
 
   test('4. fold-studio-snowflake-unfolded', async ({ page }) => {
-    await openModeDialog(page, '#btn-mode-fold', '#btn-mobile-mode-fold', '#fold-studio-dialog[open]');
+    await openModeDialog(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
     await page.locator('[data-fold-mode="fold_6"]').click();
     const foldBox = await getCanvasBox(page, '#fold-preview-canvas');
 
@@ -285,8 +302,8 @@ test.describe('golden-android-tablet', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
     const box = await getCanvasBox(page);
-    await page.locator('.tool-btn[data-tool="chalk"]').click();
-    await page.locator('[data-swatch-id="tangerine"]').click();
+    await selectTool(page, 'chalk');
+    await selectSwatch(page, 'tangerine');
     await dragStroke(
       page,
       box.x + box.width * 0.22,
@@ -306,13 +323,12 @@ test.describe('golden-android-tablet', () => {
   test('10. android-tablet-symmetry-mandala', async ({ page }) => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
-    await page.locator('#btn-symmetry').click();
+    await openBoxControl(page, '#btn-symmetry');
     await page.locator('[data-symmetry-mode="radial_6"]').click();
-    await page.locator('#btn-symmetry[aria-pressed="true"]').waitFor({ state: 'visible' });
 
     const box = await getCanvasBox(page);
-    await page.locator('[data-tool="marker"]').click();
-    await page.locator('[data-swatch-id="violet"]').click();
+    await selectTool(page, 'marker');
+    await selectSwatch(page, 'violet');
     await dragStroke(
       page,
       box.x + box.width * 0.62,
@@ -322,8 +338,8 @@ test.describe('golden-android-tablet', () => {
       10
     );
 
-    await page.locator('[data-tool="crayon"]').click();
-    await page.locator('[data-swatch-id="cyan"]').click();
+    await selectTool(page, 'crayon');
+    await selectSwatch(page, 'cyan');
     await dragStroke(
       page,
       box.x + box.width * 0.58,
@@ -352,12 +368,7 @@ test.describe('golden-iphone-pro', () => {
   });
 
   test('12. iphone-pro-sticker-studio', async ({ page }) => {
-    await openModeDialog(
-      page,
-      '#btn-mode-stickers',
-      '#btn-mobile-mode-stickers',
-      '#sticker-studio-dialog[open]'
-    );
+    await openModeDialog(page, '#btn-mode-stickers', '#sticker-studio-dialog[open]');
     const drawBox = await getCanvasBox(page, '#sticker-draw-canvas');
     await dragStroke(
       page,
@@ -383,12 +394,7 @@ test.describe('golden-iphone-pro', () => {
   test('13. iphone-pro-pattern-studio', async ({ page }) => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
-    await openModeDialog(
-      page,
-      '#btn-mode-pattern',
-      '#btn-mobile-mode-pattern',
-      '#pattern-studio-dialog[open]'
-    );
+    await openModeDialog(page, '#btn-mode-pattern', '#pattern-studio-dialog[open]');
     await page.locator('[data-pattern-tiling="brick"]').click();
     const patBox = await getCanvasBox(page, '#pattern-draw-canvas');
     await dragStroke(
@@ -417,7 +423,7 @@ test.describe('golden-iphone-landscape', () => {
   });
 
   test('15. iphone-landscape-fold-studio', async ({ page }) => {
-    await openModeDialog(page, '#btn-mode-fold', '#btn-mobile-mode-fold', '#fold-studio-dialog[open]');
+    await openModeDialog(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
     const foldBox = await getCanvasBox(page, '#fold-preview-canvas');
     await page.locator('[data-fold-punch="heart"]').click();
     await page.mouse.click(foldBox.x + foldBox.width * 0.55, foldBox.y + foldBox.height * 0.32);
@@ -436,8 +442,8 @@ test.describe('golden-android-phone', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await page.locator('#app-shell[data-tier="studio"]').waitFor({ state: 'attached' });
     const box = await getCanvasBox(page);
-    await page.locator('.tool-btn[data-tool="fineliner"]').click();
-    await page.locator('[data-swatch-id="violet"]').click();
+    await selectTool(page, 'fineliner');
+    await selectSwatch(page, 'violet');
     await dragStroke(
       page,
       box.x + box.width * 0.2,
@@ -453,7 +459,7 @@ test.describe('golden-android-phone', () => {
 
   test('17. android-phone-movie-replay', async ({ page }) => {
     const box = await getCanvasBox(page);
-    await page.locator('[data-swatch-id="vermilion"]').click();
+    await selectSwatch(page, 'vermilion');
     await dragStroke(
       page,
       box.x + box.width * 0.24,
@@ -462,7 +468,7 @@ test.describe('golden-android-phone', () => {
       box.y + box.height * 0.38,
       8
     );
-    await page.locator('[data-swatch-id="cobalt"]').click();
+    await selectSwatch(page, 'cobalt');
     await dragStroke(
       page,
       box.x + box.width * 0.24,
@@ -471,7 +477,7 @@ test.describe('golden-android-phone', () => {
       box.y + box.height * 0.5,
       8
     );
-    await page.locator('[data-swatch-id="sunshine"]').click();
+    await selectSwatch(page, 'sunshine');
     await dragStroke(
       page,
       box.x + box.width * 0.26,
@@ -519,24 +525,23 @@ test.describe('golden-desktop', () => {
     const rx = box.width * 0.22;
     const ry = box.height * 0.22;
 
-    await page.locator('.tool-btn[data-tool="fineliner"]').click();
-    await page.locator('[data-swatch-id="ink"]').click();
+    await selectTool(page, 'fineliner');
+    await selectSwatch(page, 'ink');
     await dragStroke(page, cx - rx, cy - ry, cx + rx, cy - ry, 8);
     await dragStroke(page, cx + rx, cy - ry, cx + rx, cy + ry, 8);
     await dragStroke(page, cx + rx, cy + ry, cx - rx, cy + ry, 8);
     await dragStroke(page, cx - rx, cy + ry, cx - rx, cy - ry, 8);
 
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(1));
-    await page.locator('.tool-btn[data-tool="fineliner"]').click();
-    await page.locator('[data-swatch-id="ink"]').click();
+    await selectTool(page, 'fineliner');
+    await selectSwatch(page, 'ink');
     await dragStroke(page, cx - rx, cy, cx + rx, cy, 8);
 
-    await page.locator('#btn-paper-sheet').click();
-    await page.locator('#btn-drawing-to-coloring').click();
+    await openBoxControl(page, '#btn-drawing-to-coloring');
     await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
 
-    await page.locator('[data-tool="bucket"]').click();
-    await page.locator('[data-swatch-id="cyan"]').click();
+    await selectTool(page, 'bucket');
+    await selectSwatch(page, 'cyan');
     await page.mouse.click(cx, cy - ry * 0.45);
     await page.waitForTimeout(BUCKET_RIPPLE_SETTLE_MS);
 

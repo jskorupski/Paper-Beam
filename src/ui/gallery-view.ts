@@ -40,7 +40,9 @@ export function isNonStandaloneIos(): boolean {
 function createSvgIcon(href: string, className = 'btn-svg'): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', className);
-  svg.setAttribute('viewBox', '0 0 24 24');
+  const sym = typeof document !== 'undefined' ? document.querySelector(href) : null;
+  const viewBox = sym?.getAttribute('viewBox') ?? (href === '#icon-new-sheet' ? '0 0 48 48' : '0 0 24 24');
+  svg.setAttribute('viewBox', viewBox);
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   use.setAttribute('href', href);
@@ -412,6 +414,7 @@ export class GalleryView {
 
   private bindHoldToDelete(button: HTMLButtonElement, ringCircle: SVGCircleElement, artworkId: string): void {
     let holdPointerId: number | null = null;
+    let holdMode: 'pointer' | 'keyboard' | null = null;
     let holdStartX = 0;
     let holdStartY = 0;
     let holdStartedAt = 0;
@@ -427,8 +430,9 @@ export class GalleryView {
         cancelAnimationFrame(rafId);
         rafId = null;
       }
-      if (holdPointerId !== null) {
+      if (holdPointerId !== null || holdMode !== null) {
         holdPointerId = null;
+        holdMode = null;
         resetRing();
       }
       if (this.activeHoldCancel === cancelHold) {
@@ -437,7 +441,7 @@ export class GalleryView {
     };
 
     const stepHold = (now: number): void => {
-      if (holdPointerId === null) return;
+      if (holdMode === null) return;
       const elapsed = now - holdStartedAt;
       const progress = Math.min(1, Math.max(0, elapsed / GALLERY_DELETE_HOLD_MS));
       const offset = HOLD_RING_CIRCUMFERENCE * (1 - progress);
@@ -455,6 +459,7 @@ export class GalleryView {
       if (e.button > 0 && e.pointerType === 'mouse') return;
       if (this.shell.dataset.strokeActive === 'true') return;
       this.cancelActiveHold();
+      holdMode = 'pointer';
       holdPointerId = e.pointerId;
       holdStartX = e.clientX;
       holdStartY = e.clientY;
@@ -470,14 +475,14 @@ export class GalleryView {
     });
 
     button.addEventListener('pointermove', (e) => {
-      if (holdPointerId !== e.pointerId) return;
+      if (holdMode !== 'pointer' || holdPointerId !== e.pointerId) return;
       if (Math.hypot(e.clientX - holdStartX, e.clientY - holdStartY) > HOLD_MOVE_CANCEL_PX) {
         cancelHold();
       }
     });
 
     const onRelease = (e: PointerEvent): void => {
-      if (holdPointerId !== e.pointerId) return;
+      if (holdMode !== 'pointer' || holdPointerId !== e.pointerId) return;
       cancelHold();
     };
 
@@ -487,8 +492,22 @@ export class GalleryView {
     button.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      if (this.shell.dataset.strokeActive === 'true') return;
-      void this.handleConfirmedDelete(artworkId);
+      if (e.repeat || this.shell.dataset.strokeActive === 'true') return;
+      if (holdMode === 'keyboard') return;
+      this.cancelActiveHold();
+      holdMode = 'keyboard';
+      holdPointerId = null;
+      holdStartedAt = performance.now();
+      this.activeHoldCancel = cancelHold;
+      button.classList.add('is-holding');
+      rafId = requestAnimationFrame(stepHold);
+    });
+    button.addEventListener('keyup', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (holdMode === 'keyboard') cancelHold();
+    });
+    button.addEventListener('blur', () => {
+      if (holdMode === 'keyboard') cancelHold();
     });
   }
 
@@ -507,6 +526,8 @@ export class GalleryView {
   }
 
   private async handleConfirmedDelete(artworkId: string): Promise<void> {
+    const cardsBefore = Array.from(this.gridEl.querySelectorAll<HTMLElement>('.gallery-card'));
+    const deletedIndex = cardsBefore.findIndex((c) => c.dataset.artworkId === artworkId);
     const deleted = await this.callbacks.db.softDeleteArtwork(artworkId);
     if (!deleted) return;
     this.callbacks.onTapFeedback();
@@ -515,6 +536,17 @@ export class GalleryView {
       await this.refresh();
     }
     this.showUndoToast(artworkId);
+    const undoBtn = document.getElementById('btn-undo-delete');
+    if (undoBtn instanceof HTMLButtonElement) {
+      undoBtn.focus();
+    } else if (this.dialog.open) {
+      const remaining = Array.from(this.gridEl.querySelectorAll<HTMLElement>('.gallery-card'));
+      const nextCard = remaining[Math.min(Math.max(0, deletedIndex), Math.max(0, remaining.length - 1))];
+      const fallbackTarget =
+        nextCard?.querySelector<HTMLButtonElement>('button') ??
+        document.getElementById('btn-gallery-new-sheet');
+      fallbackTarget?.focus();
+    }
   }
 
   private showUndoToast(artworkId: string): void {
@@ -567,6 +599,11 @@ export class GalleryView {
     this.callbacks.onRestoredArtwork(artworkId);
     if (this.dialog.open) {
       await this.refresh();
+      const restoredBtn =
+        this.gridEl.querySelector<HTMLButtonElement>(
+          `.gallery-card[data-artwork-id="${artworkId}"] .gallery-thumb-btn`
+        ) ?? document.getElementById('btn-gallery-new-sheet');
+      restoredBtn?.focus();
     }
   }
 

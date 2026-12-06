@@ -1,11 +1,23 @@
 import { MAX_PAINT_LAYERS_BY_TIER, TIER_SWITCH_HOLD_MS } from '../core/constants';
 import type { StudioPreferences, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import {
+  createStrokeIcon,
+  hexToHsv,
+  isPhoneViewport,
+  makeRangeInput,
+  type PaletteTabId,
+  setElementHidden,
+  svgNode,
+  syncDeskPopoverTriggers,
+} from './desk-toolbar';
+import { renderStudioColorMixer } from './studio-modals';
 
 export const TIER_HOLD_MS = TIER_SWITCH_HOLD_MS;
 
 export interface TierControllerCallbacks {
   getPrefs(): StudioPreferences;
+  getPaletteTab?: () => PaletteTabId;
   onSwitchTier(tier: StudioTier): void;
   onSelectBrushSizePx(px: number): void;
   onSelectOpacity(alpha: number): void;
@@ -15,6 +27,8 @@ export interface TierControllerCallbacks {
   onSelectLayer(index: number): void;
   onToggleLayerVisibility(index: number): void;
   onReorderLayer(from: number, to: number): void;
+  closePopovers(): void;
+  onLayersChanged?: () => void;
   onTapFeedback(): void;
   onLockedTierBump(): void;
 }
@@ -37,85 +51,11 @@ export function getSafeDowngradedLayerIndex(
   return 0;
 }
 
-function hexToHsv(hex: string): { h: number; s: number; v: number } {
-  const clean = hex.replace('#', '').trim();
-  const full =
-    clean.length === 3
-      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
-      : clean.padEnd(6, '0');
-  const r = (Number.parseInt(full.slice(0, 2), 16) || 0) / 255;
-  const g = (Number.parseInt(full.slice(2, 4), 16) || 0) / 255;
-  const b = (Number.parseInt(full.slice(4, 6), 16) || 0) / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const d = max - min;
-  let h = 0;
-  if (d > 0) {
-    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
-    else if (max === g) h = ((b - r) / d + 2) * 60;
-    else h = ((r - g) / d + 4) * 60;
-  }
-  const s = max === 0 ? 0 : d / max;
-  return { h: Math.round(h), s, v: max };
-}
-
-function hsvToHex(h: number, s: number, v: number): string {
-  const hue = ((h % 360) + 360) % 360;
-  const c = v * s;
-  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
-  const m = v - c;
-  let rp = 0;
-  let gp = 0;
-  let bp = 0;
-  if (hue < 60) [rp, gp, bp] = [c, x, 0];
-  else if (hue < 120) [rp, gp, bp] = [x, c, 0];
-  else if (hue < 180) [rp, gp, bp] = [0, c, x];
-  else if (hue < 240) [rp, gp, bp] = [0, x, c];
-  else if (hue < 300) [rp, gp, bp] = [x, 0, c];
-  else [rp, gp, bp] = [c, 0, x];
-
-  const byte = (n: number) =>
-    Math.max(0, Math.min(255, Math.round((n + m) * 255)))
-      .toString(16)
-      .padStart(2, '0')
-      .toUpperCase();
-  return `#${byte(rp)}${byte(gp)}${byte(bp)}`;
-}
-
-function svgNode<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string>
-): SVGElementTagNameMap[K] {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    el.setAttribute(k, v);
-  }
-  return el;
-}
-
 function createSvgUse(iconId: string, className = 'btn-svg'): SVGSVGElement {
-  const svg = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', class: className });
+  const sym = document.querySelector(iconId);
+  const viewBox = sym?.getAttribute('viewBox') ?? '0 0 24 24';
+  const svg = svgNode('svg', { viewBox, 'aria-hidden': 'true', class: className });
   svg.appendChild(svgNode('use', { href: iconId }));
-  return svg;
-}
-
-function createStrokeIcon(
-  paths: ReadonlyArray<[string, Record<string, string>]>,
-  strokeWidth = '2'
-): SVGSVGElement {
-  const svg = svgNode('svg', {
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': strokeWidth,
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-    'aria-hidden': 'true',
-    class: 'btn-svg',
-  });
-  for (const [tag, attrs] of paths) {
-    svg.appendChild(svgNode(tag as keyof SVGElementTagNameMap, attrs));
-  }
   return svg;
 }
 
@@ -132,25 +72,6 @@ function createArrowSvg(dir: 'up' | 'down'): SVGSVGElement {
   return createStrokeIcon([['path', { d: dir === 'up' ? 'm6 14 6-6 6 6' : 'm6 10 6 6 6-6' }]], '2.4');
 }
 
-function makeRange(
-  min: string,
-  max: string,
-  step: string,
-  value: string,
-  className: string,
-  ariaLabel: string
-): HTMLInputElement {
-  const input = document.createElement('input');
-  input.type = 'range';
-  input.min = min;
-  input.max = max;
-  input.step = step;
-  input.value = value;
-  input.className = className;
-  input.setAttribute('aria-label', ariaLabel);
-  return input;
-}
-
 const TIER_CARD_SPECS: ReadonlyArray<{
   tier: StudioTier;
   pips: number;
@@ -161,40 +82,42 @@ const TIER_CARD_SPECS: ReadonlyArray<{
   {
     tier: 'play',
     pips: 1,
-    ageText: '5–6',
+    ageText: '5\u20136',
     ariaLabel: 'Play Studio Level (Ages 5 to 6)',
     icons: ['#icon-tool-crayon', '#icon-tool-bucket', '#icon-tool-sparkle'],
   },
   {
     tier: 'create',
     pips: 2,
-    ageText: '6–7',
+    ageText: '6\u20137',
     ariaLabel: 'Create Studio Level (Ages 6 to 7)',
     icons: ['#icon-tool-chalk', '#icon-symmetry', '#icon-mode-pattern'],
   },
   {
     tier: 'studio',
     pips: 3,
-    ageText: '8–9',
+    ageText: '8\u20139',
     ariaLabel: 'Studio Level (Ages 8 to 9)',
     icons: ['#icon-tool-fineliner', '#icon-tool-smudge', '#icon-layers'],
   },
 ];
 
-const SB_SAMPLES: ReadonlyArray<{ s: number; v: number }> = [
-  { s: 0.35, v: 0.98 },
-  { s: 0.72, v: 0.96 },
-  { s: 1.0, v: 0.94 },
-  { s: 0.45, v: 0.76 },
-  { s: 0.85, v: 0.72 },
-  { s: 1.0, v: 0.56 },
-  { s: 0.5, v: 0.42 },
-  { s: 0.9, v: 0.35 },
-];
+const TIER_NAMES: Record<StudioTier, string> = {
+  play: 'Play',
+  create: 'Create',
+  studio: 'Studio',
+};
+
+const TIER_ICON_IDS: Record<StudioTier, string> = {
+  play: '#icon-tier-play',
+  create: '#icon-tier-create',
+  studio: '#icon-tier-studio',
+};
 
 /**
  * Manages the 0.8s Hold-to-Open Studio Tier Switcher (`#btn-tier`, `#tier-dialog`),
- * tier-scaled brush controls (`#tier-brush-controls`), and Create/Studio Paint Layers (`#layers-popover`).
+ * tier-scaled brush controls (`#tier-brush-controls`), Studio color mixer (`#tier-color-controls`),
+ * and Create/Studio Paint Layers (`#layers-popover`).
  */
 export class TierController {
   private shell: HTMLElement;
@@ -203,13 +126,17 @@ export class TierController {
   private dialog: HTMLDialogElement | null;
   private dialogCard: HTMLElement | null;
   private brushControlsEl: HTMLElement | null;
+  private colorControlsEl: HTMLElement | null;
   private layersBtn: HTMLButtonElement | null;
   private layersPopoverEl: HTMLElement | null;
+  private tierLiveEl: HTMLElement | null = null;
+  private holdHintEl: HTMLElement | null = null;
 
   private holdRafId = 0;
   private holdPointerId: number | null = null;
   private holdStartedAt = 0;
   private lockBumpTimer = 0;
+  private holdHintTimer = 0;
   private activeHue: number;
 
   constructor(shell: HTMLElement, callbacks: TierControllerCallbacks) {
@@ -220,6 +147,7 @@ export class TierController {
     const dlg = document.getElementById('tier-dialog');
     const card = document.getElementById('tier-dialog-card');
     const brushControls = document.getElementById('tier-brush-controls');
+    const colorControls = document.getElementById('tier-color-controls');
     const btnLayers = document.getElementById('btn-layers');
     const layersPop = document.getElementById('layers-popover');
 
@@ -227,13 +155,55 @@ export class TierController {
     this.dialog = dlg instanceof HTMLDialogElement ? dlg : null;
     this.dialogCard = card;
     this.brushControlsEl = brushControls;
+    this.colorControlsEl = colorControls;
     this.layersBtn = btnLayers instanceof HTMLButtonElement ? btnLayers : null;
     this.layersPopoverEl = layersPop;
+    this.holdHintEl = document.getElementById('tier-hold-hint');
 
     this.activeHue = hexToHsv(this.callbacks.getPrefs().activeColor).h;
+    this.ensureLiveRegion();
     this.bindHoldTrigger();
     this.bindLayersButton();
     this.sync();
+  }
+
+  private ensureLiveRegion(): void {
+    const existing = document.getElementById('tier-hold-live');
+    if (existing) {
+      this.tierLiveEl = existing;
+      return;
+    }
+    const span = document.createElement('span');
+    span.id = 'tier-hold-live';
+    span.className = 'sr-svg-sprite';
+    span.setAttribute('aria-live', 'polite');
+    this.shell.appendChild(span);
+    this.tierLiveEl = span;
+  }
+
+  private announceCue(msg: string): void {
+    if (!this.tierLiveEl) return;
+    this.tierLiveEl.textContent = '';
+    this.tierLiveEl.textContent = msg;
+  }
+
+  private showHoldHint(text: string, locked: boolean): void {
+    const el = this.holdHintEl ?? document.getElementById('tier-hold-hint');
+    if (!el) return;
+    this.holdHintEl = el;
+    el.textContent = text;
+    el.dataset.locked = locked ? 'true' : 'false';
+    setElementHidden(el, false);
+    window.clearTimeout(this.holdHintTimer);
+    this.holdHintTimer = window.setTimeout(() => {
+      setElementHidden(el, true);
+    }, 1400);
+  }
+
+  private hideHoldHint(): void {
+    window.clearTimeout(this.holdHintTimer);
+    const el = this.holdHintEl ?? document.getElementById('tier-hold-hint');
+    if (el) setElementHidden(el, true);
   }
 
   private pulseLockedBump(): void {
@@ -278,11 +248,14 @@ export class TierController {
       const prefs = this.callbacks.getPrefs();
       if (prefs.tierLocked) {
         this.pulseLockedBump();
+        this.showHoldHint('Locked', true);
+        this.announceCue('Studio level locked in Parent Area');
         this.callbacks.onLockedTierBump();
         return;
       }
 
       this.cancelHold();
+      this.hideHoldHint();
       this.holdPointerId = e.pointerId;
       this.holdStartedAt = performance.now();
       btn.classList.add('is-holding');
@@ -294,6 +267,7 @@ export class TierController {
         btn.style.setProperty('--tier-hold-deg', `${Math.round(progress * 360)}deg`);
         if (progress >= 1) {
           this.cancelHold();
+          this.hideHoldHint();
           this.open();
           this.callbacks.onTapFeedback();
           return;
@@ -304,13 +278,21 @@ export class TierController {
     });
 
     const stopHold = (e: PointerEvent) => {
-      if (this.holdPointerId === e.pointerId) {
-        this.cancelHold();
+      if (this.holdPointerId !== e.pointerId) return;
+      const elapsed = performance.now() - this.holdStartedAt;
+      this.cancelHold();
+      if (e.type === 'pointerup' && elapsed < TIER_HOLD_MS) {
+        this.pulseLockedBump();
+        this.showHoldHint('Hold!', false);
+        this.announceCue('Hold to switch Studio level');
+        this.callbacks.onTapFeedback();
       }
     };
     btn.addEventListener('pointerup', stopHold);
     btn.addEventListener('pointercancel', stopHold);
-    btn.addEventListener('pointerleave', stopHold);
+    btn.addEventListener('pointerleave', () => {
+      if (this.holdPointerId !== null) this.cancelHold();
+    });
 
     btn.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -318,9 +300,12 @@ export class TierController {
       if (this.shell.dataset.strokeActive === 'true') return;
       if (this.callbacks.getPrefs().tierLocked) {
         this.pulseLockedBump();
+        this.showHoldHint('Locked', true);
+        this.announceCue('Studio level locked in Parent Area');
         this.callbacks.onLockedTierBump();
         return;
       }
+      this.hideHoldHint();
       this.open();
       this.callbacks.onTapFeedback();
     });
@@ -331,15 +316,12 @@ export class TierController {
     bindTactileButtonTap(this.layersBtn, this.shell, () => {
       if (!this.layersPopoverEl) return;
       const wasHidden = this.layersPopoverEl.hidden;
-      for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
-        pop.hidden = true;
-      }
+      this.callbacks.closePopovers();
       if (wasHidden) {
         this.renderLayersPopover();
-        this.layersPopoverEl.hidden = false;
+        setElementHidden(this.layersPopoverEl, false);
       }
-      this.layersBtn?.classList.toggle('active', wasHidden);
-      this.layersBtn?.setAttribute('aria-pressed', wasHidden ? 'true' : 'false');
+      syncDeskPopoverTriggers();
       this.callbacks.onTapFeedback();
     });
   }
@@ -363,28 +345,47 @@ export class TierController {
     }
   }
 
-  sync(): void {
+  sync(paletteTab = this.callbacks.getPaletteTab?.() ?? 'brights'): void {
     const prefs = this.callbacks.getPrefs();
+    this.activeHue = hexToHsv(prefs.activeColor).h;
     this.syncTierButton(prefs);
     this.renderBrushControls(prefs);
+    this.renderColorControls(prefs, paletteTab);
     this.renderLayersPopover();
   }
 
   private syncTierButton(prefs: StudioPreferences): void {
-    if (!this.tierBtn) return;
-    const labelMap: Record<StudioTier, string> = {
-      play: 'Studio Tier: Play',
-      create: 'Studio Tier: Create',
-      studio: 'Studio Tier: Studio',
-    };
     const activeCount = prefs.tier === 'play' ? 1 : prefs.tier === 'create' ? 2 : 3;
-    this.tierBtn.setAttribute('aria-label', labelMap[prefs.tier]);
-    this.tierBtn.dataset.locked = prefs.tierLocked ? 'true' : 'false';
+    const tierName = TIER_NAMES[prefs.tier];
 
-    const pips = this.tierBtn.querySelectorAll('.tier-pip');
-    pips.forEach((pip, idx) => {
-      pip.classList.toggle('active', idx < activeCount);
-    });
+    if (this.tierBtn) {
+      this.tierBtn.setAttribute(
+        'aria-label',
+        `Studio Tier: ${tierName}${prefs.tierLocked ? ' (Locked)' : ''}`
+      );
+      this.tierBtn.dataset.locked = prefs.tierLocked ? 'true' : 'false';
+      this.tierBtn.classList.toggle('is-locked', prefs.tierLocked);
+      const labelEl = document.getElementById('tier-label');
+      if (labelEl) labelEl.textContent = tierName;
+      const iconUse = document.querySelector('#tier-btn-icon > use');
+      if (iconUse) iconUse.setAttribute('href', TIER_ICON_IDS[prefs.tier]);
+      this.tierBtn.querySelectorAll('.tier-pip').forEach((pip, idx) => {
+        pip.classList.toggle('active', idx < activeCount);
+      });
+    }
+
+    const mobileBtn = document.getElementById('btn-mobile-tier');
+    if (mobileBtn) {
+      mobileBtn.setAttribute(
+        'aria-label',
+        `Choose Studio Level: ${tierName}${prefs.tierLocked ? ' (Locked)' : ''}`
+      );
+      mobileBtn.dataset.locked = prefs.tierLocked ? 'true' : 'false';
+      mobileBtn.classList.toggle('is-locked', prefs.tierLocked);
+      mobileBtn.querySelectorAll('.tier-pip').forEach((pip, idx) => {
+        pip.classList.toggle('active', idx < activeCount);
+      });
+    }
   }
 
   private renderDialogCards(activeTier: StudioTier): void {
@@ -398,10 +399,10 @@ export class TierController {
     const badge = document.createElement('div');
     badge.className = 'tier-header-pips';
     badge.setAttribute('aria-hidden', 'true');
+    const activeCount = activeTier === 'play' ? 1 : activeTier === 'create' ? 2 : 3;
     for (let i = 0; i < 3; i++) {
       const pip = document.createElement('span');
-      pip.className =
-        i < (activeTier === 'play' ? 1 : activeTier === 'create' ? 2 : 3) ? 'tier-pip active' : 'tier-pip';
+      pip.className = i < activeCount ? 'tier-pip active' : 'tier-pip';
       badge.appendChild(pip);
     }
 
@@ -416,8 +417,7 @@ export class TierController {
       this.callbacks.onTapFeedback();
     });
 
-    header.appendChild(badge);
-    header.appendChild(closeBtn);
+    header.append(badge, closeBtn);
     card.appendChild(header);
 
     const grid = document.createElement('div');
@@ -451,17 +451,12 @@ export class TierController {
         iconStrip.appendChild(createSvgUse(iconId, 'tier-card-svg'));
       }
 
-      btn.appendChild(pipRow);
-      btn.appendChild(ageBadge);
-      btn.appendChild(iconStrip);
-
+      btn.append(pipRow, ageBadge, iconStrip);
       bindTactileButtonTap(btn, this.shell, () => {
         this.callbacks.onSwitchTier(spec.tier);
         this.callbacks.onTapFeedback();
-        this.sync();
         this.close();
       });
-
       grid.appendChild(btn);
     }
 
@@ -474,10 +469,10 @@ export class TierController {
     container.innerHTML = '';
 
     if (prefs.tier === 'play') {
-      container.hidden = true;
+      setElementHidden(container, true);
       return;
     }
-    container.hidden = false;
+    setElementHidden(container, false);
 
     if (prefs.tier === 'create') {
       const row = document.createElement('div');
@@ -501,6 +496,7 @@ export class TierController {
       });
       row.appendChild(xlBtn);
 
+      const tabletHitbox = !isPhoneViewport();
       for (const chip of [
         { alpha: 0.55, label: 'Soft Opacity', cls: 'opacity-dot opacity-soft' },
         { alpha: 1.0, label: 'Bold Opacity', cls: 'opacity-dot opacity-bold' },
@@ -513,6 +509,12 @@ export class TierController {
         opBtn.dataset.touchRole = 'primary';
         opBtn.setAttribute('aria-label', chip.label);
         opBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        if (tabletHitbox) {
+          opBtn.style.setProperty('width', '56px');
+          opBtn.style.setProperty('height', '56px');
+          opBtn.style.setProperty('min-width', '56px');
+          opBtn.style.setProperty('min-height', '56px');
+        }
         const dot = document.createElement('span');
         dot.className = chip.cls;
         opBtn.appendChild(dot);
@@ -528,7 +530,6 @@ export class TierController {
       return;
     }
 
-    // Studio tier: continuous Size + Opacity sliders + Hue/S-B mixer + 6 Saved Swatches
     const slidersCol = document.createElement('div');
     slidersCol.className = 'studio-sliders-col';
 
@@ -540,7 +541,7 @@ export class TierController {
       '--slider-dot-px',
       `${Math.max(8, Math.min(28, Math.round(prefs.brushSizePx * 0.3)))}px`
     );
-    const sizeInput = makeRange(
+    const sizeInput = makeRangeInput(
       '6',
       '96',
       '1',
@@ -560,7 +561,7 @@ export class TierController {
     const opDot = document.createElement('span');
     opDot.className = 'studio-slider-dot studio-opacity-preview';
     opDot.style.setProperty('--slider-dot-alpha', prefs.brushOpacity.toFixed(2));
-    const opInput = makeRange(
+    const opInput = makeRangeInput(
       '0.15',
       '1',
       '0.05',
@@ -577,117 +578,29 @@ export class TierController {
 
     slidersCol.append(sizeRow, opRow);
     container.appendChild(slidersCol);
+  }
 
-    // Visual Hue Wheel + Hue Slider + S/B Grid
-    const colorMixer = document.createElement('div');
-    colorMixer.className = 'studio-color-mixer';
+  renderColorControls(prefs = this.callbacks.getPrefs(), paletteTab: PaletteTabId = 'brights'): void {
+    const container = this.colorControlsEl;
+    if (!container) return;
+    container.innerHTML = '';
 
-    const hueRow = document.createElement('div');
-    hueRow.className = 'studio-hue-row';
-
-    const wheelPreview = svgNode('svg', {
-      viewBox: '0 0 36 36',
-      'aria-hidden': 'true',
-      class: 'studio-hue-wheel-svg',
-    });
-    const segments = 12;
-    for (let i = 0; i < segments; i++) {
-      const a0 = ((i * 360) / segments - 90) * (Math.PI / 180);
-      const a1 = (((i + 1) * 360) / segments - 90) * (Math.PI / 180);
-      const rOut = 16;
-      const rIn = 9;
-      const d = [
-        `M ${(18 + Math.cos(a0) * rOut).toFixed(1)} ${(18 + Math.sin(a0) * rOut).toFixed(1)}`,
-        `A ${rOut} ${rOut} 0 0 1 ${(18 + Math.cos(a1) * rOut).toFixed(1)} ${(18 + Math.sin(a1) * rOut).toFixed(1)}`,
-        `L ${(18 + Math.cos(a1) * rIn).toFixed(1)} ${(18 + Math.sin(a1) * rIn).toFixed(1)}`,
-        `A ${rIn} ${rIn} 0 0 0 ${(18 + Math.cos(a0) * rIn).toFixed(1)} ${(18 + Math.sin(a0) * rIn).toFixed(1)}`,
-        'Z',
-      ].join(' ');
-      wheelPreview.appendChild(svgNode('path', { d, fill: hsvToHex((i * 360) / segments, 0.92, 0.96) }));
+    if (prefs.tier !== 'studio' || paletteTab !== 'mix') {
+      setElementHidden(container, true);
+      return;
     }
-    const centerDot = svgNode('circle', { cx: '18', cy: '18', r: '6', fill: prefs.activeColor });
-    wheelPreview.appendChild(centerDot);
+    setElementHidden(container, false);
 
-    const hueInput = makeRange(
-      '0',
-      '360',
-      '1',
-      String(this.activeHue),
-      'studio-range studio-hue-range',
-      'Color Hue'
-    );
-
-    const sbGrid = document.createElement('div');
-    sbGrid.className = 'studio-sb-grid';
-
-    const renderSbCells = (hue: number) => {
-      sbGrid.innerHTML = '';
-      for (const sample of SB_SAMPLES) {
-        const hex = hsvToHex(hue, sample.s, sample.v);
-        const cell = document.createElement('button');
-        cell.type = 'button';
-        cell.className = 'studio-sb-cell';
-        cell.setAttribute('aria-label', `Select Shade ${hex}`);
-        cell.style.setProperty('background-color', hex);
-        bindTactileButtonTap(cell, this.shell, () => {
-          centerDot.setAttribute('fill', hex);
-          this.callbacks.onSelectColorHex(hex);
-          this.callbacks.onTapFeedback();
-        });
-        sbGrid.appendChild(cell);
-      }
-    };
-
-    hueInput.addEventListener('input', () => {
-      this.activeHue = Number(hueInput.value);
-      const nextHex = hsvToHex(this.activeHue, 0.88, 0.94);
-      centerDot.setAttribute('fill', nextHex);
-      renderSbCells(this.activeHue);
-      this.callbacks.onSelectColorHex(nextHex);
+    renderStudioColorMixer(container, this.shell, prefs, this.activeHue, {
+      setActiveHue: (hue) => {
+        this.activeHue = hue;
+      },
+      onSelectColorHex: (hex) => this.callbacks.onSelectColorHex(hex),
+      onSaveCustomSwatch: (hex) => this.callbacks.onSaveCustomSwatch(hex),
+      closePopovers: () => this.callbacks.closePopovers(),
+      onTapFeedback: () => this.callbacks.onTapFeedback(),
+      onRerender: () => this.renderColorControls(this.callbacks.getPrefs(), 'mix'),
     });
-
-    hueRow.append(wheelPreview, hueInput);
-    renderSbCells(this.activeHue);
-    colorMixer.append(hueRow, sbGrid);
-
-    const savedRow = document.createElement('div');
-    savedRow.className = 'studio-saved-swatches';
-    const saveBtn = document.createElement('button');
-    saveBtn.type = 'button';
-    saveBtn.className = 'clay-btn studio-save-swatch-btn';
-    saveBtn.dataset.touchRole = 'primary';
-    saveBtn.setAttribute('aria-label', 'Save Current Color Swatch');
-    saveBtn.appendChild(createStrokeIcon([['path', { d: 'M12 5v14M5 12h14' }]], '2.5'));
-    bindTactileButtonTap(saveBtn, this.shell, () => {
-      const currentColor = this.callbacks.getPrefs().activeColor;
-      this.callbacks.onSaveCustomSwatch(currentColor);
-      this.callbacks.onTapFeedback();
-      this.renderBrushControls();
-    });
-    savedRow.appendChild(saveBtn);
-
-    const swatches = prefs.savedSwatches.slice(0, 6);
-    for (let i = 0; i < 6; i++) {
-      const hex = swatches[i] ?? '#FCF9F2';
-      const swBtn = document.createElement('button');
-      swBtn.type = 'button';
-      const isActive = hex.toUpperCase() === prefs.activeColor.toUpperCase();
-      swBtn.className = isActive ? 'studio-saved-swatch active' : 'studio-saved-swatch';
-      swBtn.dataset.savedSwatch = hex;
-      swBtn.setAttribute('aria-label', `Saved Color Swatch ${i + 1}`);
-      swBtn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      swBtn.style.setProperty('background-color', hex);
-      bindTactileButtonTap(swBtn, this.shell, () => {
-        this.activeHue = hexToHsv(hex).h;
-        this.callbacks.onSelectColorHex(hex);
-        this.callbacks.onTapFeedback();
-        this.renderBrushControls();
-      });
-      savedRow.appendChild(swBtn);
-    }
-
-    colorMixer.appendChild(savedRow);
-    container.appendChild(colorMixer);
   }
 
   renderLayersPopover(): void {
@@ -696,7 +609,7 @@ export class TierController {
     const prefs = this.callbacks.getPrefs();
     if (prefs.tier === 'play') {
       pop.innerHTML = '';
-      pop.hidden = true;
+      setElementHidden(pop, true);
       return;
     }
 
@@ -730,6 +643,7 @@ export class TierController {
 
       bindTactileButtonTap(selectBtn, this.shell, () => {
         this.callbacks.onSelectLayer(i);
+        this.callbacks.onLayersChanged?.();
         this.callbacks.onTapFeedback();
         this.renderLayersPopover();
       });
@@ -743,6 +657,7 @@ export class TierController {
       eyeBtn.appendChild(createEyeSvg(isVisible));
       bindTactileButtonTap(eyeBtn, this.shell, () => {
         this.callbacks.onToggleLayerVisibility(i);
+        this.callbacks.onLayersChanged?.();
         this.callbacks.onTapFeedback();
         this.renderLayersPopover();
       });
@@ -755,12 +670,14 @@ export class TierController {
         const moveBtn = document.createElement('button');
         moveBtn.type = 'button';
         moveBtn.className = move.blocked ? 'clay-btn layer-move-btn is-disabled' : 'clay-btn layer-move-btn';
+        moveBtn.dataset.touchRole = 'primary';
         moveBtn.disabled = move.blocked;
         moveBtn.setAttribute('aria-label', `Move Layer ${i + 1} ${move.label}`);
         moveBtn.appendChild(createArrowSvg(move.dir));
         bindTactileButtonTap(moveBtn, this.shell, () => {
           if (move.blocked) return;
           this.callbacks.onReorderLayer(i, move.to);
+          this.callbacks.onLayersChanged?.();
           this.callbacks.onTapFeedback();
           this.renderLayersPopover();
         });

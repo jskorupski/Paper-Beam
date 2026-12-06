@@ -171,4 +171,341 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     );
     expect(touchMove).toEqual([{ type: 'none' }]);
   });
+
+  it('caps combined DRAWING + CANDIDATE touches at 5 so a 6th finger never bypasses or collides', () => {
+    const sm = new TouchStateMachine();
+    const cfg = { pinchZoomEnabled: false };
+
+    // 3 fingers promote to DRAWING (slots 0, 1, 2)
+    for (let id = 1; id <= 3; id++) {
+      sm.handleDown(
+        {
+          pointerId: id,
+          pointerType: 'touch',
+          clientX: 120 * id,
+          clientY: 200,
+          width: 16,
+          height: 16,
+          timestampMs: 0,
+          viewportWidth: 1024,
+          viewportHeight: 768,
+        },
+        cfg
+      );
+      const startActs = sm.handleMove(
+        {
+          pointerId: id,
+          pointerType: 'touch',
+          clientX: 120 * id + 10,
+          clientY: 210,
+          width: 16,
+          height: 16,
+          timestampMs: CANDIDATE_BUFFER_MS + 5,
+          viewportWidth: 1024,
+          viewportHeight: 768,
+        },
+        cfg
+      );
+      expect(startActs[0].type).toBe('start_stroke');
+    }
+
+    // 2 more fingers land as CANDIDATE (3 DRAWING + 2 CANDIDATE = 5)
+    for (let id = 4; id <= 5; id++) {
+      sm.handleDown(
+        {
+          pointerId: id,
+          pointerType: 'touch',
+          clientX: 120 * id,
+          clientY: 320,
+          width: 16,
+          height: 16,
+          timestampMs: 50,
+          viewportWidth: 1024,
+          viewportHeight: 768,
+        },
+        cfg
+      );
+    }
+
+    // 6th finger must be rejected on down and never promote on move
+    const sixthDown = sm.handleDown(
+      {
+        pointerId: 6,
+        pointerType: 'touch',
+        clientX: 800,
+        clientY: 320,
+        width: 16,
+        height: 16,
+        timestampMs: 55,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    expect(sixthDown).toEqual([{ type: 'none' }]);
+    const sixthMove = sm.handleMove(
+      {
+        pointerId: 6,
+        pointerType: 'touch',
+        clientX: 820,
+        clientY: 350,
+        width: 16,
+        height: 16,
+        timestampMs: 120,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    expect(sixthMove).toEqual([{ type: 'none' }]);
+  });
+
+  it('allocates distinct slotIndex on < 32ms quick tap while another finger is drawing', () => {
+    const sm = new TouchStateMachine();
+    const cfg = { pinchZoomEnabled: false };
+
+    sm.handleDown(
+      {
+        pointerId: 1,
+        pointerType: 'touch',
+        clientX: 200,
+        clientY: 200,
+        width: 14,
+        height: 14,
+        timestampMs: 0,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    const start1 = sm.handleMove(
+      {
+        pointerId: 1,
+        pointerType: 'touch',
+        clientX: 215,
+        clientY: 200,
+        width: 14,
+        height: 14,
+        timestampMs: CANDIDATE_BUFFER_MS + 2,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    expect(start1[0]).toMatchObject({ type: 'start_stroke', slotIndex: 0 });
+
+    sm.handleDown(
+      {
+        pointerId: 2,
+        pointerType: 'touch',
+        clientX: 400,
+        clientY: 300,
+        width: 14,
+        height: 14,
+        timestampMs: 40,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    const quickUp = sm.handleUp({
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 401,
+      clientY: 301,
+      width: 14,
+      height: 14,
+      timestampMs: 52,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+    });
+    expect(quickUp[0]).toMatchObject({
+      type: 'end_stroke',
+      pointerId: 2,
+      commitQuickDot: true,
+      slotIndex: 1,
+    });
+  });
+
+  it('escalates DRAWING + second finger to GESTURE, cancels finger 1 stroke, and supports Play 2-finger pan', () => {
+    const sm = new TouchStateMachine();
+    const cfg = { pinchZoomEnabled: true };
+
+    // Finger 1 lands and promotes to DRAWING with short travel (< 28px)
+    sm.handleDown(
+      {
+        pointerId: 1,
+        pointerType: 'touch',
+        clientX: 300,
+        clientY: 300,
+        width: 16,
+        height: 16,
+        timestampMs: 0,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    const start1 = sm.handleMove(
+      {
+        pointerId: 1,
+        pointerType: 'touch',
+        clientX: 292,
+        clientY: 300,
+        width: 16,
+        height: 16,
+        timestampMs: 12,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    expect(start1[0].type).toBe('start_stroke');
+
+    // Finger 2 lands within 220ms and spreads outward -> cancels Finger 1 and starts pinch gesture
+    sm.handleDown(
+      {
+        pointerId: 2,
+        pointerType: 'touch',
+        clientX: 400,
+        clientY: 300,
+        width: 16,
+        height: 16,
+        timestampMs: 60,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    const escalate = sm.handleMove(
+      {
+        pointerId: 2,
+        pointerType: 'touch',
+        clientX: 430,
+        clientY: 300,
+        width: 16,
+        height: 16,
+        timestampMs: 75,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    expect(escalate).toEqual([{ type: 'cancel_stroke', pointerId: 1 }]);
+    expect(sm.hasActiveDrawings()).toBe(false);
+
+    const pinchMove = sm.handleMove(
+      {
+        pointerId: 2,
+        pointerType: 'touch',
+        clientX: 460,
+        clientY: 300,
+        width: 16,
+        height: 16,
+        timestampMs: 90,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    expect(pinchMove[0].type).toBe('gesture_update');
+    if (pinchMove[0].type === 'gesture_update') {
+      expect(pinchMove[0].scaleFactor).toBeGreaterThan(1);
+    }
+
+    // Play tier zoomed 2-finger pan keeps scaleFactor === 1 while emitting panDx/panDy
+    sm.reset();
+    const panCfg = { pinchZoomEnabled: false, allowTwoFingerPan: true };
+    sm.handleDown(
+      {
+        pointerId: 10,
+        pointerType: 'touch',
+        clientX: 200,
+        clientY: 200,
+        width: 16,
+        height: 16,
+        timestampMs: 0,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    sm.handleDown(
+      {
+        pointerId: 11,
+        pointerType: 'touch',
+        clientX: 280,
+        clientY: 200,
+        width: 16,
+        height: 16,
+        timestampMs: 20,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    sm.handleMove(
+      {
+        pointerId: 10,
+        pointerType: 'touch',
+        clientX: 212,
+        clientY: 200,
+        width: 16,
+        height: 16,
+        timestampMs: 30,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    sm.handleMove(
+      {
+        pointerId: 11,
+        pointerType: 'touch',
+        clientX: 292,
+        clientY: 200,
+        width: 16,
+        height: 16,
+        timestampMs: 32,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    const panMove = sm.handleMove(
+      {
+        pointerId: 10,
+        pointerType: 'touch',
+        clientX: 230,
+        clientY: 210,
+        width: 16,
+        height: 16,
+        timestampMs: 48,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    expect(panMove[0].type).toBe('gesture_update');
+    if (panMove[0].type === 'gesture_update') {
+      expect(panMove[0].scaleFactor).toBe(1);
+      expect(panMove[0].panDx).toBeGreaterThan(0);
+      expect(panMove[0].panDy).toBeGreaterThan(0);
+    }
+
+    // isPalmInput exposes palm geometry and pen cooldown cleanly
+    expect(
+      sm.isPalmInput({
+        pointerId: 99,
+        pointerType: 'touch',
+        clientX: 200,
+        clientY: 200,
+        width: 60,
+        height: 55,
+        timestampMs: 500,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      })
+    ).toBe(true);
+  });
 });

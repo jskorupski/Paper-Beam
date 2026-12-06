@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult } from './types';
+import { dragStroke, type FlowResult, openModeTab } from './types';
 
 export async function runStickerMakerRoundtrip(ctx: {
   browser: Browser;
@@ -11,15 +11,7 @@ export async function runStickerMakerRoundtrip(ctx: {
   const { browser, page, preset, outDir } = ctx;
   const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  // Open Sticker Studio (handles desktop mode pill & portrait phone mode popover)
-  const desktopStickersBtn = page.locator('#btn-mode-stickers');
-  if (await desktopStickersBtn.isVisible()) {
-    await desktopStickersBtn.click();
-  } else {
-    await page.locator('#btn-mode-draw').click();
-    await page.locator('#btn-mobile-mode-stickers').click();
-  }
-  await page.locator('#sticker-studio-dialog[open]').waitFor({ state: 'visible' });
+  await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-dialog[open]');
 
   // Click first curated sticker card
   await page.locator('.sticker-card-btn').first().click();
@@ -28,13 +20,7 @@ export async function runStickerMakerRoundtrip(ctx: {
   const countAfterCurated = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
   // Reopen Sticker Studio and draw custom sparkle die-cut sticker
-  if (await desktopStickersBtn.isVisible()) {
-    await desktopStickersBtn.click();
-  } else {
-    await page.locator('#btn-mode-draw').click();
-    await page.locator('#btn-mobile-mode-stickers').click();
-  }
-  await page.locator('#sticker-studio-dialog[open]').waitFor({ state: 'visible' });
+  await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-dialog[open]');
   const drawBox = await page.locator('#sticker-draw-canvas').boundingBox();
   if (!drawBox) throw new Error('Missing #sticker-draw-canvas boundingBox');
 
@@ -114,14 +100,7 @@ export async function runPatternMakerWrapAndFill(ctx: {
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
   const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  const desktopPatBtn = page.locator('#btn-mode-pattern');
-  if (await desktopPatBtn.isVisible()) {
-    await desktopPatBtn.click();
-  } else {
-    await page.locator('#btn-mode-draw').click();
-    await page.locator('#btn-mobile-mode-pattern').click();
-  }
-  await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
+  await openModeTab(page, '#btn-mode-pattern', '#pattern-studio-dialog[open]');
 
   await page.locator('[data-pattern-tiling="brick"]').click();
   const patBox = await page.locator('#pattern-draw-canvas').boundingBox();

@@ -67,6 +67,46 @@ export default defineConfig({
       },
     },
     {
+      name: 'iphone-13-pro',
+      testMatch: /responsive-cross-platform\.spec\.ts/,
+      use: {
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 's24-ultra-portrait',
+      testMatch: /responsive-cross-platform\.spec\.ts/,
+      use: {
+        viewport: { width: 412, height: 915 },
+        deviceScaleFactor: 3,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'ipad-mini-portrait',
+      testMatch: /responsive-cross-platform\.spec\.ts/,
+      use: {
+        viewport: { width: 744, height: 1133 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
+      name: 'ipad-pro-landscape',
+      testMatch: /responsive-cross-platform\.spec\.ts/,
+      use: {
+        viewport: { width: 1366, height: 1024 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+    {
       name: 'desktop-chrome',
       testMatch: /responsive-cross-platform\.spec\.ts/,
       use: {

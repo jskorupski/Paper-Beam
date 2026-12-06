@@ -11,8 +11,8 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | Step | Command | Sandbox | Port | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
 | **1. Fast Preflight** | `npm run verify:fast` | `BypassSandbox: false` | None | `biome check` + `vitest run tests/unit` + `tsc --noEmit && vite build` |
-| **2. Multi-Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | `BypassSandbox: true` | `4180` | 10-viewport iOS/Android/Desktop geometry, hitboxes, `BEZEL-GUARD-01` |
-| **3. Live UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | `BypassSandbox: true` | `4181` | 13 real CDP touch/pen/hold/pinch/keyboard flows + `<= 1.4 MB` action filmstrips |
+| **2. Multi-Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | `BypassSandbox: true` | `4180` | 14-viewport × 10-state iOS/Android/Desktop geometry, hitboxes, `BEZEL-GUARD-01` |
+| **3. Live UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | `BypassSandbox: true` | `4181` | 13 real CDP touch/pen/hold/pinch/keyboard flows, `FLICKER-ZERO-01`, `<= 1.4 MB` filmstrips |
 | **4. Artwork Contact Audit** | `npm run audit:artwork` (`scripts/artwork-audit.ts`) | `BypassSandbox: true` | `4182` | `ARTWORK-AUDIT-01`: 36 Coloring Pages, 24 Stamps, UI `<symbol>`s, 6 Folds, 72 Stickers, 12 Patterns |
 | **5. Unified Self-Audit Gate** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | `BypassSandbox: true` | `4178–4182` | Autonomous `--mode quick \| milestone \| full` orchestrator (`milestone`/`full` auto-runs `artwork-audit`) |
 | **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | `BypassSandbox: true` | `4178` | 18 SwiftShader-pinned deterministic goldens (never concurrent with E2E) |
@@ -31,20 +31,27 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 
 ---
 
-## 3. 10-Viewport Cross-Platform Matrix (`VIEWPORT-MATRIX-01`)
+## 3. 14-Viewport Cross-Platform Matrix (`VIEWPORT-MATRIX-01`, `scripts/lib/viewport-matrix.ts`)
 
 | Preset | Dimensions | DPR | Safe-Area Sim | Target Class |
 | :--- | :--- | :--- | :--- | :--- |
 | `iphone-se` | `320×568` | 2 | `0` | Ultra-compact iOS phone worst-case |
-| `android-phone` | `360×800` | 3 | `24px` bottom | Modern Android phone portrait |
-| `iphone-pro` | `393×852` | 3 | `47px` top / `21px` bottom | iPhone 14/15/16 Pro portrait |
-| `android-phone-landscape` | `800×360` | 2 | `24px` side | Android phone landscape |
-| `iphone-landscape` | `844×390` | 2 | `47px` side / `21px` bottom | iPhone landscape Dynamic Island |
-| `ipad-portrait` | `768×1024` | 2 | `20px` bottom | iPad portrait |
-| `ipad-landscape` | `1024×768` | 2 | `20px` bottom | Primary iPad landscape |
-| `ipad-air` | `1180×820` | 2 | `20px` bottom | Primary iPad Air / Pro 11" |
-| `android-tablet` | `1280×800` | 2 | `24px` bottom | Primary Android tablet |
+| `android-phone` | `360×800` | 3 | `24px` T / `24px` B | Modern Android phone portrait |
+| `iphone-13-pro` | `390×844` | 3 | `47px` T / `34px` B | iPhone 13/14 Pro portrait |
+| `s24-ultra-portrait` | `412×915` | 3 | `28px` T / `24px` B | Galaxy S24 Ultra portrait |
+| `s24-ultra-chrome` | `412×783` | 3 | `0` | S24 Ultra Chrome w/ omnibox & nav bar |
+| `iphone-landscape` | `844×390` | 2 | `47px` L/R / `21px` B | iPhone landscape Dynamic Island |
+| `s24-ultra-landscape` | `915×412` | 3 | `28px` L/R / `24px` B | Galaxy S24 Ultra landscape |
+| `ipad-mini-portrait` | `744×1133` | 2 | `24px` T / `20px` B | iPad mini portrait (`>= 700px` tablet) |
+| `ipad-mini-landscape` | `1133×744` | 2 | `24px` T / `20px` B | iPad mini landscape compact height |
+| `ipad-landscape` | `1024×768` | 2 | `24px` T / `20px` B | Primary iPad landscape |
+| `ipad-pro-portrait` | `1024×1366` | 2 | `24px` T / `20px` B | iPad Pro 12.9" portrait |
+| `ipad-pro-landscape` | `1366×1024` | 2 | `24px` T / `20px` B | iPad Pro 12.9" landscape |
+| `android-tablet` | `1280×800` | 2 | `24px` T / `24px` B | Primary Android tablet |
 | `desktop` | `1280×800` | 2 | `0` | Desktop Chrome / Safari |
+
+- `scripts/ui-probe.ts --viewports matrix --all-states` verifies all 14 viewports across 10 live states (`1` Play default, `2` Undo/Redo, `3` Coloring Stay-Inside, `4` Color Tray / Brush Popover, `5` Box / Confirm Clear, `6` Tier Switcher, `7` Create + Softs, `8` Studio + Mix / Box / Layers / Symmetry / Shapes, `9` all 7 modals, `10` Left-Handed + High-Contrast + `emulateMedia({ reducedMotion: 'reduce' })` + Color-Shape Helpers) plus `TOPBAR-STABILITY-01`, aspect-aware `CANVAS-AREA-01` & `stageAreaRatio`.
+- `FLICKER-ZERO-01` (inside `scripts/ux-flows/core-flows.ts`): samples Marker live-stroke vs post-`pointerup` committed RGB on both `warm_ivory` and `starry_midnight` (`maxDelta === 0`).
 
 ---
 
@@ -54,7 +61,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 # Quick dev loop (~25s): ui-probe quick + touched UX flows
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>
 
-# Milestone gate: matrix probe (10 viewports) + UX flows + artwork-audit (ARTWORK-AUDIT-01)
+# Milestone gate: matrix probe (14 viewports × 10 states) + UX flows + artwork-audit (ARTWORK-AUDIT-01)
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode milestone --out-dir <artifact-dir>
 
 # Standalone artwork contact-sheet audit (port 4182; also auto-run in milestone/full)

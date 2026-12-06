@@ -16,6 +16,7 @@ export interface AdvancedDabParams {
   prevX?: number;
   prevY?: number;
   patternTile?: HTMLCanvasElement | null;
+  sourceLayerCtx?: CanvasRenderingContext2D;
 }
 
 let smudgeScratchCanvas: HTMLCanvasElement | null = null;
@@ -183,29 +184,39 @@ function renderSmudgeDab(
   originX: number,
   originY: number
 ): void {
-  const canvasWidth = ctx.canvas?.width ?? 0;
-  const canvasHeight = ctx.canvas?.height ?? 0;
-  if (canvasWidth <= 0 || canvasHeight <= 0) return;
+  const tileW = ctx.canvas?.width ?? 0;
+  const tileH = ctx.canvas?.height ?? 0;
+  if (tileW <= 0 || tileH <= 0) return;
+
+  const srcCtx = params.sourceLayerCtx ?? ctx;
+  const isWetTile = srcCtx !== ctx;
+  const srcW = srcCtx.canvas?.width ?? 0;
+  const srcH = srcCtx.canvas?.height ?? 0;
+  if (srcW <= 0 || srcH <= 0) return;
+
+  const prevGlobalX = params.prevX ?? dab.x;
+  const prevGlobalY = params.prevY ?? dab.y;
+  if (Math.hypot(dab.x - prevGlobalX, dab.y - prevGlobalY) < 0.5) return;
 
   const r = Math.min(MAX_SMUDGE_RADIUS_PX, Math.max(2, Math.round(radiusX)));
-  const sxCenter = Math.round((params.prevX ?? dab.x) - originX);
-  const syCenter = Math.round((params.prevY ?? dab.y) - originY);
+  const srcOriginX = isWetTile ? 0 : originX;
+  const srcOriginY = isWetTile ? 0 : originY;
+  const sxCenter = Math.round(prevGlobalX - srcOriginX);
+  const syCenter = Math.round(prevGlobalY - srcOriginY);
   const dxCenter = Math.round(lx);
   const dyCenter = Math.round(ly);
 
-  if (Math.hypot(dxCenter - sxCenter, dyCenter - syCenter) < 0.5) return;
-
   const sx0 = Math.max(0, sxCenter - r);
   const sy0 = Math.max(0, syCenter - r);
-  const sx1 = Math.min(canvasWidth, sxCenter + r);
-  const sy1 = Math.min(canvasHeight, syCenter + r);
+  const sx1 = Math.min(srcW, sxCenter + r);
+  const sy1 = Math.min(srcH, syCenter + r);
   const sw = sx1 - sx0;
   const sh = sy1 - sy0;
   if (sw <= 0 || sh <= 0) return;
 
   let srcImg: ImageData;
   try {
-    srcImg = ctx.getImageData(sx0, sy0, sw, sh);
+    srcImg = srcCtx.getImageData(sx0, sy0, sw, sh);
   } catch {
     return;
   }
@@ -215,6 +226,27 @@ function renderSmudgeDab(
     if (srcImg.data[i] >= 4) {
       hasOpaque = true;
       break;
+    }
+  }
+
+  const ox0 = Math.max(sx0, originX);
+  const oy0 = Math.max(sy0, originY);
+  const ox1 = Math.min(sx1, originX + tileW);
+  const oy1 = Math.min(sy1, originY + tileH);
+  const ow = ox1 - ox0;
+  const oh = oy1 - oy0;
+
+  if (isWetTile && !hasOpaque && ow > 0 && oh > 0) {
+    try {
+      const tileOverlap = ctx.getImageData(ox0 - originX, oy0 - originY, ow, oh);
+      for (let i = 3; i < tileOverlap.data.length; i += 4) {
+        if (tileOverlap.data[i] >= 4) {
+          hasOpaque = true;
+          break;
+        }
+      }
+    } catch {
+      // Ignore readback errors
     }
   }
   if (!hasOpaque) return;
@@ -228,6 +260,10 @@ function renderSmudgeDab(
   scratch.ctx.globalAlpha = 1;
   scratch.ctx.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
   scratch.ctx.putImageData(srcImg, 0, 0);
+
+  if (isWetTile && ow > 0 && oh > 0) {
+    scratch.ctx.drawImage(ctx.canvas, ox0 - originX, oy0 - originY, ow, oh, ox0 - sx0, oy0 - sy0, ow, oh);
+  }
 
   const cx = sxCenter - sx0;
   const cy = syCenter - sy0;

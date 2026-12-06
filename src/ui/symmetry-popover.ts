@@ -2,7 +2,7 @@ import { getSymmetryModesForTier } from '../core/fold-math';
 import type { StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 
-const SYMMETRY_META: Record<SymmetryMode, { label: string; icon: string }> = {
+const SYMMETRY_META: Record<SymmetryMode, { label: string; icon: string; badge?: string }> = {
   none: { label: 'Symmetry Off', icon: '#icon-sym-none' },
   mirror_x: { label: 'Mirror Left and Right', icon: '#icon-sym-mirror-x' },
   mirror_y: { label: 'Mirror Top and Bottom', icon: '#icon-sym-mirror-y' },
@@ -10,8 +10,8 @@ const SYMMETRY_META: Record<SymmetryMode, { label: string; icon: string }> = {
   radial_6: { label: '6-Way Snowflake Symmetry', icon: '#icon-sym-radial6' },
   radial_8: { label: '8-Way Mandala Symmetry', icon: '#icon-sym-radial8' },
   radial_12: { label: '12-Way Kaleidoscope Symmetry', icon: '#icon-sym-radial12' },
-  pinwheel_6: { label: '6-Arm Pinwheel Symmetry', icon: '#icon-sym-pinwheel' },
-  pinwheel_8: { label: '8-Arm Pinwheel Symmetry', icon: '#icon-sym-pinwheel' },
+  pinwheel_6: { label: '6× Spin', icon: '#icon-sym-pinwheel', badge: '6' },
+  pinwheel_8: { label: '8× Spin', icon: '#icon-sym-pinwheel', badge: '8' },
   spiral: { label: 'Galaxy Spiral Symmetry', icon: '#icon-sym-spiral' },
 };
 
@@ -51,6 +51,15 @@ export class SymmetryPopover {
       use.setAttribute('href', SYMMETRY_META[mode].icon);
       svg.appendChild(use);
       btn.appendChild(svg);
+
+      const badgeText = SYMMETRY_META[mode].badge;
+      if (badgeText) {
+        const badge = document.createElement('span');
+        badge.className = 'layer-num-badge sym-mode-badge';
+        badge.setAttribute('aria-hidden', 'true');
+        badge.textContent = badgeText;
+        btn.appendChild(badge);
+      }
 
       bindTactileButtonTap(btn, this.shell, () => {
         this.onSelect(mode);

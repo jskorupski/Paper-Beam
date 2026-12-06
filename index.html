@@ -15,7 +15,7 @@
       name="description"
       content="Offline-first, 100% private tactile drawing, smart coloring, paper cutouts, stickers, and patterns studio for kids ages 5 to 9."
     />
-    <meta name="theme-color" content="#F8F4EC" />
+    <meta name="theme-color" content="#F4ECE0" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -30,162 +30,189 @@
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
-    <div id="app-shell" data-tier="play" data-mode="draw" data-stroke-active="false">
+    <div id="app-shell" class="birch-desk" data-tier="play" data-mode="draw" data-stroke-active="false">
       <svg id="ui-icon-defs" class="sr-svg-sprite" aria-hidden="true" width="0" height="0"></svg>
 
+      <!-- Top Utility Bar -->
       <header id="top-calm-bar" class="top-calm-bar">
         <div class="top-group-left">
-          <button type="button" id="btn-gallery" class="clay-btn" data-touch-role="primary" aria-label="Open Gallery">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-gallery"/></svg>
+          <button type="button" id="btn-gallery" class="clay-btn util-btn" data-touch-role="primary" aria-label="Open Gallery">
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-gallery"/></svg>
+            <span class="cta-label">Gallery</span>
           </button>
-          <button type="button" id="btn-tier" class="clay-btn clay-pill" data-touch-role="primary" aria-label="Studio Tier: Play">
+          <button type="button" id="btn-tier" class="clay-btn clay-pill tier-btn" data-touch-role="primary" aria-label="Studio Tier: Play">
+            <svg id="tier-btn-icon" class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tier-play"/></svg>
+            <span id="tier-label" class="cta-label">Play</span>
             <span class="tier-pips" aria-hidden="true">
               <span class="tier-pip active"></span>
               <span class="tier-pip"></span>
               <span class="tier-pip"></span>
             </span>
           </button>
-          <button type="button" id="btn-stay-inside" class="clay-btn floating-stay-inside active" data-touch-role="primary" aria-label="Stay Inside Lines" aria-pressed="true" hidden>
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-stay-inside"/></svg>
+          <span id="tier-hold-hint" class="tier-hold-hint" role="status" aria-live="polite" hidden>Hold!</span>
+        </div>
+
+        <div class="history-rocker" role="group" aria-label="Undo and Redo">
+          <button type="button" id="btn-undo" class="clay-btn rocker-btn is-disabled" data-touch-role="primary" aria-label="Undo">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg>
+            <span class="cta-label">Undo</span>
+          </button>
+          <span class="rocker-divider" aria-hidden="true"></span>
+          <button type="button" id="btn-redo" class="clay-btn rocker-btn is-disabled" data-touch-role="primary" aria-label="Redo">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-redo"/></svg>
+            <span class="cta-label">Redo</span>
           </button>
         </div>
 
-        <nav class="mode-strip" aria-label="Creative Modes">
-          <button type="button" id="btn-mode-draw" class="clay-btn mode-pill active" data-touch-role="primary" aria-label="Freehand Drawing" aria-pressed="true">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-crayon"/></svg>
-          </button>
-          <button type="button" id="btn-mode-color" class="clay-btn mode-pill desktop-mode-pill" data-touch-role="primary" aria-label="Coloring Book" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-color"/></svg>
-          </button>
-          <button type="button" id="btn-mode-fold" class="clay-btn mode-pill desktop-mode-pill" data-touch-role="primary" aria-label="Paper Fold Cutout" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-fold"/></svg>
-          </button>
-          <button type="button" id="btn-mode-stickers" class="clay-btn mode-pill desktop-mode-pill" data-touch-role="primary" aria-label="Stickers Studio" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-stickers"/></svg>
-          </button>
-          <button type="button" id="btn-mode-pattern" class="clay-btn mode-pill desktop-mode-pill create-only-tool" data-touch-role="primary" aria-label="Pattern Maker" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-pattern"/></svg>
-          </button>
-        </nav>
-
         <div class="top-group-right">
-          <button type="button" id="btn-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg>
+          <button type="button" id="btn-mute" class="clay-btn util-btn" data-touch-role="primary" aria-label="Toggle Sound" aria-pressed="true">
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-sound-on"/></svg>
+            <span class="cta-label">Sound</span>
           </button>
-          <button type="button" id="btn-redo" class="clay-btn floating-redo" data-touch-role="primary" aria-label="Redo" hidden>
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-redo"/></svg>
-          </button>
-          <button type="button" id="btn-mute" class="clay-btn" data-touch-role="primary" aria-label="Toggle Sound" aria-pressed="true">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-on"/></svg>
-          </button>
-          <button type="button" id="btn-parent-gate" class="clay-btn clay-subtle" data-touch-role="primary" aria-label="Parent Area (Hold 2 seconds)">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-parent-lock"/></svg>
+          <button type="button" id="btn-parent-gate" class="clay-btn clay-subtle util-btn" data-touch-role="primary" aria-label="Parent Area (Hold 2 seconds)">
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-parent-lock"/></svg>
+            <span class="cta-label">Lock</span>
           </button>
         </div>
       </header>
 
       <main id="desk-workspace" class="desk-workspace">
+        <!-- Zero-Scroll Tool Dock (Left Shelf on Tablets, 4x2 Grid on Phones, 2x4 on Phone Landscape) -->
         <aside id="tool-rail" class="tool-rail" aria-label="Drawing Tools">
+          <button type="button" id="btn-color-pot" class="clay-btn paint-pot-cta phone-only-btn" data-touch-role="primary" aria-label="Colors Palette" aria-pressed="false">
+            <span class="paint-pot-well" aria-hidden="true">
+              <span class="paint-pot-core"></span>
+              <span class="pot-palette-badge">
+                <svg class="badge-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-color-pot"/></svg>
+              </span>
+            </span>
+            <span class="cta-label">Colors</span>
+          </button>
+
           <button type="button" class="clay-btn tool-btn active" data-tool="crayon" data-touch-role="primary" aria-label="Crayon" aria-pressed="true">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-crayon"/></svg>
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-crayon"/></svg>
+            <span class="cta-label">Crayon</span>
           </button>
           <button type="button" class="clay-btn tool-btn" data-tool="marker" data-touch-role="primary" aria-label="Marker" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-marker"/></svg>
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-marker"/></svg>
+            <span class="cta-label">Marker</span>
           </button>
           <button type="button" class="clay-btn tool-btn" data-tool="watercolor" data-touch-role="primary" aria-label="Watercolor Brush" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-brush"/></svg>
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-brush"/></svg>
+            <span class="cta-label">Paint</span>
           </button>
           <button type="button" class="clay-btn tool-btn" data-tool="rainbow_glitter" data-touch-role="primary" aria-label="Rainbow and Glitter" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
+            <span class="pips-2-mini" aria-hidden="true">
+              <span class="pip"></span>
+              <span class="pip off"></span>
+            </span>
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
+            <span class="cta-label">Magic</span>
           </button>
           <button type="button" class="clay-btn tool-btn" data-tool="bucket" data-touch-role="primary" aria-label="Magic Bucket Fill" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-bucket"/></svg>
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-bucket"/></svg>
+            <span class="cta-label">Fill</span>
           </button>
           <button type="button" class="clay-btn tool-btn" data-tool="eraser" data-touch-role="primary" aria-label="Soft Eraser" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-eraser"/></svg>
+            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-eraser"/></svg>
+            <span class="cta-label">Eraser</span>
           </button>
-          <button type="button" id="btn-paper-sheet" class="clay-btn" data-touch-role="primary" aria-label="Paper Sheet Options" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-paper-sheet"/></svg>
-          </button>
-          <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="chalk" data-touch-role="primary" aria-label="Dusty Chalk" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-chalk"/></svg>
-          </button>
-          <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="spray" data-touch-role="primary" aria-label="Airbrush Spray" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-spray"/></svg>
-          </button>
-          <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="eyedropper" data-touch-role="primary" aria-label="Color Eyedropper" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-eyedropper"/></svg>
-          </button>
-          <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="pattern_brush" data-touch-role="primary" aria-label="Pattern Brush" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-pattern-brush"/></svg>
-          </button>
-          <button type="button" class="clay-btn tool-btn studio-only-tool" data-tool="fineliner" data-touch-role="primary" aria-label="Fine Liner Ink" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-fineliner"/></svg>
-          </button>
-          <button type="button" class="clay-btn tool-btn studio-only-tool" data-tool="smudge" data-touch-role="primary" aria-label="Smudge and Blend" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-smudge"/></svg>
-          </button>
-          <button type="button" id="btn-layers" class="clay-btn create-only-tool" data-touch-role="primary" aria-label="Paint Layers" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-layers"/></svg>
-          </button>
-          <button type="button" id="btn-shapes" class="clay-btn create-only-tool" data-touch-role="primary" aria-label="Shapes and Stamps" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shapes"/></svg>
-          </button>
-          <button type="button" id="btn-symmetry" class="clay-btn create-only-tool" data-touch-role="primary" aria-label="Symmetry Drawing" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-symmetry"/></svg>
-          </button>
-          <button type="button" id="btn-phone-zoom" class="clay-btn phone-only-btn" data-touch-role="primary" aria-label="Magnify Canvas 2x" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zoom"/></svg>
+
+          <button type="button" id="btn-paper-sheet" class="clay-btn box-cta" data-touch-role="primary" aria-label="Paper and Studio Box" aria-pressed="false">
+            <svg id="box-btn-icon" class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-studio-box"/></svg>
+            <span id="box-btn-label" class="cta-label">Box</span>
           </button>
         </aside>
 
-        <section id="canvas-stage" class="canvas-stage" aria-label="Art Paper">
-          <div class="paper-mat">
-            <canvas id="studio-canvas" width="1600" height="1200"></canvas>
+        <!-- Attached Ceramic Notebook Index Tabs + Folio Artboard -->
+        <div class="folio-stage">
+          <nav id="studio-tabs" class="mode-strip binder-tabs-row" aria-label="Creative Modes">
+            <button type="button" id="btn-mode-draw" class="clay-btn mode-pill binder-tab t-draw active" data-touch-role="primary" aria-label="Freehand Drawing" aria-pressed="true">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-draw"/></svg>
+              <span class="cta-label">Draw</span>
+            </button>
+            <button type="button" id="btn-mode-color" class="clay-btn mode-pill binder-tab t-color" data-touch-role="primary" aria-label="Coloring Book" aria-pressed="false">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-color"/></svg>
+              <span class="cta-label">Color</span>
+            </button>
+            <button type="button" id="btn-mode-fold" class="clay-btn mode-pill binder-tab t-cut" data-touch-role="primary" aria-label="Paper Fold Cutout" aria-pressed="false">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-fold"/></svg>
+              <span class="cta-label">Cut</span>
+            </button>
+            <button type="button" id="btn-mode-stickers" class="clay-btn mode-pill binder-tab t-stickers" data-touch-role="primary" aria-label="Stickers Studio" aria-pressed="false">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-stickers"/></svg>
+              <span class="cta-label">Stickers</span>
+            </button>
+            <button type="button" id="btn-mode-pattern" class="clay-btn mode-pill binder-tab t-patterns create-only-tool" data-touch-role="primary" aria-label="Pattern Maker" aria-pressed="false">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-pattern"/></svg>
+              <span class="cta-label">Patterns</span>
+            </button>
+          </nav>
+
+          <section id="canvas-stage" class="canvas-stage folio-card paper-sheet" aria-label="Art Paper">
+            <header id="folio-header" class="folio-header">
+              <span id="folio-status-label" class="folio-status-label">Freehand</span>
+              <div id="folio-controls" class="folio-controls">
+                <button type="button" id="btn-sticker-delete" class="clay-btn folio-pill danger-chip" data-touch-role="primary" aria-label="Delete Selected Sticker" hidden>
+                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-trash"/></svg>
+                  <span class="cta-label">Delete</span>
+                </button>
+                <button type="button" id="btn-stay-inside" class="clay-btn folio-pill active" data-touch-role="primary" aria-label="Stay Inside Lines" aria-pressed="true" hidden>
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-stay-inside"/></svg>
+                  <span id="stay-inside-label" class="cta-label">Inside: ON</span>
+                </button>
+                <button type="button" id="btn-phone-zoom" class="clay-btn folio-pill phone-only-btn" data-touch-role="primary" aria-label="Magnify Canvas 2x" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-zoom"/></svg>
+                  <span id="zoom-label" class="cta-label">1× Zoom</span>
+                </button>
+                <button type="button" id="btn-layers" class="clay-btn folio-pill create-only-tool" data-touch-role="primary" aria-label="Paint Layers" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-layers"/></svg>
+                  <span id="layers-label" class="cta-label">Layers</span>
+                </button>
+              </div>
+            </header>
+            <div class="paper-mat">
+              <canvas id="studio-canvas" width="1600" height="1200"></canvas>
+            </div>
+          </section>
+        </div>
+
+        <!-- Zero-Scroll Color Tray (Popped above Dock on Phones; Flattened Ceramic Paint Dish at Bottom on Tablets) -->
+        <section id="color-tray-popover" class="desk-popover color-tray-popover" aria-label="Color Palette" hidden>
+          <div class="color-tray-head">
+            <div id="palette-tabs" class="palette-tabs" role="tablist" aria-label="Color Palettes">
+              <button type="button" id="btn-palette-brights" class="clay-btn palette-tab active" data-palette-tab="brights" data-touch-role="primary" role="tab" aria-selected="true" aria-label="Bright Colors">Brights</button>
+              <button type="button" id="btn-palette-softs" class="clay-btn palette-tab create-only-tool" data-palette-tab="softs" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Soft Colors">Softs</button>
+              <button type="button" id="btn-palette-mix" class="clay-btn palette-tab studio-only-tool" data-palette-tab="mix" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Color Mixer">Mix</button>
+            </div>
+            <button type="button" id="btn-close-color-tray" class="clay-btn done-pill-btn phone-only-btn" data-touch-role="primary" aria-label="Close Color Tray">Done</button>
+          </div>
+          <footer id="crayon-rack" class="crayon-rack" aria-label="Color Crayons"></footer>
+          <div id="tier-color-controls" class="tier-color-controls studio-only-tool" hidden></div>
+          <div class="dish-quick-actions tablet-only-actions">
+            <button type="button" id="btn-dish-paper" class="clay-btn dish-action-btn" data-touch-role="primary" aria-label="Paper Options">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-paper-sheet"/></svg>
+              <span class="cta-label">Paper</span>
+            </button>
+            <button type="button" id="btn-dish-new" class="clay-btn dish-action-btn dish-new-btn" data-touch-role="primary" aria-label="New Fresh Sheet">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-new-sheet"/></svg>
+              <span class="cta-label">New</span>
+            </button>
           </div>
         </section>
-
-        <footer id="crayon-rack" class="crayon-rack" aria-label="Color Crayons"></footer>
-
-        <!-- Mobile Mode Picker Popover -->
-        <div id="mode-popover" class="desk-popover mode-popover" hidden>
-          <div class="popover-row">
-            <button type="button" id="btn-mobile-mode-draw" class="clay-btn active" data-touch-role="primary" aria-label="Freehand Drawing Mode">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-crayon"/></svg>
-            </button>
-            <button type="button" id="btn-mobile-mode-color" class="clay-btn" data-touch-role="primary" aria-label="Open Coloring Book">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-color"/></svg>
-            </button>
-            <button type="button" id="btn-mobile-mode-fold" class="clay-btn" data-touch-role="primary" aria-label="Open Paper Fold Cutout">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-fold"/></svg>
-            </button>
-            <button type="button" id="btn-mobile-mode-stickers" class="clay-btn" data-touch-role="primary" aria-label="Open Stickers Studio">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-stickers"/></svg>
-            </button>
-            <button type="button" id="btn-mobile-mode-pattern" class="clay-btn create-only-tool" data-touch-role="primary" aria-label="Open Pattern Maker">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-pattern"/></svg>
-            </button>
-            <button type="button" id="btn-mobile-tier" class="clay-btn" data-touch-role="primary" aria-label="Choose Studio Level">
-              <span class="tier-pips" aria-hidden="true">
-                <span class="tier-pip active"></span>
-                <span class="tier-pip"></span>
-                <span class="tier-pip"></span>
-              </span>
-            </button>
-          </div>
-        </div>
 
         <!-- Anchored Brush Size + Rainbow/Glitter Popover -->
         <div id="brush-popover" class="desk-popover brush-popover" hidden>
           <div class="popover-row">
-            <button type="button" class="clay-btn size-pebble" data-size-preset="s" data-touch-role="primary" aria-label="Small brush size"><span class="pebble-dot pebble-s"></span></button>
-            <button type="button" class="clay-btn size-pebble active" data-size-preset="m" data-touch-role="primary" aria-label="Medium brush size"><span class="pebble-dot pebble-m"></span></button>
-            <button type="button" class="clay-btn size-pebble" data-size-preset="l" data-touch-role="primary" aria-label="Large brush size"><span class="pebble-dot pebble-l"></span></button>
+            <button type="button" class="clay-btn size-pebble" data-size-preset="s" data-touch-role="primary" aria-label="Small brush size"><span class="pebble-dot pebble-s"></span><span class="cta-label">S</span></button>
+            <button type="button" class="clay-btn size-pebble active" data-size-preset="m" data-touch-role="primary" aria-label="Medium brush size"><span class="pebble-dot pebble-m"></span><span class="cta-label">M</span></button>
+            <button type="button" class="clay-btn size-pebble" data-size-preset="l" data-touch-role="primary" aria-label="Large brush size"><span class="pebble-dot pebble-l"></span><span class="cta-label">L</span></button>
           </div>
           <div id="rainbow-sub-toggle" class="popover-row" hidden>
-            <button type="button" class="clay-btn active" data-rainbow-sub="rainbow" data-touch-role="primary" aria-label="Rainbow Ribbon"><span class="rainbow-swatch"></span></button>
+            <button type="button" class="clay-btn active" data-rainbow-sub="rainbow" data-touch-role="primary" aria-label="Rainbow Ribbon"><span class="rainbow-swatch"></span><span class="cta-label">Rainbow</span></button>
             <button type="button" class="clay-btn" data-rainbow-sub="glitter" data-touch-role="primary" aria-label="Glitter Sparkle">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
+              <span class="cta-label">Glitter</span>
             </button>
           </div>
           <div id="tier-brush-controls" class="tier-brush-controls"></div>
@@ -217,21 +244,89 @@
           <div id="symmetry-popover-grid" class="popover-row symmetry-popover-grid"></div>
         </div>
 
-        <!-- Anchored Paper Stock, New Sheet & Safe Clear Popover -->
+        <!-- Studio Box & Paper Popover (Paper Stocks, Sheet Actions, Extra Create/Studio Tools) -->
         <div id="paper-popover" class="desk-popover paper-popover" hidden>
-          <div class="popover-row">
-            <button type="button" id="btn-new-sheet" class="clay-btn" data-touch-role="primary" aria-label="New Fresh Sheet">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-new-sheet"/></svg>
-            </button>
-            <button type="button" class="clay-btn paper-chip active" data-paper-stock="warm_ivory" data-touch-role="primary" aria-label="Warm Ivory Paper"></button>
-            <button type="button" class="clay-btn paper-chip" data-paper-stock="cold_press" data-touch-role="primary" aria-label="Watercolor Paper"></button>
-            <button type="button" class="clay-btn paper-chip" data-paper-stock="kraft_tan" data-touch-role="primary" aria-label="Kraft Tan Paper"></button>
-            <button type="button" class="clay-btn paper-chip" data-paper-stock="starry_midnight" data-touch-role="primary" aria-label="Starry Midnight Paper"></button>
-            <button type="button" id="btn-drawing-to-coloring" class="clay-btn studio-only-tool" data-touch-role="primary" aria-label="Turn Drawing into Coloring Page">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-drawing-to-coloring"/></svg>
+          <div class="tray-head">
+            <span class="tray-title">Paper &amp; Studio Box</span>
+            <button type="button" id="btn-close-paper-popover" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Studio Box">Done</button>
+          </div>
+
+          <div class="box-scroll-body">
+            <div class="box-section create-only-tool">
+              <span class="box-kicker">More Brushes</span>
+              <div class="box-brushes-grid">
+                <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="chalk" data-touch-role="primary" aria-label="Dusty Chalk" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-chalk"/></svg>
+                  <span class="cta-label">Chalk</span>
+                </button>
+                <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="spray" data-touch-role="primary" aria-label="Airbrush Spray" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-spray"/></svg>
+                  <span class="cta-label">Spray</span>
+                </button>
+                <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="eyedropper" data-touch-role="primary" aria-label="Color Eyedropper" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-eyedropper"/></svg>
+                  <span class="cta-label">Picker</span>
+                </button>
+                <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="pattern_brush" data-touch-role="primary" aria-label="Pattern Brush" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-pattern-brush"/></svg>
+                  <span class="cta-label">Pattern</span>
+                </button>
+                <button type="button" class="clay-btn tool-btn studio-only-tool" data-tool="fineliner" data-touch-role="primary" aria-label="Fine Liner Ink" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-fineliner"/></svg>
+                  <span class="cta-label">Ink</span>
+                </button>
+                <button type="button" class="clay-btn tool-btn studio-only-tool" data-tool="smudge" data-touch-role="primary" aria-label="Smudge and Blend" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-smudge"/></svg>
+                  <span class="cta-label">Blend</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="box-section create-only-tool">
+              <span class="box-kicker">Studio Tools</span>
+              <div class="box-craft-grid">
+                <button type="button" id="btn-symmetry" class="clay-btn craft-tile-btn create-only-tool" data-touch-role="primary" aria-label="Symmetry Drawing" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-symmetry"/></svg>
+                  <span class="cta-label">Mirror</span>
+                </button>
+                <button type="button" id="btn-shapes" class="clay-btn craft-tile-btn create-only-tool" data-touch-role="primary" aria-label="Shapes and Stamps" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-shapes"/></svg>
+                  <span class="cta-label">Shapes</span>
+                </button>
+                <button type="button" id="btn-drawing-to-coloring" class="clay-btn craft-tile-btn studio-only-tool" data-touch-role="primary" aria-label="Turn Drawing into Coloring Page">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-drawing-to-coloring"/></svg>
+                  <span class="cta-label">To Page</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="box-section">
+              <span class="box-kicker">Paper &amp; Sheet</span>
+              <div class="paper-swatches-grid">
+                <button type="button" class="clay-btn paper-chip active" data-paper-stock="warm_ivory" data-touch-role="primary" aria-label="Warm Ivory Paper">Ivory</button>
+                <button type="button" class="clay-btn paper-chip" data-paper-stock="cold_press" data-touch-role="primary" aria-label="Watercolor Paper">Cotton</button>
+                <button type="button" class="clay-btn paper-chip" data-paper-stock="kraft_tan" data-touch-role="primary" aria-label="Kraft Tan Paper">Kraft</button>
+                <button type="button" class="clay-btn paper-chip" data-paper-stock="starry_midnight" data-touch-role="primary" aria-label="Starry Midnight Paper">Midnight</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sheet-actions-row">
+            <button type="button" id="btn-new-sheet" class="clay-btn sheet-new-btn" data-touch-role="primary" aria-label="New Fresh Sheet">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-new-sheet"/></svg>
+              <span class="cta-label">+ New</span>
             </button>
             <button type="button" id="btn-clear-trigger" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Current Sheet">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
+              <span class="cta-label">Clear</span>
+            </button>
+            <button type="button" id="btn-mobile-tier" class="clay-btn compact-only-tier-btn" data-touch-role="primary" aria-label="Choose Studio Level">
+              <span class="tier-pips" aria-hidden="true">
+                <span class="tier-pip active"></span>
+                <span class="tier-pip"></span>
+                <span class="tier-pip"></span>
+              </span>
+              <span class="cta-label">Level</span>
             </button>
           </div>
         </div>
@@ -282,15 +377,15 @@
                 <div id="fold-punch-row" class="fold-punch-row" aria-label="Shape Punches"></div>
               </div>
               <div id="fold-paper-row" class="fold-paper-row" aria-label="Paper Colors"></div>
-              <div class="fold-bottom-actions">
-                <button type="button" id="btn-fold-unfold" class="clay-btn" data-touch-role="primary" aria-label="Preview Unfolded Cutout" aria-pressed="false">
-                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-unfold"/></svg>
-                </button>
-                <button type="button" id="btn-fold-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Put Cutout on Paper">
-                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
-                </button>
-              </div>
             </div>
+          </div>
+          <div class="fold-bottom-actions">
+            <button type="button" id="btn-fold-unfold" class="clay-btn" data-touch-role="primary" aria-label="Preview Unfolded Cutout" aria-pressed="false">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-unfold"/></svg>
+            </button>
+            <button type="button" id="btn-fold-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Put Cutout on Paper">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
           </div>
         </div>
       </dialog>
@@ -309,24 +404,24 @@
             <section class="sticker-maker-panel" aria-label="Draw Your Own Sticker">
               <canvas id="sticker-draw-canvas" width="320" height="320" aria-label="Custom Sticker Canvas"></canvas>
               <div id="sticker-color-row" class="fold-paper-row" aria-label="Sticker Ink Colors"></div>
-              <div class="fold-bottom-actions">
-                <button type="button" class="clay-btn active" data-sticker-finish="matte" data-touch-role="primary" aria-label="Matte Vinyl Sticker" aria-pressed="true">
-                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-matte"/></svg>
-                </button>
-                <button type="button" class="clay-btn" data-sticker-finish="sparkle" data-touch-role="primary" aria-label="Sparkle Glitter Sticker" aria-pressed="false">
-                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-sparkle"/></svg>
-                </button>
-                <button type="button" class="clay-btn" data-sticker-finish="holo" data-touch-role="primary" aria-label="Holo Rainbow Sticker" aria-pressed="false">
-                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-holo"/></svg>
-                </button>
-                <button type="button" id="btn-sticker-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Sticker Canvas">
-                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
-                </button>
-                <button type="button" id="btn-sticker-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Make and Put Sticker">
-                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
-                </button>
-              </div>
             </section>
+          </div>
+          <div class="fold-bottom-actions sticker-tools-row">
+            <button type="button" class="clay-btn active" data-sticker-finish="matte" data-touch-role="primary" aria-label="Matte Vinyl Sticker" aria-pressed="true">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-matte"/></svg>
+            </button>
+            <button type="button" class="clay-btn" data-sticker-finish="sparkle" data-touch-role="primary" aria-label="Sparkle Glitter Sticker" aria-pressed="false">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-sparkle"/></svg>
+            </button>
+            <button type="button" class="clay-btn" data-sticker-finish="holo" data-touch-role="primary" aria-label="Holo Rainbow Sticker" aria-pressed="false">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-holo"/></svg>
+            </button>
+            <button type="button" id="btn-sticker-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Sticker Canvas">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
+            </button>
+            <button type="button" id="btn-sticker-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Make and Put Sticker">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
           </div>
         </div>
       </dialog>
@@ -338,7 +433,7 @@
             <div id="pattern-starter-row" class="coloring-theme-tabs" aria-label="Starter Patterns"></div>
             <div class="top-group-right">
               <button type="button" id="btn-pattern-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Pattern Tile">
-                <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
+                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
               </button>
               <button type="button" id="btn-close-pattern-studio" class="clay-btn" data-touch-role="primary" aria-label="Close Pattern Maker">
                 <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
@@ -352,11 +447,11 @@
             </div>
             <div id="pattern-tiling-row" class="fold-punch-row" aria-label="Pattern Repeat Style"></div>
             <div id="pattern-color-row" class="fold-paper-row" aria-label="Pattern Colors"></div>
-            <div class="fold-bottom-actions">
-              <button type="button" id="btn-pattern-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Use Pattern Fill">
-                <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
-              </button>
-            </div>
+          </div>
+          <div class="fold-bottom-actions">
+            <button type="button" id="btn-pattern-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Use Pattern Fill">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
           </div>
         </div>
       </dialog>
@@ -365,7 +460,7 @@
       <dialog id="confirm-clear-dialog" class="visual-dialog" aria-label="Confirm Clear Sheet">
         <div class="dialog-card visual-confirm-card">
           <div class="confirm-sheet-preview" aria-hidden="true">
-            <svg class="confirm-sheet-svg" viewBox="0 0 24 24"><use href="#icon-paper-sheet"/></svg>
+            <svg class="confirm-sheet-svg" viewBox="0 0 48 48"><use href="#icon-paper-sheet"/></svg>
           </div>
           <div class="confirm-actions">
             <button type="button" id="btn-confirm-clear-no" class="clay-btn confirm-no" data-touch-role="primary" aria-label="Keep Drawing">

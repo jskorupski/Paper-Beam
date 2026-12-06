@@ -17,6 +17,8 @@ export interface DisplayCompositeInput {
   ctx: CanvasRenderingContext2D;
   logicalWidth: number;
   logicalHeight: number;
+  outputWidth?: number;
+  outputHeight?: number;
   activePaper: PaperId;
   zoom: number;
   panX: number;
@@ -27,11 +29,37 @@ export interface DisplayCompositeInput {
   wetPool: WetTilePool;
   previewClipTileCtx: CanvasRenderingContext2D | null;
   previewClipTileCanvas: HTMLCanvasElement | null;
+  getPreviewScratch?: () => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null;
   lineArtCanvas: HTMLCanvasElement | null;
   stickers: StickerLayerManager;
   selectedStickerId: string | null;
   symmetryMode: SymmetryMode;
   ripples: RippleEffect[];
+}
+
+interface CachedPaperPattern {
+  tile: HTMLCanvasElement;
+  pattern: CanvasPattern;
+}
+
+const patternCache = new WeakMap<CanvasRenderingContext2D, Map<PaperId, CachedPaperPattern>>();
+
+function getCachedPaperPattern(ctx: CanvasRenderingContext2D, paperId: PaperId): CanvasPattern | null {
+  const paperTile = getPaperTileCanvas(paperId);
+  let byPaper = patternCache.get(ctx);
+  if (!byPaper) {
+    byPaper = new Map<PaperId, CachedPaperPattern>();
+    patternCache.set(ctx, byPaper);
+  }
+  const cached = byPaper.get(paperId);
+  if (cached && cached.tile === paperTile) {
+    return cached.pattern;
+  }
+  const pattern = ctx.createPattern(paperTile, 'repeat');
+  if (pattern) {
+    byPaper.set(paperId, { tile: paperTile, pattern });
+  }
+  return pattern;
 }
 
 /**
@@ -41,11 +69,16 @@ export interface DisplayCompositeInput {
  */
 export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActiveRipples: boolean } {
   const { ctx, logicalWidth, logicalHeight } = input;
+  const scaleX = (input.outputWidth ?? logicalWidth) / logicalWidth;
+  const scaleY = (input.outputHeight ?? logicalHeight) / logicalHeight;
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
+  if (scaleX !== 1 || scaleY !== 1) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+  }
 
-  const paperTile = getPaperTileCanvas(input.activePaper);
-  const pat = ctx.createPattern(paperTile, 'repeat');
+  const pat = getCachedPaperPattern(ctx, input.activePaper);
   ctx.fillStyle = pat ?? '#FCF9F2';
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
@@ -57,17 +90,49 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
 
   for (let i = 0; i < input.layers.length; i++) {
     if (!input.layerVisible[i]) continue;
-    ctx.drawImage(input.layers[i], 0, 0);
-
+    const layerStrokes: ActiveStrokeState[] = [];
     for (const stroke of input.activeStrokes.values()) {
-      if (stroke.layerIndex !== i) continue;
-      renderLiveStrokePreview({
-        ctx,
-        stroke,
-        wetPool: input.wetPool,
-        previewClipTileCtx: input.previewClipTileCtx,
-        previewClipTileCanvas: input.previewClipTileCanvas,
-      });
+      if (stroke.layerIndex === i) layerStrokes.push(stroke);
+    }
+
+    const needsScratch =
+      layerStrokes.some((s) => s.tool === 'eraser') ||
+      (input.zoom !== 1 && layerStrokes.some((s) => s.isWet));
+    const scratch = needsScratch ? input.getPreviewScratch?.() : null;
+
+    if (scratch) {
+      scratch.ctx.save();
+      scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      scratch.ctx.globalCompositeOperation = 'source-over';
+      scratch.ctx.globalAlpha = 1;
+      scratch.ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+      scratch.ctx.drawImage(input.layers[i], 0, 0);
+      for (const stroke of layerStrokes) {
+        renderLiveStrokePreview({
+          ctx: scratch.ctx,
+          stroke,
+          wetPool: input.wetPool,
+          previewClipTileCtx: input.previewClipTileCtx,
+          previewClipTileCanvas: input.previewClipTileCanvas,
+          logicalWidth,
+          logicalHeight,
+        });
+      }
+      scratch.ctx.restore();
+      ctx.drawImage(scratch.canvas, 0, 0);
+    } else {
+      ctx.drawImage(input.layers[i], 0, 0);
+      for (const stroke of layerStrokes) {
+        renderLiveStrokePreview({
+          ctx,
+          stroke,
+          wetPool: input.wetPool,
+          previewClipTileCtx: input.previewClipTileCtx,
+          previewClipTileCanvas: input.previewClipTileCanvas,
+          logicalWidth,
+          logicalHeight,
+        });
+      }
     }
   }
 

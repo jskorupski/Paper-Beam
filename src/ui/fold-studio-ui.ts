@@ -3,7 +3,19 @@ import type { FoldCutOp, FoldMode, FoldPunchKind, StudioTier } from '../core/typ
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { buildUnfoldedCutoutCanvas, renderFoldedWedgePreview } from '../render/fold-renderer';
 
-const FOLD_PAPER_SWATCHES = ['#FCF9F2', '#EE3233', '#FCD116', '#00AEEF', '#7B4BB7', '#00A86B'];
+const FOLD_PAPER_SWATCHES: ReadonlyArray<{
+  id: string;
+  hex: string;
+  label: string;
+  shapeHint: string;
+}> = [
+  { id: 'white', hex: '#FCF9F2', label: 'Paper White', shapeHint: 'diamond' },
+  { id: 'vermilion', hex: '#EE3233', label: 'Fire Vermilion', shapeHint: 'circle' },
+  { id: 'sunshine', hex: '#FCD116', label: 'Sunshine Yellow', shapeHint: 'star' },
+  { id: 'cyan', hex: '#00AEEF', label: 'Sky Cyan', shapeHint: 'diamond' },
+  { id: 'violet', hex: '#7B4BB7', label: 'Grape Violet', shapeHint: 'triangle' },
+  { id: 'mint', hex: '#00A86B', label: 'Mint Leaf Green', shapeHint: 'square' },
+];
 
 const FOLD_MODE_META: Record<FoldMode, { label: string; icon: string }> = {
   fold_2: { label: 'Half Fold (2-way)', icon: '#icon-fold-2' },
@@ -48,6 +60,7 @@ export class FoldStudioModal {
   private ops: FoldCutOp[] = [];
   private activeSnip: Point2D[] = [];
   private activePointerId: number | null = null;
+  private touchScissorReticlePt: Point2D | null = null;
 
   private onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => void;
   private onTapFeedback: () => void;
@@ -109,6 +122,7 @@ export class FoldStudioModal {
     bindTactileButtonTap(this.scissorsBtn, this.shell, () => {
       this.useScissors = !this.useScissors;
       this.isUnfolded = false;
+      this.touchScissorReticlePt = null;
       this.onTapFeedback();
       this.syncControls();
       this.redrawPreview();
@@ -116,6 +130,7 @@ export class FoldStudioModal {
 
     bindTactileButtonTap(this.unfoldBtn, this.shell, () => {
       this.isUnfolded = !this.isUnfolded;
+      this.touchScissorReticlePt = null;
       this.onTapFeedback();
       this.syncControls();
       this.redrawPreview();
@@ -174,6 +189,7 @@ export class FoldStudioModal {
   close(): void {
     this.activePointerId = null;
     this.activeSnip = [];
+    this.touchScissorReticlePt = null;
     // Release preview backing store on close (`CANVAS-MEM-01`)
     this.previewCanvas.width = 0;
     this.previewCanvas.height = 0;
@@ -250,19 +266,21 @@ export class FoldStudioModal {
 
   private renderPaperRow(): void {
     this.paperRowEl.innerHTML = '';
-    for (const hex of FOLD_PAPER_SWATCHES) {
+    for (const sw of FOLD_PAPER_SWATCHES) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      const active = hex === this.paperColor;
+      const active = sw.hex === this.paperColor;
       btn.className = active ? 'swatch-btn fold-paper-btn active' : 'swatch-btn fold-paper-btn';
       btn.dataset.touchRole = 'primary';
-      btn.dataset.foldColor = hex;
-      btn.setAttribute('aria-label', `Fold paper color ${hex}`);
+      btn.dataset.foldColor = sw.hex;
+      btn.dataset.swatchId = sw.id;
+      btn.dataset.shapeHint = sw.shapeHint;
+      btn.setAttribute('aria-label', `Fold paper color ${sw.label}`);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      btn.style.setProperty('background', hex);
+      btn.style.setProperty('background', sw.hex);
 
       bindTactileButtonTap(btn, this.shell, () => {
-        this.paperColor = hex;
+        this.paperColor = sw.hex;
         this.onTapFeedback();
         this.renderPaperRow();
         this.redrawPreview();
@@ -312,15 +330,20 @@ export class FoldStudioModal {
       }
       this.activePointerId = e.pointerId;
       this.activeSnip = [pt];
+      this.touchScissorReticlePt = e.pointerType === 'touch' ? pt : null;
       this.redrawPreview();
     });
 
     this.previewCanvas.addEventListener('pointermove', (e) => {
       if (this.activePointerId !== e.pointerId || !this.useScissors) return;
-      const pt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
+      const isTouch = e.pointerType === 'touch';
+      const pt = this.clientToWedge(e.clientX, e.clientY, isTouch);
+      this.touchScissorReticlePt = isTouch ? pt : null;
       const last = this.activeSnip[this.activeSnip.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 8) {
         this.activeSnip.push(pt);
+        this.redrawPreview();
+      } else if (isTouch) {
         this.redrawPreview();
       }
     });
@@ -328,6 +351,7 @@ export class FoldStudioModal {
     const finishSnip = (e: PointerEvent) => {
       if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
+      this.touchScissorReticlePt = null;
       const normalized = normalizeScissorSnip(this.activeSnip, this.foldMode);
       this.activeSnip = [];
       if (normalized) {
@@ -342,6 +366,7 @@ export class FoldStudioModal {
     this.previewCanvas.addEventListener('pointercancel', () => {
       this.activePointerId = null;
       this.activeSnip = [];
+      this.touchScissorReticlePt = null;
       this.redrawPreview();
     });
   }
@@ -368,5 +393,24 @@ export class FoldStudioModal {
       this.ops,
       this.activeSnip
     );
+
+    if (this.useScissors && this.touchScissorReticlePt) {
+      const scale = this.previewCanvas.width / FOLD_WEDGE_SIZE;
+      const rx = this.touchScissorReticlePt.x * scale;
+      const ry = this.touchScissorReticlePt.y * scale;
+      ctx.save();
+      ctx.strokeStyle = '#D95D39';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(rx, ry, 10, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#D95D39';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 }

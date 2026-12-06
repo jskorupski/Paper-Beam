@@ -1,7 +1,7 @@
 /**
  * Fast Multi-Viewport UI & Child-Ergonomics Geometry Probe (`AGENT-PROBE-01`, port 4180).
  * Usage:
- *   ./node_modules/.bin/tsx scripts/ui-probe.ts --viewports matrix --out-dir test-results/probe
+ *   ./node_modules/.bin/tsx scripts/ui-probe.ts --viewports matrix --all-states --out-dir test-results/probe
  */
 
 import { writeFileSync } from 'node:fs';
@@ -9,8 +9,12 @@ import { join, resolve } from 'node:path';
 import type { StudioTier } from '../src/core/types';
 import {
   auditViewportGeometry,
+  captureTopBarRects,
+  compareTopBarRects,
   DEFAULT_PROBE_PORT,
+  type Page,
   parseViewportSpec,
+  saveGridContactSheet,
   type ViewportAuditReport,
   type ViewportPreset,
   withHarnessSession,
@@ -21,6 +25,7 @@ interface ProbeOptions {
   tier: StudioTier;
   highContrast: boolean;
   reducedMotion: boolean;
+  allStates: boolean;
   useLan: boolean;
   port: number;
   outDir: string;
@@ -32,6 +37,7 @@ function parseArgs(argv: readonly string[]): ProbeOptions {
   let tier: StudioTier = 'play';
   let highContrast = false;
   let reducedMotion = false;
+  let allStates = false;
   let useLan = false;
   let port = DEFAULT_PROBE_PORT;
   let outDir = resolve(process.cwd(), 'test-results', 'probe');
@@ -59,6 +65,9 @@ function parseArgs(argv: readonly string[]): ProbeOptions {
       case '--reduced-motion':
         reducedMotion = true;
         break;
+      case '--all-states':
+        allStates = true;
+        break;
       case '--lan':
         useLan = true;
         break;
@@ -84,6 +93,7 @@ function parseArgs(argv: readonly string[]): ProbeOptions {
     tier,
     highContrast,
     reducedMotion,
+    allStates,
     useLan,
     port,
     outDir,
@@ -91,38 +101,316 @@ function parseArgs(argv: readonly string[]): ProbeOptions {
   };
 }
 
+async function drawQuickStroke(page: Page): Promise<void> {
+  const box = await page.locator('#studio-canvas').boundingBox();
+  if (!box) throw new Error('Missing #studio-canvas boundingBox');
+  await page.mouse.move(box.x + box.width * 0.28, box.y + box.height * 0.35);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.68, box.y + box.height * 0.55, { steps: 6 });
+  await page.mouse.up();
+}
+
+async function holdButton(page: Page, selector: string, ms: number): Promise<void> {
+  const box = await page.locator(selector).first().boundingBox();
+  if (!box) throw new Error(`Missing boundingBox for ${selector}`);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.waitForTimeout(ms);
+  await page.mouse.up();
+}
+
+async function runAllStatesForViewport(
+  page: Page,
+  preset: ViewportPreset
+): Promise<{
+  reports: ViewportAuditReport[];
+  frames: Array<{ label: string; png: Uint8Array; ok: boolean }>;
+  extraFailures: string[];
+}> {
+  const reports: ViewportAuditReport[] = [];
+  const frames: Array<{ label: string; png: Uint8Array; ok: boolean }> = [];
+  const extraFailures: string[] = [];
+  const isPhone = preset.width <= 699 || (preset.height <= 450 && preset.width > preset.height);
+
+  const record = async (
+    state: string,
+    opts: { stateKind: 'clean' | 'popover' | 'modal'; checkReachability?: boolean; capture?: boolean }
+  ) => {
+    await page.waitForTimeout(45);
+    const rep = await auditViewportGeometry(page, preset.name, {
+      state,
+      stateKind: opts.stateKind,
+      checkReachability: opts.checkReachability,
+    });
+    reports.push(rep);
+    if (opts.capture !== false) {
+      frames.push({ label: state, png: await page.screenshot({ type: 'png' }), ok: rep.passed });
+    }
+    return rep;
+  };
+
+  // 1. Play Default
+  await page.evaluate(async () => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return;
+    dbg.setHighContrast(false);
+    dbg.setReducedMotion(false);
+    dbg.setLeftHanded(false);
+    dbg.setColorShapeHelpers(false);
+    dbg.setTier('play');
+    await dbg.loadColoringPage(null);
+    dbg.closeModals();
+  });
+  await record('1-play-default', { stateKind: 'clean', checkReachability: true });
+  const topBar1 = await captureTopBarRects(page);
+
+  // 2. Undo + Redo Active
+  await drawQuickStroke(page);
+  await page.locator('#btn-undo').click();
+  await record('2-undo-redo-active', { stateKind: 'clean', checkReachability: true });
+  const topBar2 = await captureTopBarRects(page);
+  const shift2 = compareTopBarRects(topBar1, topBar2);
+  if (shift2.length > 0)
+    extraFailures.push(`[${preset.name}] TOPBAR-STABILITY-01 (s2): ${shift2.join(', ')}`);
+
+  // 3. Coloring + Stay-Inside
+  await page.evaluate(async () => {
+    await window.__STUDIO_DEBUG__?.loadColoringPage('animals-puppy');
+    window.__STUDIO_DEBUG__?.closeModals();
+  });
+  await record('3-coloring-stay-inside', { stateKind: 'clean', checkReachability: true });
+  const topBar3 = await captureTopBarRects(page);
+  const shift3 = compareTopBarRects(topBar1, topBar3);
+  if (shift3.length > 0)
+    extraFailures.push(`[${preset.name}] TOPBAR-STABILITY-01 (s3): ${shift3.join(', ')}`);
+
+  // 4. Color Tray / Rainbow Brush Popover Open
+  await page.evaluate(async () => {
+    await window.__STUDIO_DEBUG__?.loadColoringPage(null);
+    window.__STUDIO_DEBUG__?.closeModals();
+  });
+  if (await page.locator('#btn-color-pot').isVisible()) {
+    await page.locator('#btn-color-pot').click();
+    await record('4a-color-tray', { stateKind: 'popover', checkReachability: true });
+  }
+  await page.locator('[data-tool="rainbow_glitter"]').click();
+  await record('4b-brush-popover', { stateKind: 'popover' });
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
+  // 5. Paper Box Drawer + Confirm Clear
+  await page.locator('#btn-paper-sheet').click();
+  await record('5a-paper-box', { stateKind: 'popover' });
+  await page.locator('#btn-clear-trigger').click();
+  await page.locator('#confirm-clear-dialog[open]').waitFor({ state: 'visible' });
+  await record('5b-confirm-clear', { stateKind: 'modal', capture: true });
+  await page.locator('#btn-confirm-clear-no').click();
+
+  // 6. Tier Switcher Open
+  if (await page.locator('#btn-tier').isVisible()) {
+    await holdButton(page, '#btn-tier', 920);
+  } else {
+    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-mobile-tier').click();
+  }
+  await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
+  await record('6-tier-switcher', { stateKind: 'modal' });
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
+  // 7. Create Tier + Softs Palette
+  await page.evaluate(() => {
+    window.__STUDIO_DEBUG__?.setTier('create');
+    window.__STUDIO_DEBUG__?.closeModals();
+  });
+  await record('7-create-default', { stateKind: 'clean', checkReachability: true });
+  if (isPhone && (await page.locator('#btn-color-pot').isVisible())) {
+    await page.locator('#btn-color-pot').click();
+  }
+  await page.locator('[data-palette-tab="softs"]').click();
+  await record('7b-create-softs', {
+    stateKind: isPhone ? 'popover' : 'clean',
+    checkReachability: true,
+    capture: false,
+  });
+  await page.locator('[data-palette-tab="brights"]').click();
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
+  // 8. Studio Tier + Mix + Layers / Symmetry / Shapes / Box
+  await page.evaluate(() => {
+    window.__STUDIO_DEBUG__?.setTier('studio');
+    window.__STUDIO_DEBUG__?.closeModals();
+  });
+  await record('8a-studio-default', { stateKind: 'clean', checkReachability: true });
+  if (isPhone && (await page.locator('#btn-color-pot').isVisible())) {
+    await page.locator('#btn-color-pot').click();
+  }
+  await page.locator('[data-palette-tab="mix"]').click();
+  await record('8b-studio-mix', { stateKind: isPhone ? 'popover' : 'clean', checkReachability: true });
+  await page.locator('[data-palette-tab="brights"]').click();
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
+  await page.locator('#btn-paper-sheet').click();
+  await record('8c-studio-box', { stateKind: 'popover' });
+  await page.locator('#btn-close-paper-popover').click();
+  await page.locator('#btn-layers').click();
+  await record('8d-studio-layers', { stateKind: 'popover', capture: true });
+  await page.locator('#btn-paper-sheet').click();
+  await page.locator('#btn-symmetry').click();
+  await record('8e-studio-symmetry', { stateKind: 'popover', capture: true });
+  await page.locator('#btn-paper-sheet').click();
+  await page.locator('#btn-shapes').click();
+  await record('8f-studio-shapes', { stateKind: 'popover', capture: true });
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
+  // 9. All 7 Fullscreen Modals
+  await drawQuickStroke(page);
+  const modals: ReadonlyArray<[string, () => Promise<void>]> = [
+    [
+      '9a-modal-coloring',
+      async () => {
+        await page.locator('#btn-mode-color').click();
+      },
+    ],
+    [
+      '9b-modal-fold',
+      async () => {
+        await page.locator('#btn-mode-fold').click();
+      },
+    ],
+    [
+      '9c-modal-stickers',
+      async () => {
+        await page.locator('#btn-mode-stickers').click();
+      },
+    ],
+    [
+      '9d-modal-pattern',
+      async () => {
+        await page.locator('#btn-mode-pattern').click();
+      },
+    ],
+    [
+      '9e-modal-gallery',
+      async () => {
+        await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
+      },
+    ],
+    [
+      '9f-modal-replay',
+      async () => {
+        await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
+      },
+    ],
+    [
+      '9g-modal-parent',
+      async () => {
+        await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+      },
+    ],
+  ];
+  for (const [label, openFn] of modals) {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await openFn();
+    await page.locator('dialog[open]').waitFor({ state: 'visible' });
+    await record(label, { stateKind: 'modal' });
+  }
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
+  // 10. Left-Handed + High Contrast + Reduced Motion + Color-Shape Helpers
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return;
+    dbg.setTier('play');
+    dbg.setLeftHanded(true);
+    dbg.setHighContrast(true);
+    dbg.setReducedMotion(true);
+    dbg.setColorShapeHelpers(true);
+    dbg.closeModals();
+  });
+  const motionOk = await page.evaluate(() => {
+    const btn = document.getElementById('btn-gallery');
+    if (!btn) return false;
+    const cs = getComputedStyle(btn);
+    return cs.transitionDuration === '0s' && cs.animationName === 'none';
+  });
+  if (!motionOk) extraFailures.push(`[${preset.name}] reduced-motion check failed`);
+  await record('10a-a11y-play', { stateKind: 'clean', checkReachability: true });
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+  await record('10b-a11y-studio', { stateKind: 'clean', checkReachability: true, capture: true });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return;
+    dbg.setHighContrast(false);
+    dbg.setReducedMotion(false);
+    dbg.setLeftHanded(false);
+    dbg.setColorShapeHelpers(false);
+  });
+
+  return { reports, frames, extraFailures };
+}
+
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
   const reports: ViewportAuditReport[] = [];
   const screenshots: string[] = [];
+  const extraFailures: string[] = [];
 
   await withHarnessSession({ outDir: opts.outDir, useLan: opts.useLan, port: opts.port }, async (session) => {
     for (const preset of opts.viewports) {
       const { context, page } = await session.openViewportPage(preset);
       try {
-        await page.evaluate(
-          ({ tier, hc, rm }) => {
-            const dbg = window.__STUDIO_DEBUG__;
-            if (!dbg) return;
-            dbg.setTier(tier);
-            dbg.setHighContrast(hc);
-            dbg.setReducedMotion(rm);
-          },
-          { tier: opts.tier, hc: opts.highContrast, rm: opts.reducedMotion }
-        );
-        await page.waitForTimeout(80);
-
-        const report = await auditViewportGeometry(page, preset.name);
-        reports.push(report);
-
-        const shotPath = await session.saveScreenshot(
-          page,
-          `probe-${opts.tier}${opts.highContrast ? '-hc' : ''}-${preset.name}.jpg`
-        );
-        screenshots.push(shotPath);
-        process.stdout.write(
-          `[probe] ${preset.name}: passed=${report.passed} canvas=${Math.round(report.canvasAreaRatio * 100)}% overflow=${report.docOverflowPx}px\n`
-        );
+        if (opts.allStates) {
+          const res = await runAllStatesForViewport(page, preset);
+          reports.push(...res.reports);
+          extraFailures.push(...res.extraFailures);
+          const half = Math.ceil(res.frames.length / 2);
+          const s1 = await saveGridContactSheet(
+            session.browser,
+            res.frames.slice(0, half),
+            4,
+            join(opts.outDir, `probe-states-${preset.name}-1.jpg`),
+            `${preset.name} — States 1–8`
+          );
+          const s2 = await saveGridContactSheet(
+            session.browser,
+            res.frames.slice(half),
+            4,
+            join(opts.outDir, `probe-states-${preset.name}-2.jpg`),
+            `${preset.name} — States 8–10 & Modals`
+          );
+          screenshots.push(s1.path, s2.path);
+          const vpFailed = res.reports.filter((r) => !r.passed).length;
+          process.stdout.write(
+            `[probe] ${preset.name} (10 states): checks=${res.reports.length} failed=${vpFailed} extra=${res.extraFailures.length}\n`
+          );
+        } else {
+          await page.evaluate(
+            ({ tier, hc, rm }) => {
+              const dbg = window.__STUDIO_DEBUG__;
+              if (!dbg) return;
+              dbg.setTier(tier);
+              dbg.setHighContrast(hc);
+              dbg.setReducedMotion(rm);
+            },
+            { tier: opts.tier, hc: opts.highContrast, rm: opts.reducedMotion }
+          );
+          await page.waitForTimeout(80);
+          const report = await auditViewportGeometry(page, preset.name, {
+            state: `${opts.tier}${opts.highContrast ? '-hc' : ''}`,
+            stateKind: 'clean',
+            checkReachability: true,
+          });
+          reports.push(report);
+          const shotPath = await session.saveScreenshot(
+            page,
+            `probe-${opts.tier}${opts.highContrast ? '-hc' : ''}-${preset.name}.jpg`
+          );
+          screenshots.push(shotPath);
+          process.stdout.write(
+            `[probe] ${preset.name}: passed=${report.passed} canvas=${Math.round(report.canvasAreaRatio * 100)}% overflow=${report.docOverflowPx}px\n`
+          );
+        }
       } finally {
         await context.close();
       }
@@ -130,9 +418,11 @@ async function main(): Promise<void> {
 
     const summary = {
       tier: opts.tier,
+      allStates: opts.allStates,
       highContrast: opts.highContrast,
       runtimeErrors: session.runtimeErrors,
       externalRequests: session.externalRequests,
+      extraFailures,
       reports,
       screenshots,
     };
@@ -141,10 +431,13 @@ async function main(): Promise<void> {
     const failed = reports.filter((r) => !r.passed);
     if (
       opts.strictAudit &&
-      (failed.length > 0 || session.runtimeErrors.length > 0 || session.externalRequests.length > 0)
+      (failed.length > 0 ||
+        extraFailures.length > 0 ||
+        session.runtimeErrors.length > 0 ||
+        session.externalRequests.length > 0)
     ) {
       throw new Error(
-        `ui-probe failed (${failed.length} geometry failures, ${session.runtimeErrors.length} errors, ${session.externalRequests.length} external requests): ${JSON.stringify(failed)}`
+        `ui-probe failed (${failed.length} geometry failures, ${extraFailures.length} extra failures, ${session.runtimeErrors.length} errors): ${JSON.stringify({ extraFailures, failed: failed.slice(0, 6) })}`
       );
     }
   });

@@ -42,13 +42,20 @@ export interface TouchSlot {
 
 export interface TouchMachineConfig {
   pinchZoomEnabled: boolean;
+  allowTwoFingerPan?: boolean;
 }
 
 export type MachineAction =
   | { type: 'none' }
   | { type: 'start_stroke'; pointerId: number; slotIndex: number; samples: BufferedSample[] }
   | { type: 'extend_stroke'; pointerId: number; samples: BufferedSample[] }
-  | { type: 'end_stroke'; pointerId: number; commitQuickDot: boolean; sample?: BufferedSample }
+  | {
+      type: 'end_stroke';
+      pointerId: number;
+      commitQuickDot: boolean;
+      slotIndex?: number;
+      sample?: BufferedSample;
+    }
   | { type: 'cancel_stroke'; pointerId: number }
   | { type: 'gesture_update'; scaleFactor: number; panDx: number; panDy: number };
 
@@ -61,6 +68,7 @@ export class TouchStateMachine {
   private usedSlotIndices = new Set<number>();
   private prevGestureSpan = 0;
   private prevGestureMid = { x: 0, y: 0 };
+  private twoFingerBaseSpan = 0;
 
   private allocateSlotIndex(): number {
     for (let i = 0; i < MAX_SIMULTANEOUS_STROKES; i++) {
@@ -97,12 +105,37 @@ export class TouchStateMachine {
     return input.timestampMs - this.lastPenActivityMs <= PEN_PALM_COOLDOWN_MS;
   }
 
+  isPalmInput(input: PointerSampleInput): boolean {
+    return this.isPalmGeometry(input) || this.isPenBlockingTouch(input);
+  }
+
   private countDrawing(): number {
     let n = 0;
     for (const s of this.slots.values()) {
       if (s.state === 'DRAWING') n++;
     }
     return n;
+  }
+
+  private countCandidates(): number {
+    let n = 0;
+    for (const s of this.slots.values()) {
+      if (s.state === 'CANDIDATE') n++;
+    }
+    return n;
+  }
+
+  private syncTwoFingerBaseSpan(): void {
+    const activeTouches = [...this.slots.values()].filter(
+      (s) => s.pointerType === 'touch' && (s.state === 'CANDIDATE' || s.state === 'DRAWING')
+    );
+    this.twoFingerBaseSpan =
+      activeTouches.length === 2
+        ? Math.hypot(
+            activeTouches[1].lastX - activeTouches[0].lastX,
+            activeTouches[1].lastY - activeTouches[0].lastY
+          )
+        : 0;
   }
 
   handleDown(input: PointerSampleInput, _config: TouchMachineConfig): MachineAction[] {
@@ -121,7 +154,7 @@ export class TouchStateMachine {
       }
     }
 
-    if (this.isPalmGeometry(input) || this.isPenBlockingTouch(input)) {
+    if (this.isPalmInput(input)) {
       this.slots.set(input.pointerId, {
         pointerId: input.pointerId,
         pointerType: input.pointerType,
@@ -182,7 +215,7 @@ export class TouchStateMachine {
       return actions;
     }
 
-    if (this.countDrawing() >= MAX_SIMULTANEOUS_STROKES) {
+    if (this.countDrawing() + this.countCandidates() >= MAX_SIMULTANEOUS_STROKES) {
       return [{ type: 'none' }];
     }
 
@@ -198,6 +231,7 @@ export class TouchStateMachine {
       downMs: input.timestampMs,
       buffered: [{ clientX: input.clientX, clientY: input.clientY, timestampMs: input.timestampMs }],
     });
+    this.syncTwoFingerBaseSpan();
     return [{ type: 'none' }];
   }
 
@@ -230,7 +264,8 @@ export class TouchStateMachine {
         const [a, b] = gestureSlots;
         const span = Math.hypot(b.lastX - a.lastX, b.lastY - a.lastY);
         const mid = { x: (a.lastX + b.lastX) * 0.5, y: (a.lastY + b.lastY) * 0.5 };
-        const scaleFactor = this.prevGestureSpan > 1 ? span / this.prevGestureSpan : 1;
+        const scaleFactor =
+          config.pinchZoomEnabled && this.prevGestureSpan > 1 ? span / this.prevGestureSpan : 1;
         const panDx = mid.x - this.prevGestureMid.x;
         const panDy = mid.y - this.prevGestureMid.y;
         this.prevGestureSpan = span;
@@ -240,39 +275,62 @@ export class TouchStateMachine {
       return [{ type: 'none' }];
     }
 
+    slot.lastX = input.clientX;
+    slot.lastY = input.clientY;
     if (slot.state === 'CANDIDATE') {
       slot.buffered.push(sample);
-      slot.lastX = input.clientX;
-      slot.lastY = input.clientY;
+    }
 
-      // Check 2-finger pinch/pan escalation when pinchZoomEnabled (Create/Studio)
-      if (config.pinchZoomEnabled) {
-        const candidates = [...this.slots.values()].filter(
-          (s) => s.pointerType === 'touch' && s.state === 'CANDIDATE'
-        );
-        if (candidates.length === 2 && Math.abs(candidates[0].downMs - candidates[1].downMs) <= 120) {
-          const [a, b] = candidates;
-          const dist0 = Math.hypot(b.downX - a.downX, b.downY - a.downY);
-          const dist1 = Math.hypot(b.lastX - a.lastX, b.lastY - a.lastY);
-          const v1x = a.lastX - a.downX;
-          const v1y = a.lastY - a.downY;
-          const v2x = b.lastX - b.downX;
-          const v2y = b.lastY - b.downY;
+    // Check 2-finger pinch/pan escalation across CANDIDATE or DRAWING touches
+    if ((config.pinchZoomEnabled || config.allowTwoFingerPan) && slot.pointerType === 'touch') {
+      const activeTouches = [...this.slots.values()].filter(
+        (s) => s.pointerType === 'touch' && (s.state === 'CANDIDATE' || s.state === 'DRAWING')
+      );
+      if (activeTouches.length === 2) {
+        const [first, second] =
+          activeTouches[0].downMs <= activeTouches[1].downMs
+            ? [activeTouches[0], activeTouches[1]]
+            : [activeTouches[1], activeTouches[0]];
+        const downDeltaMs = Math.abs(second.downMs - first.downMs);
+        const firstTravel = Math.hypot(first.lastX - first.downX, first.lastY - first.downY);
+        if (downDeltaMs <= 220 && firstTravel < 28) {
+          const dist0 = Math.hypot(second.downX - first.downX, second.downY - first.downY);
+          const dist1 = Math.hypot(second.lastX - first.lastX, second.lastY - first.lastY);
+          const v1x = first.lastX - first.downX;
+          const v1y = first.lastY - first.downY;
+          const v2x = second.lastX - second.downX;
+          const v2y = second.lastY - second.downY;
           const d1 = Math.hypot(v1x, v1y);
           const d2 = Math.hypot(v2x, v2y);
           const dot = d1 > 2 && d2 > 2 ? (v1x * v2x + v1y * v2y) / (d1 * d2) : 0;
-          if (Math.abs(dist1 - dist0) > 14 || (d1 > 8 && d2 > 8 && dot > 0.75)) {
-            a.state = 'GESTURE';
-            b.state = 'GESTURE';
-            a.buffered = [];
-            b.buffered = [];
+          const spanDelta = Math.max(
+            Math.abs(dist1 - dist0),
+            this.twoFingerBaseSpan > 0 ? Math.abs(dist1 - this.twoFingerBaseSpan) : 0
+          );
+          if (spanDelta > 14 || (d1 > 8 && d2 > 8 && dot > 0.75)) {
+            const cancelActions: MachineAction[] = [];
+            for (const s of [first, second]) {
+              if (s.state === 'DRAWING') {
+                this.releaseSlotIndex(s.slotIndex);
+                cancelActions.push({ type: 'cancel_stroke', pointerId: s.pointerId });
+              }
+              s.state = 'GESTURE';
+              s.slotIndex = -1;
+              s.buffered = [];
+            }
+            this.twoFingerBaseSpan = 0;
             this.prevGestureSpan = dist1;
-            this.prevGestureMid = { x: (a.lastX + b.lastX) * 0.5, y: (a.lastY + b.lastY) * 0.5 };
-            return [{ type: 'none' }];
+            this.prevGestureMid = {
+              x: (first.lastX + second.lastX) * 0.5,
+              y: (first.lastY + second.lastY) * 0.5,
+            };
+            return cancelActions.length > 0 ? cancelActions : [{ type: 'none' }];
           }
         }
       }
+    }
 
+    if (slot.state === 'CANDIDATE') {
       const travel = Math.hypot(input.clientX - slot.downX, input.clientY - slot.downY);
       const elapsed = input.timestampMs - slot.downMs;
       if (elapsed >= CANDIDATE_BUFFER_MS || travel >= CANDIDATE_MOVE_THRESHOLD_PX) {
@@ -287,8 +345,6 @@ export class TouchStateMachine {
       return [{ type: 'none' }];
     }
 
-    slot.lastX = input.clientX;
-    slot.lastY = input.clientY;
     return [{ type: 'extend_stroke', pointerId: slot.pointerId, samples: [sample] }];
   }
 
@@ -296,18 +352,22 @@ export class TouchStateMachine {
     const slot = this.slots.get(input.pointerId);
     if (!slot) return [{ type: 'none' }];
     this.slots.delete(input.pointerId);
+    this.syncTwoFingerBaseSpan();
 
     if (input.pointerType === 'pen') {
       this.lastPenActivityMs = input.timestampMs;
     }
 
     if (slot.state === 'CANDIDATE') {
-      // Quick < 32ms tap immediately commits a single dot/stamp (`P1-3`)
+      // Quick < 32ms tap immediately commits a single dot/stamp with allocated slotIndex (`P1-3`)
+      const slotIndex = this.allocateSlotIndex();
+      this.releaseSlotIndex(slotIndex);
       return [
         {
           type: 'end_stroke',
           pointerId: slot.pointerId,
           commitQuickDot: true,
+          slotIndex,
           sample: { clientX: slot.downX, clientY: slot.downY, timestampMs: input.timestampMs },
         },
       ];
@@ -325,6 +385,7 @@ export class TouchStateMachine {
     const slot = this.slots.get(pointerId);
     if (!slot) return [{ type: 'none' }];
     this.slots.delete(pointerId);
+    this.syncTwoFingerBaseSpan();
     if (slot.state === 'DRAWING') {
       this.releaseSlotIndex(slot.slotIndex);
       return [{ type: 'cancel_stroke', pointerId }];
@@ -339,5 +400,7 @@ export class TouchStateMachine {
   reset(): void {
     this.slots.clear();
     this.usedSlotIndices.clear();
+    this.prevGestureSpan = 0;
+    this.twoFingerBaseSpan = 0;
   }
 }

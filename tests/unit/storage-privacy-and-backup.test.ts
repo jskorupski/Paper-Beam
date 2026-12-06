@@ -56,4 +56,46 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     expect(sm.hasUserInteracted()).toBe(true);
     expect(sm.canAutoReloadColdBoot()).toBe(false);
   });
+
+  it('guards controllerchange against cross-tab reloads after interaction unless explicitly approved', () => {
+    const reloadFn = vi.fn();
+    let strokeActive = false;
+    const sm = new PwaUpdateStateMachine({
+      hadControllerAtBoot: true,
+      isStrokeActive: () => strokeActive,
+      reloadPage: reloadFn,
+    });
+
+    const mockWorker = {
+      state: 'installed',
+      postMessage: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as ServiceWorker;
+
+    // Cold boot before interaction allows controllerchange reload
+    expect(sm.canAutoReloadOnControllerChange(false)).toBe(true);
+
+    // Waiting worker present + user has interacted -> cross-tab controllerchange MUST NOT reload
+    sm.setWaitingWorker(mockWorker);
+    sm.markUserInteracted();
+    expect(sm.hasWaitingWorker()).toBe(true);
+    expect(sm.canAutoReloadOnControllerChange(true)).toBe(false);
+
+    // Explicit approval via Parent Settings allows reload once stroke is inactive
+    const origWindow = globalThis.window;
+    (globalThis as unknown as { window: { setTimeout: typeof setTimeout } }).window = {
+      setTimeout: (() => 1) as unknown as typeof setTimeout,
+    };
+    try {
+      expect(sm.applyPendingUpdate(1000)).toBe(true);
+      expect(sm.isUpdateApproved()).toBe(true);
+      expect(sm.canAutoReloadOnControllerChange(true)).toBe(true);
+
+      strokeActive = true;
+      expect(sm.canAutoReloadOnControllerChange(true)).toBe(false);
+    } finally {
+      (globalThis as unknown as { window: typeof window }).window = origWindow;
+    }
+  });
 });

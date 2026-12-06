@@ -108,6 +108,7 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
       expect(body).not.toMatch(/from\s+['"]node:/);
       expect(body).not.toContain('biome-ignore');
       expect(body).not.toMatch(/https?:\/\/(www\.)?(googletagmanager|google-analytics|cloudflareinsights)/);
+      expect(body).not.toMatch(/<[a-z][^>]*\sstyle="/i);
     }
 
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
@@ -126,7 +127,7 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     expect(swJs).toContain('/fonts/plus-jakarta-sans-latin-var.woff2');
   });
 
-  it('VIEWPORT-ZOOM-LOCK-01 & CANVAS-MEM-01: validates CSS touch-action locks, memory caps, and 10-preset viewport parser', () => {
+  it('VIEWPORT-ZOOM-LOCK-01 & CANVAS-MEM-01: validates CSS touch-action locks, memory caps, and 14-preset viewport parser', () => {
     for (const cssFile of fs.readdirSync(path.join(repoRoot, 'src', 'styles'))) {
       if (!cssFile.endsWith('.css')) continue;
       const cssBody = fs.readFileSync(path.join(repoRoot, 'src', 'styles', cssFile), 'utf8');
@@ -140,8 +141,10 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     expect(MAX_BACKING_STORE_BYTES).toBe(96 * 1024 * 1024);
 
     const matrix = parseViewportSpec('matrix');
-    expect(matrix).toHaveLength(10);
+    expect(matrix).toHaveLength(14);
     expect(VIEWPORT_PRESETS['android-phone'].width).toBe(360);
+    expect(VIEWPORT_PRESETS['s24-ultra-portrait'].width).toBe(412);
+    expect(VIEWPORT_PRESETS['ipad-mini-portrait'].width).toBe(744);
     expect(VIEWPORT_PRESETS['ipad-landscape'].width).toBe(1024);
   });
 });

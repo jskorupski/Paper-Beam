@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult } from './types';
+import { dragStroke, type FlowResult, selectSwatch, selectTool } from './types';
 
 async function holdLocator(page: Page, selector: string, durationMs: number): Promise<void> {
   const loc = page.locator(selector).first();
@@ -32,8 +32,8 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
     // 2. Full >= 800ms hold opens Tier Switcher modal, choose Studio tier
     await holdLocator(page, '#btn-tier', 920);
   } else {
-    // Compact <= 345px portrait uses #btn-mobile-tier inside #mode-popover
-    await page.locator('#btn-mode-draw').click();
+    // Compact <= 365px portrait uses #btn-mobile-tier inside #paper-popover
+    await page.locator('#btn-paper-sheet').click();
     await page.locator('#btn-mobile-tier').click();
   }
   await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
@@ -50,8 +50,8 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   const rx = box.width * 0.22;
   const ry = box.height * 0.22;
 
-  await page.locator('.tool-btn[data-tool="fineliner"]').click();
-  await page.locator('[data-swatch-id="ink"]').click();
+  await selectTool(page, 'fineliner');
+  await selectSwatch(page, 'ink');
   await dragStroke(page, cx - rx, cy - ry, cx + rx, cy - ry, 8);
   await dragStroke(page, cx + rx, cy - ry, cx + rx, cy + ry, 8);
   await dragStroke(page, cx + rx, cy + ry, cx - rx, cy + ry, 8);
@@ -63,8 +63,8 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
     window.__STUDIO_DEBUG__?.toggleLayerVisibility(2);
     window.__STUDIO_DEBUG__?.toggleLayerVisibility(2);
   });
-  await page.locator('.tool-btn[data-tool="chalk"]').click();
-  await page.locator('[data-swatch-id="tangerine"]').click();
+  await selectTool(page, 'chalk');
+  await selectSwatch(page, 'tangerine');
   await dragStroke(page, cx - rx * 0.4, cy, cx + rx * 0.4, cy, 8);
   await page.waitForTimeout(80);
   const studioLayersPng = await page.screenshot({ type: 'png' });
@@ -118,7 +118,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   const box = await page.locator('#studio-canvas').boundingBox();
   if (!box) throw new Error('Missing #studio-canvas boundingBox');
 
-  await page.locator('[data-swatch-id="vermilion"]').click();
+  await selectSwatch(page, 'vermilion');
   await dragStroke(
     page,
     box.x + box.width * 0.25,
@@ -127,7 +127,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     box.y + box.height * 0.4,
     8
   );
-  await page.locator('[data-swatch-id="cobalt"]').click();
+  await selectSwatch(page, 'cobalt');
   await dragStroke(
     page,
     box.x + box.width * 0.28,

@@ -7,7 +7,84 @@ import {
   saveActionFilmstrip,
   type ViewportPreset,
 } from '../lib/agent-harness';
-import { dragStroke, type FlowResult } from './types';
+import { dragStroke, type FlowResult, selectSwatch, selectTool } from './types';
+
+async function checkMarkerAntiFlicker(
+  page: Page,
+  paperId: 'warm_ivory' | 'starry_midnight'
+): Promise<{ paper: string; maxDelta: number; paperDelta: number }> {
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+  await page.locator('#btn-paper-sheet').click();
+  await page.locator(`[data-paper-stock="${paperId}"]`).click();
+  await page.locator('#btn-close-paper-popover').click();
+  await selectTool(page, 'marker');
+  await selectSwatch(page, paperId === 'starry_midnight' ? 'cyan' : 'vermilion');
+
+  const box = await page.locator('#studio-canvas').boundingBox();
+  if (!box) throw new Error('Missing #studio-canvas boundingBox for FLICKER-ZERO-01');
+  const x0 = box.x + box.width * 0.25;
+  const y0 = box.y + box.height * 0.5;
+  const x1 = box.x + box.width * 0.75;
+  const y1 = box.y + box.height * 0.5;
+
+  const sampleInfo = await page.evaluate(() => {
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return null;
+    const cx = Math.round(c.width * 0.5);
+    const cy = Math.round(c.height * 0.5);
+    const p = ctx.getImageData(cx, cy, 1, 1).data;
+    return { cx, cy, paperRgb: [p[0], p[1], p[2]] };
+  });
+  if (!sampleInfo) throw new Error('Failed reading #studio-canvas 2D context');
+
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x1, y1, { steps: 10 });
+  const liveRgb = await page.evaluate(
+    ({ cx, cy }) =>
+      new Promise<number[]>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+            const ctx = c?.getContext('2d');
+            if (!ctx) return resolve([0, 0, 0]);
+            const p = ctx.getImageData(cx, cy, 1, 1).data;
+            resolve([p[0], p[1], p[2]]);
+          });
+        });
+      }),
+    { cx: sampleInfo.cx, cy: sampleInfo.cy }
+  );
+
+  await page.mouse.up();
+  await page.waitForTimeout(30);
+  const committedRgb = await page.evaluate(
+    ({ cx, cy }) =>
+      new Promise<number[]>((resolve) => {
+        requestAnimationFrame(() => {
+          const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+          const ctx = c?.getContext('2d');
+          if (!ctx) return resolve([0, 0, 0]);
+          const p = ctx.getImageData(cx, cy, 1, 1).data;
+          resolve([p[0], p[1], p[2]]);
+        });
+      }),
+    { cx: sampleInfo.cx, cy: sampleInfo.cy }
+  );
+
+  const maxDelta = Math.max(
+    Math.abs(liveRgb[0] - committedRgb[0]),
+    Math.abs(liveRgb[1] - committedRgb[1]),
+    Math.abs(liveRgb[2] - committedRgb[2])
+  );
+  const paperDelta = Math.max(
+    Math.abs(committedRgb[0] - sampleInfo.paperRgb[0]),
+    Math.abs(committedRgb[1] - sampleInfo.paperRgb[1]),
+    Math.abs(committedRgb[2] - sampleInfo.paperRgb[2])
+  );
+  return { paper: paperId, maxDelta, paperDelta };
+}
 
 export async function runFreehandAndLatency(ctx: {
   browser: Browser;
@@ -30,8 +107,8 @@ export async function runFreehandAndLatency(ctx: {
     box.y + box.height * 0.34
   );
 
-  await page.locator('[data-tool="marker"]').click();
-  await page.locator('[data-swatch-id="cobalt"]').click();
+  await selectTool(page, 'marker');
+  await selectSwatch(page, 'cobalt');
   await dragStroke(
     page,
     box.x + box.width * 0.22,
@@ -40,8 +117,8 @@ export async function runFreehandAndLatency(ctx: {
     box.y + box.height * 0.52
   );
 
-  await page.locator('[data-tool="watercolor"]').click();
-  await page.locator('[data-swatch-id="mint"]').click();
+  await selectTool(page, 'watercolor');
+  await selectSwatch(page, 'mint');
   await dragStroke(
     page,
     box.x + box.width * 0.22,
@@ -51,7 +128,7 @@ export async function runFreehandAndLatency(ctx: {
   );
   const duringPng = await page.screenshot({ type: 'png' });
 
-  await page.locator('[data-tool="rainbow_glitter"]').click();
+  await selectTool(page, 'rainbow_glitter');
   await page.locator('[data-rainbow-sub="glitter"]').click();
   await dragStroke(
     page,
@@ -80,18 +157,27 @@ export async function runFreehandAndLatency(ctx: {
   );
 
   const geom = await auditViewportGeometry(page, preset.name);
+  const flickerIvory = await checkMarkerAntiFlicker(page, 'warm_ivory');
+  const flickerMidnight = await checkMarkerAntiFlicker(page, 'starry_midnight');
+  const flickerOk =
+    flickerIvory.paperDelta > 20 &&
+    flickerIvory.maxDelta <= 3 &&
+    flickerMidnight.paperDelta > 20 &&
+    flickerMidnight.maxDelta <= 3;
+
   const passed =
     beforeHash !== metrics.hash &&
     metrics.bytes <= MAX_BACKING_STORE_BYTES &&
     metrics.tiles <= WET_TILE_POOL_CAP &&
     metrics.undoDepth >= 4 &&
-    geom.passed;
+    geom.passed &&
+    flickerOk;
 
   return {
     flow: 'freehand-brushes-and-latency',
     viewport: preset.name,
     passed,
-    details: `undo=${metrics.undoDepth}, memMB=${Math.round(metrics.bytes / 1048576)}, tiles=${metrics.tiles}, geom=${geom.passed}`,
+    details: `undo=${metrics.undoDepth}, memMB=${Math.round(metrics.bytes / 1048576)}, tiles=${metrics.tiles}, geom=${geom.passed}, flickerIvory=${flickerIvory.maxDelta}, flickerNight=${flickerMidnight.maxDelta}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };
@@ -350,7 +436,7 @@ export async function runAudioHapticsAndCoppaNetwork(ctx: {
     box.x + box.width * 0.65,
     box.y + box.height * 0.55
   );
-  await page.locator('[data-swatch-id="sunshine"]').click();
+  await selectSwatch(page, 'sunshine');
   await page.waitForTimeout(150);
 
   const telemetry = await page.evaluate(async () => ({

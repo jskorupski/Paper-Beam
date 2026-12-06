@@ -108,7 +108,7 @@ export class ReplayPlayer {
   private speedBtns: HTMLButtonElement[] = [];
 
   private readonly registry = new CanvasSurfaceRegistry();
-  private readonly wetPool = new WetTilePool();
+  private readonly wetPool = new WetTilePool(() => this.registry.getTotalBytes());
   private readonly coloring = new ColoringLayerController();
   private readonly stickers = new StickerLayerManager();
   private readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
@@ -117,8 +117,6 @@ export class ReplayPlayer {
 
   private layers: HTMLCanvasElement[] = [];
   private layerCtxs: CanvasRenderingContext2D[] = [];
-  private compositeCanvas: HTMLCanvasElement | null = null;
-  private compositeCtx: CanvasRenderingContext2D | null = null;
 
   private logicalWidth: number = ARTBOARD_LANDSCAPE.width;
   private logicalHeight: number = ARTBOARD_LANDSCAPE.height;
@@ -314,13 +312,6 @@ export class ReplayPlayer {
       this.layers.push(canvas);
       this.layerCtxs.push(ctx);
     }
-
-    this.compositeCanvas = this.registry.allocateCanvas(
-      'replay-composite',
-      this.logicalWidth,
-      this.logicalHeight
-    );
-    this.compositeCtx = this.compositeCanvas.getContext('2d', { alpha: false });
 
     for (const sticker of meta.customStickers ?? []) {
       this.stickers.registerCustomAsset(sticker);
@@ -638,11 +629,13 @@ export class ReplayPlayer {
   }
 
   private renderFrame(): void {
-    if (!this.compositeCtx || !this.compositeCanvas) return;
+    this.replayCtx.clearRect(0, 0, this.displayWidth, this.displayHeight);
     compositeDisplayFrame({
-      ctx: this.compositeCtx,
+      ctx: this.replayCtx,
       logicalWidth: this.logicalWidth,
       logicalHeight: this.logicalHeight,
+      outputWidth: this.displayWidth,
+      outputHeight: this.displayHeight,
       activePaper: this.activePaper,
       zoom: 1,
       panX: 0,
@@ -659,11 +652,6 @@ export class ReplayPlayer {
       symmetryMode: 'none',
       ripples: this.ripples,
     });
-
-    this.replayCtx.clearRect(0, 0, this.displayWidth, this.displayHeight);
-    this.replayCtx.imageSmoothingEnabled = true;
-    this.replayCtx.imageSmoothingQuality = 'high';
-    this.replayCtx.drawImage(this.compositeCanvas, 0, 0, this.displayWidth, this.displayHeight);
   }
 
   private syncControlsUi(): void {
@@ -691,8 +679,6 @@ export class ReplayPlayer {
     this.registry.releaseAllExcept(new Set());
     this.layers = [];
     this.layerCtxs = [];
-    this.compositeCanvas = null;
-    this.compositeCtx = null;
     this.ripples.length = 0;
   }
 }
