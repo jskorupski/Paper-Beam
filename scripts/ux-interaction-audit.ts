@@ -24,6 +24,12 @@ import {
   runMultitouchCodrawAndPalm,
 } from './ux-flows/core-flows';
 import { runFoldcutSnipUnfoldAndHandoff, runSymmetryMandalaLive } from './ux-flows/fold-and-symmetry-flows';
+import {
+  runEraserCrossRegionAndPlayLayers,
+  runIaModePurityAndSinglePopover,
+  runOrientationToggleLockFree,
+  runStickerLivePlacementAndHandoff,
+} from './ux-flows/interaction-philosophy-flows';
 import { runPatternMakerWrapAndFill, runStickerMakerRoundtrip } from './ux-flows/sticker-and-pattern-flows';
 import {
   runGalleryMovieReplayAndSafeDelete,
@@ -48,6 +54,10 @@ const FLOW_REGISTRY: Record<string, FlowRunner> = {
   'tiers-layers-and-drawing-to-coloring': runTiersLayersAndDrawingToColoring,
   'gallery-movie-replay-and-safe-delete': runGalleryMovieReplayAndSafeDelete,
   'parent-gate-a11y-and-backup': runParentGateA11yAndBackup,
+  'eraser-cross-region-and-play-layers': runEraserCrossRegionAndPlayLayers,
+  'orientation-toggle-lock-free': runOrientationToggleLockFree,
+  'sticker-live-placement-and-handoff': runStickerLivePlacementAndHandoff,
+  'ia-mode-purity-and-single-popover': runIaModePurityAndSinglePopover,
 };
 
 function parseCli(argv: readonly string[]): {

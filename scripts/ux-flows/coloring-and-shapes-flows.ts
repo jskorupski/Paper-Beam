@@ -21,6 +21,14 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
 
   await page.locator('[data-page-id="animals-puppy"]').click();
   await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
+  const zoomBtn = page.locator('#btn-phone-zoom');
+  for (let i = 0; i < 3; i++) {
+    if ((await zoomBtn.isVisible()) && (await zoomBtn.getAttribute('aria-pressed')) === 'true') {
+      await zoomBtn.click();
+    } else {
+      break;
+    }
+  }
   await page.waitForTimeout(80);
 
   const box = await page.locator('#studio-canvas').boundingBox();

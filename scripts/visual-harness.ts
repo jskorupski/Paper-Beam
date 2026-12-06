@@ -15,6 +15,13 @@ import {
   type ViewportPreset,
   withHarnessSession,
 } from './lib/agent-harness';
+import {
+  dragStroke,
+  openBoxControl,
+  openModeTab as openModeDialog,
+  selectSwatch,
+  selectTool,
+} from './ux-flows/types';
 
 export const DEFAULT_VISUAL_HARNESS_PORT = 4179;
 const DETERMINISTIC_SEED = 1337;
@@ -74,53 +81,6 @@ async function getCanvasBox(page: Page, selector = '#studio-canvas') {
     throw new Error(`Missing boundingBox for ${selector}`);
   }
   return box;
-}
-
-async function dragStroke(
-  page: Page,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  steps = 8
-): Promise<void> {
-  await page.mouse.move(x0, y0);
-  await page.mouse.down();
-  await page.mouse.move(x1, y1, { steps });
-  await page.mouse.up();
-}
-
-async function openModeDialog(page: Page, tabBtnSelector: string, dialogSelector: string): Promise<void> {
-  await page.locator(tabBtnSelector).click();
-  await page.locator(dialogSelector).waitFor({ state: 'visible' });
-}
-
-async function selectSwatch(page: Page, swatchId: string): Promise<void> {
-  const swatch = page.locator(`[data-swatch-id="${swatchId}"]`).first();
-  if (!(await swatch.isVisible())) {
-    const pot = page.locator('#btn-color-pot');
-    if (await pot.isVisible()) await pot.click();
-  }
-  await swatch.waitFor({ state: 'visible' });
-  await swatch.click();
-}
-
-async function selectTool(page: Page, toolId: string): Promise<void> {
-  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`).first();
-  if ((await btn.getAttribute('aria-pressed')) === 'true') return;
-  if (!(await btn.isVisible())) await page.locator('#btn-paper-sheet').click();
-  await btn.waitFor({ state: 'visible' });
-  await btn.click();
-  if (await page.locator('#paper-popover').isVisible()) {
-    await page.locator('#btn-close-paper-popover').click();
-  }
-}
-
-async function openBoxControl(page: Page, selector: string): Promise<void> {
-  const target = page.locator(selector).first();
-  if (!(await target.isVisible())) await page.locator('#btn-paper-sheet').click();
-  await target.waitFor({ state: 'visible' });
-  await target.click();
 }
 
 async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
@@ -412,7 +372,8 @@ const GOLDEN_SCENARIOS: readonly VisualGoldenScenario[] = [
     project: 'golden-iphone-pro',
     presetKey: 'iphone-pro',
     run: async (page) => {
-      await openModeDialog(page, '#btn-mode-stickers', '#sticker-studio-dialog[open]');
+      await openModeDialog(page, '#btn-mode-stickers', '#sticker-studio-drawer');
+      await page.locator('#btn-sticker-tab-own').click();
       const drawBox = await getCanvasBox(page, '#sticker-draw-canvas');
       await dragStroke(
         page,
@@ -452,6 +413,56 @@ const GOLDEN_SCENARIOS: readonly VisualGoldenScenario[] = [
         patBox.y + patBox.height * 0.72,
         8
       );
+      await page.waitForTimeout(60);
+    },
+  },
+  {
+    id: 'iphone-pro-desk-menu',
+    project: 'golden-iphone-pro',
+    presetKey: 'iphone-pro',
+    run: async (page) => {
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+      await page.locator('#btn-desk-menu').click();
+      await page.locator('#desk-menu-popover').waitFor({ state: 'visible' });
+      await page.waitForTimeout(60);
+    },
+  },
+  {
+    id: 'iphone-pro-gallery-modal',
+    project: 'golden-iphone-pro',
+    presetKey: 'iphone-pro',
+    run: async (page) => {
+      const box = await getCanvasBox(page);
+      await dragStroke(
+        page,
+        box.x + box.width * 0.25,
+        box.y + box.height * 0.35,
+        box.x + box.width * 0.75,
+        box.y + box.height * 0.65,
+        8
+      );
+      await page.locator('#btn-paper-sheet').click();
+      await page.locator('#btn-new-sheet').click();
+      await dragStroke(
+        page,
+        box.x + box.width * 0.3,
+        box.y + box.height * 0.6,
+        box.x + box.width * 0.7,
+        box.y + box.height * 0.35,
+        8
+      );
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
+      await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+      await page.waitForTimeout(80);
+    },
+  },
+  {
+    id: 'iphone-pro-parent-settings',
+    project: 'golden-iphone-pro',
+    presetKey: 'iphone-pro',
+    run: async (page) => {
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+      await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
       await page.waitForTimeout(60);
     },
   },

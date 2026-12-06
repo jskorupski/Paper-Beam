@@ -278,7 +278,7 @@ export class ColoringLayerController {
     const img = layerCtx.getImageData(0, 0, logicalWidth, logicalHeight);
     let changed = false;
 
-    if (this.regionMap) {
+    if (this.regionMap && this.stayInsideLines) {
       const rid = snapToNearestRegion(this.regionMap, cmd.x, cmd.y);
       if (rid > 0) {
         changed = fillRegionWithWallDilation(

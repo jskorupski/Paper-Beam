@@ -20,10 +20,7 @@ export class ArtworkSessionManager {
 
   async hydrateCustomAssets(): Promise<void> {
     try {
-      const [stickers, patterns] = await Promise.all([
-        this.db.listVisibleStickers(),
-        this.db.listVisiblePatterns(),
-      ]);
+      const [stickers, patterns] = await Promise.all([this.db.listAllStickers(), this.db.listAllPatterns()]);
       for (const s of stickers) {
         this.stack.registerCustomSticker(s);
       }
@@ -46,6 +43,26 @@ export class ArtworkSessionManager {
     });
     this.scheduleSnapshotSave(artworkId, prefs);
     return count;
+  }
+
+  async syncReplayCommands(
+    artworkId: string,
+    commands: readonly StudioCommand[],
+    prefs: StudioPreferences
+  ): Promise<number> {
+    try {
+      const dims = this.stack.getDimensions();
+      const count = await this.db.saveReplayCommands(artworkId, commands, 1337, {
+        width: dims.width,
+        height: dims.height,
+        layerCount: MAX_PAINT_LAYERS_BY_TIER[prefs.tier],
+        paperId: prefs.activePaper,
+      });
+      this.scheduleSnapshotSave(artworkId, prefs);
+      return count;
+    } catch {
+      return commands.length;
+    }
   }
 
   cancelPendingSnapshot(): void {

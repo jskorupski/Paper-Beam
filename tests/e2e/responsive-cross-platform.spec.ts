@@ -9,13 +9,15 @@ import {
 async function assertPhoneZoomToggle(page: Page, isPhone: boolean): Promise<void> {
   const zoomBtn = page.locator('#btn-phone-zoom');
   if (isPhone) {
+    await expect(zoomBtn).not.toBeVisible();
+    await page.locator('#btn-desk-menu').click();
+    await page.locator('#btn-desk-zoom').click();
+    await page.locator('#btn-close-desk-menu').click();
     await expect(zoomBtn).toBeVisible();
-    await expect(zoomBtn).toHaveAttribute('aria-pressed', 'false');
-    await zoomBtn.click();
     await expect(zoomBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(zoomBtn).toHaveClass(/active/);
     await zoomBtn.click();
-    await expect(zoomBtn).toHaveAttribute('aria-pressed', 'false');
+    await expect(zoomBtn).not.toBeVisible();
   } else {
     await expect(zoomBtn).not.toBeVisible();
   }
@@ -74,6 +76,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       's24-ultra-portrait',
       's24-ultra-chrome',
       'iphone-13-pro',
+      'iphone-13-pro-safari',
       's24-ultra-landscape',
       'ipad-mini-portrait',
       'ipad-mini-landscape',
@@ -138,5 +141,71 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     const overrideDarkContrast = await auditThemeContrast(page, 'dark');
     expect(overrideDarkContrast.violations).toEqual([]);
     expect(overrideDarkContrast.passed).toBe(true);
+  });
+
+  test('PANEL-OVERFLOW-01 & SCROLL-THEME-01: verifies Desk Menu, Craft, Stickers, Gallery & Parent Settings flex cleanly with themed scrollbars', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Runs panel/drawer matrix once on desktop-chrome');
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.evaluate(() => document.fonts.ready);
+
+    for (const key of ['iphone-se', 's24-ultra-chrome', 'iphone-13-pro-safari', 'ipad-landscape'] as const) {
+      const preset = VIEWPORT_PRESETS[key];
+      const isPhone = preset.width <= 699 || (preset.height <= 450 && preset.width > preset.height);
+      await page.setViewportSize({ width: preset.width, height: preset.height });
+      await applySimulatedSafeArea(page, preset.safeArea);
+      await page.waitForTimeout(50);
+
+      if (isPhone) {
+        await page.locator('#btn-desk-menu').click();
+        const deskRep = await auditViewportGeometry(page, `${preset.name}-desk`, {
+          state: 'desk-menu',
+          stateKind: 'popover',
+        });
+        expect(deskRep.railClips, `${preset.name} desk-menu clips`).toEqual([]);
+        expect(deskRep.outOfBoundsControls, `${preset.name} desk-menu oob`).toEqual([]);
+        await page.locator('#btn-close-desk-menu').click();
+      }
+
+      await page.locator('#btn-paper-sheet').click();
+      const craftRep = await auditViewportGeometry(page, `${preset.name}-craft`, {
+        state: 'craft-box',
+        stateKind: 'popover',
+      });
+      expect(craftRep.railClips, `${preset.name} craft clips`).toEqual([]);
+      await page.locator('#btn-close-paper-popover').click();
+
+      await page.locator(isPhone ? '#btn-mode-stickers' : '#btn-tablet-stickers').click();
+      const stickerRep = await auditViewportGeometry(page, `${preset.name}-stickers`, {
+        state: 'stickers-drawer',
+        stateKind: 'popover',
+      });
+      expect(stickerRep.railClips, `${preset.name} stickers clips`).toEqual([]);
+      expect(stickerRep.gapViolations, `${preset.name} stickers gaps`).toEqual([]);
+      await page.locator('#btn-close-sticker-studio').click();
+
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
+      await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+      const galleryRep = await auditViewportGeometry(page, `${preset.name}-gallery`, {
+        state: 'gallery',
+        stateKind: 'modal',
+      });
+      expect(galleryRep.railClips, `${preset.name} gallery clips`).toEqual([]);
+      expect(galleryRep.outOfBoundsControls, `${preset.name} gallery oob`).toEqual([]);
+      await page.locator('#btn-close-gallery').click();
+
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+      await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+      const parentRep = await auditViewportGeometry(page, `${preset.name}-parent`, {
+        state: 'parent-gate',
+        stateKind: 'modal',
+      });
+      expect(parentRep.railClips, `${preset.name} parent clips`).toEqual([]);
+      expect(parentRep.outOfBoundsControls, `${preset.name} parent oob`).toEqual([]);
+      await page.locator('#btn-close-parent-gate').click();
+    }
   });
 });

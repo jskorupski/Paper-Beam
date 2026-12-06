@@ -84,9 +84,27 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
       'docs/CHILD_UX_AND_STUDIO_TIERS.md',
       'docs/STORAGE_PWA_AND_PRIVACY.md',
       'docs/AGENT_VERIFICATION_PLAYBOOK.md',
+      'docs/INTERACTION_PHILOSOPHY.md',
     ]) {
       expect(fs.existsSync(path.join(repoRoot, refDoc))).toBe(true);
     }
+
+    const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+    expect(indexHtml).toContain('id="studio-mode-switch"');
+    expect(indexHtml).not.toContain('id="studio-tabs"');
+    const modeSwitchMatch = indexHtml.match(/id="studio-mode-switch"[\s\S]*?<\/div>/);
+    const modeButtons = modeSwitchMatch?.[0].match(/class="[^"]*mode-pill/g) ?? [];
+    expect(modeButtons).toHaveLength(2);
+
+    const responsiveCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'responsive.css'), 'utf8');
+    expect(responsiveCss).not.toMatch(/\.folio-header\s*\{\s*flex-wrap:\s*wrap/);
+
+    const scrollCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'scroll-policy.css'), 'utf8');
+    expect(scrollCss).toContain('scrollbar-color:');
+    expect(scrollCss).toContain('@supports not (scrollbar-color: auto)');
+    expect(scrollCss).toContain('prefers-contrast: more');
+    expect(scrollCss).toContain('scroll-state');
+    expect(indexHtml).toContain('data-allow-scroll="y"');
 
     const wranglerJsonc = fs.readFileSync(path.join(repoRoot, 'wrangler.jsonc'), 'utf8');
     expect(wranglerJsonc).not.toContain('account_id');
@@ -133,7 +151,7 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     expect(swJs).toContain('/fonts/plus-jakarta-sans-latin-var.woff2');
   });
 
-  it('VIEWPORT-ZOOM-LOCK-01 & CANVAS-MEM-01: validates CSS touch-action locks, memory caps, and 14-preset viewport parser', () => {
+  it('VIEWPORT-ZOOM-LOCK-01 & CANVAS-MEM-01: validates CSS touch-action locks, memory caps, and 15-preset viewport parser', () => {
     for (const cssFile of fs.readdirSync(path.join(repoRoot, 'src', 'styles'))) {
       if (!cssFile.endsWith('.css')) continue;
       const cssBody = fs.readFileSync(path.join(repoRoot, 'src', 'styles', cssFile), 'utf8');
@@ -147,8 +165,9 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     expect(MAX_BACKING_STORE_BYTES).toBe(96 * 1024 * 1024);
 
     const matrix = parseViewportSpec('matrix');
-    expect(matrix).toHaveLength(14);
+    expect(matrix).toHaveLength(15);
     expect(VIEWPORT_PRESETS['android-phone'].width).toBe(360);
+    expect(VIEWPORT_PRESETS['iphone-13-pro-safari'].height).toBe(715);
     expect(VIEWPORT_PRESETS['s24-ultra-portrait'].width).toBe(412);
     expect(VIEWPORT_PRESETS['ipad-mini-portrait'].width).toBe(744);
     expect(VIEWPORT_PRESETS['ipad-landscape'].width).toBe(1024);

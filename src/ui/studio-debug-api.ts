@@ -23,6 +23,7 @@ export interface DebugApiAdapter {
   getThemePreference: () => ThemePreference;
   setThemePreference: (pref: ThemePreference) => void;
   getResolvedTheme: () => ResolvedTheme;
+  setOrientation: (orientation: 'portrait' | 'landscape') => void;
   stack: CanvasStack;
   getStoredCommandCount: () => Promise<number>;
   syncUndoRedoUi: () => void;
@@ -62,6 +63,8 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     getThemePreference: adapter.getThemePreference,
     setThemePreference: adapter.setThemePreference,
     getResolvedTheme: adapter.getResolvedTheme,
+    getDimensions: () => adapter.stack.getDimensions(),
+    setOrientation: adapter.setOrientation,
     setSeed: (seed) => adapter.stack.setSeed(seed),
     getCanvasPixelHash: () => adapter.stack.getPixelHash(),
     readCanvasPixel: (x, y) => adapter.stack.readPixel(x, y),

@@ -1,0 +1,148 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * Audits panel/popover/modal overflow, uniform menu button heights, Parent Settings theme button
+ * flex fill, themed `[data-allow-scroll="y"]` scrollbars (`PANEL-OVERFLOW-01`, `SCROLL-THEME-01`),
+ * and concentric container/child corner radii (`CORNER-RADIUS-01`).
+ */
+export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): Promise<string[]> {
+  return page.evaluate((phoneMode) => {
+    const violations: string[] = [];
+
+    const isVisible = (el: Element | null): el is HTMLElement => {
+      if (!(el instanceof HTMLElement)) return false;
+      if (el.closest('[hidden]')) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    };
+
+    const tagOf = (el: Element): string =>
+      el.id ? `#${el.id}` : el.getAttribute('aria-label') || el.tagName.toLowerCase();
+
+    for (const panel of document.querySelectorAll<HTMLElement>(
+      '.desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .picker-header, .sticker-drawer-head, .gallery-card-actions, .parent-gate-header'
+    )) {
+      if (
+        ((panel.id === 'color-tray-popover' || panel.id === 'desk-menu-popover') && !phoneMode) ||
+        !isVisible(panel)
+      ) {
+        continue;
+      }
+      if (panel.scrollWidth > panel.clientWidth + 2) {
+        violations.push(`panel-hscroll:${tagOf(panel)}(${panel.scrollWidth}>${panel.clientWidth})`);
+      }
+      if (
+        panel.id === 'desk-menu-popover' ||
+        panel.id === 'brush-popover' ||
+        panel.id === 'sticker-studio-drawer'
+      ) {
+        if (panel.scrollHeight > panel.clientHeight + 2) {
+          violations.push(`panel-vscroll:${tagOf(panel)}(${panel.scrollHeight}>${panel.clientHeight})`);
+        }
+      }
+      if (panel.id === 'desk-menu-popover') {
+        const itemHeights = Array.from(panel.querySelectorAll<HTMLElement>(':scope > .clay-btn'))
+          .filter((el) => isVisible(el))
+          .map((el) => Math.round(el.getBoundingClientRect().height));
+        if (itemHeights.length > 1 && Math.max(...itemHeights) - Math.min(...itemHeights) > 2) {
+          violations.push(`uneven-menu-buttons:#desk-menu-popover(${itemHeights.join(',')})`);
+        }
+      }
+      for (const btn of panel.querySelectorAll<HTMLElement>('button, .cta-label, .gallery-new-label')) {
+        if (!isVisible(btn)) continue;
+        if (btn.scrollWidth > btn.clientWidth + 2) {
+          violations.push(`btn-text-clip:${tagOf(btn)}(${btn.scrollWidth}>${btn.clientWidth})`);
+        }
+      }
+      for (const group of panel.querySelectorAll<HTMLElement>('.parent-theme-group')) {
+        if (!isVisible(group)) continue;
+        const colFloor = group.getBoundingClientRect().width / 3 - 28;
+        for (const themeBtn of group.querySelectorAll<HTMLElement>('.parent-theme-btn')) {
+          if (!isVisible(themeBtn)) continue;
+          if (themeBtn.getBoundingClientRect().width < colFloor) {
+            violations.push(`crushed-theme-btn:${tagOf(themeBtn)}`);
+          }
+        }
+      }
+    }
+
+    for (const scroller of document.querySelectorAll<HTMLElement>('[data-allow-scroll="y"]')) {
+      if (!isVisible(scroller)) continue;
+      if (scroller.scrollWidth > scroller.clientWidth + 2) {
+        violations.push(
+          `scroller-hscroll:${tagOf(scroller)}(${scroller.scrollWidth}>${scroller.clientWidth})`
+        );
+      }
+      const cs = getComputedStyle(scroller);
+      const hasThumbToken = cs.getPropertyValue('--scrollbar-thumb').trim().length > 0;
+      if (!hasThumbToken || cs.scrollbarColor === 'auto') {
+        violations.push(`unthemed-scrollbar:${tagOf(scroller)}`);
+      }
+    }
+
+    // CORNER-RADIUS-01: enforce concentric corner fit inside visible rounded-rect containers
+    const maxCornerRadius = (el: HTMLElement): number => {
+      const cs = getComputedStyle(el);
+      return Math.max(
+        Number.parseFloat(cs.borderTopLeftRadius) || 0,
+        Number.parseFloat(cs.borderTopRightRadius) || 0,
+        Number.parseFloat(cs.borderBottomLeftRadius) || 0,
+        Number.parseFloat(cs.borderBottomRightRadius) || 0
+      );
+    };
+
+    const containerSelector =
+      '.desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .parent-theme-card, .layer-row, .gallery-card, .mode-switch-pill, .history-rocker, .fold-canvas-mat, .folio-card, .palette-tabs';
+    const containers = Array.from(document.querySelectorAll<HTMLElement>(containerSelector)).filter((el) => {
+      if (!isVisible(el)) return false;
+      if (el.id === 'desk-menu-popover' && !phoneMode) return false;
+      const cs = getComputedStyle(el);
+      if (cs.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.backgroundImage === 'none') return false;
+      const pr = el.getBoundingClientRect();
+      const outerR = maxCornerRadius(el);
+      return outerR >= 4 && outerR < Math.min(pr.width, pr.height) * 0.48;
+    });
+
+    for (const parent of containers) {
+      const pr = parent.getBoundingClientRect();
+      const outerR = maxCornerRadius(parent);
+      const parentTag = tagOf(parent);
+      const children = parent.querySelectorAll<HTMLElement>(
+        'button, .clay-btn, canvas, .gallery-thumb-btn, .parent-theme-card, .parent-toggle-row, .parent-action-btn, .parent-storage-card, .parent-tip-card, .gallery-card, .layer-row, .tier-card, .coloring-card-btn, .fold-canvas-mat, .palette-tabs'
+      );
+      for (const child of children) {
+        if (!isVisible(child) || child === parent) continue;
+        // Skip descendants owned by a closer audited container inside this parent
+        const closestContainer = child.parentElement?.closest<HTMLElement>(containerSelector);
+        if (closestContainer && closestContainer !== parent && parent.contains(closestContainer)) {
+          continue;
+        }
+        const cr = child.getBoundingClientRect();
+        const childR = maxCornerRadius(child);
+        if (childR <= 0 || childR >= Math.min(cr.width, cr.height) * 0.45) continue;
+        const childTag = tagOf(child);
+        if (childR > outerR + 0.5) {
+          violations.push(
+            `radius-exceeds-parent:${childTag}(${Math.round(childR)}>${Math.round(outerR)} in ${parentTag})`
+          );
+          continue;
+        }
+        const dx = Math.min(cr.left - pr.left, pr.right - cr.right);
+        const dy = Math.min(cr.top - pr.top, pr.bottom - cr.bottom);
+        const pad = Math.max(0, Math.min(dx, dy));
+        if (dx >= 0 && dy >= 0 && dx <= 24 && dy <= 24 && pad >= 2) {
+          const maxConcentric = outerR - Math.min(pad, 6) + 2;
+          if (childR > maxConcentric) {
+            violations.push(
+              `radius-nonconcentric:${childTag}(${Math.round(childR)}>${Math.round(outerR)}-${Math.round(pad)} in ${parentTag})`
+            );
+          }
+        }
+      }
+    }
+
+    return violations;
+  }, isPhone);
+}

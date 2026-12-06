@@ -31,6 +31,7 @@ export interface ActiveStrokeState {
   prevY?: number;
   prevCopies?: Map<number, { x: number; y: number }>;
   isWet: boolean;
+  eraseAllLayers?: boolean;
   lockedRegionId: number;
   clipMask: RegionClipMask | null;
 }
@@ -61,21 +62,30 @@ export function createActiveStrokeState(params: {
   logicalWidth: number;
   logicalHeight: number;
   pt: QuantizedPoint;
+  eraseAllLayers?: boolean;
   activeStrokes: Map<number, ActiveStrokeState>;
   coloring: ColoringLayerController;
   registry: CanvasSurfaceRegistry;
   wetPool: WetTilePool;
+  layerCtx?: CanvasRenderingContext2D;
 }): ActiveStrokeState {
-  const pinnedRegions = new Set<number>();
-  for (const active of params.activeStrokes.values()) {
-    if (active.lockedRegionId > 0) pinnedRegions.add(active.lockedRegionId);
+  const isEraser = params.tool === 'eraser';
+  let lockedRegionId = 0;
+  let clipMask: RegionClipMask | null = null;
+  if (!isEraser) {
+    const pinnedRegions = new Set<number>();
+    for (const active of params.activeStrokes.values()) {
+      if (active.lockedRegionId > 0) pinnedRegions.add(active.lockedRegionId);
+    }
+    const locked = params.coloring.getLockedStrokeRegion(
+      params.pt.x,
+      params.pt.y,
+      params.registry,
+      pinnedRegions
+    );
+    lockedRegionId = locked.lockedRegionId;
+    clipMask = locked.clipMask;
   }
-  const { lockedRegionId, clipMask } = params.coloring.getLockedStrokeRegion(
-    params.pt.x,
-    params.pt.y,
-    params.registry,
-    pinnedRegions
-  );
   const useWet = BRUSH_SPECS[params.tool].isWetComposite || lockedRegionId > 0;
   if (useWet) params.wetPool.beginStroke(params.pointerId);
 
@@ -91,7 +101,7 @@ export function createActiveStrokeState(params: {
     sizePx: params.sizePx,
     opacity: params.opacity,
     seed: params.seed,
-    symmetry: params.symmetry,
+    symmetry: isEraser ? 'none' : params.symmetry,
     symmetryCenter: {
       x: Math.round(params.logicalWidth * 0.5),
       y: Math.round(params.logicalHeight * 0.5),
@@ -105,10 +115,29 @@ export function createActiveStrokeState(params: {
     prevY: params.pt.y,
     prevCopies: new Map(),
     isWet: useWet,
+    eraseAllLayers: isEraser && params.eraseAllLayers ? true : undefined,
     lockedRegionId,
     clipMask,
   };
   params.activeStrokes.set(params.pointerId, stroke);
+  if (params.layerCtx) {
+    stampActiveStrokeDab(
+      stroke,
+      {
+        x: params.pt.x,
+        y: params.pt.y,
+        p: params.pt.p,
+        t: params.pt.t,
+        a: params.pt.a,
+        arcDist: 0,
+        velocityPxPerMs: 0,
+      },
+      params.layerCtx,
+      params.wetPool,
+      params.logicalWidth,
+      params.logicalHeight
+    );
+  }
   return stroke;
 }
 
@@ -128,6 +157,7 @@ export function buildStrokeCommandFromActive(id: number, stroke: ActiveStrokeSta
     lockedRegionId: stroke.lockedRegionId > 0 ? stroke.lockedRegionId : undefined,
     slotIndex: stroke.slotIndex,
     seed: stroke.seed,
+    eraseAllLayers: stroke.eraseAllLayers,
     points: stroke.points,
   };
 }
@@ -140,6 +170,25 @@ export function getWetCompositeOp(tool: BrushToolId): GlobalCompositeOperation {
 export function getWetCommitAlpha(tool: BrushToolId, opacity: number): number {
   const spec = BRUSH_SPECS[tool];
   return spec.isWetComposite ? spec.defaultAlpha * opacity : 1;
+}
+
+export function commitActiveStrokeWetTiles(params: {
+  stroke: ActiveStrokeState;
+  pointerId: number;
+  layerCtxs: readonly CanvasRenderingContext2D[];
+  wetPool: WetTilePool;
+}): void {
+  const { stroke, pointerId, layerCtxs, wetPool } = params;
+  if (!stroke.isWet) return;
+  const layerCtx = layerCtxs[stroke.layerIndex];
+  if (!layerCtx) return;
+  const targets =
+    stroke.tool === 'eraser' && stroke.eraseAllLayers && layerCtxs.length > 0 ? layerCtxs : [layerCtx];
+  const compositeOp = getWetCompositeOp(stroke.tool);
+  const alpha = getWetCommitAlpha(stroke.tool, stroke.opacity);
+  for (let i = 0; i < targets.length; i++) {
+    wetPool.commitStroke(pointerId, targets[i], compositeOp, alpha, stroke.clipMask, i < targets.length - 1);
+  }
 }
 
 export function stampStrokeDab(params: {
@@ -309,6 +358,7 @@ export function advanceActiveStrokeSegments(
 export function replayStrokeCommand(params: {
   cmd: StrokeCommand;
   targetCtx: CanvasRenderingContext2D;
+  allLayerCtxs?: readonly CanvasRenderingContext2D[];
   wetPool: WetTilePool;
   registry: CanvasSurfaceRegistry;
   coloring: ColoringLayerController;
@@ -316,13 +366,24 @@ export function replayStrokeCommand(params: {
   logicalHeight: number;
   patternTile?: HTMLCanvasElement | null;
 }): void {
-  const { cmd, targetCtx, wetPool, registry, coloring, logicalWidth, logicalHeight, patternTile } = params;
+  const {
+    cmd,
+    targetCtx,
+    allLayerCtxs,
+    wetPool,
+    registry,
+    coloring,
+    logicalWidth,
+    logicalHeight,
+    patternTile,
+  } = params;
   const spec = BRUSH_SPECS[cmd.tool];
   const step = getDabStepPx(cmd.tool, cmd.size);
   const dabs = sampleSplineDabs(cmd.points, step);
-  const clipMask = cmd.lockedRegionId
-    ? coloring.getOrBuildRegionClipMask(cmd.lockedRegionId, registry)
-    : null;
+  const clipMask =
+    cmd.lockedRegionId && cmd.tool !== 'eraser'
+      ? coloring.getOrBuildRegionClipMask(cmd.lockedRegionId, registry)
+      : null;
   const useWet = spec.isWetComposite || clipMask !== null;
   const tempId = -1000 - cmd.id;
   const prevCopies = new Map<number, { x: number; y: number }>();
@@ -353,18 +414,25 @@ export function replayStrokeCommand(params: {
       hasClipMask: clipMask !== null,
       logicalWidth,
       logicalHeight,
-      symmetry: cmd.symmetry,
+      symmetry: cmd.tool === 'eraser' ? 'none' : cmd.symmetry,
       symmetryCenter: cmd.symmetryCenter,
     });
   }
   if (useWet) {
-    wetPool.commitStroke(
-      tempId,
-      targetCtx,
-      getWetCompositeOp(cmd.tool),
-      getWetCommitAlpha(cmd.tool, cmd.opacity),
-      clipMask
-    );
+    const targets =
+      cmd.tool === 'eraser' && cmd.eraseAllLayers && allLayerCtxs && allLayerCtxs.length > 0
+        ? allLayerCtxs
+        : [targetCtx];
+    for (let t = 0; t < targets.length; t++) {
+      wetPool.commitStroke(
+        tempId,
+        targets[t],
+        getWetCompositeOp(cmd.tool),
+        getWetCommitAlpha(cmd.tool, cmd.opacity),
+        clipMask,
+        t < targets.length - 1
+      );
+    }
   }
 }
 

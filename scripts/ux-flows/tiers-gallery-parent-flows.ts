@@ -6,7 +6,7 @@ import {
   saveActionFilmstrip,
   type ViewportPreset,
 } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, selectSwatch, selectTool } from './types';
+import { dragStroke, type FlowResult, openDeskMenuForControl, selectSwatch, selectTool } from './types';
 
 async function holdLocator(page: Page, selector: string, durationMs: number): Promise<void> {
   const loc = page.locator(selector).first();
@@ -29,19 +29,13 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
 }): Promise<FlowResult> {
   const { browser, page, preset, outDir } = ctx;
 
-  let openedEarly = false;
-  if (await page.locator('#btn-tier').isVisible()) {
-    // 1. Short tap on #btn-tier must NOT open tier dialog (0.8s hold safety)
-    await holdLocator(page, '#btn-tier', 180);
-    openedEarly = await page.locator('#tier-dialog[open]').isVisible();
+  const tierTarget = await openDeskMenuForControl(page, '#btn-tier');
+  // 1. Short tap on #btn-tier must NOT open tier dialog (0.8s hold safety)
+  await holdLocator(page, tierTarget, 180);
+  const openedEarly = await page.locator('#tier-dialog[open]').isVisible();
 
-    // 2. Full >= 800ms hold opens Tier Switcher modal, choose Studio tier
-    await holdLocator(page, '#btn-tier', 920);
-  } else {
-    // Compact <= 365px portrait uses #btn-mobile-tier inside #paper-popover
-    await page.locator('#btn-paper-sheet').click();
-    await page.locator('#btn-mobile-tier').click();
-  }
+  // 2. Full >= 800ms hold opens Tier Switcher modal, choose Studio tier
+  await holdLocator(page, tierTarget, 920);
   await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('[data-tier-option="studio"]').click();
   await page.waitForTimeout(80);
@@ -144,7 +138,8 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   );
 
   // Open Gallery via UI trigger (after snapshot flush settles via click)
-  await page.locator('#btn-gallery').click();
+  const galleryTrigger = await openDeskMenuForControl(page, '#btn-gallery');
+  await page.locator(galleryTrigger).click();
   await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('.gallery-card').first().waitFor({ state: 'visible' });
   const initialCards = await page.locator('.gallery-card').count();
@@ -177,7 +172,8 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   await page.locator('#btn-close-replay').click();
 
   // Reopen Gallery and test early release (<1.5s) then full 1.65s hold-to-delete + 5s Undo restore
-  await page.locator('#btn-gallery').click();
+  const galleryReopen = await openDeskMenuForControl(page, '#btn-gallery');
+  await page.locator(galleryReopen).click();
   await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
   await holdLocator(page, '.gallery-delete-btn', 420);
   const cardsAfterEarlyRelease = await page.locator('.gallery-card').count();
@@ -250,11 +246,12 @@ export async function runParentGateA11yAndBackup(ctx: {
   );
 
   // 1. Short 450ms hold must NOT open 2000ms Parent Gate
-  await holdLocator(page, '#btn-parent-gate', 450);
+  const parentTrigger = await openDeskMenuForControl(page, '#btn-parent-gate');
+  await holdLocator(page, parentTrigger, 450);
   const openedEarly = await page.locator('#parent-gate-dialog[open]').isVisible();
 
   // 2. Full >= 2000ms hold opens Parent Gate
-  await holdLocator(page, '#btn-parent-gate', 2150);
+  await holdLocator(page, parentTrigger, 2150);
   await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
 
   // 3. Toggle High Contrast + Left-Handed + Color-Shape Helpers

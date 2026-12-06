@@ -1,4 +1,5 @@
 import { getColoringPageById } from '../content/coloring';
+import { SCENE_STAMPS } from '../content/scene-stamps';
 import { SIZE_PEBBLE_PX } from '../core/brush-math';
 import { PAPER_STOCKS, SWATCH_PALETTE } from '../core/color-palettes';
 import type {
@@ -8,6 +9,7 @@ import type {
   RainbowSubMode,
   ShapeKind,
   StudioPreferences,
+  StudioTier,
   SwatchDef,
   SymmetryMode,
 } from '../core/types';
@@ -20,6 +22,10 @@ export interface DeskToolbarActions {
   onSelectRainbowSwirl: () => void;
   onSelectPaletteTab: (tab: PaletteTabId) => void;
   onToggleColorTray: () => void;
+  onToggleActiveBrushPopover: () => void;
+  onToggleDeskMenu: () => void;
+  onToggleLayersPopover: () => void;
+  onSelectOrientation: (orientation: 'portrait' | 'landscape') => void;
   onSelectTool: (toolId: BrushToolId, wasActive: boolean) => void;
   onOpenDrawMode: () => void;
   onOpenColoringPicker: () => void;
@@ -29,7 +35,7 @@ export interface DeskToolbarActions {
   onToggleSymmetryPopover: () => void;
   onToggleStayInside: () => void;
   onToggleShapesPopover: () => void;
-  onStampShape: (kind: ShapeKind) => void;
+  onStampShape: (kind: ShapeKind, stampPath?: string) => void;
   onSelectSizePreset: (preset: BrushSizePreset) => void;
   onSelectRainbowSub: (sub: RainbowSubMode) => void;
   onUndo: () => void;
@@ -42,13 +48,18 @@ export interface DeskToolbarActions {
   onConfirmClear: () => void;
   onTogglePhoneZoom: () => void;
   onOpenGallery: () => void;
-  onOpenMobileTier: () => void;
   onDeleteSelectedSticker?: () => void;
   onClosePopovers: () => void;
   onTapFeedback: () => void;
 }
 
-const EXTRA_BOX_BRUSH_META: Partial<Record<BrushToolId, { icon: string; label: string }>> = {
+const TOOL_BUTTON_META: Record<BrushToolId, { icon: string; label: string }> = {
+  crayon: { icon: '#icon-tool-crayon', label: 'Crayon' },
+  marker: { icon: '#icon-tool-marker', label: 'Marker' },
+  watercolor: { icon: '#icon-tool-brush', label: 'Paint' },
+  rainbow_glitter: { icon: '#icon-tool-sparkle', label: 'Magic' },
+  bucket: { icon: '#icon-tool-bucket', label: 'Fill' },
+  eraser: { icon: '#icon-tool-eraser', label: 'Eraser' },
   chalk: { icon: '#icon-tool-chalk', label: 'Chalk' },
   spray: { icon: '#icon-tool-spray', label: 'Spray' },
   eyedropper: { icon: '#icon-tool-eyedropper', label: 'Picker' },
@@ -56,6 +67,15 @@ const EXTRA_BOX_BRUSH_META: Partial<Record<BrushToolId, { icon: string; label: s
   fineliner: { icon: '#icon-tool-fineliner', label: 'Ink' },
   smudge: { icon: '#icon-tool-smudge', label: 'Blend' },
 };
+
+const CORE_TABLET_TOOLS = new Set<BrushToolId>([
+  'crayon',
+  'marker',
+  'watercolor',
+  'rainbow_glitter',
+  'bucket',
+  'eraser',
+]);
 
 const PAPER_SHORT_NAMES: Record<PaperId, string> = {
   warm_ivory: 'Warm Ivory',
@@ -108,10 +128,14 @@ export function syncContainerScrollCue(el: HTMLElement | null): void {
 export function syncDeskPopoverTriggers(): void {
   const map: ReadonlyArray<readonly [string, string]> = [
     ['btn-shapes', 'shapes-popover'],
+    ['btn-tablet-shapes', 'shapes-popover'],
     ['btn-symmetry', 'symmetry-popover'],
+    ['btn-tablet-mirror', 'symmetry-popover'],
     ['btn-paper-sheet', 'paper-popover'],
-    ['btn-dish-paper', 'paper-popover'],
     ['btn-layers', 'layers-popover'],
+    ['btn-desk-layers', 'layers-popover'],
+    ['btn-active-brush', 'brush-popover'],
+    ['btn-desk-menu', 'desk-menu-popover'],
   ];
   for (const [btnId, popId] of map) {
     const pop = document.getElementById(popId);
@@ -119,10 +143,12 @@ export function syncDeskPopoverTriggers(): void {
     if (btn && pop) {
       const isOpen = !pop.hidden;
       btn.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
-      if (btnId === 'btn-layers') {
+      if (btnId === 'btn-active-brush') {
+        const isEraser = btn.dataset.eraserActive === 'true';
+        const isExtra = btn.dataset.extraBrushActive === 'true';
+        btn.classList.toggle('active', isPhoneViewport() ? !isEraser || isOpen : isExtra || isOpen);
+      } else {
         btn.classList.toggle('active', isOpen);
-      } else if (btnId === 'btn-paper-sheet') {
-        btn.classList.toggle('active', isOpen || btn.dataset.extraBrushActive === 'true');
       }
     }
   }
@@ -138,7 +164,7 @@ export function syncDeskPopoverTriggers(): void {
 export function closeDeskPopovers(): void {
   const phone = isPhoneViewport();
   for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
-    if (pop.id === 'color-tray-popover' && !phone) {
+    if ((pop.id === 'color-tray-popover' || pop.id === 'desk-menu-popover') && !phone) {
       pop.hidden = false;
     } else {
       pop.hidden = true;
@@ -170,25 +196,25 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
 
-  const boxBtn = document.getElementById('btn-paper-sheet');
-  const paperPopover = document.getElementById('paper-popover');
-  if (boxBtn) {
-    const extra = EXTRA_BOX_BRUSH_META[activeTool];
-    boxBtn.dataset.extraBrushActive = extra ? 'true' : 'false';
-    const boxOpen = paperPopover ? !paperPopover.hidden : false;
-    boxBtn.classList.toggle('active', Boolean(extra) || boxOpen);
-    const iconUse = document.querySelector('#box-btn-icon > use') ?? boxBtn.querySelector('svg > use');
+  const activeBrushBtn = document.getElementById('btn-active-brush');
+  if (activeBrushBtn) {
+    const isExtra = !CORE_TABLET_TOOLS.has(activeTool);
+    const displayTool: BrushToolId =
+      !isPhoneViewport() && !isExtra ? 'chalk' : activeTool === 'eraser' ? 'crayon' : activeTool;
+    const meta = TOOL_BUTTON_META[displayTool];
+    activeBrushBtn.dataset.eraserActive = activeTool === 'eraser' ? 'true' : 'false';
+    activeBrushBtn.dataset.extraBrushActive = isExtra ? 'true' : 'false';
+    const iconUse = document.querySelector('#active-brush-icon > use');
     if (iconUse) {
-      iconUse.setAttribute('href', extra ? extra.icon : '#icon-studio-box');
+      iconUse.setAttribute('href', meta.icon);
     }
-    const labelEl = document.getElementById('box-btn-label') ?? boxBtn.querySelector('.cta-label');
+    const labelEl = document.getElementById('active-brush-label');
     if (labelEl) {
-      labelEl.textContent = extra ? extra.label : 'Box';
+      labelEl.textContent = isPhoneViewport() ? `${meta.label} ▾` : isExtra ? meta.label : 'Brushes';
     }
   }
 
-  const bucketBtn = document.querySelector<HTMLButtonElement>('.tool-btn[data-tool="bucket"]');
-  if (bucketBtn) {
+  for (const bucketBtn of document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool="bucket"]')) {
     bucketBtn.classList.toggle('pattern-active', patternActive);
     bucketBtn.dataset.patternActive = patternActive ? 'true' : 'false';
   }
@@ -197,6 +223,7 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
     potBtn.classList.toggle('pattern-active', patternActive);
     potBtn.dataset.patternActive = patternActive ? 'true' : 'false';
   }
+  syncDeskPopoverTriggers();
 }
 
 export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boolean): void {
@@ -220,10 +247,14 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boo
     el.classList.toggle('active', active);
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
-  const symBtn = document.getElementById('btn-symmetry');
-  if (symBtn) {
-    symBtn.classList.toggle('active', symmetryActive);
-    symBtn.setAttribute('aria-pressed', symmetryActive ? 'true' : 'false');
+  for (const symBtn of [
+    document.getElementById('btn-symmetry'),
+    document.getElementById('btn-tablet-mirror'),
+  ]) {
+    if (symBtn) {
+      symBtn.classList.toggle('active', symmetryActive);
+      symBtn.setAttribute('aria-pressed', symmetryActive ? 'true' : 'false');
+    }
   }
 }
 
@@ -317,12 +348,14 @@ export interface FolioHeaderState {
   layerIndex: number;
   layerCount: number;
   zoom: number;
+  isPortraitSheet?: boolean;
   hasSelectedSticker?: boolean;
 }
 
 export function syncFolioHeaderUi(state: FolioHeaderState): void {
   const { prefs, coloringPageId, symmetryMode, layerIndex, layerCount, zoom } = state;
   const hasColoring = coloringPageId !== null;
+  const isPhone = isPhoneViewport();
 
   const stayBtn = document.getElementById('btn-stay-inside');
   if (stayBtn) {
@@ -335,15 +368,29 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     stayLabel.textContent = prefs.stayInsideLines ? 'Inside: ON' : 'Inside: OFF';
   }
 
-  const zoomed = zoom > 1.2;
+  const zoomed = zoom > 1.05;
   const zoomBtn = document.getElementById('btn-phone-zoom');
   if (zoomBtn) {
+    setElementHidden(zoomBtn, !isPhone || (!hasColoring && !zoomed));
     zoomBtn.classList.toggle('active', zoomed);
     zoomBtn.setAttribute('aria-pressed', zoomed ? 'true' : 'false');
   }
   const zoomLabel = document.getElementById('zoom-label');
   if (zoomLabel) {
-    zoomLabel.textContent = zoomed ? '2\u00d7 Zoom' : '1\u00d7 Zoom';
+    zoomLabel.textContent = zoomed ? 'Fit All' : '2\u00d7 Zoom';
+  }
+  const deskZoomLabel = document.getElementById('desk-zoom-label');
+  if (deskZoomLabel) {
+    deskZoomLabel.textContent = zoomed ? `${Math.round(zoom * 10) / 10}\u00d7 Zoom` : '1\u00d7 Zoom';
+  }
+
+  const portraitBtn = document.getElementById('btn-orient-portrait');
+  const wideBtn = document.getElementById('btn-orient-landscape');
+  if (portraitBtn && wideBtn && state.isPortraitSheet !== undefined) {
+    portraitBtn.classList.toggle('active', state.isPortraitSheet);
+    portraitBtn.setAttribute('aria-pressed', state.isPortraitSheet ? 'true' : 'false');
+    wideBtn.classList.toggle('active', !state.isPortraitSheet);
+    wideBtn.setAttribute('aria-pressed', !state.isPortraitSheet ? 'true' : 'false');
   }
 
   const statusLabel = document.getElementById('folio-status-label');
@@ -365,6 +412,14 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   const stickerDelBtn = document.getElementById('btn-sticker-delete');
   if (stickerDelBtn) {
     setElementHidden(stickerDelBtn, !state.hasSelectedSticker);
+  }
+
+  const folioHeader = document.getElementById('folio-header');
+  if (folioHeader && isPhone) {
+    const anyHud = hasColoring || zoomed || Boolean(state.hasSelectedSticker);
+    folioHeader.dataset.hasPhoneHud = anyHud ? 'true' : 'false';
+  } else if (folioHeader) {
+    folioHeader.dataset.hasPhoneHud = 'true';
   }
 
   for (const [id, active] of [
@@ -499,6 +554,52 @@ export function renderDeskSwatches(
   syncContainerScrollCue(rack);
 }
 
+export function renderShapesPopoverGrid(
+  shell: HTMLElement,
+  tier: StudioTier,
+  onStampShape: (kind: ShapeKind, stampPath?: string) => void
+): void {
+  const grid = document.getElementById('shapes-popover-grid');
+  if (!grid || tier === 'play') return;
+  grid.innerHTML = '';
+
+  const baseShapes: ReadonlyArray<{ kind: ShapeKind; icon: string; label: string }> = [
+    { kind: 'circle', icon: '#icon-shape-circle', label: 'Circle' },
+    { kind: 'star', icon: '#icon-shape-star', label: 'Star' },
+    { kind: 'heart', icon: '#icon-shape-heart', label: 'Heart' },
+    { kind: 'rainbow_arc', icon: '#icon-shape-rainbow', label: 'Rainbow' },
+    { kind: 'cloud', icon: '#icon-shape-cloud', label: 'Cloud' },
+  ];
+  for (const s of baseShapes) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'clay-btn';
+    btn.dataset.shapeStamp = s.kind;
+    btn.dataset.touchRole = 'primary';
+    btn.setAttribute('aria-label', `Stamp ${s.label}`);
+    const svg = svgNode('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    svg.appendChild(svgNode('use', { href: s.icon }));
+    btn.appendChild(svg);
+    bindTactileButtonTap(btn, shell, () => onStampShape(s.kind));
+    grid.appendChild(btn);
+  }
+
+  const stamps = tier === 'studio' ? SCENE_STAMPS.slice(0, 7) : SCENE_STAMPS.slice(0, 3);
+  for (const st of stamps) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'clay-btn';
+    btn.dataset.sceneStampId = st.id;
+    btn.dataset.touchRole = 'primary';
+    btn.setAttribute('aria-label', `Stamp ${st.label}`);
+    const svg = svgNode('svg', { class: 'btn-svg', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+    svg.appendChild(svgNode('path', { d: st.pathData, fill: 'currentColor' }));
+    btn.appendChild(svg);
+    bindTactileButtonTap(btn, shell, () => onStampShape('circle', st.pathData));
+    grid.appendChild(btn);
+  }
+}
+
 export function bindDeskToolbarEvents(
   shell: HTMLElement,
   getPrefs: () => StudioPreferences,
@@ -522,8 +623,20 @@ export function bindDeskToolbarEvents(
     ['btn-mode-color', actions.onOpenColoringPicker],
     ['btn-mode-fold', actions.onOpenFoldStudio],
     ['btn-mode-stickers', actions.onOpenStickerStudio],
+    ['btn-tablet-stickers', actions.onOpenStickerStudio],
+    ['btn-tablet-cutout', actions.onOpenFoldStudio],
+    ['btn-tablet-shapes', actions.onToggleShapesPopover],
+    ['btn-tablet-mirror', actions.onToggleSymmetryPopover],
+    ['btn-tablet-pattern', actions.onOpenPatternStudio],
     ['btn-mode-pattern', actions.onOpenPatternStudio],
     ['btn-color-pot', actions.onToggleColorTray],
+    ['btn-active-brush', actions.onToggleActiveBrushPopover],
+    ['btn-close-brush-popover', actions.onClosePopovers],
+    ['btn-desk-menu', actions.onToggleDeskMenu],
+    ['btn-close-desk-menu', actions.onClosePopovers],
+    ['btn-desk-gallery', actions.onOpenGallery],
+    ['btn-desk-zoom', actions.onTogglePhoneZoom],
+    ['btn-desk-layers', actions.onToggleLayersPopover],
     ['btn-close-color-tray', actions.onClosePopovers],
     ['btn-close-paper-popover', actions.onClosePopovers],
     ['btn-dish-paper', actions.onTogglePaperPopover],
@@ -535,11 +648,12 @@ export function bindDeskToolbarEvents(
     ['btn-redo', actions.onRedo],
     ['btn-mute', actions.onToggleMute],
     ['btn-paper-sheet', actions.onTogglePaperPopover],
+    ['btn-orient-portrait', () => actions.onSelectOrientation('portrait')],
+    ['btn-orient-landscape', () => actions.onSelectOrientation('landscape')],
     ['btn-new-sheet', actions.onNewSheet],
     ['btn-drawing-to-coloring', actions.onConvertDrawingToColoring],
     ['btn-phone-zoom', actions.onTogglePhoneZoom],
     ['btn-gallery', actions.onOpenGallery],
-    ['btn-mobile-tier', actions.onOpenMobileTier],
     ['btn-sticker-delete', () => actions.onDeleteSelectedSticker?.()],
   ];
   for (const [id, fn] of idBindings) bindById(id, fn);

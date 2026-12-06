@@ -7,7 +7,7 @@ import {
   saveActionFilmstrip,
   type ViewportPreset,
 } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, selectSwatch, selectTool } from './types';
+import { dragStroke, type FlowResult, selectRainbowSub, selectSwatch, selectTool } from './types';
 
 async function checkMarkerAntiFlicker(
   page: Page,
@@ -128,8 +128,7 @@ export async function runFreehandAndLatency(ctx: {
   );
   const duringPng = await page.screenshot({ type: 'png' });
 
-  await selectTool(page, 'rainbow_glitter');
-  await page.locator('[data-rainbow-sub="glitter"]').click();
+  await selectRainbowSub(page, 'glitter');
   await dragStroke(
     page,
     box.x + box.width * 0.25,
@@ -194,8 +193,7 @@ export async function runMultitouchCodrawAndPalm(ctx: {
   const box = await page.locator('#studio-canvas').boundingBox();
   if (!box) throw new Error('Missing #studio-canvas');
 
-  await page.locator('[data-tool="rainbow_glitter"]').click();
-  await page.locator('[data-rainbow-sub="rainbow"]').click();
+  await selectRainbowSub(page, 'rainbow');
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 

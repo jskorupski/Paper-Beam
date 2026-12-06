@@ -1,0 +1,219 @@
+/* Themed Kid-Friendly Scrollbars & Scrollability Affordances (`SCROLL-POLICY-01`, `SCROLL-THEME-01`) */
+
+.explicit-scroll,
+[data-allow-scroll="y"] {
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: auto;
+}
+
+/* Legacy fallback for older WebKit / Chromium browsers without standard scrollbar-color */
+@supports not (scrollbar-color: auto) {
+  .explicit-scroll,
+  [data-allow-scroll="y"] {
+    scrollbar-width: auto;
+  }
+
+  .explicit-scroll::-webkit-scrollbar,
+  [data-allow-scroll="y"]::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  .explicit-scroll::-webkit-scrollbar-track,
+  [data-allow-scroll="y"]::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+    border-radius: 999px;
+  }
+
+  .explicit-scroll::-webkit-scrollbar-thumb,
+  [data-allow-scroll="y"]::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+    border: 2px solid var(--scrollbar-track);
+  }
+}
+
+/* High-contrast scrollbar overrides (OS prefers-contrast + in-app High Contrast mode) */
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: #1b365d;
+    --scrollbar-track: #ffffff;
+  }
+}
+
+body.high-contrast {
+  --scrollbar-thumb: #1b365d;
+  --scrollbar-track: #ffffff;
+}
+
+:root[data-theme="dark"] body.high-contrast {
+  --scrollbar-thumb: #ffe082;
+  --scrollbar-track: #120e0b;
+}
+
+/* Explicit scroll wrapper inside Parent Settings, Brush Popover & Stickers Drawer */
+.parent-gate-card,
+.brush-popover,
+.sticker-drawer {
+  overflow: hidden;
+}
+
+.brush-scroll-body,
+.parent-gate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-right: 4px;
+}
+
+.brush-scroll-body {
+  padding: 2px 4px 2px 2px;
+}
+
+.sticker-maker-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  padding: 2px 4px 4px 2px;
+}
+
+/* Scrollability edge shadows on block/flex-column vertical scrollers */
+.box-scroll-body,
+.brush-scroll-body,
+.sticker-maker-panel,
+.fold-studio-body,
+.pattern-studio-body,
+.parent-gate-body {
+  position: relative;
+  container-type: scroll-state;
+}
+
+.box-scroll-body::before,
+.box-scroll-body::after,
+.brush-scroll-body::before,
+.brush-scroll-body::after,
+.sticker-maker-panel::before,
+.sticker-maker-panel::after,
+.fold-studio-body::before,
+.fold-studio-body::after,
+.pattern-studio-body::before,
+.pattern-studio-body::after,
+.parent-gate-body::before,
+.parent-gate-body::after {
+  content: "";
+  display: block;
+  position: sticky;
+  flex-shrink: 0;
+  block-size: 12px;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.box-scroll-body::before,
+.brush-scroll-body::before,
+.sticker-maker-panel::before,
+.fold-studio-body::before,
+.pattern-studio-body::before,
+.parent-gate-body::before {
+  inset-block-start: 0;
+  margin-block-end: -12px;
+  background: radial-gradient(farthest-side at 50% 0, rgba(45, 35, 27, 0.22), transparent);
+}
+
+.box-scroll-body::after,
+.brush-scroll-body::after,
+.sticker-maker-panel::after,
+.fold-studio-body::after,
+.pattern-studio-body::after,
+.parent-gate-body::after {
+  inset-block-end: 0;
+  margin-block-start: -12px;
+  background: radial-gradient(farthest-side at 50% 100%, rgba(45, 35, 27, 0.22), transparent);
+}
+
+@container scroll-state(scrollable: block-start) {
+  .box-scroll-body::before,
+  .brush-scroll-body::before,
+  .sticker-maker-panel::before,
+  .fold-studio-body::before,
+  .pattern-studio-body::before,
+  .parent-gate-body::before {
+    opacity: 1;
+  }
+}
+
+@container scroll-state(scrollable: block-end) {
+  .box-scroll-body::after,
+  .brush-scroll-body::after,
+  .sticker-maker-panel::after,
+  .fold-studio-body::after,
+  .pattern-studio-body::after,
+  .parent-gate-body::after {
+    opacity: 1;
+  }
+}
+
+@supports not (container-type: scroll-state) {
+  .box-scroll-body::before,
+  .box-scroll-body::after,
+  .brush-scroll-body::before,
+  .brush-scroll-body::after,
+  .sticker-maker-panel::before,
+  .sticker-maker-panel::after,
+  .fold-studio-body::before,
+  .fold-studio-body::after,
+  .pattern-studio-body::before,
+  .pattern-studio-body::after,
+  .parent-gate-body::before,
+  .parent-gate-body::after {
+    animation: paperbeam-scroll-shadow linear both;
+    animation-timeline: scroll();
+  }
+
+  .box-scroll-body::before,
+  .brush-scroll-body::before,
+  .sticker-maker-panel::before,
+  .fold-studio-body::before,
+  .pattern-studio-body::before,
+  .parent-gate-body::before {
+    animation-range: 0 2rem;
+  }
+
+  .box-scroll-body::after,
+  .brush-scroll-body::after,
+  .sticker-maker-panel::after,
+  .fold-studio-body::after,
+  .pattern-studio-body::after,
+  .parent-gate-body::after {
+    animation-direction: reverse;
+    animation-range: calc(100% - 2rem) 100%;
+  }
+}
+
+@keyframes paperbeam-scroll-shadow {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Scrollability local/scroll background shadow hints on multi-column CSS Grid lists */
+.coloring-pages-grid,
+.sticker-gallery-grid,
+.gallery-grid {
+  padding-right: 6px;
+  background:
+    linear-gradient(var(--ceramic-cream) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--ceramic-cream) 70%) bottom / 100% 24px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, rgba(45, 35, 27, 0.18), transparent) top / 100% 10px no-repeat,
+    radial-gradient(farthest-side at 50% 100%, rgba(45, 35, 27, 0.18), transparent) bottom / 100% 10px
+    no-repeat,
+    var(--ceramic-cream);
+}

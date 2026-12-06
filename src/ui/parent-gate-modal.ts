@@ -16,10 +16,12 @@ export interface ParentGateCallbacks {
   db: StudioDatabase;
   getPrefs(): StudioPreferences;
   getActiveCanvas(): HTMLCanvasElement;
+  onAfterExport?: () => void;
   onUpdatePrefs(patch: Partial<StudioPreferences>): void;
   onExportBackup(): Promise<string>;
   onImportBackup(json: string): Promise<BackupRestoreResult>;
   onTapFeedback(): void;
+  onBeforeOpen?: () => void;
 }
 
 type BooleanPrefKey =
@@ -127,11 +129,12 @@ export class ParentGateModal {
     svg.setAttribute('aria-hidden', 'true');
     svg.classList.add('parent-hold-ring');
     svg.style.setProperty('position', 'absolute');
-    svg.style.setProperty('inset', '0');
-    svg.style.setProperty('width', '100%');
-    svg.style.setProperty('height', '100%');
+    svg.style.setProperty('left', '50%');
+    svg.style.setProperty('top', '50%');
+    svg.style.setProperty('width', '44px');
+    svg.style.setProperty('height', '44px');
     svg.style.setProperty('pointer-events', 'none');
-    svg.style.setProperty('transform', 'rotate(-90deg)');
+    svg.style.setProperty('transform', 'translate(-50%, -50%) rotate(-90deg)');
     svg.style.setProperty('opacity', '0');
 
     const circle = document.createElementNS(svgNs, 'circle');
@@ -374,7 +377,6 @@ export class ParentGateModal {
       hintEl.className = 'parent-toggle-hint';
       hintEl.textContent = spec.hint;
       hintEl.style.setProperty('font-size', '0.82rem');
-      hintEl.style.setProperty('opacity', '0.78');
 
       textCol.append(labelEl, hintEl);
 
@@ -419,6 +421,8 @@ export class ParentGateModal {
           this.setStatus(result === 'shared' ? 'Artwork shared.' : 'PNG downloaded.');
         } catch {
           this.setStatus('Could not export PNG.');
+        } finally {
+          this.callbacks.onAfterExport?.();
         }
       }
     );
@@ -467,7 +471,16 @@ export class ParentGateModal {
     const restoreLabel = document.createElement('label');
     restoreLabel.className = 'parent-action-btn parent-file-label';
     restoreLabel.dataset.touchRole = 'primary';
-    restoreLabel.textContent = 'Restore Backup File';
+    const restoreIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    restoreIcon.setAttribute('class', 'btn-svg');
+    restoreIcon.setAttribute('viewBox', '0 0 48 48');
+    restoreIcon.setAttribute('aria-hidden', 'true');
+    const restoreUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    restoreUse.setAttribute('href', '#icon-gallery');
+    restoreIcon.appendChild(restoreUse);
+    const restoreSpan = document.createElement('span');
+    restoreSpan.textContent = 'Restore Backup File';
+    restoreLabel.append(restoreIcon, restoreSpan);
 
     const restoreInput = document.createElement('input');
     restoreInput.type = 'file';
@@ -583,7 +596,11 @@ export class ParentGateModal {
       updateBtn.hidden = !waiting;
     });
 
-    this.card.append(header, toggleList, actionsGrid, updateBtn, statusBanner, storageCard, tipCard);
+    const bodyWrap = document.createElement('div');
+    bodyWrap.className = 'parent-gate-body explicit-scroll';
+    bodyWrap.dataset.allowScroll = 'y';
+    bodyWrap.append(toggleList, actionsGrid, updateBtn, statusBanner, storageCard, tipCard);
+    this.card.append(header, bodyWrap);
     this.applyUnstyledFallbackLayout();
   }
 
@@ -633,7 +650,8 @@ export class ParentGateModal {
       const checked = prefs.themePreference === pref;
       btn.setAttribute('aria-checked', checked ? 'true' : 'false');
       if (pref === 'system') {
-        btn.textContent = `Auto (${sysLabel})`;
+        btn.textContent = 'Auto';
+        btn.setAttribute('aria-label', `Automatic System Theme (${sysLabel})`);
       }
     }
   }
@@ -658,6 +676,7 @@ export class ParentGateModal {
   }
 
   open(): void {
+    this.callbacks.onBeforeOpen?.();
     this.cancelHold();
     this.renderCard();
     this.syncToggleStates();

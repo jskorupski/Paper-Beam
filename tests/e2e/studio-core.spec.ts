@@ -46,15 +46,20 @@ async function holdLocator(page: Page, selector: string, durationMs: number): Pr
 }
 
 async function selectToolIfInactive(page: Page, toolId: string): Promise<void> {
-  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`).first();
-  if ((await btn.getAttribute('aria-pressed')) === 'true') return;
-  if (!(await btn.isVisible())) {
-    await page.locator('#btn-paper-sheet').click();
+  const railBtn = page.locator(`#tool-rail .tool-btn[data-tool="${toolId}"]`).first();
+  if ((await railBtn.isVisible()) && (await railBtn.getAttribute('aria-pressed')) === 'true') return;
+  if (await railBtn.isVisible()) {
+    await railBtn.click();
+    return;
   }
-  await btn.waitFor({ state: 'visible' });
-  await btn.click();
-  if (await page.locator('#paper-popover').isVisible()) {
-    await page.locator('#btn-close-paper-popover').click();
+  const brushBtn = page.locator(`#brush-picker-grid .tool-btn[data-tool="${toolId}"]`).first();
+  if (!(await brushBtn.isVisible())) {
+    await page.locator('#btn-active-brush').click();
+  }
+  await brushBtn.waitFor({ state: 'visible' });
+  await brushBtn.click();
+  if (await page.locator('#brush-popover').isVisible()) {
+    await page.locator('#btn-close-brush-popover').click();
   }
 }
 
@@ -77,8 +82,45 @@ async function openBoxControl(page: Page, selector: string): Promise<void> {
   await target.click();
 }
 
+async function openDeskMenuTrigger(page: Page, selector: string): Promise<string> {
+  if (await page.locator(selector).first().isVisible()) return selector;
+  if (selector === '#btn-gallery' && (await page.locator('#btn-desk-gallery').isVisible())) {
+    return '#btn-desk-gallery';
+  }
+  if (await page.locator('#btn-desk-menu').isVisible()) {
+    await page.locator('#btn-desk-menu').click();
+  }
+  if (selector === '#btn-gallery' && (await page.locator('#btn-desk-gallery').isVisible())) {
+    return '#btn-desk-gallery';
+  }
+  await page.locator(selector).first().waitFor({ state: 'visible' });
+  return selector;
+}
+
 async function openCreativeMode(page: Page, tabSelector: string): Promise<void> {
-  await page.locator(tabSelector).click();
+  if (tabSelector === '#btn-mode-stickers') {
+    const phoneBtn = page.locator('#btn-mode-stickers');
+    if (await phoneBtn.isVisible()) {
+      await phoneBtn.click();
+      return;
+    }
+    await page.locator('#btn-tablet-stickers').click();
+    return;
+  }
+  if (tabSelector === '#btn-mode-fold' && (await page.locator('#btn-tablet-cutout').isVisible())) {
+    await page.locator('#btn-tablet-cutout').click();
+    return;
+  }
+  if (tabSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
+    await page.locator('#btn-tablet-pattern').click();
+    return;
+  }
+  const btn = page.locator(tabSelector).first();
+  if (!(await btn.isVisible())) {
+    await page.locator('#btn-paper-sheet').click();
+  }
+  await btn.waitFor({ state: 'visible' });
+  await btn.click();
 }
 
 test.describe('Paperbeam Studio Core Flows', () => {
@@ -329,15 +371,15 @@ test.describe('Paperbeam Studio Core Flows', () => {
     const afterSymUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(afterSymUndoHash).toBe(blankHash);
 
-    // 3. Sticker Maker: curated sticker + custom sparkle die-cut sticker
+    // 3. Sticker Maker: curated sticker + custom sparkle die-cut sticker in live drawer
     await openCreativeMode(page, '#btn-mode-stickers');
-    await expect(page.locator('#sticker-studio-dialog[open]')).toBeVisible();
+    await expect(page.locator('#sticker-studio-drawer')).toBeVisible();
     await page.locator('.sticker-card-btn').first().click();
     const stickerCount1 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
     expect(stickerCount1).toBe(1);
 
-    await openCreativeMode(page, '#btn-mode-stickers');
-    await expect(page.locator('#sticker-studio-dialog[open]')).toBeVisible();
+    await page.locator('#btn-sticker-tab-own').click();
+    await expect(page.locator('#sticker-draw-canvas')).toBeVisible();
     const stickerBox = await page.locator('#sticker-draw-canvas').boundingBox();
     expect(stickerBox).not.toBeNull();
     if (!stickerBox) return;
@@ -350,8 +392,9 @@ test.describe('Paperbeam Studio Core Flows', () => {
       stickerBox.y + stickerBox.height * 0.68,
       10
     );
-    await page.locator('[data-sticker-finish="sparkle"]').click();
+    await page.locator('#sticker-studio-drawer [data-sticker-finish="sparkle"]').click();
     await page.locator('#btn-sticker-commit').click();
+    await page.locator('#btn-close-sticker-studio').click();
 
     const stickerCount2 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
     const afterStickersHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -391,15 +434,11 @@ test.describe('Paperbeam Studio Core Flows', () => {
   }) => {
     const externalRequests = await waitForStudioReady(page);
 
-    // 1. Short tap on #btn-tier stays closed; >= 800ms hold (or #btn-mobile-tier at <= 365px) switches Play -> Create -> Studio
-    if (await page.locator('#btn-tier').isVisible()) {
-      await holdLocator(page, '#btn-tier', 180);
-      await expect(page.locator('#tier-dialog[open]')).not.toBeVisible();
-      await holdLocator(page, '#btn-tier', 920);
-    } else {
-      await page.locator('#btn-paper-sheet').click();
-      await page.locator('#btn-mobile-tier').click();
-    }
+    // 1. Short tap on #btn-tier stays closed; >= 800ms hold switches Play -> Create -> Studio
+    const tierTarget1 = await openDeskMenuTrigger(page, '#btn-tier');
+    await holdLocator(page, tierTarget1, 180);
+    await expect(page.locator('#tier-dialog[open]')).not.toBeVisible();
+    await holdLocator(page, tierTarget1, 920);
     await expect(page.locator('#tier-dialog[open]')).toBeVisible();
     await page.locator('[data-tier-option="create"]').click();
     const tierCreateInfo = await page.evaluate(() => ({
@@ -409,12 +448,8 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(tierCreateInfo.tier).toBe('create');
     expect(tierCreateInfo.layers).toBe(2);
 
-    if (await page.locator('#btn-tier').isVisible()) {
-      await holdLocator(page, '#btn-tier', 920);
-    } else {
-      await page.locator('#btn-paper-sheet').click();
-      await page.locator('#btn-mobile-tier').click();
-    }
+    const tierTarget2 = await openDeskMenuTrigger(page, '#btn-tier');
+    await holdLocator(page, tierTarget2, 920);
     await expect(page.locator('#tier-dialog[open]')).toBeVisible();
     await page.locator('[data-tier-option="studio"]').click();
     const tierStudioInfo = await page.evaluate(() => ({
@@ -456,7 +491,8 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(regionCount).toBeGreaterThanOrEqual(2);
 
     // 3. Gallery & 4x Movie Replay
-    await page.locator('#btn-gallery').click();
+    const galleryTarget = await openDeskMenuTrigger(page, '#btn-gallery');
+    await page.locator(galleryTarget).click();
     await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
     await expect(page.locator('.gallery-card').first()).toBeVisible();
 
@@ -486,10 +522,11 @@ test.describe('Paperbeam Studio Core Flows', () => {
     await page.locator('#btn-close-replay').click();
 
     // 4. Parent Gate: 400ms hold stays closed, 2000ms continuous hold unlocks
-    await holdLocator(page, '#btn-parent-gate', 400);
+    const parentTarget = await openDeskMenuTrigger(page, '#btn-parent-gate');
+    await holdLocator(page, parentTarget, 400);
     await expect(page.locator('#parent-gate-dialog[open]')).not.toBeVisible();
 
-    await holdLocator(page, '#btn-parent-gate', 2150);
+    await holdLocator(page, parentTarget, 2150);
     await expect(page.locator('#parent-gate-dialog[open]')).toBeVisible();
     await page.locator('#btn-close-parent-gate').click();
 

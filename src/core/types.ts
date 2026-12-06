@@ -99,6 +99,7 @@ export interface StrokeCommand {
   lockedRegionId?: number;
   slotIndex: number;
   seed: number;
+  eraseAllLayers?: boolean;
   points: QuantizedPoint[];
 }
 
@@ -140,6 +141,8 @@ export interface ClearLayerCommand {
   kind: 'clear_layer';
   id: number;
   layerIndex: number;
+  allLayers?: boolean;
+  clearStickers?: boolean;
 }
 
 export type FoldMode = 'fold_2' | 'fold_4' | 'fold_6' | 'fold_8' | 'accordion_4' | 'accordion_6';
@@ -294,6 +297,7 @@ export interface RleLayerCheckpoint {
   width: number;
   height: number;
   rleBytes: Uint8Array;
+  extraLayers?: Array<{ layerIndex: number; rleBytes: Uint8Array }>;
 }
 
 export interface SwatchDef {
@@ -391,6 +395,8 @@ export interface StudioDebugApi {
   getThemePreference: () => ThemePreference;
   setThemePreference: (pref: ThemePreference) => void;
   getResolvedTheme: () => ResolvedTheme;
+  getDimensions: () => { width: number; height: number };
+  setOrientation: (orientation: 'portrait' | 'landscape') => void;
   setSeed: (seed: number) => void;
   getCanvasPixelHash: () => string;
   readCanvasPixel: (x: number, y: number) => [number, number, number, number];

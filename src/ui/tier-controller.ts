@@ -333,6 +333,7 @@ export class TierController {
       this.callbacks.onLockedTierBump();
       return;
     }
+    this.callbacks.closePopovers();
     this.renderDialogCards(prefs.tier);
     if (this.dialog && !this.dialog.open) {
       this.dialog.showModal();
@@ -497,33 +498,35 @@ export class TierController {
       row.appendChild(xlBtn);
 
       const tabletHitbox = !isPhoneViewport();
-      for (const chip of [
-        { alpha: 0.55, label: 'Soft Opacity', cls: 'opacity-dot opacity-soft' },
-        { alpha: 1.0, label: 'Bold Opacity', cls: 'opacity-dot opacity-bold' },
-      ]) {
-        const opBtn = document.createElement('button');
-        opBtn.type = 'button';
-        const active = Math.abs(prefs.brushOpacity - chip.alpha) < 0.2;
-        opBtn.className = active ? 'clay-btn opacity-chip active' : 'clay-btn opacity-chip';
-        opBtn.dataset.opacityChip = String(chip.alpha);
-        opBtn.dataset.touchRole = 'primary';
-        opBtn.setAttribute('aria-label', chip.label);
-        opBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        if (tabletHitbox) {
-          opBtn.style.setProperty('width', '56px');
-          opBtn.style.setProperty('height', '56px');
-          opBtn.style.setProperty('min-width', '56px');
-          opBtn.style.setProperty('min-height', '56px');
+      if (prefs.activeTool !== 'eraser') {
+        for (const chip of [
+          { alpha: 0.55, label: 'Soft Opacity', cls: 'opacity-dot opacity-soft' },
+          { alpha: 1.0, label: 'Bold Opacity', cls: 'opacity-dot opacity-bold' },
+        ]) {
+          const opBtn = document.createElement('button');
+          opBtn.type = 'button';
+          const active = Math.abs(prefs.brushOpacity - chip.alpha) < 0.2;
+          opBtn.className = active ? 'clay-btn opacity-chip active' : 'clay-btn opacity-chip';
+          opBtn.dataset.opacityChip = String(chip.alpha);
+          opBtn.dataset.touchRole = 'primary';
+          opBtn.setAttribute('aria-label', chip.label);
+          opBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          if (tabletHitbox) {
+            opBtn.style.setProperty('width', '56px');
+            opBtn.style.setProperty('height', '56px');
+            opBtn.style.setProperty('min-width', '56px');
+            opBtn.style.setProperty('min-height', '56px');
+          }
+          const dot = document.createElement('span');
+          dot.className = chip.cls;
+          opBtn.appendChild(dot);
+          bindTactileButtonTap(opBtn, this.shell, () => {
+            this.callbacks.onSelectOpacity(chip.alpha);
+            this.callbacks.onTapFeedback();
+            this.renderBrushControls();
+          });
+          row.appendChild(opBtn);
         }
-        const dot = document.createElement('span');
-        dot.className = chip.cls;
-        opBtn.appendChild(dot);
-        bindTactileButtonTap(opBtn, this.shell, () => {
-          this.callbacks.onSelectOpacity(chip.alpha);
-          this.callbacks.onTapFeedback();
-          this.renderBrushControls();
-        });
-        row.appendChild(opBtn);
       }
 
       container.appendChild(row);
@@ -555,28 +558,31 @@ export class TierController {
       this.callbacks.onSelectBrushSizePx(px);
     });
     sizeRow.append(sizeDot, sizeInput);
+    slidersCol.append(sizeRow);
 
-    const opRow = document.createElement('div');
-    opRow.className = 'studio-slider-row';
-    const opDot = document.createElement('span');
-    opDot.className = 'studio-slider-dot studio-opacity-preview';
-    opDot.style.setProperty('--slider-dot-alpha', prefs.brushOpacity.toFixed(2));
-    const opInput = makeRangeInput(
-      '0.15',
-      '1',
-      '0.05',
-      prefs.brushOpacity.toFixed(2),
-      'studio-range',
-      'Brush Opacity'
-    );
-    opInput.addEventListener('input', () => {
-      const alpha = Number(opInput.value);
-      opDot.style.setProperty('--slider-dot-alpha', alpha.toFixed(2));
-      this.callbacks.onSelectOpacity(alpha);
-    });
-    opRow.append(opDot, opInput);
+    if (prefs.activeTool !== 'eraser') {
+      const opRow = document.createElement('div');
+      opRow.className = 'studio-slider-row';
+      const opDot = document.createElement('span');
+      opDot.className = 'studio-slider-dot studio-opacity-preview';
+      opDot.style.setProperty('--slider-dot-alpha', prefs.brushOpacity.toFixed(2));
+      const opInput = makeRangeInput(
+        '0.15',
+        '1',
+        '0.05',
+        prefs.brushOpacity.toFixed(2),
+        'studio-range',
+        'Brush Opacity'
+      );
+      opInput.addEventListener('input', () => {
+        const alpha = Number(opInput.value);
+        opDot.style.setProperty('--slider-dot-alpha', alpha.toFixed(2));
+        this.callbacks.onSelectOpacity(alpha);
+      });
+      opRow.append(opDot, opInput);
+      slidersCol.append(opRow);
+    }
 
-    slidersCol.append(sizeRow, opRow);
     container.appendChild(slidersCol);
   }
 

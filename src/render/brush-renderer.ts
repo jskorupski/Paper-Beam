@@ -70,7 +70,7 @@ export function renderBrushDab(
       ctx.save();
       ctx.globalCompositeOperation = params.eraseAsMask ? 'source-over' : 'destination-out';
       ctx.globalAlpha = 1;
-      const grad = ctx.createRadialGradient(lx, ly, geom.radiusX * 0.35, lx, ly, geom.radiusX);
+      const grad = ctx.createRadialGradient(lx, ly, geom.radiusX * 0.72, lx, ly, geom.radiusX);
       grad.addColorStop(0, 'rgba(0,0,0,1)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;

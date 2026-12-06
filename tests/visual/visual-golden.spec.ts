@@ -39,7 +39,32 @@ async function dragStroke(
 }
 
 async function openModeDialog(page: Page, tabBtnSelector: string, dialogSelector: string): Promise<void> {
-  await page.locator(tabBtnSelector).click();
+  if (tabBtnSelector === '#btn-mode-stickers') {
+    const phoneBtn = page.locator('#btn-mode-stickers');
+    if (await phoneBtn.isVisible()) {
+      await phoneBtn.click();
+    } else {
+      await page.locator('#btn-tablet-stickers').click();
+    }
+    await page.locator(dialogSelector).waitFor({ state: 'visible' });
+    return;
+  }
+  if (tabBtnSelector === '#btn-mode-fold' && (await page.locator('#btn-tablet-cutout').isVisible())) {
+    await page.locator('#btn-tablet-cutout').click();
+    await page.locator(dialogSelector).waitFor({ state: 'visible' });
+    return;
+  }
+  if (tabBtnSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
+    await page.locator('#btn-tablet-pattern').click();
+    await page.locator(dialogSelector).waitFor({ state: 'visible' });
+    return;
+  }
+  const btn = page.locator(tabBtnSelector).first();
+  if (!(await btn.isVisible())) {
+    await page.locator('#btn-paper-sheet').click();
+  }
+  await btn.waitFor({ state: 'visible' });
+  await btn.click();
   await page.locator(dialogSelector).waitFor({ state: 'visible' });
 }
 
@@ -54,13 +79,18 @@ async function selectSwatch(page: Page, swatchId: string): Promise<void> {
 }
 
 async function selectTool(page: Page, toolId: string): Promise<void> {
-  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`).first();
-  if ((await btn.getAttribute('aria-pressed')) === 'true') return;
-  if (!(await btn.isVisible())) await page.locator('#btn-paper-sheet').click();
-  await btn.waitFor({ state: 'visible' });
-  await btn.click();
-  if (await page.locator('#paper-popover').isVisible()) {
-    await page.locator('#btn-close-paper-popover').click();
+  const railBtn = page.locator(`#tool-rail .tool-btn[data-tool="${toolId}"]`).first();
+  if ((await railBtn.isVisible()) && (await railBtn.getAttribute('aria-pressed')) === 'true') return;
+  if (await railBtn.isVisible()) {
+    await railBtn.click();
+    return;
+  }
+  const brushBtn = page.locator(`#brush-picker-grid .tool-btn[data-tool="${toolId}"]`).first();
+  if (!(await brushBtn.isVisible())) await page.locator('#btn-active-brush').click();
+  await brushBtn.waitFor({ state: 'visible' });
+  await brushBtn.click();
+  if (await page.locator('#brush-popover').isVisible()) {
+    await page.locator('#btn-close-brush-popover').click();
   }
 }
 
@@ -229,7 +259,7 @@ test.describe('golden-ipad-landscape', () => {
 
   test('6. parent-gate-high-contrast', async ({ page }) => {
     const box = await getCanvasBox(page);
-    await page.locator('[data-tool="crayon"]').click();
+    await selectTool(page, 'crayon');
     await page.locator('[data-swatch-id="vermilion"]').click();
     await dragStroke(
       page,
@@ -283,7 +313,7 @@ test.describe('golden-ipad-portrait', () => {
       box.y + box.height * 0.44,
       8
     );
-    await page.locator('[data-tool="marker"]').click();
+    await selectTool(page, 'marker');
     await page.locator('[data-swatch-id="cobalt"]').click();
     await dragStroke(
       page,
@@ -377,7 +407,8 @@ test.describe('golden-iphone-pro', () => {
   });
 
   test('12. iphone-pro-sticker-studio', async ({ page }) => {
-    await openModeDialog(page, '#btn-mode-stickers', '#sticker-studio-dialog[open]');
+    await openModeDialog(page, '#btn-mode-stickers', '#sticker-studio-drawer');
+    await page.locator('#btn-sticker-tab-own').click();
     const drawBox = await getCanvasBox(page, '#sticker-draw-canvas');
     await dragStroke(
       page,
@@ -416,6 +447,47 @@ test.describe('golden-iphone-pro', () => {
     );
     await page.waitForTimeout(60);
     await snapGolden(page, 'iphone-pro-pattern-studio.png');
+  });
+
+  test('21. iphone-pro-desk-menu', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await page.locator('#btn-desk-menu').click();
+    await page.locator('#desk-menu-popover').waitFor({ state: 'visible' });
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'iphone-pro-desk-menu.png');
+  });
+
+  test('22. iphone-pro-gallery-modal', async ({ page }) => {
+    const box = await getCanvasBox(page);
+    await dragStroke(
+      page,
+      box.x + box.width * 0.25,
+      box.y + box.height * 0.35,
+      box.x + box.width * 0.75,
+      box.y + box.height * 0.65,
+      8
+    );
+    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-new-sheet').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.3,
+      box.y + box.height * 0.6,
+      box.x + box.width * 0.7,
+      box.y + box.height * 0.35,
+      8
+    );
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
+    await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+    await page.waitForTimeout(80);
+    await snapGolden(page, 'iphone-pro-gallery-modal.png');
+  });
+
+  test('23. iphone-pro-parent-settings', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'iphone-pro-parent-settings.png');
   });
 
   test('20. iphone-pro-dark-studio-box', async ({ page }) => {

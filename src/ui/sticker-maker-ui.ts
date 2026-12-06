@@ -33,12 +33,16 @@ export interface StickerStudioCallbacks {
 }
 
 /**
- * Interactive Curated Sticker Tray & Live Die-Cut Sticker Maker (`#sticker-studio-dialog`).
- * Zero reading required: 6-theme visual tabs, 72 curated vinyl stickers, 320x320 custom draw pad,
- * tactile color swatches, Matte/Sparkle/Holo finish selector, and strict `CANVAS-MEM-01` buffer teardown.
+ * Live Half-Sheet Stickers Drawer & Custom Die-Cut Sticker Maker (`#sticker-studio-drawer`).
+ * Keeps the vertical art paper live & visible above the drawer so kids see stickers land
+ * directly on their drawing, with `Pack` / `Make Own` sub-tabs and `CANVAS-MEM-01` teardown.
  */
 export class StickerStudioModal {
-  private dialog: HTMLDialogElement;
+  private drawer: HTMLElement;
+  private packPane: HTMLElement;
+  private ownPane: HTMLElement;
+  private packTabBtn: HTMLButtonElement;
+  private ownTabBtn: HTMLButtonElement;
   private tabsEl: HTMLElement;
   private gridEl: HTMLElement;
   private drawCanvas: HTMLCanvasElement;
@@ -62,7 +66,11 @@ export class StickerStudioModal {
     this.shell = shell;
     this.callbacks = callbacks;
 
-    const dlg = document.getElementById('sticker-studio-dialog');
+    const drawer = document.getElementById('sticker-studio-drawer');
+    const packPane = document.getElementById('sticker-pack-pane');
+    const ownPane = document.getElementById('sticker-own-pane');
+    const packTabBtn = document.getElementById('btn-sticker-tab-pack');
+    const ownTabBtn = document.getElementById('btn-sticker-tab-own');
     const tabs = document.getElementById('sticker-theme-tabs');
     const grid = document.getElementById('sticker-gallery-grid');
     const canvas = document.getElementById('sticker-draw-canvas');
@@ -72,7 +80,11 @@ export class StickerStudioModal {
     const closeBtn = document.getElementById('btn-close-sticker-studio');
 
     if (
-      !(dlg instanceof HTMLDialogElement) ||
+      !drawer ||
+      !packPane ||
+      !ownPane ||
+      !(packTabBtn instanceof HTMLButtonElement) ||
+      !(ownTabBtn instanceof HTMLButtonElement) ||
       !tabs ||
       !grid ||
       !(canvas instanceof HTMLCanvasElement) ||
@@ -81,10 +93,14 @@ export class StickerStudioModal {
       !(commitBtn instanceof HTMLButtonElement) ||
       !(closeBtn instanceof HTMLButtonElement)
     ) {
-      throw new Error('Missing sticker studio dialog DOM elements');
+      throw new Error('Missing sticker studio drawer DOM elements');
     }
 
-    this.dialog = dlg;
+    this.drawer = drawer;
+    this.packPane = packPane;
+    this.ownPane = ownPane;
+    this.packTabBtn = packTabBtn;
+    this.ownTabBtn = ownTabBtn;
     this.tabsEl = tabs;
     this.gridEl = grid;
     this.drawCanvas = canvas;
@@ -92,7 +108,16 @@ export class StickerStudioModal {
     this.clearBtn = clearBtn;
     this.commitBtn = commitBtn;
 
-    const finishEls = dlg.querySelectorAll<HTMLButtonElement>('[data-sticker-finish]');
+    bindTactileButtonTap(this.packTabBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.setSubTab('pack');
+    });
+    bindTactileButtonTap(this.ownTabBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.setSubTab('own');
+    });
+
+    const finishEls = drawer.querySelectorAll<HTMLButtonElement>('[data-sticker-finish]');
     for (const btn of finishEls) {
       this.finishBtns.push(btn);
       const finishAttr = btn.dataset.stickerFinish;
@@ -119,11 +144,26 @@ export class StickerStudioModal {
       this.handleCommitCustomSticker();
     });
 
-    this.dialog.addEventListener('close', () => {
-      this.teardownBuffers();
-    });
-
     this.bindCanvasPointers();
+  }
+
+  isOpen(): boolean {
+    return !this.drawer.hidden;
+  }
+
+  setSubTab(tab: 'pack' | 'own'): void {
+    const isPack = tab === 'pack';
+    this.packPane.hidden = !isPack;
+    this.ownPane.hidden = isPack;
+    this.packTabBtn.classList.toggle('active', isPack);
+    this.ownTabBtn.classList.toggle('active', !isPack);
+    this.packTabBtn.setAttribute('aria-selected', isPack ? 'true' : 'false');
+    this.ownTabBtn.setAttribute('aria-selected', isPack ? 'false' : 'true');
+    if (!isPack && this.drawCanvas.width !== STICKER_DRAW_BUFFER_PX) {
+      this.drawCanvas.width = STICKER_DRAW_BUFFER_PX;
+      this.drawCanvas.height = STICKER_DRAW_BUFFER_PX;
+      this.clearDrawCanvas();
+    }
   }
 
   open(tier: StudioTier = 'play'): void {
@@ -140,16 +180,29 @@ export class StickerStudioModal {
     this.renderColorRow();
     this.syncFinishButtons();
     this.syncCommitState();
+    this.setSubTab('pack');
 
-    if (!this.dialog.open) {
-      this.dialog.showModal();
+    this.drawer.hidden = false;
+    this.shell.dataset.stickerDrawerOpen = 'true';
+    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers']) {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.classList.add('active');
+        btn.setAttribute('aria-pressed', 'true');
+      }
     }
   }
 
   close(): void {
     this.teardownBuffers();
-    if (this.dialog.open) {
-      this.dialog.close();
+    this.drawer.hidden = true;
+    this.shell.dataset.stickerDrawerOpen = 'false';
+    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers']) {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.classList.remove('active');
+        btn.setAttribute('aria-pressed', 'false');
+      }
     }
   }
 
@@ -259,7 +312,6 @@ export class StickerStudioModal {
       bindTactileButtonTap(btn, this.shell, () => {
         this.callbacks.onPlaceFeedback();
         const chosenFinish = this.activeFinish;
-        this.close();
         if (this.callbacks.onSelectCustomSticker) {
           this.callbacks.onSelectCustomSticker(asset, chosenFinish);
         } else {
@@ -306,7 +358,6 @@ export class StickerStudioModal {
       bindTactileButtonTap(btn, this.shell, () => {
         const chosenFinish = this.activeFinish;
         this.callbacks.onPlaceFeedback();
-        this.close();
         this.callbacks.onSelectCuratedSticker(sticker, chosenFinish);
       });
       this.gridEl.appendChild(btn);
@@ -482,7 +533,9 @@ export class StickerStudioModal {
     };
 
     this.callbacks.onPlaceFeedback();
-    this.close();
     this.callbacks.onCreateCustomSticker(asset);
+    this.clearDrawCanvas();
+    this.renderGalleryGrid();
+    this.setSubTab('pack');
   }
 }

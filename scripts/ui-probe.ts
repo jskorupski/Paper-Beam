@@ -206,9 +206,20 @@ async function runAllStatesForViewport(
     await page.locator('#btn-color-pot').click();
     await record('4a-color-tray', { stateKind: 'popover', checkReachability: true });
   }
-  await page.locator('[data-tool="rainbow_glitter"]').click();
+  if (isPhone) {
+    await page.locator('#btn-active-brush').click();
+    await page.locator('#brush-picker-grid [data-tool="rainbow_glitter"]').click();
+  } else {
+    await page.locator('#tool-rail [data-tool="rainbow_glitter"]').click();
+  }
   await record('4b-brush-popover', { stateKind: 'popover' });
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
+  if (isPhone && (await page.locator('#btn-desk-menu').isVisible())) {
+    await page.locator('#btn-desk-menu').click();
+    await record('4c-desk-menu', { stateKind: 'popover', capture: true });
+    await page.locator('#btn-close-desk-menu').click();
+  }
 
   // 5. Paper Box Drawer + Confirm Clear
   await page.locator('#btn-paper-sheet').click();
@@ -219,12 +230,10 @@ async function runAllStatesForViewport(
   await page.locator('#btn-confirm-clear-no').click();
 
   // 6. Tier Switcher Open
-  if (await page.locator('#btn-tier').isVisible()) {
-    await holdButton(page, '#btn-tier', 920);
-  } else {
-    await page.locator('#btn-paper-sheet').click();
-    await page.locator('#btn-mobile-tier').click();
+  if (!(await page.locator('#btn-tier').isVisible()) && (await page.locator('#btn-desk-menu').isVisible())) {
+    await page.locator('#btn-desk-menu').click();
   }
+  await holdButton(page, '#btn-tier', 920);
   await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
   await record('6-tier-switcher', { stateKind: 'modal' });
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
@@ -264,7 +273,12 @@ async function runAllStatesForViewport(
   await page.locator('#btn-paper-sheet').click();
   await record('8c-studio-box', { stateKind: 'popover' });
   await page.locator('#btn-close-paper-popover').click();
-  await page.locator('#btn-layers').click();
+  if (isPhone && (await page.locator('#btn-desk-menu').isVisible())) {
+    await page.locator('#btn-desk-menu').click();
+    await page.locator('#btn-desk-layers').click();
+  } else {
+    await page.locator('#btn-layers').click();
+  }
   await record('8d-studio-layers', { stateKind: 'popover', capture: true });
   await page.locator('#btn-paper-sheet').click();
   await page.locator('#btn-symmetry').click();
@@ -274,8 +288,27 @@ async function runAllStatesForViewport(
   await record('8f-studio-shapes', { stateKind: 'popover', capture: true });
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
-  // 9. All 7 Fullscreen Modals
+  if (await page.locator('#btn-active-brush').isVisible()) {
+    await page.locator('#btn-active-brush').click();
+    await record('8g-studio-brush-popover', { stateKind: 'popover', capture: true });
+    await page.locator('#btn-close-brush-popover').click();
+  }
+
+  // 9. Modals + Live Stickers Drawer
   await drawQuickStroke(page);
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+  if (isPhone) {
+    await page.locator('#btn-mode-stickers').click();
+  } else {
+    await page.locator('#btn-tablet-stickers').click();
+  }
+  await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
+  await record('9c-live-stickers', { stateKind: 'popover', capture: true });
+  await page.locator('#btn-sticker-tab-own').click();
+  await page.locator('#sticker-draw-canvas').waitFor({ state: 'visible' });
+  await record('9c2-live-stickers-own', { stateKind: 'popover', capture: true });
+  await page.locator('#btn-close-sticker-studio').click();
+
   const modals: ReadonlyArray<[string, () => Promise<void>]> = [
     [
       '9a-modal-coloring',
@@ -286,31 +319,35 @@ async function runAllStatesForViewport(
     [
       '9b-modal-fold',
       async () => {
+        await page.locator('#btn-paper-sheet').click();
         await page.locator('#btn-mode-fold').click();
-      },
-    ],
-    [
-      '9c-modal-stickers',
-      async () => {
-        await page.locator('#btn-mode-stickers').click();
       },
     ],
     [
       '9d-modal-pattern',
       async () => {
+        await page.locator('#btn-paper-sheet').click();
         await page.locator('#btn-mode-pattern').click();
-      },
-    ],
-    [
-      '9e-modal-gallery',
-      async () => {
-        await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
       },
     ],
     [
       '9f-modal-replay',
       async () => {
         await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
+      },
+    ],
+    [
+      '9e-modal-gallery',
+      async () => {
+        await page.locator('#btn-paper-sheet').click();
+        await page.locator('#btn-new-sheet').click();
+        await page.waitForTimeout(140);
+        await drawQuickStroke(page);
+        await page.locator('#btn-paper-sheet').click();
+        await page.locator('#btn-new-sheet').click();
+        await page.waitForTimeout(140);
+        await drawQuickStroke(page);
+        await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
       },
     ],
     [
@@ -325,6 +362,13 @@ async function runAllStatesForViewport(
     await openFn();
     await page.locator('dialog[open]').waitFor({ state: 'visible' });
     await record(label, { stateKind: 'modal' });
+    if (label === '9g-modal-parent') {
+      await page.evaluate(() => {
+        const body = document.querySelector('.parent-gate-body');
+        if (body) body.scrollTop = body.scrollHeight;
+      });
+      await record('9g2-modal-parent-bottom', { stateKind: 'modal' });
+    }
   }
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
@@ -341,7 +385,7 @@ async function runAllStatesForViewport(
     dbg.closeModals();
   });
   const motionOk = await page.evaluate(() => {
-    const btn = document.getElementById('btn-gallery');
+    const btn = document.getElementById('btn-mode-draw');
     if (!btn) return false;
     const cs = getComputedStyle(btn);
     return cs.transitionDuration === '0s' && cs.animationName === 'none';
@@ -392,6 +436,12 @@ async function runAllStatesForViewport(
     );
   }
   await record('11b-dark-studio-box', { stateKind: 'popover' });
+
+  if (isPhone && (await page.locator('#btn-desk-menu').isVisible())) {
+    await page.locator('#btn-desk-menu').click();
+    await record('11e-dark-desk-menu', { stateKind: 'popover', capture: true });
+    await page.locator('#btn-close-desk-menu').click();
+  }
 
   await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
   await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });

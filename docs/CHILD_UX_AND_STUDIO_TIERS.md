@@ -4,7 +4,7 @@ Deep-dive specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across
 
 ---
 
-## 1. Atelier Storybook Option C Visual System
+## 1. Option 1 — Atelier Slim Bar & Craft Visual System
 
 - **Surface & Palette Tokens:**
   - Desk Surface: `#F4ECE0` (birch oat linen, subtle grain).
@@ -12,7 +12,7 @@ Deep-dive specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across
   - Clay/Ceramic Buttons: `#FFFDF8` (`--ceramic-cream`), `#E4D6C1` bevel (`--clay-bevel`), `3px` bottom lip depressing `2px` on press, `16px–20px` squircle radius.
   - Active Tool Cues (3 redundant colorblind-safe signals): crisp `#D95D39` terracotta ring + subtle warm highlight + `< 50ms` bounce & sound (`#1B365D` in High Contrast). No `translateY`/`scale` layout shift on active buttons or swatches so neighbor touch gaps never shrink.
 - **Typography (`public/fonts/`):** Self-hosted `Fraunces` (folio/brand headers) + `Plus Jakarta Sans` (early-reader 1–2 word labels & adult parent controls). Kid-facing workspace requires zero reading mastery.
-- **Distinct Multicolor Illustrations + Simple Early-Reader CTAs:** Every tool (`Crayon`, `Marker`, `Paint`, `Magic`, `Fill`, `Eraser`, `Box`, `Colors`), Binder Notebook Index Tab (`Draw`, `Color`, `Cut`, `Stickers`, `Patterns`), and action pill pairs a distinctive multicolor SVG illustration (`src/content/ui-tool-icons.ts`, `src/content/ui-icons.ts`) with a simple 1–2 word label (`<= 2` short words) and full `aria-label`.
+- **Distinct Multicolor Illustrations + Simple Early-Reader CTAs (`IA-EARLY-READER-01`):** Every tool (`Crayon`, `Marker`, `Paint`, `Magic`, `Fill`, `Eraser`, `Craft`, `Color`, `Stickers`), 2-way Sheet Mode pill (`Draw`, `Color`), and action pill pairs a distinctive multicolor SVG illustration (`src/content/ui-tool-icons.ts`, `src/content/ui-icons.ts`) with a simple 1–2 word label (`<= 2` short words) and full `aria-label`. See [`docs/INTERACTION_PHILOSOPHY.md`](docs/INTERACTION_PHILOSOPHY.md) for cross-feature interaction rules (`INTERACT-01`–`INTERACT-14`).
 
 ---
 
@@ -36,15 +36,16 @@ Deep-dive specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across
 ## 3. Cross-Platform Breakpoints & Ergonomic Floors
 
 - **Tablet & Desktop (`>= 700px` width & `>= 451px` height — iPad mini `744×1133`/`1133×744`, iPad `1024×768`, iPad Pro `1024×1366`/`1366×1024`, Android Tablet `1280×800`):**
-  - Top Calm Bar (`56px+`): `Gallery`, Studio Tier Pill (`0.8s` hold / preview card), docked wooden `[Undo | Redo]` rocker (dims `.is-disabled` instead of hiding to eliminate bar layout shift), `Sound`, `Lock` (`2.0s` hold).
-  - Permanent **Binder Notebook Index Tabs** (`Draw`, `Color`, `Cut`, `Stickers`, `Patterns`) attached directly atop the ivory folio paper (`0` hidden studio menus, `0` horizontal scrollbars).
-  - Left Rail (`>= 56×56px`, `>= 12px` gap, mirrors Right in Left-Handed mode): 6 primary brushes + `Box` (`Paper`, extra tier brushes, `New`, `Clear`); anchored popovers open clear of the top bar.
+  - 2-way Sheet Mode pill (`Draw`, `Color`) + integrated inline Desk utilities (`Gallery`, Tier `0.8s` hold / modal, `[Undo | Redo]` rocker, `Sound`, `Lock` `2.0s` hold).
+  - Tablet **Craft Pills** inside `#folio-header` (`Stickers`, `Cutout`, plus `Shapes`, `Mirror`, `Patterns` in Create/Studio) alongside `Layers`, `Stay Inside`, and `Remove` (when sticker/cutout selected).
+  - Left Rail (`>= 56×56px`, `>= 12px` gap, mirrors Right in Left-Handed mode): 6 primary brushes + `Craft` (`Cutout`, `Shapes`, `Mirror`, `Patterns`, `To Page`, `Paper`, `Tall/Wide Orientation`, `+ New`, `Clear`); `Create+` also shows `Active Brush ▾` for Chalk/Spray/Picker/Pattern/Ink/Blend.
   - Flattened Ceramic **Paint Dish** along bottom (`Brights` / `Softs` / `Mix` tabs + wrap-free crayon wells + `>= 20px` bezel clearance); Studio `Mix` floats upward above the Paint Dish (`bottom: calc(100% + 10px)`) so active tool rails & canvas area stay unobstructed.
-- **Phone Portrait (`<= 699px`: iPhone SE `320×568`, Android `360×800`, iPhone 13 Pro `390×844`, Galaxy S24 Ultra `412×915` / `412×783` Chrome):**
-  - Uses `height: var(--app-height, 100dvh)` (frozen when dialogs open) and defaults blank sheets (and blank coloring exits) to **`1200×1600` (3:4 portrait)**. Enables 1-tap `1× / 2×` Magnifier pill in ALL tiers (incl. Play).
-  - Zero-scroll **`4×2` Paint-Pot Dock** (`Colors`, `Crayon`, `Marker`, `Paint`, `Magic`, `Fill`, `Eraser`, `Box`) with `48×48px+` hitboxes and `>= 8px` gaps; tapping `Colors` opens the anchored 5-column (4-col `<= 340px`) color tray popover. Compact phones (`<= 365px`) tuck Tier Switcher cleanly inside `Box` so top-bar `[Undo | Redo]` never crowds.
+- **Phone Portrait (`<= 699px`: iPhone SE `320×568`, Android `360×800`, iPhone 13 Pro `390×715` Safari / `390×844`, Galaxy S24 Ultra `412×783` Chrome / `412×915`):**
+  - Uses `height: var(--app-height, 100dvh)` (frozen when dialogs open) and defaults blank sheets to **`1200×1600` (3:4 portrait)**. Clean `Draw` collapses `#folio-header` to **`0px`** (`MOBILE-CHROME-BUDGET-01`: `canvasTop - safeTop <= 124px`); Coloring/Zoom/Sticker selection float corner pills cleanly without pushing down paper.
+  - Top Slim Bar (`[Gallery? (>379px)] [Draw|Color] [Undo|Redo] [Desk]`) puts Desk utilities (Tier, Zoom, Layers, Sound, Lock, and Gallery at `<= 379px`) inside `#desk-menu-popover`.
+  - Zero-scroll **1-row 5-button Slim Dock** (`Color`, `Active Brush ▾`, `Eraser`, `Stickers`, `Craft`) with `>= 48×48px` hitboxes and `>= 8px` gaps. Tapping `Stickers` opens the half-sheet **`#sticker-studio-drawer`** keeping the vertical live artboard interactive above it; tapping `Brush ▾` opens Brush & Size picker; tapping `Color` opens the 5-col (4-col `<= 340px`) palette.
 - **Phone Landscape (`height <= 450px` in landscape: `844×390`, `915×412`):**
-  - Slim `48px` Top Strip + zero-scroll **`2×4` Left Dock** + full-width Binder Tabs atop folio, strictly inside `max(20px, env(safe-area-inset-left/right))` with floating `6-col` Paint Dish & Box popovers anchored right of the dock.
+  - Slim `48px` Top Bar + single-column 5-button Left Dock + `0px` floating HUD, strictly inside `max(20px, env(safe-area-inset-left/right))` with anchored popovers clear of the left rail.
 
 ---
 

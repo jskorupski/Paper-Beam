@@ -35,6 +35,7 @@ export interface DisplayCompositeInput {
   selectedStickerId: string | null;
   symmetryMode: SymmetryMode;
   ripples: RippleEffect[];
+  includeTransientOverlays?: boolean;
 }
 
 interface CachedPaperPattern {
@@ -92,7 +93,9 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     if (!input.layerVisible[i]) continue;
     const layerStrokes: ActiveStrokeState[] = [];
     for (const stroke of input.activeStrokes.values()) {
-      if (stroke.layerIndex === i) layerStrokes.push(stroke);
+      if (stroke.layerIndex === i || (stroke.tool === 'eraser' && stroke.eraseAllLayers)) {
+        layerStrokes.push(stroke);
+      }
     }
 
     const needsScratch =
@@ -136,13 +139,28 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     }
   }
 
+  const showOverlays = input.includeTransientOverlays !== false;
+
   if (input.lineArtCanvas) {
-    ctx.drawImage(input.lineArtCanvas, 0, 0);
+    const inkScratch = input.activePaper === 'starry_midnight' ? input.getPreviewScratch?.() : null;
+    if (inkScratch) {
+      inkScratch.ctx.save();
+      inkScratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      inkScratch.ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+      inkScratch.ctx.drawImage(input.lineArtCanvas, 0, 0);
+      inkScratch.ctx.globalCompositeOperation = 'source-in';
+      inkScratch.ctx.fillStyle = '#EAE3D2';
+      inkScratch.ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+      inkScratch.ctx.restore();
+      ctx.drawImage(inkScratch.canvas, 0, 0);
+    } else {
+      ctx.drawImage(input.lineArtCanvas, 0, 0);
+    }
   }
 
-  input.stickers.renderToContext(ctx, input.selectedStickerId);
+  input.stickers.renderToContext(ctx, showOverlays ? input.selectedStickerId : null);
 
-  if (input.symmetryMode !== 'none') {
+  if (showOverlays && input.symmetryMode !== 'none') {
     const cx = logicalWidth * 0.5;
     const cy = logicalHeight * 0.5;
     const guides = getSymmetryGuideLines(cx, cy, logicalWidth, logicalHeight, input.symmetryMode);
@@ -164,20 +182,22 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     ctx.restore();
   }
 
-  const now = performance.now();
-  const activeRipples = input.ripples.filter((r) => now - r.startedAt < r.durationMs);
-  input.ripples.length = 0;
-  for (const r of activeRipples) {
-    input.ripples.push(r);
-    const t = (now - r.startedAt) / r.durationMs;
-    ctx.save();
-    ctx.strokeStyle = r.color;
-    ctx.globalAlpha = (1 - t) * 0.55;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.arc(r.x, r.y, 18 + t * 90, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+  if (showOverlays) {
+    const now = performance.now();
+    const activeRipples = input.ripples.filter((r) => now - r.startedAt < r.durationMs);
+    input.ripples.length = 0;
+    for (const r of activeRipples) {
+      input.ripples.push(r);
+      const t = (now - r.startedAt) / r.durationMs;
+      ctx.save();
+      ctx.strokeStyle = r.color;
+      ctx.globalAlpha = (1 - t) * 0.55;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, 18 + t * 90, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   ctx.restore();

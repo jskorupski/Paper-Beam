@@ -228,6 +228,10 @@
   --icon-pen-body-dark: #7a6656;
   --icon-spiral-light: #7b4bb7;
   --icon-spiral-dark: #c7a9ff;
+  --scrollbar-thumb-light: #8f5a40;
+  --scrollbar-thumb-dark: #d9a774;
+  --scrollbar-track-light: #efe3d2;
+  --scrollbar-track-dark: #2a211a;
 
   /* Default Light Assignments (Fallback for browsers without light-dark()) */
   --birch-oat: var(--birch-oat-light);
@@ -332,6 +336,8 @@
   --icon-shackle: var(--icon-shackle-light);
   --icon-pen-body: var(--icon-pen-body-light);
   --icon-spiral: var(--icon-spiral-light);
+  --scrollbar-thumb: var(--scrollbar-thumb-light);
+  --scrollbar-track: var(--scrollbar-track-light);
 
   /* Canvas Default Paper Remains Pure Warm Ivory (#FCF9F2) Unless Paper Stock Changes */
   --paper-ivory: #fcf9f2;
@@ -358,7 +364,7 @@
   --font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
 
   accent-color: var(--terracotta);
-  scrollbar-color: var(--walnut-deep) var(--birch-light);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 /* Map <meta name="color-scheme"> manual overrides back into CSS color-scheme */
@@ -475,6 +481,8 @@
     --icon-shackle: var(--icon-shackle-dark);
     --icon-pen-body: var(--icon-pen-body-dark);
     --icon-spiral: var(--icon-spiral-dark);
+    --scrollbar-thumb: var(--scrollbar-thumb-dark);
+    --scrollbar-track: var(--scrollbar-track-dark);
   }
 }
 
@@ -581,6 +589,8 @@
   --icon-shackle: var(--icon-shackle-dark);
   --icon-pen-body: var(--icon-pen-body-dark);
   --icon-spiral: var(--icon-spiral-dark);
+  --scrollbar-thumb: var(--scrollbar-thumb-dark);
+  --scrollbar-track: var(--scrollbar-track-dark);
 }
 
 /* Modern light-dark() automatic scheme resolution on :root */
@@ -688,6 +698,8 @@
     --icon-shackle: light-dark(var(--icon-shackle-light), var(--icon-shackle-dark));
     --icon-pen-body: light-dark(var(--icon-pen-body-light), var(--icon-pen-body-dark));
     --icon-spiral: light-dark(var(--icon-spiral-light), var(--icon-spiral-dark));
+    --scrollbar-thumb: light-dark(var(--scrollbar-thumb-light), var(--scrollbar-thumb-dark));
+    --scrollbar-track: light-dark(var(--scrollbar-track-light), var(--scrollbar-track-dark));
   }
 }
 

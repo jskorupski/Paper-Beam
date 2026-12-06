@@ -1,5 +1,5 @@
 /**
- * Canonical 14-preset viewport matrix (`VIEWPORT-MATRIX-01`), parser, and `<= 1.4 MB`
+ * Canonical 15-preset viewport matrix (`VIEWPORT-MATRIX-01`), parser, and `<= 1.4 MB`
  * JPEG contact-sheet / filmstrip renderers for Paperbeam (`AGENT-HARNESS-01`).
  */
 
@@ -54,13 +54,14 @@ const vp = (
 });
 
 /**
- * Canonical 14-preset `VIEWPORT-MATRIX-01` across iOS & Android phones and tablets + desktop,
+ * Canonical 15-preset `VIEWPORT-MATRIX-01` across iOS & Android phones and tablets + desktop,
  * plus legacy aliases (`iphone-pro`, `ipad-portrait`, `ipad-air`, `android-phone-landscape`).
  */
 export const VIEWPORT_PRESETS: Record<string, ViewportPreset> = {
   'iphone-se': vp('iphone-se', 320, 568, 2, [0, 0, 0, 0]),
   'android-phone': vp('android-phone', 360, 800, 3, [24, 0, 24, 0]),
   'iphone-13-pro': vp('iphone-13-pro', 390, 844, 3, [47, 0, 34, 0]),
+  'iphone-13-pro-safari': vp('iphone-13-pro-safari', 390, 715, 3, [0, 0, 0, 0]),
   's24-ultra-portrait': vp('s24-ultra-portrait', 412, 915, 3, [28, 0, 24, 0]),
   's24-ultra-chrome': vp('s24-ultra-chrome', 412, 783, 3, [0, 0, 0, 0]),
   'iphone-landscape': vp('iphone-landscape', 844, 390, 2, [0, 47, 21, 47]),
@@ -82,6 +83,7 @@ export const MATRIX_VIEWPORT_KEYS = [
   'iphone-se',
   'android-phone',
   'iphone-13-pro',
+  'iphone-13-pro-safari',
   's24-ultra-portrait',
   's24-ultra-chrome',
   'iphone-landscape',

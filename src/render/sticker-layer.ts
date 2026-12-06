@@ -169,21 +169,69 @@ export class StickerLayerManager {
     for (let i = this.instances.length - 1; i >= 0; i--) {
       const inst = this.instances[i];
       if (!inst) continue;
-      const dims = this.getAssetDimensions(inst.assetId);
-      const dx = x - inst.cx;
-      const dy = y - inst.cy;
-      const cos = Math.cos(-inst.rotationRad);
-      const sin = Math.sin(-inst.rotationRad);
-      const lx = (dx * cos - dy * sin) / Math.max(0.25, inst.scale);
-      const ly = (dx * sin + dy * cos) / Math.max(0.25, inst.scale);
-      const minHalf = 28 / Math.max(0.25, inst.scale);
-      const halfW = Math.max(minHalf, dims.width * 0.44);
-      const halfH = Math.max(minHalf, dims.height * 0.44);
-      if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
-        return inst;
-      }
+      const mode = this.hitTestInstanceInternal(inst, x, y, false);
+      if (mode) return inst;
     }
     return null;
+  }
+
+  hitTestHandle(instanceId: string, x: number, y: number): 'move' | 'scale' | 'rotate' | null {
+    const inst = this.getInstanceById(instanceId);
+    if (!inst) return null;
+    return this.hitTestInstanceInternal(inst, x, y, true);
+  }
+
+  private hitTestInstanceInternal(
+    inst: StickerInstance,
+    x: number,
+    y: number,
+    includeHandles: boolean
+  ): 'move' | 'scale' | 'rotate' | null {
+    const dims = this.getAssetDimensions(inst.assetId);
+    const scale = Math.max(0.25, inst.scale);
+    const dx = x - inst.cx;
+    const dy = y - inst.cy;
+    const cos = Math.cos(-inst.rotationRad);
+    const sin = Math.sin(-inst.rotationRad);
+    const lx = (dx * cos - dy * sin) / scale;
+    const ly = (dx * sin + dy * cos) / scale;
+    const hw = dims.width * 0.5;
+    const hh = dims.height * 0.5;
+
+    if (includeHandles) {
+      const handleR = Math.max(22, 28 / scale);
+      if (Math.hypot(lx, ly - (-hh - 26)) <= handleR + 4) {
+        return 'rotate';
+      }
+      const corners: [number, number][] = [
+        [-hw, -hh],
+        [hw, -hh],
+        [hw, hh],
+        [-hw, hh],
+      ];
+      for (const [cx, cy] of corners) {
+        if (Math.hypot(lx - cx, ly - cy) <= handleR) {
+          return 'scale';
+        }
+      }
+    }
+
+    const minHalf = 28 / scale;
+    const halfW = Math.max(minHalf, dims.width * 0.46);
+    const halfH = Math.max(minHalf, dims.height * 0.46);
+    if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfH) {
+      return 'move';
+    }
+    return null;
+  }
+
+  clampInstancesToBounds(width: number, height: number): void {
+    const padX = Math.min(64, width * 0.12);
+    const padY = Math.min(64, height * 0.12);
+    for (const inst of this.instances) {
+      inst.cx = Math.round(Math.max(padX, Math.min(width - padX, inst.cx)));
+      inst.cy = Math.round(Math.max(padY, Math.min(height - padY, inst.cy)));
+    }
   }
 
   renderToContext(ctx: CanvasRenderingContext2D, selectedInstanceId: string | null = null): void {

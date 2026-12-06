@@ -68,9 +68,17 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     return;
   }
   if (cmd.kind === 'clear_layer') {
-    host.getLayerCtx(cmd.layerIndex)?.clearRect(0, 0, width, height);
-    host.stickers.clearInstances();
-    host.clearSelectedSticker();
+    if (cmd.allLayers) {
+      for (const ctx of host.getAllLayerCtxs()) {
+        ctx.clearRect(0, 0, width, height);
+      }
+    } else {
+      host.getLayerCtx(cmd.layerIndex)?.clearRect(0, 0, width, height);
+    }
+    if (cmd.clearStickers !== false) {
+      host.stickers.clearInstances();
+      host.clearSelectedSticker();
+    }
     return;
   }
   if (cmd.kind === 'fill') {
@@ -81,7 +89,15 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     const layerCtx = host.getLayerCtx(cmd.layerIndex);
     const tile = resolvePatternTileCanvas(cmd.patternId, host.customPatternTiles);
     if (layerCtx && tile) {
-      applyPatternBucketFill(layerCtx, width, height, cmd.x, cmd.y, tile, host.coloring.getRegionMap());
+      applyPatternBucketFill(
+        layerCtx,
+        width,
+        height,
+        cmd.x,
+        cmd.y,
+        tile,
+        host.coloring.isStayInsideLinesEnabled() ? host.coloring.getRegionMap() : null
+      );
     }
     return;
   }
@@ -122,6 +138,7 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     replayStrokeCommand({
       cmd,
       targetCtx,
+      allLayerCtxs: cmd.eraseAllLayers ? host.getAllLayerCtxs() : undefined,
       wetPool: host.wetPool,
       registry: host.registry,
       coloring: host.coloring,
@@ -130,6 +147,19 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
       patternTile: patTile,
     });
   }
+}
+
+function writeLayerRleToCtx(
+  targetCtx: CanvasRenderingContext2D | undefined,
+  rleBytes: Uint8Array,
+  width: number,
+  height: number
+): void {
+  if (!targetCtx) return;
+  const rgba = decompressRgba32(rleBytes);
+  const imgData = targetCtx.createImageData(width, height);
+  imgData.data.set(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+  targetCtx.putImageData(imgData, 0, 0);
 }
 
 export function restoreCommandsWithCheckpoint(
@@ -147,21 +177,29 @@ export function restoreCommandsWithCheckpoint(
   host.setActivePaper(host.getInitialPaper?.() ?? 'warm_ivory');
 
   let replayStart = 0;
-  if (checkpoint) {
+  if (checkpoint && checkpoint.width === width && checkpoint.height === height) {
     const targetCtx = host.getLayerCtx(checkpoint.layerIndex);
     if (targetCtx) {
-      const rgba = decompressRgba32(checkpoint.rleBytes);
-      const imgData = targetCtx.createImageData(checkpoint.width, checkpoint.height);
-      imgData.data.set(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength));
-      targetCtx.putImageData(imgData, 0, 0);
+      writeLayerRleToCtx(targetCtx, checkpoint.rleBytes, checkpoint.width, checkpoint.height);
+      for (const extra of checkpoint.extraLayers ?? []) {
+        writeLayerRleToCtx(
+          host.getLayerCtx(extra.layerIndex),
+          extra.rleBytes,
+          checkpoint.width,
+          checkpoint.height
+        );
+      }
       replayStart = checkpoint.commandCursor;
     }
-    // Replay lightweight L3 scene-graph, paper, and coloring state prior to L1 bitmap checkpoint
+    // Replay lightweight L3 scene-graph, paper, clear_layer(stickers), and coloring state prior to L1 bitmap checkpoint
     let targetColoringPageId: string | null = null;
     for (let i = 0; i < replayStart && i < targetCursor; i++) {
       const cmd = commands[i];
       if (cmd.kind === 'place_sticker' || cmd.kind === 'transform_sticker' || cmd.kind === 'remove_sticker') {
         executeStudioCommand(host, cmd);
+      } else if (cmd.kind === 'clear_layer' && cmd.clearStickers !== false) {
+        host.stickers.clearInstances();
+        host.clearSelectedSticker();
       } else if (cmd.kind === 'set_paper') {
         host.setActivePaper(cmd.paperId);
       } else if (cmd.kind === 'set_coloring') {
@@ -227,6 +265,47 @@ export function ensureResizedPaintLayers(
   }
 }
 
+export function placeStickerOp(params: {
+  stickers: StickerLayerManager;
+  history: CommandHistory;
+  assetId: string;
+  tier: StudioTier;
+  logicalWidth: number;
+  logicalHeight: number;
+  cx?: number;
+  cy?: number;
+  finish?: import('../core/types').StickerFinish;
+  scale?: number;
+  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
+}): import('../core/types').PlaceStickerCommand {
+  let px = Math.round(params.cx ?? params.logicalWidth * 0.5);
+  let py = Math.round(params.cy ?? params.logicalHeight * 0.5);
+  if (params.cx === undefined && params.cy === undefined) {
+    const idx = params.stickers.getInstances().length;
+    if (idx > 0) {
+      const angle = ((idx - 1) % 8) * (Math.PI / 4);
+      const radius = 34 + Math.floor((idx - 1) / 8) * 28;
+      px = Math.round(Math.max(96, Math.min(params.logicalWidth - 96, px + Math.cos(angle) * radius)));
+      py = Math.round(Math.max(96, Math.min(params.logicalHeight - 96, py + Math.sin(angle) * radius)));
+    }
+  }
+  const created = params.stickers.addInstance({
+    assetId: params.assetId,
+    cx: px,
+    cy: py,
+    scale: params.scale ?? 1,
+    rotationRad: 0,
+    finish: params.finish ?? 'matte',
+  });
+  const cmd: import('../core/types').PlaceStickerCommand = {
+    kind: 'place_sticker',
+    id: params.history.allocateCommandId(),
+    instance: created,
+  };
+  params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
+  return cmd;
+}
+
 export function transformStickerOp(params: {
   stickers: StickerLayerManager;
   history: CommandHistory;
@@ -279,16 +358,20 @@ export function clearActiveLayerOp(params: {
   stickers: StickerLayerManager;
   history: CommandHistory;
   tier: StudioTier;
+  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
 }): StudioCommand {
   params.layerCtx?.clearRect(0, 0, params.width, params.height);
-  params.stickers.clearInstances();
   const cmd: StudioCommand = {
     kind: 'clear_layer',
     id: params.history.allocateCommandId(),
     layerIndex: params.layerIndex,
+    clearStickers: false,
   };
-  params.history.pushCommand(cmd, params.tier, () =>
-    captureLayerCheckpointData(params.layerCtx, params.layerIndex, params.width, params.height)
+  params.history.pushCommand(
+    cmd,
+    params.tier,
+    params.captureCheckpoint ??
+      (() => captureLayerCheckpointData(params.layerCtx, params.layerIndex, params.width, params.height))
   );
   return cmd;
 }
@@ -301,19 +384,26 @@ export function clearLayersAndStickersOp(params: {
   stickers: StickerLayerManager;
   history: CommandHistory;
   tier: StudioTier;
+  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
 }): StudioCommand[] {
-  const cmds: StudioCommand[] = [];
   for (let i = 0; i < params.layerCount; i++) {
-    const ctx = params.layerCtxs[i];
-    ctx?.clearRect(0, 0, params.width, params.height);
-    const cmd: StudioCommand = { kind: 'clear_layer', id: params.history.allocateCommandId(), layerIndex: i };
-    params.history.pushCommand(cmd, params.tier, () =>
-      captureLayerCheckpointData(ctx, i, params.width, params.height)
-    );
-    cmds.push(cmd);
+    params.layerCtxs[i]?.clearRect(0, 0, params.width, params.height);
   }
   params.stickers.clearInstances();
-  return cmds;
+  const cmd: StudioCommand = {
+    kind: 'clear_layer',
+    id: params.history.allocateCommandId(),
+    layerIndex: 0,
+    allLayers: true,
+    clearStickers: true,
+  };
+  params.history.pushCommand(
+    cmd,
+    params.tier,
+    params.captureCheckpoint ??
+      (() => captureLayerCheckpointData(params.layerCtxs[0], 0, params.width, params.height))
+  );
+  return [cmd];
 }
 
 export function resolveActiveLayerForTier(
@@ -335,6 +425,14 @@ export function resolveActiveLayerForTier(
     return topVisible;
   }
   return activeLayerIndex >= needed ? needed - 1 : activeLayerIndex;
+}
+
+export function getReplayMaxLayer(commands: readonly StudioCommand[]): number {
+  let maxLayer = 0;
+  for (const cmd of commands) {
+    if ('layerIndex' in cmd && cmd.layerIndex > maxLayer) maxLayer = cmd.layerIndex;
+  }
+  return maxLayer;
 }
 
 export async function runReplaySequence(

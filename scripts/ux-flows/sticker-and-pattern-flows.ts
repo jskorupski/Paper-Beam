@@ -11,16 +11,17 @@ export async function runStickerMakerRoundtrip(ctx: {
   const { browser, page, preset, outDir } = ctx;
   const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-dialog[open]');
+  await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
 
-  // Click first curated sticker card
+  // Click first curated sticker card (live drawer stays open while placing)
   await page.locator('.sticker-card-btn').first().click();
   await page.waitForTimeout(60);
   const curatedPng = await page.screenshot({ type: 'png' });
   const countAfterCurated = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
-  // Reopen Sticker Studio and draw custom sparkle die-cut sticker
-  await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-dialog[open]');
+  // Switch live drawer to "Make Own" tab and draw custom sparkle die-cut sticker
+  await page.locator('#btn-sticker-tab-own').click();
+  await page.locator('#sticker-draw-canvas').waitFor({ state: 'visible' });
   const drawBox = await page.locator('#sticker-draw-canvas').boundingBox();
   if (!drawBox) throw new Error('Missing #sticker-draw-canvas boundingBox');
 
@@ -45,6 +46,8 @@ export async function runStickerMakerRoundtrip(ctx: {
 
   await page.locator('#btn-sticker-commit').click();
   await page.waitForTimeout(60);
+  await page.locator('#btn-close-sticker-studio').click();
+  await page.waitForTimeout(40);
 
   const afterCommit = await page.evaluate(() => ({
     count: window.__STUDIO_DEBUG__?.getStickerCount() ?? 0,

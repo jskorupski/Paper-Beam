@@ -44,7 +44,13 @@ export class CommandHistory {
   pushCommand(
     cmd: StudioCommand,
     tier: StudioTier,
-    captureLayerRgba?: () => { layerIndex: number; width: number; height: number; rgba: Uint32Array } | null
+    captureLayerRgba?: () => {
+      layerIndex: number;
+      width: number;
+      height: number;
+      rgba: Uint32Array;
+      extraLayers?: Array<{ layerIndex: number; rgba: Uint32Array }>;
+    } | null
   ): void {
     if (this.cursor < this.commands.length) {
       this.commands = this.commands.slice(0, this.cursor);
@@ -70,6 +76,10 @@ export class CommandHistory {
           width: snap.width,
           height: snap.height,
           rleBytes: compressRgba32(snap.rgba),
+          extraLayers: snap.extraLayers?.map((extra) => ({
+            layerIndex: extra.layerIndex,
+            rleBytes: compressRgba32(extra.rgba),
+          })),
         });
         while (this.checkpoints.length > MAX_CHECKPOINTS) {
           this.checkpoints.shift();

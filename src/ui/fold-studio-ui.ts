@@ -1,3 +1,4 @@
+import { FOLD_MIN_AREA_RATIO } from '../core/constants';
 import { FOLD_WEDGE_SIZE, getFoldModesForTier, normalizeScissorSnip, type Point2D } from '../core/fold-math';
 import type { FoldCutOp, FoldMode, FoldPunchKind, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
@@ -17,32 +18,33 @@ const FOLD_PAPER_SWATCHES: ReadonlyArray<{
   { id: 'mint', hex: '#00A86B', label: 'Mint Leaf Green', shapeHint: 'square' },
 ];
 
-const FOLD_MODE_META: Record<FoldMode, { label: string; icon: string }> = {
-  fold_2: { label: 'Half Fold (2-way)', icon: '#icon-fold-2' },
-  fold_4: { label: 'Quarter Fold (4-way)', icon: '#icon-fold-4' },
-  fold_6: { label: 'Snowflake Fold (6-way)', icon: '#icon-fold-6' },
-  fold_8: { label: 'Mandala Fold (8-way)', icon: '#icon-fold-8' },
-  accordion_4: { label: '4-Panel Paper Chain', icon: '#icon-fold-acc4' },
-  accordion_6: { label: '6-Panel Paper Chain', icon: '#icon-fold-acc6' },
+const FOLD_MODE_META: Record<FoldMode, { label: string; short: string; icon: string }> = {
+  fold_2: { label: 'Half Fold (2-way)', short: 'Half (2)', icon: '#icon-fold-2' },
+  fold_4: { label: 'Quarter Fold (4-way)', short: '4-Fold', icon: '#icon-fold-4' },
+  fold_6: { label: 'Snowflake Fold (6-way)', short: '6-Fold', icon: '#icon-fold-6' },
+  fold_8: { label: 'Mandala Fold (8-way)', short: '8-Fold', icon: '#icon-fold-8' },
+  accordion_4: { label: '4-Panel Paper Chain', short: '4-Chain', icon: '#icon-fold-acc4' },
+  accordion_6: { label: '6-Panel Paper Chain', short: '6-Chain', icon: '#icon-fold-acc6' },
 };
 
-const PUNCH_META: Record<FoldPunchKind, { label: string; icon: string }> = {
-  circle: { label: 'Circle Punch', icon: '#icon-shape-circle' },
-  star: { label: 'Star Punch', icon: '#icon-shape-star' },
-  heart: { label: 'Heart Punch', icon: '#icon-shape-heart' },
-  diamond: { label: 'Diamond Punch', icon: '#icon-punch-diamond' },
-  crescent: { label: 'Moon Crescent Punch', icon: '#icon-punch-crescent' },
-  scallop: { label: 'Flower Scallop Punch', icon: '#icon-theme-nature' },
+const PUNCH_META: Record<FoldPunchKind, { label: string; short: string; icon: string }> = {
+  circle: { label: 'Circle Punch', short: 'Dot', icon: '#icon-shape-circle' },
+  star: { label: 'Star Punch', short: 'Star', icon: '#icon-shape-star' },
+  heart: { label: 'Heart Punch', short: 'Heart', icon: '#icon-shape-heart' },
+  diamond: { label: 'Diamond Punch', short: 'Gem', icon: '#icon-punch-diamond' },
+  crescent: { label: 'Moon Crescent Punch', short: 'Moon', icon: '#icon-punch-crescent' },
+  scallop: { label: 'Flower Scallop Punch', short: 'Flower', icon: '#icon-theme-nature' },
 };
 
 /**
- * Interactive Virtual Folded-Paper Cutout Studio (`#fold-studio-dialog`).
- * Zero reading required: tactile fold modes, 1-tap craft punches, safety scissors, unfold preview,
- * and 1-tap Put on Paper handoff to the main artboard.
+ * Interactive Guided Paper Cutout Studio (`#fold-studio-dialog`).
+ * Numbered steps, live unfolded snowflake preview, tactile fold modes, 1-tap punches,
+ * safety scissors, unfold toggle, and movable L3 cutout handoff to the canvas.
  */
 export class FoldStudioModal {
   private dialog: HTMLDialogElement;
   private previewCanvas: HTMLCanvasElement;
+  private liveUnfoldedCanvas: HTMLCanvasElement | null;
   private modeTabsEl: HTMLElement;
   private punchRowEl: HTMLElement;
   private paperRowEl: HTMLElement;
@@ -50,12 +52,14 @@ export class FoldStudioModal {
   private scissorsBtn: HTMLButtonElement;
   private unfoldBtn: HTMLButtonElement;
   private undoBtn: HTMLButtonElement;
+  private commitBtn: HTMLButtonElement;
 
   private activeTier: StudioTier = 'play';
   private foldMode: FoldMode = 'fold_6';
   private activePunch: FoldPunchKind = 'heart';
   private useScissors = false;
   private isUnfolded = false;
+  private lastKeptRatio = 1;
   private paperColor = '#00AEEF';
   private ops: FoldCutOp[] = [];
   private activeSnip: Point2D[] = [];
@@ -81,6 +85,7 @@ export class FoldStudioModal {
 
     const dlg = document.getElementById('fold-studio-dialog');
     const canvas = document.getElementById('fold-preview-canvas');
+    const liveCanvas = document.getElementById('fold-live-unfolded-canvas');
     const modes = document.getElementById('fold-mode-tabs');
     const punches = document.getElementById('fold-punch-row');
     const papers = document.getElementById('fold-paper-row');
@@ -107,12 +112,14 @@ export class FoldStudioModal {
 
     this.dialog = dlg;
     this.previewCanvas = canvas;
+    this.liveUnfoldedCanvas = liveCanvas instanceof HTMLCanvasElement ? liveCanvas : null;
     this.modeTabsEl = modes;
     this.punchRowEl = punches;
     this.paperRowEl = papers;
     this.scissorsBtn = scissors;
     this.unfoldBtn = unfold;
     this.undoBtn = undo;
+    this.commitBtn = commit;
 
     bindTactileButtonTap(close, this.shell, () => {
       this.onTapFeedback();
@@ -146,6 +153,10 @@ export class FoldStudioModal {
     });
 
     bindTactileButtonTap(commit, this.shell, () => {
+      if (this.ops.length === 0 || this.lastKeptRatio < FOLD_MIN_AREA_RATIO) {
+        this.onTapFeedback();
+        return;
+      }
       const committedMode = this.foldMode;
       const committedColor = this.paperColor;
       const committedOps = [...this.ops];
@@ -174,13 +185,18 @@ export class FoldStudioModal {
     this.isUnfolded = false;
     this.ops = [];
     this.activeSnip = [];
+    this.lastKeptRatio = 1;
     this.previewCanvas.width = 420;
     this.previewCanvas.height = 420;
+    if (this.liveUnfoldedCanvas) {
+      this.liveUnfoldedCanvas.width = 220;
+      this.liveUnfoldedCanvas.height = 220;
+    }
     this.renderModeTabs();
     this.renderPunchButtons();
     this.renderPaperRow();
-    this.syncControls();
     this.redrawPreview();
+    this.syncControls();
     if (!this.dialog.open) {
       this.dialog.showModal();
     }
@@ -190,9 +206,13 @@ export class FoldStudioModal {
     this.activePointerId = null;
     this.activeSnip = [];
     this.touchScissorReticlePt = null;
-    // Release preview backing store on close (`CANVAS-MEM-01`)
+    // Release preview backing stores on close (`CANVAS-MEM-01`)
     this.previewCanvas.width = 0;
     this.previewCanvas.height = 0;
+    if (this.liveUnfoldedCanvas) {
+      this.liveUnfoldedCanvas.width = 0;
+      this.liveUnfoldedCanvas.height = 0;
+    }
     if (this.dialog.open) {
       this.dialog.close();
     }
@@ -207,8 +227,9 @@ export class FoldStudioModal {
       btn.className = active ? 'clay-btn fold-mode-btn active' : 'clay-btn fold-mode-btn';
       btn.dataset.touchRole = 'primary';
       btn.dataset.foldMode = mode;
+      btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-label', FOLD_MODE_META[mode].label);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
 
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('class', 'btn-svg');
@@ -219,13 +240,22 @@ export class FoldStudioModal {
       svg.appendChild(use);
       btn.appendChild(svg);
 
+      const lbl = document.createElement('span');
+      lbl.className = 'cta-label';
+      lbl.textContent = FOLD_MODE_META[mode].short;
+      btn.appendChild(lbl);
+
       bindTactileButtonTap(btn, this.shell, () => {
-        this.foldMode = mode;
-        this.isUnfolded = false;
+        if (this.foldMode !== mode) {
+          this.foldMode = mode;
+          this.ops = [];
+          this.activeSnip = [];
+          this.isUnfolded = false;
+        }
         this.onTapFeedback();
         this.renderModeTabs();
-        this.syncControls();
         this.redrawPreview();
+        this.syncControls();
       });
       this.modeTabsEl.appendChild(btn);
     }
@@ -251,6 +281,11 @@ export class FoldStudioModal {
       use.setAttribute('href', PUNCH_META[punch].icon);
       svg.appendChild(use);
       btn.appendChild(svg);
+
+      const lbl = document.createElement('span');
+      lbl.className = 'cta-label';
+      lbl.textContent = PUNCH_META[punch].short;
+      btn.appendChild(lbl);
 
       bindTactileButtonTap(btn, this.shell, () => {
         this.useScissors = false;
@@ -296,6 +331,9 @@ export class FoldStudioModal {
     this.unfoldBtn.setAttribute('aria-pressed', this.isUnfolded ? 'true' : 'false');
     this.undoBtn.disabled = this.ops.length === 0;
     this.undoBtn.classList.toggle('is-disabled', this.ops.length === 0);
+    const canCommit = this.ops.length > 0 && this.lastKeptRatio >= FOLD_MIN_AREA_RATIO;
+    this.commitBtn.disabled = !canCommit;
+    this.commitBtn.classList.toggle('is-disabled', !canCommit);
     this.previewCanvas.dataset.unfolded = this.isUnfolded ? 'true' : 'false';
     this.renderPunchButtons();
   }
@@ -324,11 +362,16 @@ export class FoldStudioModal {
       if (!this.useScissors) {
         this.ops.push({ kind: 'punch', punch: this.activePunch, x: pt.x, y: pt.y, radius: 34 });
         this.onCutFeedback();
-        this.syncControls();
         this.redrawPreview();
+        this.syncControls();
         return;
       }
       this.activePointerId = e.pointerId;
+      try {
+        this.previewCanvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic test pointers
+      }
       this.activeSnip = [pt];
       this.touchScissorReticlePt = e.pointerType === 'touch' ? pt : null;
       this.redrawPreview();
@@ -357,7 +400,9 @@ export class FoldStudioModal {
       if (normalized) {
         this.ops.push(normalized);
         this.onCutFeedback();
+        this.redrawPreview();
         this.syncControls();
+        return;
       }
       this.redrawPreview();
     };
@@ -375,6 +420,18 @@ export class FoldStudioModal {
     if (this.previewCanvas.width <= 0) return;
     const ctx = this.previewCanvas.getContext('2d');
     if (!ctx) return;
+
+    const liveBuilt = buildUnfoldedCutoutCanvas(this.foldMode, this.paperColor, this.ops, 220);
+    this.lastKeptRatio = liveBuilt.keptPixels / Math.max(1, 220 * 220 * 0.45);
+    if (this.liveUnfoldedCanvas && this.liveUnfoldedCanvas.width > 0) {
+      const lctx = this.liveUnfoldedCanvas.getContext('2d');
+      if (lctx) {
+        lctx.clearRect(0, 0, this.liveUnfoldedCanvas.width, this.liveUnfoldedCanvas.height);
+        lctx.drawImage(liveBuilt.canvas, 0, 0, this.liveUnfoldedCanvas.width, this.liveUnfoldedCanvas.height);
+      }
+    }
+    liveBuilt.canvas.width = 0;
+    liveBuilt.canvas.height = 0;
 
     if (this.isUnfolded) {
       const built = buildUnfoldedCutoutCanvas(this.foldMode, this.paperColor, this.ops, 420);

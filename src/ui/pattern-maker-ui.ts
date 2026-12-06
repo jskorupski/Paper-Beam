@@ -257,7 +257,8 @@ export class PatternStudioModal {
 
   private syncTilingButtons(): void {
     const allowed = getPatternTilingsForTier(this.activeTier);
-    if (this.tilingButtons.length === 0 && this.tilingRowEl) {
+    if (this.tilingRowEl && this.tilingButtons.length < allowed.length) {
+      this.tilingButtons = [];
       this.tilingRowEl.innerHTML = '';
       for (const mode of allowed) {
         const btn = document.createElement('button');

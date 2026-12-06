@@ -9,8 +9,8 @@
 
 .tier-hold-ring {
   position: absolute;
-  inset: -4px;
-  border-radius: 20px;
+  inset: 0;
+  border-radius: inherit;
   pointer-events: none;
   opacity: 0;
   background: conic-gradient(var(--terracotta) var(--tier-hold-deg, 0deg), transparent 0);

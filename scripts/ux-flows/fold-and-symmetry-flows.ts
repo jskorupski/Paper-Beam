@@ -13,8 +13,13 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
 
   await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
 
-  const foldBox = await page.locator('#fold-preview-canvas').boundingBox();
-  if (!foldBox) throw new Error('Missing #fold-preview-canvas boundingBox');
+  const freshFoldBox = async () => {
+    await page.locator('#fold-preview-canvas').scrollIntoViewIfNeeded();
+    const box = await page.locator('#fold-preview-canvas').boundingBox();
+    if (!box) throw new Error('Missing #fold-preview-canvas boundingBox');
+    return box;
+  };
+  await freshFoldBox();
   const modalBox = await page.locator('.fold-studio-card').boundingBox();
   if (!modalBox) throw new Error('Missing .fold-studio-card boundingBox');
 
@@ -23,12 +28,15 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
 
   // Punch 2 heart/star cutouts on the folded wedge
   await page.locator('[data-fold-punch="heart"]').click();
+  let foldBox = await freshFoldBox();
   await page.mouse.click(foldBox.x + foldBox.width * 0.54, foldBox.y + foldBox.height * 0.3);
   await page.locator('[data-fold-punch="star"]').click();
+  foldBox = await freshFoldBox();
   await page.mouse.click(foldBox.x + foldBox.width * 0.62, foldBox.y + foldBox.height * 0.36);
 
   // Switch to Safety Scissors and snip across the wedge corner
   await page.locator('#btn-fold-scissors').click();
+  foldBox = await freshFoldBox();
   await dragStroke(
     page,
     foldBox.x + foldBox.width * 0.5,

@@ -216,7 +216,8 @@ export class GalleryView {
     this.card.appendChild(nudgeSlotEl);
 
     const gridEl = document.createElement('div');
-    gridEl.className = 'gallery-grid';
+    gridEl.className = 'gallery-grid explicit-scroll';
+    gridEl.dataset.allowScroll = 'y';
     gridEl.setAttribute('aria-label', 'Saved Artworks');
     this.card.appendChild(gridEl);
 

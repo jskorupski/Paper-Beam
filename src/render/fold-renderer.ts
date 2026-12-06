@@ -74,8 +74,22 @@ function tracePunchPath(
   }
 }
 
-function carveSingleCutOp(ctx: CanvasRenderingContext2D, op: FoldCutOp, scale: number): void {
+function carveSingleCutOp(
+  ctx: CanvasRenderingContext2D,
+  op: FoldCutOp,
+  scale: number,
+  clipPoly?: readonly { x: number; y: number }[]
+): void {
   ctx.save();
+  if (clipPoly && clipPoly.length >= 3) {
+    ctx.beginPath();
+    ctx.moveTo(clipPoly[0].x * scale, clipPoly[0].y * scale);
+    for (let i = 1; i < clipPoly.length; i++) {
+      ctx.lineTo(clipPoly[i].x * scale, clipPoly[i].y * scale);
+    }
+    ctx.closePath();
+    ctx.clip();
+  }
   ctx.globalCompositeOperation = 'destination-out';
   if (op.kind === 'punch') {
     tracePunchPath(ctx, op.punch, op.x * scale, op.y * scale, Math.max(8, op.radius * scale));
@@ -209,14 +223,16 @@ export function buildUnfoldedCutoutCanvas(
     ctx.fillRect(pad, pad, targetSize - pad * 2, targetSize - pad * 2);
   }
 
-  // Apply mirrored/rotated cuts into full unfolded canvas
+  const wedgePoly = getFoldWedgePolygon(mode);
+
+  // Apply mirrored/rotated cuts into full unfolded canvas (clipped strictly to wedge bounds)
   if (mode === 'fold_2') {
     for (const op of ops) {
-      carveSingleCutOp(ctx, op, scale);
+      carveSingleCutOp(ctx, op, scale, wedgePoly);
       ctx.save();
       ctx.translate(targetSize, 0);
       ctx.scale(-1, 1);
-      carveSingleCutOp(ctx, op, scale);
+      carveSingleCutOp(ctx, op, scale, wedgePoly);
       ctx.restore();
     }
   } else if (mode === 'fold_4') {
@@ -227,7 +243,7 @@ export function buildUnfoldedCutoutCanvas(
           ctx.translate(cx, cy);
           ctx.scale(sx, sy);
           ctx.translate(-cx, -cy);
-          carveSingleCutOp(ctx, op, scale);
+          carveSingleCutOp(ctx, op, scale, wedgePoly);
           ctx.restore();
         }
       }
@@ -243,7 +259,7 @@ export function buildUnfoldedCutoutCanvas(
           ctx.rotate(ang);
           ctx.scale(sx, 1);
           ctx.translate(-cx, -cy);
-          carveSingleCutOp(ctx, op, scale);
+          carveSingleCutOp(ctx, op, scale, wedgePoly);
           ctx.restore();
         }
       }
@@ -268,7 +284,7 @@ export function buildUnfoldedCutoutCanvas(
           ctx.scale(stripScaleX, scale);
         }
         ctx.translate(-srcLeft, 0);
-        carveSingleCutOp(ctx, op, 1);
+        carveSingleCutOp(ctx, op, 1, wedgePoly);
         ctx.restore();
       }
     }

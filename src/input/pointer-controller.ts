@@ -19,7 +19,7 @@ export interface PointerControllerCallbacks {
   getParams: () => ActiveBrushParams;
   onFirstPointerDown: () => void;
   shouldSuppressCanvasTap?: () => boolean;
-  onTrySelectOrDragStickerDown?: (pt: { x: number; y: number }) => boolean;
+  onTrySelectOrDragStickerDown?: (pt: { x: number; y: number }) => 'handled' | 'deselected' | boolean;
   onStickerDragMove?: (pt: { x: number; y: number }) => void;
   onStickerDragEnd?: () => void;
   onStrokeSample: (tool: BrushToolId, velocity: number) => void;
@@ -200,7 +200,11 @@ export class PointerController {
         this.activeStickerDragPointerId === null
       ) {
         const pt = this.stack.clientToLogical(e.clientX, e.clientY);
-        if (this.callbacks.onTrySelectOrDragStickerDown?.(pt)) {
+        const stickerResult = this.callbacks.onTrySelectOrDragStickerDown?.(pt);
+        if (stickerResult === 'deselected') {
+          return;
+        }
+        if (stickerResult === 'handled' || stickerResult === true) {
           this.activeStickerDragPointerId = e.pointerId;
           try {
             this.canvas.setPointerCapture(e.pointerId);

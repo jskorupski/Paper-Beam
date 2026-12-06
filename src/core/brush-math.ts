@@ -47,7 +47,7 @@ export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   eraser: {
     id: 'eraser',
     spacingFactor: 0.16,
-    isWetComposite: false,
+    isWetComposite: true,
     supportsTiltRub: false,
     defaultAlpha: 1.0,
   },

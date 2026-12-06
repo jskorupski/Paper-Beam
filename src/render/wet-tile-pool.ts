@@ -186,7 +186,8 @@ export class WetTilePool {
     targetCtx: CanvasRenderingContext2D,
     compositeOp: GlobalCompositeOperation,
     alpha: number,
-    clipMask?: RegionClipMask | null
+    clipMask?: RegionClipMask | null,
+    retainTiles = false
   ): void {
     const map = this.sessions.get(pointerId);
     if (!map) return;
@@ -196,15 +197,17 @@ export class WetTilePool {
     targetCtx.globalAlpha = alpha;
     for (const entry of map.values()) {
       if (clipMask && !maskTileCtxWithClip(entry.tile.ctx, entry.tx, entry.ty, clipMask)) {
-        this.freeTiles.push(entry.tile);
+        if (!retainTiles) this.freeTiles.push(entry.tile);
         continue;
       }
       targetCtx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
-      this.freeTiles.push(entry.tile);
+      if (!retainTiles) this.freeTiles.push(entry.tile);
     }
     targetCtx.restore();
-    this.sessions.delete(pointerId);
-    this.trimExcessFreeTiles();
+    if (!retainTiles) {
+      this.sessions.delete(pointerId);
+      this.trimExcessFreeTiles();
+    }
   }
 
   rollbackStroke(pointerId: number): void {

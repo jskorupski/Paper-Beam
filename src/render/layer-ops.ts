@@ -16,6 +16,7 @@ import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { convertPaintToColoringLines } from './coloring-converter';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import type { RippleEffect } from './display-compositor';
+import { applyPatternBucketFill } from './pattern-renderer';
 
 /**
  * Swaps two paint layer surfaces/contexts/visibility flags cleanly and returns updated `activeLayerIndex`.
@@ -140,20 +141,34 @@ export function captureLayerCheckpointData(
   ctx: CanvasRenderingContext2D | undefined,
   layerIndex: number,
   width: number,
-  height: number
+  height: number,
+  allLayerCtxs?: readonly CanvasRenderingContext2D[]
 ): {
   layerIndex: number;
   width: number;
   height: number;
   rgba: Uint32Array;
+  extraLayers?: Array<{ layerIndex: number; rgba: Uint32Array }>;
 } | null {
   if (!ctx) return null;
   const img = ctx.getImageData(0, 0, width, height);
+  let extraLayers: Array<{ layerIndex: number; rgba: Uint32Array }> | undefined;
+  if (allLayerCtxs && allLayerCtxs.length > 1) {
+    extraLayers = [];
+    for (let i = 0; i < allLayerCtxs.length; i++) {
+      if (i === layerIndex) continue;
+      const otherCtx = allLayerCtxs[i];
+      if (!otherCtx) continue;
+      const otherImg = otherCtx.getImageData(0, 0, width, height);
+      extraLayers.push({ layerIndex: i, rgba: new Uint32Array(otherImg.data.buffer) });
+    }
+  }
   return {
     layerIndex,
     width,
     height,
     rgba: new Uint32Array(img.data.buffer),
+    extraLayers,
   };
 }
 
@@ -172,11 +187,23 @@ export function executeBucketFillOp(params: {
   history: CommandHistory;
   coloring: ColoringLayerController;
   ripples: RippleEffect[];
-  executeCommand: (cmd: StudioCommand) => void;
+  resolvePatternTile: (patternId: string) => HTMLCanvasElement | null;
   captureCheckpoint: () => ReturnType<typeof captureLayerCheckpointData>;
 }): FillCommand | PatternFillCommand | null {
   if (!params.layerCtx) return null;
   if (params.patternId) {
+    const tile = params.resolvePatternTile(params.patternId);
+    if (!tile) return null;
+    const changed = applyPatternBucketFill(
+      params.layerCtx,
+      params.logicalWidth,
+      params.logicalHeight,
+      Math.round(params.x),
+      Math.round(params.y),
+      tile,
+      params.coloring.isStayInsideLinesEnabled() ? params.coloring.getRegionMap() : null
+    );
+    if (!changed) return null;
     const cmd: PatternFillCommand = {
       kind: 'pattern_fill',
       id: params.history.allocateCommandId(),
@@ -185,7 +212,6 @@ export function executeBucketFillOp(params: {
       x: Math.round(params.x),
       y: Math.round(params.y),
     };
-    params.executeCommand(cmd);
     params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
     params.ripples.push({
       x: cmd.x,
@@ -256,29 +282,83 @@ export function buildShapeCommandOp(
   };
 }
 
-export function buildFoldCutoutCommandOp(
-  id: number,
-  layerIndex: number,
-  logicalWidth: number,
-  logicalHeight: number,
-  foldMode: FoldMode,
-  paperColor: string,
-  cuts: readonly FoldCutOp[],
-  sizePx?: number
-): StampCutoutCommand {
-  return {
+export function executeShapeOp(params: {
+  shapeKind: ShapeKind;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  color: string;
+  styleMode: ShapeStyleMode;
+  strokeWidth: number;
+  tier: StudioTier;
+  stampPath?: string;
+  activeLayerIndex: number;
+  history: CommandHistory;
+  executeCommand: (cmd: StudioCommand) => void;
+  captureCheckpoint: () => ReturnType<typeof captureLayerCheckpointData>;
+}): ShapeCommand {
+  const cmd = buildShapeCommandOp(
+    params.history.allocateCommandId(),
+    params.activeLayerIndex,
+    params.shapeKind,
+    params.cx,
+    params.cy,
+    params.rx,
+    params.ry,
+    params.color,
+    params.styleMode,
+    params.strokeWidth,
+    params.stampPath
+  );
+  params.executeCommand(cmd);
+  params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
+  return cmd;
+}
+
+export function executeFoldCutoutOp(params: {
+  foldMode: FoldMode;
+  paperColor: string;
+  cuts: readonly FoldCutOp[];
+  tier: StudioTier;
+  sizePx?: number;
+  activeLayerIndex: number;
+  logicalWidth: number;
+  logicalHeight: number;
+  history: CommandHistory;
+  executeCommand: (cmd: StudioCommand) => void;
+  captureCheckpoint: () => ReturnType<typeof captureLayerCheckpointData>;
+}): StampCutoutCommand {
+  const cmd: StampCutoutCommand = {
     kind: 'stamp_cutout',
-    id,
-    layerIndex,
-    foldMode,
-    paperColor,
-    cx: Math.round(logicalWidth * 0.5),
-    cy: Math.round(logicalHeight * 0.5),
-    sizePx: Math.round(sizePx ?? Math.min(logicalWidth, logicalHeight) * 0.72),
-    cuts: cuts.map((op) =>
+    id: params.history.allocateCommandId(),
+    layerIndex: params.activeLayerIndex,
+    foldMode: params.foldMode,
+    paperColor: params.paperColor,
+    cx: Math.round(params.logicalWidth * 0.5),
+    cy: Math.round(params.logicalHeight * 0.5),
+    sizePx: Math.round(params.sizePx ?? Math.min(params.logicalWidth, params.logicalHeight) * 0.72),
+    cuts: params.cuts.map((op) =>
       op.kind === 'punch' ? { ...op } : { ...op, points: op.points.map((p) => ({ ...p })) }
     ),
   };
+  params.executeCommand(cmd);
+  params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
+  return cmd;
+}
+
+export function ensureScratchSurface(
+  registry: CanvasSurfaceRegistry,
+  existing: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null,
+  width: number,
+  height: number
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (existing && existing.canvas.width === width && existing.canvas.height === height) {
+    return existing;
+  }
+  const canvas = registry.allocateCanvas('l1-preview-scratch', width, height);
+  const ctx = canvas.getContext('2d');
+  return ctx ? { canvas, ctx } : null;
 }
 
 export type { RegionIdMap };

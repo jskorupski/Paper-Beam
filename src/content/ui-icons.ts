@@ -177,6 +177,19 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="M6 17H4v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6h-2" fill="#E8DCC9" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
     <rect x="7" y="14" width="10" height="6" rx="1" fill="#FFFDF8" stroke="#2D231B" stroke-width="1.9"/>
   </symbol>
+  <symbol id="icon-desk-menu" viewBox="0 0 24 24" fill="currentColor">
+    <circle cx="5.5" cy="12" r="2.2"/>
+    <circle cx="12" cy="12" r="2.2"/>
+    <circle cx="18.5" cy="12" r="2.2"/>
+  </symbol>
+  <symbol id="icon-orient-portrait" viewBox="0 0 24 24" fill="none">
+    <rect x="6" y="3" width="12" height="18" rx="2.5" fill="#FCF9F2" stroke="#2D231B" stroke-width="2"/>
+    <path d="M12 7v10M9.5 9.5L12 7l2.5 2.5M9.5 14.5L12 17l2.5-2.5" stroke="#D95D39" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-orient-landscape" viewBox="0 0 24 24" fill="none">
+    <rect x="3" y="6" width="18" height="12" rx="2.5" fill="#FCF9F2" stroke="#2D231B" stroke-width="2"/>
+    <path d="M7 12h10M9.5 9.5L7 12l2.5 2.5M14.5 9.5L17 12l-2.5 2.5" stroke="#3E7C67" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
 `;
 
 const UI_SHARED_GRADIENTS = `

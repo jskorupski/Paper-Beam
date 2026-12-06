@@ -160,6 +160,19 @@
   }
 }
 
+@media (min-width: 700px) and (max-width: 860px) and (min-height: 451px) {
+  .util-btn,
+  .rocker-btn {
+    width: 56px;
+    padding: 0;
+  }
+
+  .util-btn .cta-label,
+  .rocker-btn .cta-label {
+    display: none;
+  }
+}
+
 /* --- Modals on Medium/Small Screens --- */
 @media (max-width: 820px) {
   .sticker-studio-body {
@@ -485,21 +498,13 @@
 
 /* --- Portrait Phones (<= 390px): protect folio status label from pill crush --- */
 @media (max-width: 390px) and (orientation: portrait) {
-  .folio-header {
-    flex-wrap: wrap;
-  }
-
   .folio-pill {
     padding: 0 8px;
   }
 }
 
-/* --- Compact Phones (<= 365px, e.g. 320px iPhone SE & 360px Android): Move Tier into Studio Box --- */
+/* --- Compact Phones (<= 365px, e.g. 320px iPhone SE & 360px Android) --- */
 @media (max-width: 365px) {
-  #btn-tier {
-    display: none;
-  }
-
   .compact-only-tier-btn {
     display: inline-flex;
   }

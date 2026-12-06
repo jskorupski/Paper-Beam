@@ -89,6 +89,9 @@ export class StudioDatabase {
           } satisfies StoredArtworkMeta);
         } else {
           existing.updatedAt = now;
+          existing.width = metaSeed.width;
+          existing.height = metaSeed.height;
+          existing.layerCount = metaSeed.layerCount;
           existing.paperId = metaSeed.paperId;
           artStore.put(existing);
         }
@@ -96,6 +99,36 @@ export class StudioDatabase {
 
       tx.oncomplete = () => resolve(count);
       tx.onerror = () => reject(tx.error ?? new Error('appendReplayCommand failed'));
+    });
+  }
+
+  async saveReplayCommands(
+    artworkId: string,
+    commands: readonly StudioCommand[],
+    seed: number,
+    metaSeed: { width: number; height: number; layerCount: number; paperId: PaperId }
+  ): Promise<number> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['artwork_replays', 'artworks'], 'readwrite');
+      const replayStore = tx.objectStore('artwork_replays');
+      const artStore = tx.objectStore('artworks');
+      replayStore.put({ artworkId, seed, commands: [...commands] } satisfies StoredArtworkReplay);
+      const artReq = artStore.get(artworkId);
+      artReq.onsuccess = () => {
+        const existing = artReq.result as StoredArtworkMeta | undefined;
+        const now = Date.now();
+        if (existing) {
+          existing.updatedAt = now;
+          existing.width = metaSeed.width;
+          existing.height = metaSeed.height;
+          existing.layerCount = metaSeed.layerCount;
+          existing.paperId = metaSeed.paperId;
+          artStore.put(existing);
+        }
+      };
+      tx.oncomplete = () => resolve(commands.length);
+      tx.onerror = () => reject(tx.error ?? new Error('saveReplayCommands failed'));
     });
   }
 
@@ -391,17 +424,22 @@ export class StudioDatabase {
     });
   }
 
-  async listVisibleStickers(): Promise<StickerAsset[]> {
+  async listAllStickers(): Promise<StickerAsset[]> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction('stickers', 'readonly');
       const req = tx.objectStore('stickers').getAll();
       req.onsuccess = () => {
         const list = (req.result as StickerAsset[] | undefined) ?? [];
-        resolve(list.filter((s) => s.trayVisible).sort((a, b) => b.createdAt - a.createdAt));
+        resolve(list.sort((a, b) => b.createdAt - a.createdAt));
       };
-      req.onerror = () => reject(req.error ?? new Error('listVisibleStickers failed'));
+      req.onerror = () => reject(req.error ?? new Error('listAllStickers failed'));
     });
+  }
+
+  async listVisibleStickers(): Promise<StickerAsset[]> {
+    const all = await this.listAllStickers();
+    return all.filter((s) => s.trayVisible);
   }
 
   async savePatternAsset(asset: PatternAsset): Promise<void> {
@@ -414,17 +452,22 @@ export class StudioDatabase {
     });
   }
 
-  async listVisiblePatterns(): Promise<PatternAsset[]> {
+  async listAllPatterns(): Promise<PatternAsset[]> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction('patterns', 'readonly');
       const req = tx.objectStore('patterns').getAll();
       req.onsuccess = () => {
         const list = (req.result as PatternAsset[] | undefined) ?? [];
-        resolve(list.filter((p) => p.trayVisible).sort((a, b) => b.createdAt - a.createdAt));
+        resolve(list.sort((a, b) => b.createdAt - a.createdAt));
       };
-      req.onerror = () => reject(req.error ?? new Error('listVisiblePatterns failed'));
+      req.onerror = () => reject(req.error ?? new Error('listAllPatterns failed'));
     });
+  }
+
+  async listVisiblePatterns(): Promise<PatternAsset[]> {
+    const all = await this.listAllPatterns();
+    return all.filter((p) => p.trayVisible);
   }
 
   async requestPersistence(): Promise<boolean> {

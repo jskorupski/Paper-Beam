@@ -43,15 +43,39 @@ export async function selectSwatch(page: Page, swatchId: string): Promise<void> 
 }
 
 export async function selectTool(page: Page, toolId: string): Promise<void> {
-  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`).first();
-  if ((await btn.getAttribute('aria-pressed')) === 'true') return;
-  if (!(await btn.isVisible())) {
-    await page.locator('#btn-paper-sheet').click();
+  const railBtn = page.locator(`#tool-rail .tool-btn[data-tool="${toolId}"]`).first();
+  if ((await railBtn.isVisible()) && (await railBtn.getAttribute('aria-pressed')) === 'true') return;
+  if (await railBtn.isVisible()) {
+    await railBtn.click();
+    return;
   }
-  await btn.waitFor({ state: 'visible' });
-  await btn.click();
-  if (await page.locator('#paper-popover').isVisible()) {
-    await page.locator('#btn-close-paper-popover').click();
+  const brushGridBtn = page.locator(`#brush-picker-grid .tool-btn[data-tool="${toolId}"]`).first();
+  if (!(await brushGridBtn.isVisible())) {
+    await page.locator('#btn-active-brush').click();
+  }
+  await brushGridBtn.waitFor({ state: 'visible' });
+  await brushGridBtn.click();
+  if (await page.locator('#brush-popover').isVisible()) {
+    await page.locator('#btn-close-brush-popover').click();
+  }
+}
+
+export async function selectRainbowSub(page: Page, sub: 'rainbow' | 'glitter'): Promise<void> {
+  await selectTool(page, 'rainbow_glitter');
+  const subBtn = page.locator(`[data-rainbow-sub="${sub}"]`);
+  if (!(await subBtn.isVisible())) {
+    const activeBrush = page.locator('#btn-active-brush');
+    const railRainbow = page.locator('#tool-rail .tool-btn[data-tool="rainbow_glitter"]').first();
+    if (await activeBrush.isVisible()) {
+      await activeBrush.click();
+    } else if (await railRainbow.isVisible()) {
+      await railRainbow.click();
+    }
+  }
+  await subBtn.waitFor({ state: 'visible' });
+  await subBtn.click();
+  if (await page.locator('#btn-close-brush-popover').isVisible()) {
+    await page.locator('#btn-close-brush-popover').click();
   }
 }
 
@@ -64,8 +88,54 @@ export async function openBoxControl(page: Page, selector: string): Promise<void
   await target.click();
 }
 
+export async function openDeskMenuForControl(page: Page, targetSelector: string): Promise<string> {
+  const direct = page.locator(targetSelector).first();
+  if (await direct.isVisible()) return targetSelector;
+  if (targetSelector === '#btn-gallery' && (await page.locator('#btn-desk-gallery').isVisible())) {
+    return '#btn-desk-gallery';
+  }
+  if (await page.locator('#btn-desk-menu').isVisible()) {
+    await page.locator('#btn-desk-menu').click();
+  }
+  if (targetSelector === '#btn-gallery') {
+    const deskGallery = page.locator('#btn-desk-gallery').first();
+    if (await deskGallery.isVisible()) return '#btn-desk-gallery';
+  }
+  await direct.waitFor({ state: 'visible' });
+  return targetSelector;
+}
+
 export async function openModeTab(page: Page, tabBtnSelector: string, dialogSelector: string): Promise<void> {
-  await page.locator(tabBtnSelector).click();
+  if (tabBtnSelector === '#btn-mode-stickers') {
+    const phoneBtn = page.locator('#btn-mode-stickers');
+    const tabletBtn = page.locator('#btn-tablet-stickers');
+    if (await phoneBtn.isVisible()) {
+      await phoneBtn.click();
+    } else if (await tabletBtn.isVisible()) {
+      await tabletBtn.click();
+    } else {
+      await page.locator('#btn-paper-sheet').click();
+      await phoneBtn.click();
+    }
+    await page.locator(dialogSelector).waitFor({ state: 'visible' });
+    return;
+  }
+  const btn = page.locator(tabBtnSelector).first();
+  if (!(await btn.isVisible())) {
+    if (tabBtnSelector === '#btn-mode-fold' && (await page.locator('#btn-tablet-cutout').isVisible())) {
+      await page.locator('#btn-tablet-cutout').click();
+      await page.locator(dialogSelector).waitFor({ state: 'visible' });
+      return;
+    }
+    if (tabBtnSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
+      await page.locator('#btn-tablet-pattern').click();
+      await page.locator(dialogSelector).waitFor({ state: 'visible' });
+      return;
+    }
+    await page.locator('#btn-paper-sheet').click();
+  }
+  await btn.waitFor({ state: 'visible' });
+  await btn.click();
   await page.locator(dialogSelector).waitFor({ state: 'visible' });
 }
 
@@ -73,11 +143,7 @@ export async function openTierSwitcherUi(
   page: Page,
   holdFn: (sel: string, ms: number) => Promise<void>
 ): Promise<void> {
-  if (await page.locator('#btn-tier').isVisible()) {
-    await holdFn('#btn-tier', 920);
-  } else {
-    await page.locator('#btn-paper-sheet').click();
-    await page.locator('#btn-mobile-tier').click();
-  }
+  const target = await openDeskMenuForControl(page, '#btn-tier');
+  await holdFn(target, 920);
   await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
 }

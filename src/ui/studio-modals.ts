@@ -3,6 +3,7 @@ import type { SoundEngine } from '../audio/sound-engine';
 import type { StudioCommand, StudioMode, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
+import { buildCutoutStickerAsset } from '../render/cutout-craft';
 import { ReplayPlayer } from '../render/replay-player';
 import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
@@ -66,6 +67,7 @@ export interface StudioModalsContext {
   launchReplayForArtwork: (id: string, speed?: 1 | 2 | 4) => Promise<void>;
   startFreshSheet: () => void;
   restoreLatestArtwork: () => Promise<void>;
+  setOrientation: (orientation: 'portrait' | 'landscape') => void;
 }
 
 export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle {
@@ -136,7 +138,8 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   const parentGate = new ParentGateModal(ctx.shell, {
     db: ctx.db,
     getPrefs: ctx.getPrefs,
-    getActiveCanvas: () => ctx.canvas,
+    getActiveCanvas: () => ctx.stack.renderCleanForExport(),
+    onAfterExport: () => ctx.stack.renderImmediate(true),
     onUpdatePrefs: (patch) => {
       const next = { ...ctx.getPrefs(), ...patch };
       ctx.setPrefs(next);
@@ -157,6 +160,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
         ctx.syncFolioHeader();
         void ctx.restoreLatestArtwork();
       }),
+    onBeforeOpen: () => ctx.closePopovers(),
     onTapFeedback: tap,
   });
 
@@ -170,6 +174,24 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
 
   const foldStudio = new FoldStudioModal(ctx.shell, {
     onCommit: (foldMode, paperColor, ops) => {
+      const cutoutAsset = buildCutoutStickerAsset(foldMode, paperColor, ops);
+      if (cutoutAsset) {
+        ctx.stack.registerCustomSticker(cutoutAsset);
+        void ctx.db.saveStickerAsset(cutoutAsset).catch(() => undefined);
+        const cmd = ctx.stack.placeSticker(
+          cutoutAsset.id,
+          ctx.getPrefs().tier,
+          undefined,
+          undefined,
+          'matte',
+          1.75
+        );
+        bucketPop();
+        ctx.syncUndoRedoUi();
+        ctx.syncFolioHeader();
+        void ctx.persistCommand(cmd);
+        return;
+      }
       const cmd = ctx.stack.stampFoldCutout(foldMode, paperColor, ops, ctx.getPrefs().tier);
       bucketPop();
       ctx.syncUndoRedoUi();
@@ -308,6 +330,7 @@ export function bindAppDebugApi(
       ctx.applyBodyPrefs();
     },
     getResolvedTheme: () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'),
+    setOrientation: ctx.setOrientation,
     stack: ctx.stack,
     getStoredCommandCount: async () => {
       const replay = await ctx.db.getReplay(extra.getActiveArtworkId());
@@ -394,7 +417,14 @@ export function bindAppDebugApi(
 }
 
 export function dismissOpenDeskPopoverIfAny(): boolean {
-  for (const id of ['paper-popover', 'shapes-popover', 'symmetry-popover', 'layers-popover']) {
+  for (const id of [
+    'paper-popover',
+    'shapes-popover',
+    'symmetry-popover',
+    'layers-popover',
+    'desk-menu-popover',
+    'brush-popover',
+  ]) {
     const el = document.getElementById(id);
     if (el && !el.hidden) {
       closeDeskPopovers();
@@ -414,6 +444,7 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
 export function findActiveDeskPopoverTrigger(): HTMLElement | null {
   const candidates: ReadonlyArray<readonly [string, () => HTMLElement | null]> = [
     ['paper-popover', () => document.getElementById('btn-paper-sheet')],
+    ['desk-menu-popover', () => document.getElementById('btn-desk-menu')],
     [
       'shapes-popover',
       () => document.getElementById('btn-shapes') ?? document.getElementById('btn-paper-sheet'),
@@ -423,7 +454,14 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
       () => document.getElementById('btn-symmetry') ?? document.getElementById('btn-paper-sheet'),
     ],
     ['layers-popover', () => document.getElementById('btn-layers')],
-    ['brush-popover', () => document.querySelector<HTMLElement>('.tool-btn.active')],
+    [
+      'brush-popover',
+      () =>
+        (isPhoneViewport()
+          ? document.getElementById('btn-active-brush')
+          : document.querySelector<HTMLElement>('.tool-btn.active')) ??
+        document.getElementById('btn-active-brush'),
+    ],
   ];
   for (const [popId, getBtn] of candidates) {
     const pop = document.getElementById(popId);
@@ -439,91 +477,10 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
   return null;
 }
 
-export interface StickerInteractionController {
-  getSelectedStickerId: () => string | null;
-  onPointerDown: (pt: { x: number; y: number }) => boolean;
-  onDragMove: (pt: { x: number; y: number }) => void;
-  onDragEnd: () => void;
-  deleteSelected: () => void;
-}
-
-export function createStickerInteractionController(ctx: {
-  stack: CanvasStack;
-  sound: SoundEngine;
-  haptics: HapticsController;
-  getPrefs: () => StudioPreferences;
-  persistCommand: (cmd: StudioCommand) => Promise<void>;
-  syncUndoRedoUi: () => void;
-  syncColoringUi: () => void;
-}): StickerInteractionController {
-  let drag: {
-    id: string;
-    offsetX: number;
-    offsetY: number;
-    startCx: number;
-    startCy: number;
-    moved: boolean;
-  } | null = null;
-
-  return {
-    getSelectedStickerId: () => ctx.stack.getSelectedStickerId(),
-    onPointerDown: (pt) => {
-      if (ctx.getPrefs().activeTool === 'eyedropper') return false;
-      if (ctx.stack.stickers.getInstances().length === 0) return false;
-      const hitId = ctx.stack.selectStickerAt(pt.x, pt.y);
-      ctx.syncColoringUi();
-      if (!hitId) return false;
-      const inst = ctx.stack.stickers.getInstanceById(hitId);
-      const startCx = inst?.cx ?? pt.x;
-      const startCy = inst?.cy ?? pt.y;
-      drag = {
-        id: hitId,
-        offsetX: startCx - pt.x,
-        offsetY: startCy - pt.y,
-        startCx,
-        startCy,
-        moved: false,
-      };
-      ctx.sound.playButtonTap();
-      ctx.haptics.trigger('tap');
-      return true;
-    },
-    onDragMove: (pt) => {
-      if (!drag) return;
-      const nextCx = Math.round(pt.x + drag.offsetX);
-      const nextCy = Math.round(pt.y + drag.offsetY);
-      if (Math.hypot(nextCx - drag.startCx, nextCy - drag.startCy) >= 1) {
-        drag.moved = true;
-      }
-      ctx.stack.transformSelectedSticker(nextCx, nextCy, { recordCommand: false });
-    },
-    onDragEnd: () => {
-      const current = drag;
-      drag = null;
-      if (!current?.moved) return;
-      const inst = ctx.stack.stickers.getInstanceById(current.id);
-      if (!inst) return;
-      const cmd = ctx.stack.transformSelectedSticker(inst.cx, inst.cy, {
-        tier: ctx.getPrefs().tier,
-        recordCommand: true,
-      });
-      if (cmd) {
-        ctx.syncUndoRedoUi();
-        void ctx.persistCommand(cmd);
-      }
-    },
-    deleteSelected: () => {
-      const cmd = ctx.stack.deleteSelectedSticker(ctx.getPrefs().tier);
-      if (cmd) {
-        void ctx.persistCommand(cmd);
-        ctx.syncUndoRedoUi();
-        ctx.syncColoringUi();
-        ctx.sound.playClearWhoosh();
-        ctx.haptics.trigger('undo');
-      }
-    },
-  };
-}
+export {
+  createStickerInteractionController,
+  type StickerInteractionController,
+} from './sticker-interaction';
 
 function hsvToHex(h: number, s: number, v: number): string {
   const hue = ((h % 360) + 360) % 360;

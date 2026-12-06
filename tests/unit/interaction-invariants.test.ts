@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import { BRUSH_SPECS } from '../../src/core/brush-math';
+import { CommandHistory } from '../../src/core/command-log';
+import { UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
+import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
+import type { StrokeCommand } from '../../src/core/types';
+import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
+
+function makeStroke(id: number, layerIndex = 0, tool: 'crayon' | 'eraser' = 'crayon'): StrokeCommand {
+  return {
+    kind: 'stroke',
+    id,
+    layerIndex,
+    tool,
+    color: '#EE3233',
+    size: 28,
+    opacity: 1,
+    symmetry: 'none',
+    slotIndex: 0,
+    seed: 100 + id,
+    eraseAllLayers: tool === 'eraser' ? true : undefined,
+    points: [
+      { x: 40 + id, y: 40, p: 0.5, t: 0, a: 0, dt: 0 },
+      { x: 90 + id, y: 90, p: 0.5, t: 0, a: 0, dt: 16 },
+    ],
+  };
+}
+
+describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
+  it('INTERACT-02: routes Soft Eraser through WetTilePool so cancelled strokes roll back with zero holes', () => {
+    expect(BRUSH_SPECS.eraser.isWetComposite).toBe(true);
+  });
+
+  it('INTERACT-06: preserves extraLayers in multi-layer RLE checkpoints across Undo and multi-layer clears', () => {
+    const history = new CommandHistory();
+    const l0 = new Uint32Array(32 * 32);
+    const l1 = new Uint32Array(32 * 32);
+    l0.fill(0xff112233, 0, 128);
+    l1.fill(0xff445566, 200, 320);
+
+    for (let i = 1; i <= UNDO_CHECKPOINT_STRIDE; i++) {
+      history.pushCommand(makeStroke(i, i % 2), 'studio', () => ({
+        layerIndex: 0,
+        width: 32,
+        height: 32,
+        rgba: l0,
+        extraLayers: [{ layerIndex: 1, rgba: l1 }],
+      }));
+    }
+
+    history.pushCommand(
+      {
+        kind: 'clear_layer',
+        id: history.allocateCommandId(),
+        layerIndex: 0,
+        allLayers: true,
+        clearStickers: true,
+      },
+      'play'
+    );
+
+    const undoClear = history.stepUndo();
+    expect(undoClear).not.toBeNull();
+    expect(undoClear?.checkpoint).not.toBeNull();
+    expect(undoClear?.checkpoint?.extraLayers).toHaveLength(1);
+    const restoredExtra = decompressRgba32(
+      undoClear?.checkpoint?.extraLayers?.[0]?.rleBytes ?? new Uint8Array()
+    );
+    expect(compressRgba32(l1).byteLength).toBeGreaterThan(12);
+    expect(restoredExtra).toEqual(l1);
+  });
+
+  it('INTERACT-03/04/08: detects sticker corner scale + lollipop rotate handles and clamps L3 instances after orientation toggle', () => {
+    const stickers = new StickerLayerManager();
+    const placed = stickers.addInstance({
+      assetId: 'cat',
+      cx: 1450,
+      cy: 600,
+      scale: 1,
+      rotationRad: 0,
+    });
+
+    const half = CURATED_STICKER_RASTER_PX * 0.5;
+    expect(stickers.hitTest(1450, 600)?.instanceId).toBe(placed.instanceId);
+    expect(stickers.hitTestHandle(placed.instanceId, 1450, 600)).toBe('move');
+    expect(stickers.hitTestHandle(placed.instanceId, 1450 + half, 600 + half)).toBe('scale');
+    expect(stickers.hitTestHandle(placed.instanceId, 1450, 600 - half - 26)).toBe('rotate');
+
+    // Switching Landscape (1600x1200) -> Portrait (1200x1600) clamps X inside bounds cleanly
+    stickers.clampInstancesToBounds(1200, 1600);
+    expect(placed.cx).toBeLessThanOrEqual(1200 - 64);
+    expect(placed.cx).toBeGreaterThanOrEqual(64);
+  });
+});

@@ -117,6 +117,8 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
   it('computes single-application wet commit alpha and eraser/rainbow opacity parity', () => {
     expect(getWetCommitAlpha('marker', 0.5)).toBeCloseTo(BRUSH_SPECS.marker.defaultAlpha * 0.5, 5);
     expect(getWetCommitAlpha('watercolor', 0.4)).toBeCloseTo(BRUSH_SPECS.watercolor.defaultAlpha * 0.4, 5);
+    expect(getWetCommitAlpha('eraser', 1)).toBe(1);
+    expect(getWetCommitAlpha('eraser', 0.3)).toBeCloseTo(BRUSH_SPECS.eraser.defaultAlpha * 0.3, 5);
     for (const tool of [
       'crayon',
       'chalk',
@@ -125,7 +127,6 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
       'pattern_brush',
       'rainbow_glitter',
       'smudge',
-      'eraser',
     ] as const) {
       expect(getWetCommitAlpha(tool, 0.3)).toBe(1);
     }

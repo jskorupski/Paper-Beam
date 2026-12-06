@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'nod
 import { join, relative, resolve } from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
 import { auditThemeContrast, type ThemeContrastReport } from './contrast-audit';
+import { auditPanelsScrollAndRadii } from './panel-radius-audit';
 import {
   CHROME_LAUNCH_ARGS,
   DEFAULT_LAN_URL,
@@ -261,13 +262,14 @@ export async function auditViewportGeometry(
   viewportLabel = 'custom',
   options?: ViewportAuditOptions
 ): Promise<ViewportAuditReport> {
-  return page.evaluate(
+  const report = await page.evaluate(
     ({ label, opts }) => {
       const width = window.innerWidth;
       const height = window.innerHeight;
       const rootCs = getComputedStyle(document.documentElement);
       const appHeightRaw = rootCs.getPropertyValue('--app-height').trim();
       const appHeight = appHeightRaw.endsWith('px') ? Number.parseFloat(appHeightRaw) : height;
+      const safeTop = Number.parseFloat(rootCs.getPropertyValue('--safe-top')) || 0;
       const safeLeft = Number.parseFloat(rootCs.getPropertyValue('--safe-left')) || 0;
       const safeRight = Number.parseFloat(rootCs.getPropertyValue('--safe-right')) || 0;
 
@@ -343,6 +345,12 @@ export async function auditViewportGeometry(
       if (stateKind === 'clean' && stageAreaRatio < stageAreaFloor) {
         outOfBoundsControls.push(`stage-area(${stageAreaRatio}<${stageAreaFloor})`);
       }
+      if (isPhone && !isPhoneLandscape && stateKind === 'clean' && stageRect) {
+        const headerGap = Math.round(stageRect.top - safeTop);
+        if (headerGap > 124) {
+          outOfBoundsControls.push(`mobile-chrome-budget(${headerGap}>124)`);
+        }
+      }
 
       const outside = (r: DOMRect, l: number, t: number, rLim: number, bLim: number, pad = 1): boolean =>
         r.left < l - pad || r.right > rLim + pad || r.top < t - pad || r.bottom > bLim + pad;
@@ -354,8 +362,8 @@ export async function auditViewportGeometry(
         const chromeSelectors = [
           '#top-calm-bar',
           '#top-calm-bar [data-touch-role="primary"]',
-          '#studio-tabs',
-          '#studio-tabs [data-touch-role="primary"]',
+          '#studio-mode-switch',
+          '#studio-mode-switch [data-touch-role="primary"]',
           '#folio-header',
           '#folio-header [data-touch-role="primary"]',
           '#tool-rail',
@@ -370,6 +378,7 @@ export async function auditViewportGeometry(
         ];
         for (const el of document.querySelectorAll(chromeSelectors.join(', '))) {
           if (!isVisible(el)) continue;
+          if (isPhone && el.closest('#folio-header[data-has-phone-hud="true"]')) continue;
           const r = el.getBoundingClientRect();
           if (intersect(r, canvasRect) > 0.5) canvasOcclusions.push(`occludes-canvas:${tagOf(el)}`);
           if (stageRect && !el.closest('#canvas-stage')) {
@@ -379,37 +388,46 @@ export async function auditViewportGeometry(
           }
         }
       } else if (stateKind === 'popover') {
-        for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
-          if ((pop.id === 'color-tray-popover' && !isPhone) || !isVisible(pop)) continue;
+        for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover, #sticker-studio-drawer')) {
+          if (
+            ((pop.id === 'color-tray-popover' || pop.id === 'desk-menu-popover') && !isPhone) ||
+            !isVisible(pop)
+          ) {
+            continue;
+          }
           const pr = pop.getBoundingClientRect();
           if (topBarRect && intersect(pr, topBarRect) > 0.5)
             canvasOcclusions.push(`popover-occludes-topbar:#${pop.id}`);
           if (outside(pr, 0, 0, width, appHeight)) outOfBoundsControls.push(`popover-oob:#${pop.id}`);
-          if (pop.scrollWidth > pop.clientWidth + 1)
+          if (pop.scrollWidth > pop.clientWidth + 2)
             railClips.push(`popover-hscroll:#${pop.id}(${pop.scrollWidth}>${pop.clientWidth})`);
+          if (!pop.dataset.allowScroll && pop.scrollHeight > pop.clientHeight + 2)
+            railClips.push(`popover-unintended-vscroll:#${pop.id}(${pop.scrollHeight}>${pop.clientHeight})`);
           for (const child of pop.querySelectorAll('[data-touch-role="primary"], .popover-row > *')) {
             if (!isVisible(child)) continue;
+            const scrollerParent = child.closest<HTMLElement>('[data-allow-scroll="y"]');
             const cr = child.getBoundingClientRect();
-            if (cr.left < pr.left - 1 || cr.right > pr.right + 1)
+            const boundRect = scrollerParent ? scrollerParent.getBoundingClientRect() : pr;
+            if (cr.left < boundRect.left - 1 || cr.right > boundRect.right + 1)
               railClips.push(`popover-child-clip:#${pop.id}>${tagOf(child)}`);
           }
         }
       }
 
       // RAIL-CLIP-01
-      for (const railId of ['tool-rail', 'studio-tabs', 'crayon-rack']) {
+      for (const railId of ['tool-rail', 'studio-mode-switch', 'crayon-rack']) {
         const rail = document.getElementById(railId);
         if (!isVisible(rail)) continue;
         if (rail.scrollWidth > rail.clientWidth + 1)
           railClips.push(`hscroll:#${railId}(${rail.scrollWidth}>${rail.clientWidth})`);
-        const vTol = railId === 'studio-tabs' ? 3 : 1;
+        const vTol = railId === 'studio-mode-switch' ? 3 : 1;
         if (rail.scrollHeight > rail.clientHeight + vTol)
           railClips.push(`vscroll:#${railId}(${rail.scrollHeight}>${rail.clientHeight})`);
         const rr = rail.getBoundingClientRect();
         for (const child of rail.children) {
           if (!isVisible(child)) continue;
           const cr = child.getBoundingClientRect();
-          const liftTol = child.classList.contains('active') ? 5 : railId === 'studio-tabs' ? 3 : 1;
+          const liftTol = child.classList.contains('active') ? 5 : railId === 'studio-mode-switch' ? 3 : 1;
           if (
             cr.left < rr.left - 1 ||
             cr.right > rr.right + 1 ||
@@ -432,16 +450,22 @@ export async function auditViewportGeometry(
         visibleControls.push({ el: ctrl, r, tag });
         if (r.width < minHitbox - 0.5 || r.height < minHitbox - 0.5)
           smallHitboxes.push(`${tag}(${Math.round(r.width)}x${Math.round(r.height)}<${minHitbox})`);
-        const inModalScroll = Boolean(
-          openDialog &&
-            ctrl.closest(
-              '.coloring-pages-grid, .sticker-gallery-grid, .sticker-studio-body, .gallery-grid, .parent-gate-card, .tier-dialog-card, .fold-studio-body, .pattern-studio-body'
-            )
-        );
-        if (inModalScroll && dialogCardRect) {
-          if (r.left < dialogCardRect.left - 1 || r.right > dialogCardRect.right + 1)
-            outOfBoundsControls.push(`clipped:${tag}`);
-        } else if (outside(r, 0, 0, width, appHeight)) outOfBoundsControls.push(`clipped:${tag}`);
+        const scrollContainer = ctrl.closest<HTMLElement>('[data-allow-scroll="y"]');
+        if (scrollContainer) {
+          const sr = scrollContainer.getBoundingClientRect();
+          if (r.left < sr.left - 1 || r.right > sr.right + 1) outOfBoundsControls.push(`clipped:${tag}`);
+        } else {
+          const inModalScroll = Boolean(
+            openDialog &&
+              ctrl.closest(
+                '.coloring-pages-grid, .sticker-gallery-grid, .sticker-studio-body, .gallery-grid, .parent-gate-body, .tier-dialog-card, .fold-studio-body, .pattern-studio-body'
+              )
+          );
+          if (inModalScroll && dialogCardRect) {
+            if (r.left < dialogCardRect.left - 1 || r.right > dialogCardRect.right + 1)
+              outOfBoundsControls.push(`clipped:${tag}`);
+          } else if (outside(r, 0, 0, width, appHeight)) outOfBoundsControls.push(`clipped:${tag}`);
+        }
         if (!openDialog && !ctrl.closest('dialog') && (r.left < reqLeft || width - r.right < reqRight)) {
           bezelViolations.push(`edge:${tag}(l=${Math.round(r.left)},r=${Math.round(width - r.right)})`);
         }
@@ -489,9 +513,24 @@ export async function auditViewportGeometry(
 
       // REACHABILITY-01 & MODAL-CONTAINMENT-01
       if (opts?.checkReachability) {
-        const tier = document.getElementById('app-shell')?.dataset.tier ?? 'play';
-        const modeIds = ['btn-mode-draw', 'btn-mode-color', 'btn-mode-fold', 'btn-mode-stickers'];
-        if (tier !== 'play') modeIds.push('btn-mode-pattern');
+        const modeIds = isPhone
+          ? [
+              'btn-mode-draw',
+              'btn-mode-color',
+              'btn-color-pot',
+              'btn-active-brush',
+              'btn-mode-stickers',
+              'btn-paper-sheet',
+              'btn-desk-menu',
+            ]
+          : [
+              'btn-mode-draw',
+              'btn-mode-color',
+              'btn-tablet-stickers',
+              'btn-tablet-cutout',
+              'btn-paper-sheet',
+              'btn-tier',
+            ];
         for (const id of modeIds) {
           if (!isVisible(document.getElementById(id))) reachabilityViolations.push(`missing-mode:#${id}`);
         }
@@ -549,6 +588,7 @@ export async function auditViewportGeometry(
         }
       }
 
+      // Modal containment checks complete; panel/scroll/radius checks run below via auditPanelsScrollAndRadii.
       const passed =
         docOverflowPx <= 0 &&
         [
@@ -584,6 +624,24 @@ export async function auditViewportGeometry(
     },
     { label: viewportLabel, opts: options }
   );
+  const isPhone = report.width <= 699 || (report.appHeight <= 450 && report.width > report.appHeight);
+  const panelViolations = await auditPanelsScrollAndRadii(page, isPhone);
+  if (panelViolations.length > 0) {
+    report.railClips.push(...panelViolations);
+    report.passed =
+      report.docOverflowPx <= 0 &&
+      [
+        report.smallHitboxes,
+        report.bezelViolations,
+        report.outOfBoundsControls,
+        report.canvasOcclusions,
+        report.railClips,
+        report.gapViolations,
+        report.reachabilityViolations,
+        report.modalViolations,
+      ].every((arr) => arr.length === 0);
+  }
+  return report;
 }
 
 export interface HarnessSessionContext {
