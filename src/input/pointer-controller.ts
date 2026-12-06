@@ -238,18 +238,20 @@ export function bindTactileButtonTap(
   shell: HTMLElement,
   handler: () => void
 ): void {
-  let lastPointerActivationMs = -1000;
+  let suppressNextClickUntilMs = 0;
   let activePointerId: number | null = null;
   let downX = 0;
   let downY = 0;
 
   button.addEventListener('pointerdown', (e) => {
     if (shell.dataset.strokeActive === 'true') return;
-    if (e.pointerType !== 'mouse') {
-      activePointerId = e.pointerId;
-      downX = e.clientX;
-      downY = e.clientY;
+    if (e.pointerType === 'mouse') {
+      suppressNextClickUntilMs = 0;
+      return;
     }
+    activePointerId = e.pointerId;
+    downX = e.clientX;
+    downY = e.clientY;
   });
 
   button.addEventListener('pointerup', (e) => {
@@ -267,7 +269,7 @@ export function bindTactileButtonTap(
         e.clientY >= rect.top - 4 &&
         e.clientY <= rect.bottom + 4
       ) {
-        lastPointerActivationMs = e.timeStamp;
+        suppressNextClickUntilMs = e.timeStamp + 500;
         handler();
       }
     }
@@ -279,7 +281,11 @@ export function bindTactileButtonTap(
 
   button.addEventListener('click', (e) => {
     if (shell.dataset.strokeActive === 'true') return;
-    if (e.timeStamp - lastPointerActivationMs < 500) return;
+    if (e.timeStamp < suppressNextClickUntilMs) {
+      suppressNextClickUntilMs = 0;
+      return;
+    }
+    suppressNextClickUntilMs = 0;
     handler();
   });
 }

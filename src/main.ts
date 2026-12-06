@@ -1,11 +1,7 @@
 import { mountUiIconSprite } from './content/ui-icons';
+import { initPwaUpdateLifecycle } from './ui/pwa-update-lifecycle';
 import { StudioApp } from './ui/studio-app';
 
-if ('serviceWorker' in navigator && window.location.port !== '8443') {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
-  });
-}
-
+initPwaUpdateLifecycle();
 mountUiIconSprite();
 new StudioApp();

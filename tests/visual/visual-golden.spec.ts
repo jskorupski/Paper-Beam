@@ -1,0 +1,547 @@
+import { expect, type Page, test } from '@playwright/test';
+
+const DETERMINISTIC_SEED = 1337;
+const BUCKET_RIPPLE_SETTLE_MS = 320;
+
+async function prepareStudioPage(page: Page): Promise<void> {
+  await page.goto('/');
+  await page.waitForSelector('#app-shell[data-restored="true"]');
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate((seed) => {
+    window.__STUDIO_DEBUG__?.setSeed(seed);
+    window.__STUDIO_DEBUG__?.closeModals();
+  }, DETERMINISTIC_SEED);
+}
+
+async function getCanvasBox(page: Page, selector = '#studio-canvas') {
+  const loc = page.locator(selector);
+  await loc.waitFor({ state: 'visible' });
+  const box = await loc.boundingBox();
+  if (!box) {
+    throw new Error(`Missing boundingBox for ${selector}`);
+  }
+  return box;
+}
+
+async function dragStroke(
+  page: Page,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  steps = 8
+): Promise<void> {
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x1, y1, { steps });
+  await page.mouse.up();
+}
+
+async function openModeDialog(
+  page: Page,
+  desktopBtnSelector: string,
+  mobileBtnSelector: string,
+  dialogSelector: string
+): Promise<void> {
+  const desktopBtn = page.locator(desktopBtnSelector);
+  if (await desktopBtn.isVisible()) {
+    await desktopBtn.click();
+  } else {
+    await page.locator('#btn-mode-draw').click();
+    await page.locator(mobileBtnSelector).click();
+  }
+  await page.locator(dialogSelector).waitFor({ state: 'visible' });
+}
+
+async function snapGolden(page: Page, filename: string): Promise<void> {
+  await expect(page).toHaveScreenshot(filename, {
+    animations: 'disabled',
+    maxDiffPixelRatio: 0.004,
+  });
+}
+
+async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
+  await openModeDialog(page, '#btn-mode-color', '#btn-mobile-mode-color', '#coloring-picker-dialog[open]');
+  await page.locator('[data-page-id="animals-kitten"]').click();
+  await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
+  await page.waitForTimeout(80);
+
+  const box = await getCanvasBox(page);
+  const regions = await page.evaluate(() => {
+    const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!canvas || !dbg) return null;
+    const cw = canvas.width;
+    const ch = canvas.height;
+    const isPaperInterior = (x: number, y: number): boolean => {
+      const px = dbg.readCanvasPixel(x, y);
+      return px[0] > 200 && px[1] > 200 && px[2] > 200;
+    };
+
+    const rowY = Math.round(ch * 0.43);
+    let ax = Math.round(cw * 0.5);
+    let regA = dbg.getColoringRegionAt(ax, rowY);
+    if (regA <= 0 || !isPaperInterior(ax, rowY)) {
+      regA = 0;
+      for (let x = Math.round(cw * 0.4); x <= Math.round(cw * 0.6); x += 8) {
+        const cand = dbg.getColoringRegionAt(x, rowY);
+        if (cand > 0 && isPaperInterior(x, rowY)) {
+          ax = x;
+          regA = cand;
+          break;
+        }
+      }
+    }
+
+    let bx = -1;
+    let by = Math.round(ch * 0.65);
+    let regB = 0;
+    for (let x = Math.round(cw * 0.35); x <= Math.round(cw * 0.65); x += 8) {
+      const cand = dbg.getColoringRegionAt(x, by);
+      if (cand > 0 && cand !== regA && isPaperInterior(x, by)) {
+        bx = x;
+        regB = cand;
+        break;
+      }
+    }
+    if (regB <= 0) {
+      by = rowY;
+      for (let x = ax - 16; x >= Math.round(cw * 0.08); x -= 8) {
+        const cand = dbg.getColoringRegionAt(x, by);
+        if (cand > 0 && cand !== regA && isPaperInterior(x, by)) {
+          bx = x;
+          regB = cand;
+          break;
+        }
+      }
+    }
+
+    return { cw, ch, ax, ay: rowY, regA, bx, by, regB };
+  });
+
+  if (!regions || regions.regA <= 0 || regions.regB <= 0 || regions.bx < 0) {
+    throw new Error(`Failed locating two separated coloring regions: ${JSON.stringify(regions)}`);
+  }
+
+  const axClient = box.x + (regions.ax / regions.cw) * box.width;
+  const ayClient = box.y + (regions.ay / regions.ch) * box.height;
+  const bxClient = box.x + (regions.bx / regions.cw) * box.width;
+  const byClient = box.y + (regions.by / regions.ch) * box.height;
+
+  await page.locator('[data-tool="marker"]').click();
+  await page.locator('[data-swatch-id="vermilion"]').click();
+  await dragStroke(page, axClient, ayClient, bxClient, byClient, 10);
+
+  await page.locator('[data-tool="bucket"]').click();
+  await page.locator('[data-swatch-id="cobalt"]').click();
+  await page.mouse.click(bxClient, byClient);
+  await page.waitForTimeout(BUCKET_RIPPLE_SETTLE_MS);
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+}
+
+async function waitGalleryThumbsDecoded(page: Page): Promise<void> {
+  await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator('.gallery-card').first().waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const imgs = Array.from(
+      document.querySelectorAll<HTMLImageElement>('#gallery-dialog .gallery-thumb-img')
+    );
+    return imgs.length > 0 && imgs.every((img) => img.complete && img.naturalWidth > 0);
+  });
+}
+
+test.describe('golden-ipad-landscape', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'golden-ipad-landscape', 'Only runs on golden-ipad-landscape');
+    await prepareStudioPage(page);
+  });
+
+  test('1. play-desk-default', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(40);
+    await snapGolden(page, 'play-desk-default.png');
+  });
+
+  test('2. coloring-picker-animals', async ({ page }) => {
+    await openModeDialog(page, '#btn-mode-color', '#btn-mobile-mode-color', '#coloring-picker-dialog[open]');
+    await page.locator('[data-theme-id="animals"]').click();
+    await page.locator('[data-page-id="animals-kitten"]').waitFor({ state: 'visible' });
+    await page.waitForTimeout(40);
+    await snapGolden(page, 'coloring-picker-animals.png');
+  });
+
+  test('3. coloring-stay-inside-and-bucket', async ({ page }) => {
+    await setupKittenStayInsideAndBucket(page);
+    await snapGolden(page, 'coloring-stay-inside-and-bucket.png');
+  });
+
+  test('4. fold-studio-snowflake-unfolded', async ({ page }) => {
+    await openModeDialog(page, '#btn-mode-fold', '#btn-mobile-mode-fold', '#fold-studio-dialog[open]');
+    await page.locator('[data-fold-mode="fold_6"]').click();
+    const foldBox = await getCanvasBox(page, '#fold-preview-canvas');
+
+    await page.locator('[data-fold-punch="heart"]').click();
+    await page.mouse.click(foldBox.x + foldBox.width * 0.54, foldBox.y + foldBox.height * 0.3);
+    await page.locator('[data-fold-punch="star"]').click();
+    await page.mouse.click(foldBox.x + foldBox.width * 0.62, foldBox.y + foldBox.height * 0.38);
+
+    await page.locator('#btn-fold-unfold').click();
+    await page.locator('#fold-preview-canvas[data-unfolded="true"]').waitFor({ state: 'attached' });
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'fold-studio-snowflake-unfolded.png');
+  });
+
+  test('5. stickers-and-pattern-studio', async ({ page }) => {
+    await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      dbg?.setTier('create');
+      dbg?.fillWithPattern('pat-waves', 800, 600);
+    });
+    await page.waitForTimeout(BUCKET_RIPPLE_SETTLE_MS);
+    await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      dbg?.placeStickerAsset('stk-cat', 440, 560, 'matte');
+      dbg?.placeStickerAsset('stk-fox', 800, 580, 'sparkle');
+      dbg?.placeStickerAsset('stk-unicorn', 1160, 540, 'holo');
+      dbg?.closeModals();
+    });
+    await page.waitForTimeout(80);
+    await snapGolden(page, 'stickers-and-pattern-studio.png');
+  });
+
+  test('6. parent-gate-high-contrast', async ({ page }) => {
+    const box = await getCanvasBox(page);
+    await page.locator('[data-tool="crayon"]').click();
+    await page.locator('[data-swatch-id="vermilion"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.25,
+      box.y + box.height * 0.45,
+      box.x + box.width * 0.72,
+      box.y + box.height * 0.52,
+      8
+    );
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+    await page.locator('.parent-switch-input[data-pref-key="highContrast"]').click();
+    await page.locator('.parent-switch-input[data-pref-key="leftHanded"]').click();
+    await page.locator('.parent-switch-input[data-pref-key="colorShapeHelpers"]').click();
+    await page.locator('#btn-close-parent-gate').click();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(80);
+    await snapGolden(page, 'parent-gate-high-contrast.png');
+  });
+});
+
+test.describe('golden-ipad-portrait', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'golden-ipad-portrait', 'Only runs on golden-ipad-portrait');
+    await prepareStudioPage(page);
+  });
+
+  test('7. ipad-portrait-play-desk', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(40);
+    await snapGolden(page, 'ipad-portrait-play-desk.png');
+  });
+
+  test('8. ipad-portrait-gallery', async ({ page }) => {
+    const box = await getCanvasBox(page);
+    await page.locator('[data-swatch-id="vermilion"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.22,
+      box.y + box.height * 0.34,
+      box.x + box.width * 0.76,
+      box.y + box.height * 0.44,
+      8
+    );
+    await page.locator('[data-tool="marker"]').click();
+    await page.locator('[data-swatch-id="cobalt"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.28,
+      box.y + box.height * 0.64,
+      box.x + box.width * 0.74,
+      box.y + box.height * 0.56,
+      8
+    );
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
+    await waitGalleryThumbsDecoded(page);
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'ipad-portrait-gallery.png');
+  });
+});
+
+test.describe('golden-android-tablet', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'golden-android-tablet', 'Only runs on golden-android-tablet');
+    await prepareStudioPage(page);
+  });
+
+  test('9. android-tablet-create-tier', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+    const box = await getCanvasBox(page);
+    await page.locator('.tool-btn[data-tool="chalk"]').click();
+    await page.locator('[data-swatch-id="tangerine"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.22,
+      box.y + box.height * 0.32,
+      box.x + box.width * 0.55,
+      box.y + box.height * 0.66,
+      8
+    );
+    await page.evaluate(() => {
+      window.__STUDIO_DEBUG__?.placeShape('star', 1020, 560, 160, 160);
+      window.__STUDIO_DEBUG__?.closeModals();
+    });
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'android-tablet-create-tier.png');
+  });
+
+  test('10. android-tablet-symmetry-mandala', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+    await page.locator('#btn-symmetry').click();
+    await page.locator('[data-symmetry-mode="radial_6"]').click();
+    await page.locator('#btn-symmetry[aria-pressed="true"]').waitFor({ state: 'visible' });
+
+    const box = await getCanvasBox(page);
+    await page.locator('[data-tool="marker"]').click();
+    await page.locator('[data-swatch-id="violet"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.62,
+      box.y + box.height * 0.34,
+      box.x + box.width * 0.72,
+      box.y + box.height * 0.45,
+      10
+    );
+
+    await page.locator('[data-tool="crayon"]').click();
+    await page.locator('[data-swatch-id="cyan"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.58,
+      box.y + box.height * 0.25,
+      box.x + box.width * 0.67,
+      box.y + box.height * 0.35,
+      10
+    );
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'android-tablet-symmetry-mandala.png');
+  });
+});
+
+test.describe('golden-iphone-pro', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'golden-iphone-pro', 'Only runs on golden-iphone-pro');
+    await prepareStudioPage(page);
+  });
+
+  test('11. iphone-pro-play-desk', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(40);
+    await snapGolden(page, 'iphone-pro-play-desk.png');
+  });
+
+  test('12. iphone-pro-sticker-studio', async ({ page }) => {
+    await openModeDialog(
+      page,
+      '#btn-mode-stickers',
+      '#btn-mobile-mode-stickers',
+      '#sticker-studio-dialog[open]'
+    );
+    const drawBox = await getCanvasBox(page, '#sticker-draw-canvas');
+    await dragStroke(
+      page,
+      drawBox.x + drawBox.width * 0.26,
+      drawBox.y + drawBox.height * 0.28,
+      drawBox.x + drawBox.width * 0.74,
+      drawBox.y + drawBox.height * 0.72,
+      10
+    );
+    await dragStroke(
+      page,
+      drawBox.x + drawBox.width * 0.74,
+      drawBox.y + drawBox.height * 0.28,
+      drawBox.x + drawBox.width * 0.26,
+      drawBox.y + drawBox.height * 0.72,
+      10
+    );
+    await page.locator('[data-sticker-finish="sparkle"]').click();
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'iphone-pro-sticker-studio.png');
+  });
+
+  test('13. iphone-pro-pattern-studio', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+    await openModeDialog(
+      page,
+      '#btn-mode-pattern',
+      '#btn-mobile-mode-pattern',
+      '#pattern-studio-dialog[open]'
+    );
+    await page.locator('[data-pattern-tiling="brick"]').click();
+    const patBox = await getCanvasBox(page, '#pattern-draw-canvas');
+    await dragStroke(
+      page,
+      patBox.x + 8,
+      patBox.y + patBox.height * 0.25,
+      patBox.x + patBox.width * 0.5,
+      patBox.y + patBox.height * 0.72,
+      8
+    );
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'iphone-pro-pattern-studio.png');
+  });
+});
+
+test.describe('golden-iphone-landscape', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'golden-iphone-landscape', 'Only runs on golden-iphone-landscape');
+    await prepareStudioPage(page);
+  });
+
+  test('14. iphone-landscape-play-desk', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(40);
+    await snapGolden(page, 'iphone-landscape-play-desk.png');
+  });
+
+  test('15. iphone-landscape-fold-studio', async ({ page }) => {
+    await openModeDialog(page, '#btn-mode-fold', '#btn-mobile-mode-fold', '#fold-studio-dialog[open]');
+    const foldBox = await getCanvasBox(page, '#fold-preview-canvas');
+    await page.locator('[data-fold-punch="heart"]').click();
+    await page.mouse.click(foldBox.x + foldBox.width * 0.55, foldBox.y + foldBox.height * 0.32);
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'iphone-landscape-fold-studio.png');
+  });
+});
+
+test.describe('golden-android-phone', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'golden-android-phone', 'Only runs on golden-android-phone');
+    await prepareStudioPage(page);
+  });
+
+  test('16. android-phone-studio-tier', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await page.locator('#app-shell[data-tier="studio"]').waitFor({ state: 'attached' });
+    const box = await getCanvasBox(page);
+    await page.locator('.tool-btn[data-tool="fineliner"]').click();
+    await page.locator('[data-swatch-id="violet"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.2,
+      box.y + box.height * 0.3,
+      box.x + box.width * 0.78,
+      box.y + box.height * 0.65,
+      8
+    );
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'android-phone-studio-tier.png');
+  });
+
+  test('17. android-phone-movie-replay', async ({ page }) => {
+    const box = await getCanvasBox(page);
+    await page.locator('[data-swatch-id="vermilion"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.24,
+      box.y + box.height * 0.28,
+      box.x + box.width * 0.74,
+      box.y + box.height * 0.38,
+      8
+    );
+    await page.locator('[data-swatch-id="cobalt"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.24,
+      box.y + box.height * 0.5,
+      box.x + box.width * 0.76,
+      box.y + box.height * 0.5,
+      8
+    );
+    await page.locator('[data-swatch-id="sunshine"]').click();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.26,
+      box.y + box.height * 0.72,
+      box.x + box.width * 0.74,
+      box.y + box.height * 0.62,
+      8
+    );
+
+    await page.waitForTimeout(80);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
+    await page.locator('#replay-dialog[open]').waitFor({ state: 'visible' });
+    await page.locator('#replay-scrubber').waitFor({ state: 'visible' });
+
+    // Wait deterministically for 4x playback to finish all 3 strokes and pause at end of timeline
+    await page.waitForFunction(
+      () => {
+        const scrubber = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+        const playBtn = document.getElementById('btn-replay-playpause');
+        if (!scrubber || !playBtn) return false;
+        const max = Number(scrubber.max);
+        const val = Number(scrubber.value);
+        return max >= 3 && val === max && playBtn.getAttribute('aria-pressed') === 'false';
+      },
+      { timeout: 6000 }
+    );
+    await page.waitForTimeout(80);
+    await snapGolden(page, 'android-phone-movie-replay.png');
+  });
+});
+
+test.describe('golden-desktop', () => {
+  test.beforeEach(async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== 'golden-desktop', 'Only runs on golden-desktop');
+    await prepareStudioPage(page);
+  });
+
+  test('18. desktop-studio-layers-drawing-to-coloring', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await page.locator('#app-shell[data-tier="studio"]').waitFor({ state: 'attached' });
+
+    const box = await getCanvasBox(page);
+    const cx = box.x + box.width * 0.5;
+    const cy = box.y + box.height * 0.5;
+    const rx = box.width * 0.22;
+    const ry = box.height * 0.22;
+
+    await page.locator('.tool-btn[data-tool="fineliner"]').click();
+    await page.locator('[data-swatch-id="ink"]').click();
+    await dragStroke(page, cx - rx, cy - ry, cx + rx, cy - ry, 8);
+    await dragStroke(page, cx + rx, cy - ry, cx + rx, cy + ry, 8);
+    await dragStroke(page, cx + rx, cy + ry, cx - rx, cy + ry, 8);
+    await dragStroke(page, cx - rx, cy + ry, cx - rx, cy - ry, 8);
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(1));
+    await page.locator('.tool-btn[data-tool="fineliner"]').click();
+    await page.locator('[data-swatch-id="ink"]').click();
+    await dragStroke(page, cx - rx, cy, cx + rx, cy, 8);
+
+    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-drawing-to-coloring').click();
+    await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
+
+    await page.locator('[data-tool="bucket"]').click();
+    await page.locator('[data-swatch-id="cyan"]').click();
+    await page.mouse.click(cx, cy - ry * 0.45);
+    await page.waitForTimeout(BUCKET_RIPPLE_SETTLE_MS);
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+    await page.waitForTimeout(60);
+    await snapGolden(page, 'desktop-studio-layers-drawing-to-coloring.png');
+  });
+});

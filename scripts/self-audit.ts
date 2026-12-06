@@ -108,6 +108,27 @@ async function main(): Promise<void> {
     ]);
   }
 
+  if (opts.mode === 'full') {
+    await execStep('visual-harness (VISUAL-GOLDEN-01 sheet)', './node_modules/.bin/tsx', [
+      'scripts/visual-harness.ts',
+      '--out-dir',
+      join(opts.outDir, 'visual-harness'),
+    ]);
+    await execStep('playwright-visual (18 SwiftShader goldens)', './node_modules/.bin/playwright', [
+      'test',
+      '--config',
+      'playwright.visual.config.ts',
+    ]);
+    await execStep('playwright-e2e (chromium cross-platform + offline)', './node_modules/.bin/playwright', [
+      'test',
+      '--project=ipad-landscape',
+      '--project=android-phone',
+      '--project=android-tablet',
+      '--project=iphone-pro',
+      '--project=desktop-chrome',
+    ]);
+  }
+
   const report = {
     mode: opts.mode,
     generatedAt: new Date().toISOString(),

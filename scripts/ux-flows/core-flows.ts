@@ -110,7 +110,6 @@ export async function runMultitouchCodrawAndPalm(ctx: {
 
   await page.locator('[data-tool="rainbow_glitter"]').click();
   await page.locator('[data-rainbow-sub="rainbow"]').click();
-  await page.locator('[data-tool="rainbow_glitter"]').click();
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 

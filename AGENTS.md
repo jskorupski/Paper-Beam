@@ -42,7 +42,7 @@ Authoritative engineering entrypoint for autonomous coding agents and contributo
 | **[`docs/CANVAS_AND_CREATIVE_ENGINE.md`](docs/CANVAS_AND_CREATIVE_ENGINE.md)** | `src/core/*`, `src/render/*`, `src/input/*`, `src/content/*` | Layer stack, `WetTilePool`, brushes, O(1) region-ID map, Stay-Inside-Lines, Fold-Cut, Die-Cut EDF, Pattern wrap, RLE Replay, multi-touch |
 | **[`docs/CHILD_UX_AND_STUDIO_TIERS.md`](docs/CHILD_UX_AND_STUDIO_TIERS.md)** | `src/ui/*`, `src/styles/*`, `src/audio/*` | Warm Tactile Art Desk tokens, 3 Studio Tiers matrix, 10-viewport responsive rules, destructive safety, A11y, Web Audio/Haptics |
 | **[`docs/STORAGE_PWA_AND_PRIVACY.md`](docs/STORAGE_PWA_AND_PRIVACY.md)** | `src/storage/*`, `public/*`, `vite*.config.ts`, `wrangler.jsonc` | `DrawingStudioDB` ArrayBuffer schema, ref-counted assets, iOS ITP defense, JSON backup, PNG/Print export, SW lifecycle, Cloudflare |
-| **[`docs/AGENT_VERIFICATION_PLAYBOOK.md`](docs/AGENT_VERIFICATION_PLAYBOOK.md)** | `scripts/*`, `tests/*`, or running audits | 5-layer verification stack, 14 UX audit flows, `ui-probe` / `self-audit` CLI, `.mts` scratch template, `:8443` LAN QA, repo gotchas |
+| **[`docs/AGENT_VERIFICATION_PLAYBOOK.md`](docs/AGENT_VERIFICATION_PLAYBOOK.md)** | `scripts/*`, `tests/*`, or running audits | 5-layer verification stack, 13 UX audit flows, `ui-probe` / `self-audit` CLI, `.mts` scratch template, `:8443` LAN QA, repo gotchas |
 
 ---
 

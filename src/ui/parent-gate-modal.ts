@@ -4,6 +4,7 @@ import type { BackupRestoreResult, StudioPreferences } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import type { StudioDatabase } from '../storage/studio-db';
+import { getPwaUpdateController } from './pwa-update-lifecycle';
 
 export const PARENT_HOLD_DURATION_MS = PARENT_GATE_HOLD_MS;
 const HOLD_MOVE_CANCEL_PX = 28;
@@ -557,7 +558,24 @@ export class ParentGateModal {
     statusBanner.style.setProperty('font-weight', '600');
     this.statusEl = statusBanner;
 
-    this.card.append(header, toggleList, actionsGrid, statusBanner, storageCard, tipCard);
+    const pwaCtrl = getPwaUpdateController();
+    const updateBtn = this.createActionButton(
+      'btn-parent-pwa-update',
+      '#icon-new-sheet',
+      'Apply Offline App Update',
+      async () => {
+        this.callbacks.onTapFeedback();
+        if (pwaCtrl?.applyPendingUpdate()) {
+          this.setStatus('Updating Paperbeam...');
+        }
+      }
+    );
+    updateBtn.hidden = !(pwaCtrl?.hasWaitingWorker() ?? false);
+    pwaCtrl?.onWaitingChange((waiting) => {
+      updateBtn.hidden = !waiting;
+    });
+
+    this.card.append(header, toggleList, actionsGrid, updateBtn, statusBanner, storageCard, tipCard);
     this.applyUnstyledFallbackLayout();
   }
 

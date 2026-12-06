@@ -1,0 +1,472 @@
+import { expect, type Page, test } from '@playwright/test';
+
+async function waitForStudioReady(page: Page): Promise<string[]> {
+  const externalRequests: string[] = [];
+  page.on('request', (req) => {
+    const urlStr = req.url();
+    if (
+      (urlStr.startsWith('http://') || urlStr.startsWith('https://')) &&
+      !urlStr.startsWith('http://127.0.0.1')
+    ) {
+      externalRequests.push(urlStr);
+    }
+  });
+
+  await page.goto('/', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#app-shell[data-restored="true"]');
+  await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+  return externalRequests;
+}
+
+async function dragStroke(
+  page: Page,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  steps = 8
+): Promise<void> {
+  await page.mouse.move(x0, y0);
+  await page.mouse.down();
+  await page.mouse.move(x1, y1, { steps });
+  await page.mouse.up();
+}
+
+async function holdLocator(page: Page, selector: string, durationMs: number): Promise<void> {
+  const loc = page.locator(selector).first();
+  await loc.scrollIntoViewIfNeeded();
+  const box = await loc.boundingBox();
+  if (!box) throw new Error(`Missing boundingBox for ${selector}`);
+  const cx = box.x + box.width * 0.5;
+  const cy = box.y + box.height * 0.5;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.waitForTimeout(durationMs);
+  await page.mouse.up();
+}
+
+async function selectToolIfInactive(page: Page, toolId: string): Promise<void> {
+  const btn = page.locator(`.tool-btn[data-tool="${toolId}"]`);
+  const pressed = await btn.getAttribute('aria-pressed');
+  if (pressed !== 'true') {
+    await btn.click();
+  }
+}
+
+async function openCreativeMode(page: Page, desktopSelector: string, mobileSelector: string): Promise<void> {
+  const desktopBtn = page.locator(desktopSelector);
+  if (await desktopBtn.isVisible()) {
+    await desktopBtn.click();
+    return;
+  }
+  await page.locator('#btn-mode-draw').click();
+  await page.locator(mobileSelector).click();
+}
+
+test.describe('Paperbeam Studio Core Flows', () => {
+  test('freehand crayon/watercolor strokes, undo/redo, visual clear confirm, and 1-tap undo rescue', async ({
+    page,
+  }) => {
+    const externalRequests = await waitForStudioReady(page);
+    const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    await selectToolIfInactive(page, 'crayon');
+    await page.locator('[data-swatch-id="vermilion"]').click();
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.2,
+      canvasBox.y + canvasBox.height * 0.3,
+      canvasBox.x + canvasBox.width * 0.72,
+      canvasBox.y + canvasBox.height * 0.36
+    );
+    const afterFirstStrokeHash = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''
+    );
+    expect(afterFirstStrokeHash).not.toBe(blankHash);
+
+    await selectToolIfInactive(page, 'watercolor');
+    await page.locator('[data-swatch-id="mint"]').click();
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.22,
+      canvasBox.y + canvasBox.height * 0.62,
+      canvasBox.x + canvasBox.width * 0.75,
+      canvasBox.y + canvasBox.height * 0.68
+    );
+
+    const afterBothStrokesHash = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''
+    );
+    const undoDepthAfterDraw = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
+    expect(afterBothStrokesHash).not.toBe(afterFirstStrokeHash);
+    expect(undoDepthAfterDraw).toBeGreaterThanOrEqual(2);
+
+    await page.locator('#btn-undo').click();
+    await expect(page.locator('#btn-redo')).toBeVisible();
+    const afterOneUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterOneUndoHash).toBe(afterFirstStrokeHash);
+
+    await page.locator('#btn-undo').click();
+    const afterTwoUndosHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterTwoUndosHash).toBe(blankHash);
+
+    await page.locator('#btn-redo').click();
+    await page.locator('#btn-redo').click();
+    const afterRedosHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterRedosHash).toBe(afterBothStrokesHash);
+
+    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-clear-trigger').click();
+    await expect(page.locator('#confirm-clear-dialog[open]')).toBeVisible();
+    await page.locator('#btn-confirm-clear-yes').click();
+
+    const clearedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(clearedHash).toBe(blankHash);
+
+    await page.locator('#btn-undo').click();
+    const rescuedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(rescuedHash).toBe(afterBothStrokesHash);
+    expect(externalRequests).toEqual([]);
+  });
+
+  test('smart coloring Stay-Inside-Lines locks first region and Magic Bucket fills second region cleanly', async ({
+    page,
+  }) => {
+    const externalRequests = await waitForStudioReady(page);
+
+    await openCreativeMode(page, '#btn-mode-color', '#btn-mobile-mode-color');
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await page.locator('[data-page-id="animals-puppy"]').click();
+    await expect(page.locator('#btn-stay-inside[aria-pressed="true"]')).toBeVisible();
+
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    const regions = await page.evaluate(() => {
+      const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!canvas || !dbg) return null;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      const cy = Math.round(ch * 0.34);
+      const isPaperInterior = (x: number, y: number): boolean => {
+        const px = dbg.readCanvasPixel(x, y);
+        return px[0] > 200 && px[1] > 200 && px[2] > 200;
+      };
+      let ax = Math.round(cw * 0.5);
+      let regA = dbg.getColoringRegionAt(ax, cy);
+      if (regA <= 0 || !isPaperInterior(ax, cy)) {
+        regA = 0;
+        for (let x = Math.round(cw * 0.35); x <= Math.round(cw * 0.65); x += 8) {
+          const candidate = dbg.getColoringRegionAt(x, cy);
+          if (candidate > 0 && isPaperInterior(x, cy)) {
+            ax = x;
+            regA = candidate;
+            break;
+          }
+        }
+      }
+      let bx = -1;
+      let regB = 0;
+      for (let x = ax - 16; x >= Math.round(cw * 0.08); x -= 8) {
+        const candidate = dbg.getColoringRegionAt(x, cy);
+        if (candidate > 0 && candidate !== regA && isPaperInterior(x, cy)) {
+          bx = x;
+          regB = candidate;
+          break;
+        }
+      }
+      return { cw, ch, ax, ay: cy, regA, bx, by: cy, regB };
+    });
+
+    expect(regions).not.toBeNull();
+    if (!regions) return;
+    expect(regions.regA).toBeGreaterThan(0);
+    expect(regions.regB).toBeGreaterThan(0);
+    expect(regions.bx).toBeGreaterThanOrEqual(0);
+
+    const axClient = canvasBox.x + (regions.ax / regions.cw) * canvasBox.width;
+    const ayClient = canvasBox.y + (regions.ay / regions.ch) * canvasBox.height;
+    const bxClient = canvasBox.x + (regions.bx / regions.cw) * canvasBox.width;
+    const byClient = canvasBox.y + (regions.by / regions.ch) * canvasBox.height;
+
+    const beforeB = await page.evaluate(
+      ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+      { x: regions.bx, y: regions.by }
+    );
+
+    await selectToolIfInactive(page, 'marker');
+    await page.locator('[data-swatch-id="vermilion"]').click();
+    await dragStroke(page, axClient, ayClient, bxClient, byClient, 10);
+
+    const afterStroke = await page.evaluate(
+      ({ ax, ay, bx, by }) => ({
+        a: window.__STUDIO_DEBUG__?.readCanvasPixel(ax, ay) ?? [0, 0, 0, 0],
+        b: window.__STUDIO_DEBUG__?.readCanvasPixel(bx, by) ?? [0, 0, 0, 0],
+      }),
+      { ax: regions.ax, ay: regions.ay, bx: regions.bx, by: regions.by }
+    );
+
+    expect(afterStroke.a[0]).toBeGreaterThan(afterStroke.a[2] + 30);
+    expect(afterStroke.b).toEqual(beforeB);
+
+    await selectToolIfInactive(page, 'bucket');
+    await page.locator('[data-swatch-id="cobalt"]').click();
+    await page.mouse.click(bxClient, byClient);
+
+    const afterBucketB = await page.evaluate(
+      ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+      { x: regions.bx, y: regions.by }
+    );
+    expect(afterBucketB[2]).toBeGreaterThan(afterBucketB[0] + 30);
+    expect(externalRequests).toEqual([]);
+  });
+
+  test('Fold-Cut Studio, Live Symmetry, curated & custom sparkle Sticker Maker, and Pattern Maker fill', async ({
+    page,
+  }) => {
+    const externalRequests = await waitForStudioReady(page);
+    const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+    // 1. Fold-Cut Studio: punch + safety scissors + unfold + commit + undo
+    await openCreativeMode(page, '#btn-mode-fold', '#btn-mobile-mode-fold');
+    await expect(page.locator('#fold-studio-dialog[open]')).toBeVisible();
+    const foldBox = await page.locator('#fold-preview-canvas').boundingBox();
+    expect(foldBox).not.toBeNull();
+    if (!foldBox) return;
+
+    await page.locator('[data-fold-punch="heart"]').click();
+    await page.mouse.click(foldBox.x + foldBox.width * 0.54, foldBox.y + foldBox.height * 0.3);
+    await page.locator('#btn-fold-scissors').click();
+    await dragStroke(
+      page,
+      foldBox.x + foldBox.width * 0.5,
+      foldBox.y + foldBox.height * 0.16,
+      foldBox.x + foldBox.width * 0.72,
+      foldBox.y + foldBox.height * 0.24
+    );
+    await page.locator('#btn-fold-unfold').click();
+    await expect(page.locator('#fold-preview-canvas[data-unfolded="true"]')).toBeAttached();
+    await page.locator('#btn-fold-commit').click();
+
+    const afterFoldHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterFoldHash).not.toBe(blankHash);
+    await page.locator('#btn-undo').click();
+    const afterFoldUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterFoldUndoHash).toBe(blankHash);
+
+    // 2. Live Symmetry in Create tier
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await expect(page.locator('#app-shell[data-tier="create"]')).toBeAttached();
+    await expect(page.locator('#btn-symmetry')).toBeVisible();
+
+    await page.locator('#btn-symmetry').click();
+    await page.locator('[data-symmetry-mode="radial_6"]').click();
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    await page.locator('[data-swatch-id="violet"]').click();
+    await selectToolIfInactive(page, 'marker');
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.62,
+      canvasBox.y + canvasBox.height * 0.36,
+      canvasBox.x + canvasBox.width * 0.7,
+      canvasBox.y + canvasBox.height * 0.44,
+      10
+    );
+
+    const symmetryProbe = await page.evaluate(() => {
+      const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!canvas || !dbg) return null;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      let rightInk = false;
+      let leftMirrorInk = false;
+      for (let y = Math.round(ch * 0.32); y <= Math.round(ch * 0.48); y += 6) {
+        for (let x = Math.round(cw * 0.6); x <= Math.round(cw * 0.72); x += 6) {
+          const p = dbg.readCanvasPixel(x, y);
+          if (p[2] > p[1] + 25) rightInk = true;
+        }
+        for (let x = Math.round(cw * 0.28); x <= Math.round(cw * 0.4); x += 6) {
+          const p = dbg.readCanvasPixel(x, y);
+          if (p[2] > p[1] + 25) leftMirrorInk = true;
+        }
+      }
+      return { rightInk, leftMirrorInk, mode: dbg.getSymmetryMode() };
+    });
+
+    expect(symmetryProbe?.mode).toBe('radial_6');
+    expect(symmetryProbe?.rightInk).toBe(true);
+    expect(symmetryProbe?.leftMirrorInk).toBe(true);
+
+    await page.locator('#btn-undo').click();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));
+    const afterSymUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterSymUndoHash).toBe(blankHash);
+
+    // 3. Sticker Maker: curated sticker + custom sparkle die-cut sticker
+    await openCreativeMode(page, '#btn-mode-stickers', '#btn-mobile-mode-stickers');
+    await expect(page.locator('#sticker-studio-dialog[open]')).toBeVisible();
+    await page.locator('.sticker-card-btn').first().click();
+    const stickerCount1 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
+    expect(stickerCount1).toBe(1);
+
+    await openCreativeMode(page, '#btn-mode-stickers', '#btn-mobile-mode-stickers');
+    await expect(page.locator('#sticker-studio-dialog[open]')).toBeVisible();
+    const stickerBox = await page.locator('#sticker-draw-canvas').boundingBox();
+    expect(stickerBox).not.toBeNull();
+    if (!stickerBox) return;
+
+    await dragStroke(
+      page,
+      stickerBox.x + stickerBox.width * 0.28,
+      stickerBox.y + stickerBox.height * 0.32,
+      stickerBox.x + stickerBox.width * 0.72,
+      stickerBox.y + stickerBox.height * 0.68,
+      10
+    );
+    await page.locator('[data-sticker-finish="sparkle"]').click();
+    await page.locator('#btn-sticker-commit').click();
+
+    const stickerCount2 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
+    const afterStickersHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(stickerCount2).toBe(2);
+    expect(afterStickersHash).not.toBe(blankHash);
+
+    await page.locator('#btn-undo').click();
+    await page.locator('#btn-undo').click();
+    const stickerCountAfterUndo = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
+    expect(stickerCountAfterUndo).toBe(0);
+
+    // 4. Pattern Maker fill
+    await openCreativeMode(page, '#btn-mode-pattern', '#btn-mobile-mode-pattern');
+    await expect(page.locator('#pattern-studio-dialog[open]')).toBeVisible();
+    await page.locator('[data-pattern-tiling="brick"]').click();
+    const patBox = await page.locator('#pattern-draw-canvas').boundingBox();
+    expect(patBox).not.toBeNull();
+    if (!patBox) return;
+
+    await dragStroke(
+      page,
+      patBox.x + 8,
+      patBox.y + patBox.height * 0.25,
+      patBox.x + patBox.width * 0.48,
+      patBox.y + patBox.height * 0.72
+    );
+    await page.locator('#btn-pattern-commit').click();
+    await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
+
+    const afterPatternHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterPatternHash).not.toBe(blankHash);
+    expect(externalRequests).toEqual([]);
+  });
+
+  test('Create & Studio Tier switch (0.8s hold), 3 Layers, Drawing-to-Coloring, Gallery & 4x Replay, and 2000ms Parent Gate', async ({
+    page,
+  }) => {
+    const externalRequests = await waitForStudioReady(page);
+
+    // 1. Short tap on #btn-tier stays closed; >= 800ms hold switches Play -> Create -> Studio
+    await holdLocator(page, '#btn-tier', 180);
+    await expect(page.locator('#tier-dialog[open]')).not.toBeVisible();
+
+    await holdLocator(page, '#btn-tier', 920);
+    await expect(page.locator('#tier-dialog[open]')).toBeVisible();
+    await page.locator('[data-tier-option="create"]').click();
+    const tierCreateInfo = await page.evaluate(() => ({
+      tier: window.__STUDIO_DEBUG__?.getTier(),
+      layers: window.__STUDIO_DEBUG__?.getLayerCount() ?? 0,
+    }));
+    expect(tierCreateInfo.tier).toBe('create');
+    expect(tierCreateInfo.layers).toBe(2);
+
+    await holdLocator(page, '#btn-tier', 920);
+    await expect(page.locator('#tier-dialog[open]')).toBeVisible();
+    await page.locator('[data-tier-option="studio"]').click();
+    const tierStudioInfo = await page.evaluate(() => ({
+      tier: window.__STUDIO_DEBUG__?.getTier(),
+      layers: window.__STUDIO_DEBUG__?.getLayerCount() ?? 0,
+    }));
+    expect(tierStudioInfo.tier).toBe('studio');
+    expect(tierStudioInfo.layers).toBe(3);
+
+    // 2. Draw closed shape across 3 layers and convert Drawing-to-Coloring
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    const cx = canvasBox.x + canvasBox.width * 0.5;
+    const cy = canvasBox.y + canvasBox.height * 0.5;
+    const rx = canvasBox.width * 0.22;
+    const ry = canvasBox.height * 0.22;
+
+    await selectToolIfInactive(page, 'fineliner');
+    await page.locator('[data-swatch-id="ink"]').click();
+    await dragStroke(page, cx - rx, cy - ry, cx + rx, cy - ry);
+    await dragStroke(page, cx + rx, cy - ry, cx + rx, cy + ry);
+    await dragStroke(page, cx + rx, cy + ry, cx - rx, cy + ry);
+    await dragStroke(page, cx - rx, cy + ry, cx - rx, cy - ry);
+
+    await page.evaluate(() => {
+      window.__STUDIO_DEBUG__?.setActiveLayer(1);
+      window.__STUDIO_DEBUG__?.setActiveLayer(2);
+      window.__STUDIO_DEBUG__?.reorderLayer(1, 2);
+    });
+    await selectToolIfInactive(page, 'chalk');
+    await page.locator('[data-swatch-id="tangerine"]').click();
+    await dragStroke(page, cx - rx * 0.4, cy, cx + rx * 0.4, cy);
+
+    const regionCount = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.convertDrawingToColoringPage() ?? 0
+    );
+    expect(regionCount).toBeGreaterThanOrEqual(2);
+
+    // 3. Gallery & 4x Movie Replay
+    await page.locator('#btn-gallery').click();
+    await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
+    await expect(page.locator('.gallery-card').first()).toBeVisible();
+
+    await page.locator('.gallery-play-btn').first().click();
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    await page.locator('[data-replay-speed="4"]').click();
+    await page.waitForFunction(
+      () =>
+        Number((document.getElementById('replay-scrubber') as HTMLInputElement | null)?.value ?? '0') >= 1,
+      { timeout: 5000 }
+    );
+    const replayNonBlank = await page.evaluate(() => {
+      const c = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+      if (!c) return false;
+      const ctx = c.getContext('2d');
+      if (!ctx) return false;
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      let minCh = 255;
+      let maxCh = 0;
+      for (let i = 0; i < d.length; i += 64) {
+        minCh = Math.min(minCh, d[i], d[i + 1], d[i + 2]);
+        maxCh = Math.max(maxCh, d[i], d[i + 1], d[i + 2]);
+      }
+      return maxCh - minCh > 25;
+    });
+    expect(replayNonBlank).toBe(true);
+    await page.locator('#btn-close-replay').click();
+
+    // 4. Parent Gate: 400ms hold stays closed, 2000ms continuous hold unlocks
+    await holdLocator(page, '#btn-parent-gate', 400);
+    await expect(page.locator('#parent-gate-dialog[open]')).not.toBeVisible();
+
+    await holdLocator(page, '#btn-parent-gate', 2150);
+    await expect(page.locator('#parent-gate-dialog[open]')).toBeVisible();
+    await page.locator('#btn-close-parent-gate').click();
+
+    expect(externalRequests).toEqual([]);
+  });
+});

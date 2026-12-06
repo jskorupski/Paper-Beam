@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getSwatchesForTier } from '../../src/core/color-palettes';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
+import { PwaUpdateStateMachine } from '../../src/ui/pwa-update-lifecycle';
 
 describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity', () => {
   it('defaults audio & haptics ON and safely sanitizes corrupted payloads without resetting valid fields', () => {
@@ -31,5 +32,28 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     }
     expect(getSwatchesForTier('play')).toHaveLength(11);
     expect(getSwatchesForTier('create').length).toBeGreaterThan(15);
+  });
+
+  it('latches hasUserInteracted and never auto-reloads cold boot mid-stroke or post-interaction', () => {
+    const reloadFn = vi.fn();
+    let strokeActive = false;
+    const sm = new PwaUpdateStateMachine({
+      hadControllerAtBoot: true,
+      isStrokeActive: () => strokeActive,
+      reloadPage: reloadFn,
+    });
+
+    expect(sm.hasUserInteracted()).toBe(false);
+    expect(sm.canAutoReloadColdBoot()).toBe(true);
+
+    strokeActive = true;
+    expect(sm.canAutoReloadColdBoot()).toBe(false);
+    sm.triggerSafeReload();
+    expect(reloadFn).not.toHaveBeenCalled();
+
+    strokeActive = false;
+    sm.markUserInteracted();
+    expect(sm.hasUserInteracted()).toBe(true);
+    expect(sm.canAutoReloadColdBoot()).toBe(false);
   });
 });

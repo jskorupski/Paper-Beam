@@ -405,6 +405,7 @@ export class StudioApp {
           this.prefs.rainbowSubMode = sub;
           savePreferences(this.prefs);
           this.syncPopoverUi();
+          this.closePopovers();
           this.sound.playButtonTap();
           this.haptics.trigger('tap');
         },

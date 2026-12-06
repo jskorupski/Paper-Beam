@@ -12,12 +12,12 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | :--- | :--- | :--- | :--- | :--- |
 | **1. Fast Preflight** | `npm run verify:fast` | `BypassSandbox: false` | None | `biome check` + `vitest run tests/unit` + `tsc --noEmit && vite build` |
 | **2. Multi-Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | `BypassSandbox: true` | `4180` | 10-viewport iOS/Android/Desktop geometry, hitboxes, `BEZEL-GUARD-01` |
-| **3. Live UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | `BypassSandbox: true` | `4181` | 14 real CDP touch/pen/hold/pinch/keyboard flows + `<= 1.4 MB` action filmstrips |
-| **4. Artwork Contact Audit** | `npm run audit:artwork` (`scripts/artwork-audit.ts`) | `BypassSandbox: true` | `4182` | `ARTWORK-AUDIT-01`: 36 Coloring Pages, 24 Stamps, UI `<symbol>`s, 6 Folds (+ M4 Stickers/Patterns) |
+| **3. Live UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | `BypassSandbox: true` | `4181` | 13 real CDP touch/pen/hold/pinch/keyboard flows + `<= 1.4 MB` action filmstrips |
+| **4. Artwork Contact Audit** | `npm run audit:artwork` (`scripts/artwork-audit.ts`) | `BypassSandbox: true` | `4182` | `ARTWORK-AUDIT-01`: 36 Coloring Pages, 24 Stamps, UI `<symbol>`s, 6 Folds, 72 Stickers, 12 Patterns |
 | **5. Unified Self-Audit Gate** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | `BypassSandbox: true` | `4178–4182` | Autonomous `--mode quick \| milestone \| full` orchestrator (`milestone`/`full` auto-runs `artwork-audit`) |
 | **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | `BypassSandbox: true` | `4178` | 18 SwiftShader-pinned deterministic goldens (never concurrent with E2E) |
-| **7. Cross-Platform E2E** | `./node_modules/.bin/playwright test` | `BypassSandbox: true` | `4178` | 6 deep functional specs + responsive smoke + `webkit-ipad` WebKit smoke |
-| **8. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts --compress` | `BypassSandbox: true` | `4179` | Full ~40-shot multi-theme/tier/viewport gallery (`<= 1.4 MB` JPEGs) |
+| **7. Cross-Platform E2E** | `./node_modules/.bin/playwright test` | `BypassSandbox: true` | `4178` | 3 deep Chromium specs (core, responsive, offline/PWA) + `webkit-ipad` WebKit smoke |
+| **8. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts` | `BypassSandbox: true` | `4179` | 18-shot multi-theme/tier/viewport golden gallery (`visual-goldens-*.jpg`, `<= 1.4 MB`) |
 | **9. LAN HTTPS Device QA** | `./node_modules/.bin/vite --config vite.lan.config.ts` | `BypassSandbox: false` (`IsDaemon: true`) | `8443` | Real iPad, iPhone, Android tablet & phone over Wi-Fi (`LAN-SW-BYPASS-01`) |
 
 ---

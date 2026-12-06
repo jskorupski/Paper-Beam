@@ -266,8 +266,8 @@ export class ReplayPlayer {
     });
     scrubberEl.setAttribute('aria-label', 'Movie Timeline');
     scrubberEl.addEventListener('input', () => {
-      this.pause();
       const target = Number(scrubberEl.value);
+      this.pause();
       if (Number.isFinite(target)) void this.seekToCommand(target);
     });
     scrubberRow.appendChild(scrubberEl);

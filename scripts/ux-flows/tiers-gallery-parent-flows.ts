@@ -23,12 +23,19 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
 }): Promise<FlowResult> {
   const { browser, page, preset, outDir } = ctx;
 
-  // 1. Short tap on #btn-tier must NOT open tier dialog (0.8s hold safety)
-  await holdLocator(page, '#btn-tier', 180);
-  const openedEarly = await page.locator('#tier-dialog[open]').isVisible();
+  let openedEarly = false;
+  if (await page.locator('#btn-tier').isVisible()) {
+    // 1. Short tap on #btn-tier must NOT open tier dialog (0.8s hold safety)
+    await holdLocator(page, '#btn-tier', 180);
+    openedEarly = await page.locator('#tier-dialog[open]').isVisible();
 
-  // 2. Full >= 800ms hold opens Tier Switcher modal, choose Studio tier
-  await holdLocator(page, '#btn-tier', 920);
+    // 2. Full >= 800ms hold opens Tier Switcher modal, choose Studio tier
+    await holdLocator(page, '#btn-tier', 920);
+  } else {
+    // Compact <= 345px portrait uses #btn-mobile-tier inside #mode-popover
+    await page.locator('#btn-mode-draw').click();
+    await page.locator('#btn-mobile-tier').click();
+  }
   await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('[data-tier-option="studio"]').click();
   await page.waitForTimeout(80);
