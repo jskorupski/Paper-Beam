@@ -60,16 +60,32 @@
   color: var(--espresso-ink);
 }
 
-.done-pill-btn {
-  width: auto;
+.done-pill-btn,
+.modal-close-btn {
+  width: 56px;
   height: 56px;
   min-width: 56px;
   min-height: 56px;
-  padding: 0 14px;
-  border-radius: 999px;
+  padding: 0;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.done-pill-btn {
+  background: var(--sage-soft);
+  border-color: var(--sage);
+  color: var(--confirm-yes-ink);
+}
+
+.modal-close-btn {
   background: var(--birch-light);
   color: var(--espresso-ink);
-  font-size: 11px;
+}
+
+.done-pill-btn .btn-svg,
+.modal-close-btn .btn-svg {
+  width: 22px;
+  height: 22px;
 }
 
 /* Studio Box Sections inside #paper-popover */
@@ -244,8 +260,14 @@
   max-height: calc(var(--app-height, 100dvh) - 16px);
 }
 
+.visual-dialog:modal {
+  overscroll-behavior: contain;
+}
+
 .visual-dialog::backdrop {
   background: var(--backdrop-scrim);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 
 .coloring-picker-card,

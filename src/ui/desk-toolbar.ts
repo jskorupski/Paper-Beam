@@ -374,11 +374,17 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   }
 
   const zoomed = zoom > 1.05;
+  const zoomIconHref = zoomed ? '#icon-zoom-out' : '#icon-zoom';
   const zoomBtn = document.getElementById('btn-phone-zoom');
   if (zoomBtn) {
     setElementHidden(zoomBtn, !isPhone || (!hasColoring && !zoomed));
     zoomBtn.classList.toggle('active', zoomed);
     zoomBtn.setAttribute('aria-pressed', zoomed ? 'true' : 'false');
+    zoomBtn.querySelector('use')?.setAttribute('href', zoomIconHref);
+  }
+  const deskZoomBtn = document.getElementById('btn-desk-zoom');
+  if (deskZoomBtn) {
+    deskZoomBtn.querySelector('use')?.setAttribute('href', zoomIconHref);
   }
   const zoomLabel = document.getElementById('zoom-label');
   if (zoomLabel) {

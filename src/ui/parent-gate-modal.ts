@@ -303,7 +303,7 @@ export class ParentGateModal {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.id = 'btn-close-parent-gate';
-    closeBtn.className = 'clay-btn';
+    closeBtn.className = 'clay-btn modal-close-btn';
     closeBtn.dataset.touchRole = 'primary';
     closeBtn.setAttribute('aria-label', 'Close Parent Settings');
     closeBtn.innerHTML =
@@ -473,10 +473,10 @@ export class ParentGateModal {
     restoreLabel.dataset.touchRole = 'primary';
     const restoreIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     restoreIcon.setAttribute('class', 'btn-svg');
-    restoreIcon.setAttribute('viewBox', '0 0 48 48');
+    restoreIcon.setAttribute('viewBox', '0 0 24 24');
     restoreIcon.setAttribute('aria-hidden', 'true');
     const restoreUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    restoreUse.setAttribute('href', '#icon-gallery');
+    restoreUse.setAttribute('href', '#icon-upload');
     restoreIcon.appendChild(restoreUse);
     const restoreSpan = document.createElement('span');
     restoreSpan.textContent = 'Restore Backup File';
@@ -582,7 +582,7 @@ export class ParentGateModal {
     const pwaCtrl = getPwaUpdateController();
     const updateBtn = this.createActionButton(
       'btn-parent-pwa-update',
-      '#icon-new-sheet',
+      '#icon-refresh',
       'Apply Offline App Update',
       async () => {
         this.callbacks.onTapFeedback();

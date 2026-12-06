@@ -172,4 +172,59 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     expect(VIEWPORT_PRESETS['ipad-mini-portrait'].width).toBe(744);
     expect(VIEWPORT_PRESETS['ipad-landscape'].width).toBe(1024);
   });
+
+  it('UI-ICON-STD-01: verifies every referenced #icon-* exists in the sprite and popover/modal dismiss buttons follow standard icon semantics', () => {
+    const iconFiles = [
+      fs.readFileSync(path.join(repoRoot, 'src', 'content', 'ui-icons.ts'), 'utf8'),
+      fs.readFileSync(path.join(repoRoot, 'src', 'content', 'ui-tool-icons.ts'), 'utf8'),
+    ].join('\n');
+    const definedSymbols = new Set<string>();
+    for (const m of iconFiles.matchAll(/<symbol\s+id="(icon-[^"]+)"/g)) {
+      definedSymbols.add(m[1]);
+    }
+
+    const collectFiles = (dir: string, acc: string[] = []): string[] => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) collectFiles(full, acc);
+        else if (entry.name.endsWith('.ts')) acc.push(full);
+      }
+      return acc;
+    };
+
+    const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+    const sources: Array<{ file: string; text: string }> = [
+      { file: 'index.html', text: indexHtml },
+      ...collectFiles(path.join(repoRoot, 'src')).map((file) => ({
+        file: path.relative(repoRoot, file),
+        text: fs.readFileSync(file, 'utf8'),
+      })),
+    ];
+
+    const missing: string[] = [];
+    for (const { file, text } of sources) {
+      for (const m of text.matchAll(/#(icon-[a-z0-9-]+)/g)) {
+        if (!definedSymbols.has(m[1])) {
+          missing.push(`${file}: #${m[1]}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+
+    for (const id of [
+      'btn-close-desk-menu',
+      'btn-close-sticker-studio',
+      'btn-close-color-tray',
+      'btn-close-brush-popover',
+      'btn-close-paper-popover',
+    ]) {
+      const btnMatch = indexHtml.match(new RegExp(`id="${id}"[\\s\\S]*?<\\/button>`));
+      expect(btnMatch?.[0]).toContain('#icon-check');
+    }
+
+    for (const id of ['btn-close-coloring-picker', 'btn-close-fold-studio', 'btn-close-pattern-studio']) {
+      const btnMatch = indexHtml.match(new RegExp(`id="${id}"[\\s\\S]*?<\\/button>`));
+      expect(btnMatch?.[0]).toContain('#icon-close');
+    }
+  });
 });

@@ -2,7 +2,6 @@ import { MAX_PAINT_LAYERS_BY_TIER, TIER_SWITCH_HOLD_MS } from '../core/constants
 import type { StudioPreferences, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import {
-  createStrokeIcon,
   hexToHsv,
   isPhoneViewport,
   makeRangeInput,
@@ -64,19 +63,6 @@ function createSvgUse(iconId: string, className = 'btn-svg'): SVGSVGElement {
   const svg = svgNode('svg', { viewBox, 'aria-hidden': 'true', class: className });
   svg.appendChild(svgNode('use', { href: iconId }));
   return svg;
-}
-
-function createEyeSvg(visible: boolean): SVGSVGElement {
-  const shapes: Array<[string, Record<string, string>]> = [
-    ['path', { d: 'M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z' }],
-    ['circle', { cx: '12', cy: '12', r: '2.8', ...(visible ? { fill: 'currentColor' } : {}) }],
-  ];
-  if (!visible) shapes.push(['path', { d: 'm4 4 16 16' }]);
-  return createStrokeIcon(shapes, '2');
-}
-
-function createArrowSvg(dir: 'up' | 'down'): SVGSVGElement {
-  return createStrokeIcon([['path', { d: dir === 'up' ? 'm6 14 6-6 6 6' : 'm6 10 6 6 6-6' }]], '2.4');
 }
 
 const TIER_CARD_SPECS: ReadonlyArray<{
@@ -416,7 +402,7 @@ export class TierController {
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
-    closeBtn.className = 'clay-btn';
+    closeBtn.className = 'clay-btn modal-close-btn';
     closeBtn.dataset.touchRole = 'primary';
     closeBtn.setAttribute('aria-label', 'Close Studio Level Picker');
     closeBtn.appendChild(createSvgUse('#icon-close'));
@@ -630,6 +616,25 @@ export class TierController {
     const rowCount = prefs.tier === 'create' ? 2 : 3;
     pop.innerHTML = '';
 
+    const head = document.createElement('div');
+    head.className = 'tray-head';
+    const title = document.createElement('span');
+    title.className = 'tray-title';
+    title.textContent = 'Layers';
+    const doneBtn = document.createElement('button');
+    doneBtn.type = 'button';
+    doneBtn.id = 'btn-close-layers-popover';
+    doneBtn.className = 'clay-btn done-pill-btn';
+    doneBtn.dataset.touchRole = 'primary';
+    doneBtn.setAttribute('aria-label', 'Close Layers');
+    doneBtn.appendChild(createSvgUse('#icon-check'));
+    bindTactileButtonTap(doneBtn, this.shell, () => {
+      this.callbacks.closePopovers();
+      this.callbacks.onTapFeedback();
+    });
+    head.append(title, doneBtn);
+    pop.appendChild(head);
+
     const list = document.createElement('div');
     list.className = 'layers-list';
 
@@ -688,11 +693,11 @@ export class TierController {
 
       const eyeBtn = document.createElement('button');
       eyeBtn.type = 'button';
-      eyeBtn.className = isVisible ? 'clay-btn layer-eye-btn active' : 'clay-btn layer-eye-btn';
+      eyeBtn.className = isVisible ? 'clay-btn layer-eye-btn active' : 'clay-btn layer-eye-btn dim';
       eyeBtn.dataset.touchRole = 'primary';
       eyeBtn.setAttribute('aria-label', `Toggle Layer ${i + 1} Visibility`);
       eyeBtn.setAttribute('aria-pressed', isVisible ? 'true' : 'false');
-      eyeBtn.appendChild(createEyeSvg(isVisible));
+      eyeBtn.appendChild(createSvgUse(isVisible ? '#icon-eye-open' : '#icon-eye-off'));
       bindTactileButtonTap(eyeBtn, this.shell, () => {
         this.callbacks.onToggleLayerVisibility(i);
         this.callbacks.onLayersChanged?.();
@@ -711,7 +716,7 @@ export class TierController {
         moveBtn.dataset.touchRole = 'primary';
         moveBtn.disabled = move.blocked;
         moveBtn.setAttribute('aria-label', `Move Layer ${i + 1} ${move.label}`);
-        moveBtn.appendChild(createArrowSvg(move.dir));
+        moveBtn.appendChild(createSvgUse(move.dir === 'up' ? '#icon-chevron-up' : '#icon-chevron-down'));
         bindTactileButtonTap(moveBtn, this.shell, () => {
           if (move.blocked) return;
           this.callbacks.onReorderLayer(i, move.to);

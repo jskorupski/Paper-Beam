@@ -122,9 +122,12 @@ body.high-contrast .tier-color-controls {
   color: #10203a;
 }
 
-body.high-contrast #app-shell .tier-btn {
+body.high-contrast #app-shell .tier-btn,
+body.high-contrast .done-pill-btn,
+body.high-contrast .modal-close-btn {
   border-color: #1b365d;
   box-shadow: 0 3px 0 #1b365d;
+  color: #10203a;
 }
 
 body.high-contrast .binder-tab.active {
@@ -200,7 +203,9 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
 
 :root[data-theme="dark"] body.high-contrast #app-shell .tier-btn,
 :root[data-theme="dark"] body.high-contrast .sheet-new-btn,
-:root[data-theme="dark"] body.high-contrast .danger-chip {
+:root[data-theme="dark"] body.high-contrast .danger-chip,
+:root[data-theme="dark"] body.high-contrast .done-pill-btn,
+:root[data-theme="dark"] body.high-contrast .modal-close-btn {
   border-color: #ffe082;
   box-shadow: 0 3px 0 #b89635;
   color: #ffffff;

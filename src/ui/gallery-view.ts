@@ -199,7 +199,7 @@ export class GalleryView {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.id = 'btn-close-gallery';
-    closeBtn.className = 'clay-btn';
+    closeBtn.className = 'clay-btn modal-close-btn';
     closeBtn.dataset.touchRole = 'primary';
     closeBtn.setAttribute('aria-label', 'Close Gallery');
     closeBtn.appendChild(createSvgIcon('#icon-close'));

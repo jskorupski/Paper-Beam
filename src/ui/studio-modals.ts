@@ -11,7 +11,6 @@ import type { ArtworkSessionManager } from './artwork-session';
 import { ColoringPickerModal } from './coloring-picker';
 import {
   closeDeskPopovers,
-  createStrokeIcon,
   hexToHsv,
   isPhoneViewport,
   makeRangeInput,
@@ -630,7 +629,9 @@ export function renderStudioColorMixer(
   saveBtn.setAttribute('aria-label', 'Save Current Color Swatch');
   if (!isPhoneViewport())
     setCssProps(saveBtn, { width: '56px', height: '56px', 'min-width': '56px', 'min-height': '56px' });
-  saveBtn.appendChild(createStrokeIcon([['path', { d: 'M12 5v14M5 12h14' }]], '2.5'));
+  const plusSvg = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', class: 'btn-svg' });
+  plusSvg.appendChild(svgNode('use', { href: '#icon-plus' }));
+  saveBtn.appendChild(plusSvg);
   bindTactileButtonTap(saveBtn, shell, () => {
     hooks.onSaveCustomSwatch(prefs.activeColor);
     hooks.onTapFeedback();

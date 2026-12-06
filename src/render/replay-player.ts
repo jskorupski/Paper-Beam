@@ -236,7 +236,12 @@ export class ReplayPlayer {
     leftControls.appendChild(speedGroup);
     header.appendChild(leftControls);
 
-    const closeBtn = this.makeBtn('clay-btn', 'Close Movie Replay', () => this.close(), 'btn-close-replay');
+    const closeBtn = this.makeBtn(
+      'clay-btn modal-close-btn',
+      'Close Movie Replay',
+      () => this.close(),
+      'btn-close-replay'
+    );
     closeBtn.appendChild(createSvgIcon('#icon-close'));
     header.appendChild(closeBtn);
     this.card.appendChild(header);

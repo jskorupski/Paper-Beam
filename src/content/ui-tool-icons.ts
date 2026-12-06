@@ -223,6 +223,12 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <path d="m30 30 9.5 9.5" stroke="#2D231B" stroke-width="2.2" stroke-linecap="round"/>
     <path d="M21 15.5v11M15.5 21h11" stroke="#3E7C67" stroke-width="2.8" stroke-linecap="round"/>
   </symbol>
+  <symbol id="icon-zoom-out" viewBox="0 0 48 48" fill="none">
+    <circle cx="21" cy="21" r="12" fill="#E6F6FF" stroke="#2D231B" stroke-width="2.6"/>
+    <path d="m30 30 9.5 9.5" stroke="#C88B4B" stroke-width="5.5" stroke-linecap="round"/>
+    <path d="m30 30 9.5 9.5" stroke="#2D231B" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M15.5 21h11" stroke="#D95D39" stroke-width="2.8" stroke-linecap="round"/>
+  </symbol>
   <symbol id="icon-paper-sheet" viewBox="0 0 48 48" fill="none">
     <rect x="13" y="6" width="26" height="31" rx="5" fill="#E8D4B7" stroke="#2D231B" stroke-width="2.2"/>
     <rect x="8" y="10" width="26" height="31" rx="5" fill="#FCF9F2" stroke="#2D231B" stroke-width="2.3"/>

@@ -26,8 +26,9 @@ Every control belongs to exactly one of four child-understandable buckets:
 4. **Desk Utilities (`#desk-menu-popover`)**:
    - Tier switcher (`0.8s` hold / modal), Zoom (`1× / 1.35× / 2×`), Layers (`Create+`), Sound toggle, Parent Lock (`2.0s` hold), and Gallery (moved inside Desk menu at `<= 379px` so compact phones like `320px` iPhone SE and `360px` Android fit cleanly on 1 top row).
 
-### `IA-EARLY-READER-01`: Dual Visual + 1–2 Word Early-Reader Signposting
+### `IA-EARLY-READER-01` & `UI-ICON-STD-01`: Standard Action Icons + Dual Visual Signposting
 - Primary controls pair crisp multicolor craft SVG silhouettes (`src/content/ui-tool-icons.ts`, `src/content/ui-icons.ts`) with calm 1–2 word labels (`Draw`, `Color`, `Undo`, `Redo`, `Desk`, `Stickers`, `Craft`, `Add to Page!`) plus complete `aria-label` accessibility metadata.
+- **`UI-ICON-STD-01` (Universal Mobile Action Semantics):** Popovers and live drawers use `#icon-check` (`✓`, `.done-pill-btn`) to accept/finish; blocking modal dialogs and destructive cancel actions use `#icon-close` (`×`, `.modal-close-btn`); zoom toggles `#icon-zoom` (`+`) ↔ `#icon-zoom-out` (`-`); layers & Ink Lines use `#icon-eye-open` / `#icon-eye-off` and `#icon-chevron-up` / `#icon-chevron-down`; Clear Confirmation shows `#icon-clear-broom`; and Parent Settings uses `#icon-upload` (Restore) and `#icon-refresh` (App Update).
 
 ---
 

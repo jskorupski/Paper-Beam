@@ -177,18 +177,35 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="M6 17H4v-6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6h-2" fill="#E8DCC9" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
     <rect x="7" y="14" width="10" height="6" rx="1" fill="#FFFDF8" stroke="#2D231B" stroke-width="1.9"/>
   </symbol>
+  <symbol id="icon-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 5v14M5 12h14"/>
+  </symbol>
+  <symbol id="icon-eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/>
+    <circle cx="12" cy="12" r="2.8" fill="currentColor"/>
+  </symbol>
+  <symbol id="icon-eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/>
+    <circle cx="12" cy="12" r="2.6"/>
+    <path d="m4 4 16 16"/>
+  </symbol>
+  <symbol id="icon-chevron-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m6 14.5 6-6 6 6"/>
+  </symbol>
+  <symbol id="icon-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m6 9.5 6 6 6-6"/>
+  </symbol>
+  <symbol id="icon-upload" viewBox="0 0 24 24" fill="none">
+    <path d="M12 15V4M8 8l4-4 4 4" stroke="var(--indigo-studio, #475896)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M5 19h14" stroke="var(--icon-line, #2D231B)" stroke-width="2.2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-refresh" viewBox="0 0 24 24" fill="none">
+    <path d="M20 11a8 8 0 0 0-14.5-4.5M4 4v4.5h4.5M4 13a8 8 0 0 0 14.5 4.5M20 20v-4.5h-4.5" stroke="var(--sage, #3E7C67)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
   <symbol id="icon-desk-menu" viewBox="0 0 24 24" fill="currentColor">
     <circle cx="5.5" cy="12" r="2.2"/>
     <circle cx="12" cy="12" r="2.2"/>
     <circle cx="18.5" cy="12" r="2.2"/>
-  </symbol>
-  <symbol id="icon-orient-portrait" viewBox="0 0 24 24" fill="none">
-    <rect x="6" y="3" width="12" height="18" rx="2.5" fill="#FCF9F2" stroke="#2D231B" stroke-width="2"/>
-    <path d="M12 7v10M9.5 9.5L12 7l2.5 2.5M9.5 14.5L12 17l2.5-2.5" stroke="#D95D39" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  </symbol>
-  <symbol id="icon-orient-landscape" viewBox="0 0 24 24" fill="none">
-    <rect x="3" y="6" width="18" height="12" rx="2.5" fill="#FCF9F2" stroke="#2D231B" stroke-width="2"/>
-    <path d="M7 12h10M9.5 9.5L7 12l2.5 2.5M14.5 9.5L17 12l-2.5 2.5" stroke="#3E7C67" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   </symbol>
 `;
 

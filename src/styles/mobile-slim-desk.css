@@ -482,7 +482,6 @@
     display: inline-flex;
   }
 
-  .phone-only-head .done-pill-btn,
   .gallery-new-btn,
   .undo-toast-btn,
   .fold-mode-btn,
@@ -492,8 +491,7 @@
   #btn-fold-undo,
   #btn-fold-scissors,
   #btn-sticker-clear,
-  #btn-sticker-commit,
-  .sticker-drawer .done-pill-btn {
+  #btn-sticker-commit {
     width: auto;
     min-width: 48px;
     min-height: 48px;

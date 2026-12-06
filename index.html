@@ -74,7 +74,9 @@
           <div id="desk-menu-popover" class="desk-popover desk-menu-popover" hidden>
             <div class="tray-head phone-only-head">
               <span class="tray-title">Studio Desk</span>
-              <button type="button" id="btn-close-desk-menu" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Studio Desk">Done</button>
+              <button type="button" id="btn-close-desk-menu" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Studio Desk">
+                <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+              </button>
             </div>
             <button type="button" id="btn-desk-gallery" class="clay-btn util-btn compact-gallery-btn" data-touch-role="primary" aria-label="Open Gallery">
               <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-gallery"/></svg>
@@ -242,7 +244,9 @@
                 <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-holo"/></svg>
               </button>
             </div>
-            <button type="button" id="btn-close-sticker-studio" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Done Placing Stickers">Done</button>
+            <button type="button" id="btn-close-sticker-studio" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Done Placing Stickers">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
           </div>
           <div id="sticker-pack-pane" class="sticker-pack-pane">
             <div id="sticker-theme-tabs" class="coloring-theme-tabs" aria-label="Sticker Themes"></div>
@@ -274,7 +278,9 @@
               <button type="button" id="btn-palette-softs" class="clay-btn palette-tab create-only-tool" data-palette-tab="softs" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Soft Colors">Softs</button>
               <button type="button" id="btn-palette-mix" class="clay-btn palette-tab studio-only-tool" data-palette-tab="mix" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Color Mixer">Mix</button>
             </div>
-            <button type="button" id="btn-close-color-tray" class="clay-btn done-pill-btn phone-only-btn" data-touch-role="primary" aria-label="Close Color Tray">Done</button>
+            <button type="button" id="btn-close-color-tray" class="clay-btn done-pill-btn phone-only-btn" data-touch-role="primary" aria-label="Close Color Tray">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
           </div>
           <footer id="crayon-rack" class="crayon-rack" aria-label="Color Crayons"></footer>
           <div id="tier-color-controls" class="tier-color-controls studio-only-tool" hidden></div>
@@ -294,7 +300,9 @@
         <div id="brush-popover" class="desk-popover brush-popover" hidden>
           <div class="tray-head">
             <span class="tray-title">Brush &amp; Size</span>
-            <button type="button" id="btn-close-brush-popover" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Brush Picker">Done</button>
+            <button type="button" id="btn-close-brush-popover" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Brush Picker">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
           </div>
           <div class="brush-scroll-body explicit-scroll" data-allow-scroll="y">
             <div id="brush-picker-grid" class="box-brushes-grid" aria-label="Choose Brush">
@@ -393,7 +401,9 @@
         <div id="paper-popover" class="desk-popover paper-popover" hidden>
           <div class="tray-head">
             <span class="tray-title">Craft &amp; Paper</span>
-            <button type="button" id="btn-close-paper-popover" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Craft Box">Done</button>
+            <button type="button" id="btn-close-paper-popover" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Craft Box">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
           </div>
 
           <div class="box-scroll-body explicit-scroll" data-allow-scroll="y">
@@ -458,7 +468,7 @@
         <div class="dialog-card coloring-picker-card">
           <div class="picker-header">
             <div id="coloring-theme-tabs" class="coloring-theme-tabs" role="tablist" aria-label="Coloring Themes"></div>
-            <button type="button" id="btn-close-coloring-picker" class="clay-btn" data-touch-role="primary" aria-label="Close Coloring Book">
+            <button type="button" id="btn-close-coloring-picker" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Coloring Book">
               <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
             </button>
           </div>
@@ -476,7 +486,7 @@
                 <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg>
                 <span class="cta-label">Undo</span>
               </button>
-              <button type="button" id="btn-close-fold-studio" class="clay-btn" data-touch-role="primary" aria-label="Close Paper Cutout">
+              <button type="button" id="btn-close-fold-studio" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Paper Cutout">
                 <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
               </button>
             </div>
@@ -529,7 +539,7 @@
               <button type="button" id="btn-pattern-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Pattern Tile">
                 <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
               </button>
-              <button type="button" id="btn-close-pattern-studio" class="clay-btn" data-touch-role="primary" aria-label="Close Pattern Maker">
+              <button type="button" id="btn-close-pattern-studio" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Pattern Maker">
                 <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
               </button>
             </div>
@@ -554,10 +564,10 @@
       <dialog id="confirm-clear-dialog" class="visual-dialog" aria-label="Confirm Clear Sheet">
         <div class="dialog-card visual-confirm-card">
           <div class="confirm-sheet-preview" aria-hidden="true">
-            <svg class="confirm-sheet-svg" viewBox="0 0 48 48"><use href="#icon-paper-sheet"/></svg>
+            <svg class="confirm-sheet-svg" viewBox="0 0 48 48"><use href="#icon-clear-broom"/></svg>
           </div>
           <div class="confirm-actions">
-            <button type="button" id="btn-confirm-clear-no" class="clay-btn confirm-no" data-touch-role="primary" aria-label="Keep Drawing">
+            <button type="button" id="btn-confirm-clear-no" class="clay-btn confirm-no" data-touch-role="primary" aria-label="Keep Drawing" autofocus>
               <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
             </button>
             <button type="button" id="btn-confirm-clear-yes" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Clear Sheet">
