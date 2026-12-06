@@ -552,7 +552,11 @@ export async function withHarnessSession<T>(
       });
 
       await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+      await page.waitForFunction(
+        () =>
+          Boolean(window.__STUDIO_DEBUG__) &&
+          document.getElementById('app-shell')?.dataset.restored === 'true'
+      );
       await applySimulatedSafeArea(page, preset.safeArea);
       await page.evaluate(() => document.fonts.ready);
       return { context, page };

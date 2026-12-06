@@ -1,0 +1,82 @@
+import { PREFS_STORAGE_KEY } from '../core/constants';
+import type { StudioPreferences } from '../core/types';
+
+export function createDefaultPreferences(): StudioPreferences {
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  return {
+    schemaVersion: 1,
+    tier: 'play',
+    tierLocked: false,
+    leftHanded: false,
+    sfxEnabled: true,
+    hapticsEnabled: true,
+    highContrast: false,
+    reducedMotion: prefersReduced,
+    colorShapeHelpers: false,
+    activePaper: 'warm_ivory',
+    activeTool: 'crayon',
+    rainbowSubMode: 'rainbow',
+    activeColor: '#EE3233',
+    brushSizePx: 26,
+  };
+}
+
+export function sanitizePreferences(raw: unknown): StudioPreferences {
+  const defaults = createDefaultPreferences();
+  if (!raw || typeof raw !== 'object') return defaults;
+  const obj = raw as Record<string, unknown>;
+  const tier = obj.tier === 'create' || obj.tier === 'studio' ? obj.tier : 'play';
+  const paper =
+    obj.activePaper === 'cold_press' ||
+    obj.activePaper === 'kraft_tan' ||
+    obj.activePaper === 'starry_midnight'
+      ? obj.activePaper
+      : 'warm_ivory';
+  const sub = obj.rainbowSubMode === 'glitter' ? 'glitter' : 'rainbow';
+
+  return {
+    schemaVersion: 1,
+    tier,
+    tierLocked: Boolean(obj.tierLocked),
+    leftHanded: Boolean(obj.leftHanded),
+    sfxEnabled: typeof obj.sfxEnabled === 'boolean' ? obj.sfxEnabled : defaults.sfxEnabled,
+    hapticsEnabled: typeof obj.hapticsEnabled === 'boolean' ? obj.hapticsEnabled : defaults.hapticsEnabled,
+    highContrast: Boolean(obj.highContrast),
+    reducedMotion: typeof obj.reducedMotion === 'boolean' ? obj.reducedMotion : defaults.reducedMotion,
+    colorShapeHelpers: Boolean(obj.colorShapeHelpers),
+    activePaper: paper,
+    activeTool:
+      typeof obj.activeTool === 'string' ? (obj.activeTool as StudioPreferences['activeTool']) : 'crayon',
+    rainbowSubMode: sub,
+    activeColor:
+      typeof obj.activeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.activeColor)
+        ? obj.activeColor
+        : '#EE3233',
+    brushSizePx:
+      typeof obj.brushSizePx === 'number' && obj.brushSizePx >= 4 && obj.brushSizePx <= 96
+        ? obj.brushSizePx
+        : 26,
+  };
+}
+
+export function loadPreferences(): StudioPreferences {
+  try {
+    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return createDefaultPreferences();
+    return sanitizePreferences(JSON.parse(raw));
+  } catch {
+    return createDefaultPreferences();
+  }
+}
+
+export function savePreferences(prefs: StudioPreferences): void {
+  try {
+    window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore Private Browsing quota errors
+  }
+}

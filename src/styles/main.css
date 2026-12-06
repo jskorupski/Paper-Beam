@@ -64,7 +64,14 @@ body {
   overflow: hidden;
 }
 
+.clay-btn[hidden],
+.swatch-btn[hidden],
+[hidden] {
+  display: none;
+}
+
 #app-shell {
+  position: relative;
   width: 100%;
   height: var(--app-height);
   display: flex;
@@ -95,12 +102,14 @@ body.high-contrast {
 .top-group-left,
 .top-group-right,
 .mode-strip {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
 }
 
 .desk-workspace {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
@@ -112,13 +121,20 @@ body.high-contrast {
   gap: 12px;
 }
 
+body.left-handed .desk-workspace {
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "stage tools"
+    "colors tools";
+}
+
 .tool-rail {
   grid-area: tools;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: safe center;
-  gap: 12px;
+  gap: 10px;
   overflow-y: auto;
   padding: 10px 8px;
 }
@@ -200,8 +216,21 @@ body.high-contrast {
   box-shadow: 0 1px 0 var(--clay-lip);
 }
 
+.clay-btn.is-disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.clay-btn.muted {
+  opacity: 0.68;
+}
+
 .clay-subtle {
   opacity: 0.78;
+}
+
+.phone-only-btn {
+  display: none;
 }
 
 .btn-svg {
@@ -251,9 +280,150 @@ body.high-contrast {
     0 0 0 3.5px var(--accent-coral);
 }
 
+.desk-popover {
+  position: absolute;
+  top: 12px;
+  left: 92px;
+  z-index: 20;
+  padding: 12px;
+  border-radius: 22px;
+  background: var(--clay-bg);
+  border: 2px solid var(--clay-border);
+  box-shadow: 0 14px 32px rgba(58, 43, 28, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.desk-popover[hidden] {
+  display: none;
+}
+
+body.left-handed .desk-popover {
+  left: auto;
+  right: 92px;
+}
+
+.popover-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pebble-dot {
+  border-radius: 999px;
+  background: var(--ink-primary);
+}
+
+.pebble-s {
+  width: 10px;
+  height: 10px;
+}
+
+.pebble-m {
+  width: 20px;
+  height: 20px;
+}
+
+.pebble-l {
+  width: 30px;
+  height: 30px;
+}
+
+.rainbow-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: conic-gradient(#ee3233, #fcd116, #00a86b, #00aeef, #7b4bb7, #ee3233);
+}
+
+.paper-chip[data-paper-stock="warm_ivory"] {
+  background: #fcf9f2;
+}
+
+.paper-chip[data-paper-stock="cold_press"] {
+  background: #eff2f5;
+}
+
+.paper-chip[data-paper-stock="kraft_tan"] {
+  background: #e8d4b7;
+}
+
+.paper-chip[data-paper-stock="starry_midnight"] {
+  background: #1e2542;
+}
+
+.danger-chip {
+  color: #b42318;
+}
+
+.visual-dialog {
+  border: none;
+  padding: 0;
+  background: transparent;
+  overflow: visible;
+  margin: auto;
+}
+
+.visual-dialog::backdrop {
+  background: rgba(45, 36, 28, 0.36);
+}
+
+.visual-confirm-card {
+  background: var(--clay-bg);
+  border: 3px solid var(--clay-border);
+  border-radius: 28px;
+  padding: 24px;
+  box-shadow: 0 20px 44px rgba(45, 36, 28, 0.24);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.confirm-sheet-preview {
+  width: 96px;
+  height: 96px;
+  border-radius: 22px;
+  background: #faf4e8;
+  border: 2px dashed var(--clay-lip);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.confirm-sheet-svg {
+  width: 52px;
+  height: 52px;
+  color: var(--ink-primary);
+}
+
+.confirm-actions {
+  display: flex;
+  gap: 20px;
+}
+
+.confirm-yes {
+  background: #e6f7ee;
+  border-color: #00a86b;
+  color: #007d4f;
+}
+
+.confirm-no {
+  background: #fdecec;
+  border-color: #d9452b;
+  color: #b42318;
+}
+
 body.high-contrast .clay-btn,
 body.high-contrast .swatch-btn {
   border-width: 3px;
+}
+
+@media (max-width: 760px) {
+  .phone-only-btn {
+    display: inline-flex;
+  }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
@@ -273,6 +443,13 @@ body.high-contrast .swatch-btn {
     gap: 6px;
   }
 
+  .floating-redo {
+    position: absolute;
+    top: 56px;
+    left: 0;
+    z-index: 15;
+  }
+
   .desk-workspace {
     grid-template-columns: 1fr;
     grid-template-rows: 1fr auto auto;
@@ -281,6 +458,14 @@ body.high-contrast .swatch-btn {
       "tools"
       "colors";
     gap: 8px;
+  }
+
+  body.left-handed .desk-workspace {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "stage"
+      "tools"
+      "colors";
   }
 
   .tool-rail {
@@ -297,6 +482,15 @@ body.high-contrast .swatch-btn {
     gap: 8px;
     min-height: 62px;
     padding: 8px 6px;
+  }
+
+  .desk-popover {
+    top: auto;
+    bottom: 136px;
+    left: 12px;
+    right: 12px;
+    max-width: calc(100% - 24px);
+    overflow-x: auto;
   }
 
   .clay-btn,
@@ -350,6 +544,11 @@ body.high-contrast .swatch-btn {
     grid-template-rows: 1fr;
     grid-template-areas: "tools stage colors";
     gap: 8px;
+  }
+
+  body.left-handed .desk-workspace {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "colors stage tools";
   }
 
   .tool-rail,

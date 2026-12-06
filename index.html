@@ -52,6 +52,11 @@
             <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
             <path d="M18.5 6a8.5 8.5 0 0 1 0 12"/>
           </symbol>
+          <symbol id="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5 6 9H3v6h3l5 4Z" fill="currentColor" fill-opacity="0.15"/>
+            <path d="m16 9 5 6"/>
+            <path d="m21 9-5 6"/>
+          </symbol>
           <symbol id="icon-parent-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="5" y="11" width="14" height="9" rx="3" fill="currentColor" fill-opacity="0.16"/>
             <path d="M8 11V8a4 4 0 0 1 8 0v3"/>
@@ -83,6 +88,30 @@
             <path d="M6 11l7 7"/>
             <path d="M7 20h13"/>
           </symbol>
+          <symbol id="icon-paper-sheet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 3h9l5 5v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4.5A1.5 1.5 0 0 1 6 3Z" fill="currentColor" fill-opacity="0.16"/>
+            <path d="M15 3v5h5"/>
+          </symbol>
+          <symbol id="icon-new-sheet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 3h8l5 5v12a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4.5A1.5 1.5 0 0 1 6 3Z"/>
+            <path d="M12 10v6M9 13h6"/>
+          </symbol>
+          <symbol id="icon-clear-broom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 20h16"/>
+            <path d="M6 16l7-7 4 4-7 7H6Z" fill="currentColor" fill-opacity="0.2"/>
+            <path d="M15 7l4-4"/>
+          </symbol>
+          <symbol id="icon-zoom" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="6.5" fill="currentColor" fill-opacity="0.14"/>
+            <path d="m16 16 4.5 4.5"/>
+            <path d="M11 8.5v5M8.5 11h5"/>
+          </symbol>
+          <symbol id="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m5 13 4.5 4.5L19 7"/>
+          </symbol>
+          <symbol id="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m6 6 12 12M18 6 6 18"/>
+          </symbol>
         </defs>
       </svg>
 
@@ -109,6 +138,9 @@
         <div class="top-group-right">
           <button type="button" id="btn-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo">
             <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg>
+          </button>
+          <button type="button" id="btn-redo" class="clay-btn floating-redo" data-touch-role="primary" aria-label="Redo" hidden>
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-redo"/></svg>
           </button>
           <button type="button" id="btn-mute" class="clay-btn" data-touch-role="primary" aria-label="Toggle Sound" aria-pressed="true">
             <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-on"/></svg>
@@ -139,6 +171,12 @@
           <button type="button" class="clay-btn tool-btn" data-tool="eraser" data-touch-role="primary" aria-label="Soft Eraser" aria-pressed="false">
             <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-eraser"/></svg>
           </button>
+          <button type="button" id="btn-paper-sheet" class="clay-btn" data-touch-role="primary" aria-label="Paper Sheet Options">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-paper-sheet"/></svg>
+          </button>
+          <button type="button" id="btn-phone-zoom" class="clay-btn phone-only-btn" data-touch-role="primary" aria-label="Magnify Canvas 2x" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-zoom"/></svg>
+          </button>
         </aside>
 
         <section id="canvas-stage" class="canvas-stage" aria-label="Art Paper">
@@ -148,7 +186,55 @@
         </section>
 
         <footer id="crayon-rack" class="crayon-rack" aria-label="Color Crayons"></footer>
+
+        <!-- Anchored Brush Size + Rainbow/Glitter Popover -->
+        <div id="brush-popover" class="desk-popover brush-popover" hidden>
+          <div class="popover-row">
+            <button type="button" class="clay-btn size-pebble" data-size-preset="s" data-touch-role="primary" aria-label="Small brush size"><span class="pebble-dot pebble-s"></span></button>
+            <button type="button" class="clay-btn size-pebble active" data-size-preset="m" data-touch-role="primary" aria-label="Medium brush size"><span class="pebble-dot pebble-m"></span></button>
+            <button type="button" class="clay-btn size-pebble" data-size-preset="l" data-touch-role="primary" aria-label="Large brush size"><span class="pebble-dot pebble-l"></span></button>
+          </div>
+          <div id="rainbow-sub-toggle" class="popover-row" hidden>
+            <button type="button" class="clay-btn active" data-rainbow-sub="rainbow" data-touch-role="primary" aria-label="Rainbow Ribbon"><span class="rainbow-swatch"></span></button>
+            <button type="button" class="clay-btn" data-rainbow-sub="glitter" data-touch-role="primary" aria-label="Glitter Sparkle">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Anchored Paper Stock, New Sheet & Safe Clear Popover -->
+        <div id="paper-popover" class="desk-popover paper-popover" hidden>
+          <div class="popover-row">
+            <button type="button" id="btn-new-sheet" class="clay-btn" data-touch-role="primary" aria-label="New Fresh Sheet">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-new-sheet"/></svg>
+            </button>
+            <button type="button" class="clay-btn paper-chip active" data-paper-stock="warm_ivory" data-touch-role="primary" aria-label="Warm Ivory Paper"></button>
+            <button type="button" class="clay-btn paper-chip" data-paper-stock="cold_press" data-touch-role="primary" aria-label="Watercolor Paper"></button>
+            <button type="button" class="clay-btn paper-chip" data-paper-stock="kraft_tan" data-touch-role="primary" aria-label="Kraft Tan Paper"></button>
+            <button type="button" class="clay-btn paper-chip" data-paper-stock="starry_midnight" data-touch-role="primary" aria-label="Starry Midnight Paper"></button>
+            <button type="button" id="btn-clear-trigger" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Current Sheet">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
+            </button>
+          </div>
+        </div>
       </main>
+
+      <!-- Zero-Text Visual Confirmation Card for Clear Canvas -->
+      <dialog id="confirm-clear-dialog" class="visual-dialog" aria-label="Confirm Clear Sheet">
+        <div class="dialog-card visual-confirm-card">
+          <div class="confirm-sheet-preview" aria-hidden="true">
+            <svg class="confirm-sheet-svg" viewBox="0 0 24 24"><use href="#icon-paper-sheet"/></svg>
+          </div>
+          <div class="confirm-actions">
+            <button type="button" id="btn-confirm-clear-no" class="clay-btn confirm-no" data-touch-role="primary" aria-label="Keep Drawing">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
+            </button>
+            <button type="button" id="btn-confirm-clear-yes" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Clear Sheet">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

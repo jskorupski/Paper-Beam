@@ -1,0 +1,269 @@
+import { SAFARI_EDGE_GUARD_PX } from '../core/constants';
+import { quantizePoint } from '../core/spline';
+import type { BrushToolId, QuantizedPoint, RainbowSubMode, StudioCommand, StudioTier } from '../core/types';
+import type { CanvasStack } from '../render/canvas-stack';
+import { type MachineAction, TouchStateMachine } from './touch-state-machine';
+
+export interface ActiveBrushParams {
+  tier: StudioTier;
+  tool: BrushToolId;
+  subMode: RainbowSubMode;
+  color: string;
+  sizePx: number;
+  opacity: number;
+  pinchZoomEnabled: boolean;
+}
+
+export interface PointerControllerCallbacks {
+  getParams: () => ActiveBrushParams;
+  onFirstPointerDown: () => void;
+  onStrokeSample: (tool: BrushToolId, velocity: number) => void;
+  onStrokeEnd: (cmd: StudioCommand) => void;
+}
+
+/**
+ * Bridges DOM PointerEvents on `#studio-canvas` with `TouchStateMachine`,
+ * Active-Stroke Toolbar Lock, `#canvas-stage`-scoped Safari edge defense,
+ * and Android 0ms post-stroke `TapSuppressionController` button activation.
+ */
+export class PointerController {
+  readonly machine = new TouchStateMachine();
+  private canvas: HTMLCanvasElement;
+  private stage: HTMLElement;
+  private shell: HTMLElement;
+  private stack: CanvasStack;
+  private callbacks: PointerControllerCallbacks;
+  private strokeStartMs = new Map<number, number>();
+  private firstDownFired = false;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    stage: HTMLElement,
+    shell: HTMLElement,
+    stack: CanvasStack,
+    callbacks: PointerControllerCallbacks
+  ) {
+    this.canvas = canvas;
+    this.stage = stage;
+    this.shell = shell;
+    this.stack = stack;
+    this.callbacks = callbacks;
+    this.attachListeners();
+  }
+
+  private toQuantized(clientX: number, clientY: number, e: PointerEvent, startMs: number): QuantizedPoint {
+    const pt = this.stack.clientToLogical(clientX, clientY);
+    const tiltMag = Math.min(1, Math.hypot(e.tiltX || 0, e.tiltY || 0) / 90);
+    const tiltAzimuth = Math.atan2(e.tiltY || 0, e.tiltX || 0);
+    return quantizePoint(pt.x, pt.y, e.pressure || 0.5, tiltMag, tiltAzimuth, e.timeStamp - startMs);
+  }
+
+  private syncToolbarLock(): void {
+    this.shell.dataset.strokeActive = this.machine.hasActiveDrawings() ? 'true' : 'false';
+  }
+
+  private dispatchActions(actions: readonly MachineAction[], e: PointerEvent): void {
+    const params = this.callbacks.getParams();
+    for (const act of actions) {
+      if (act.type === 'start_stroke') {
+        const startMs = act.samples[0]?.timestampMs ?? e.timeStamp;
+        this.strokeStartMs.set(act.pointerId, startMs);
+        const first = act.samples[0];
+        if (!first) continue;
+        const q0 = this.toQuantized(first.clientX, first.clientY, e, startMs);
+        this.stack.beginStroke(
+          act.pointerId,
+          act.slotIndex,
+          params.tool,
+          params.subMode,
+          params.color,
+          params.sizePx,
+          params.opacity,
+          q0
+        );
+        if (act.samples.length > 1) {
+          const rest = act.samples.slice(1).map((s) => this.toQuantized(s.clientX, s.clientY, e, startMs));
+          this.stack.extendStroke(act.pointerId, rest);
+        }
+        this.callbacks.onStrokeSample(params.tool, 0.4);
+      } else if (act.type === 'extend_stroke') {
+        const startMs = this.strokeStartMs.get(act.pointerId) ?? e.timeStamp;
+        const qPts = act.samples.map((s) => this.toQuantized(s.clientX, s.clientY, e, startMs));
+        this.stack.extendStroke(act.pointerId, qPts);
+        this.callbacks.onStrokeSample(params.tool, 0.7);
+      } else if (act.type === 'end_stroke') {
+        if (act.commitQuickDot && act.sample) {
+          const q0 = this.toQuantized(act.sample.clientX, act.sample.clientY, e, act.sample.timestampMs);
+          this.stack.beginStroke(
+            act.pointerId,
+            0,
+            params.tool,
+            params.subMode,
+            params.color,
+            params.sizePx,
+            params.opacity,
+            q0
+          );
+          this.callbacks.onStrokeSample(params.tool, 0.5);
+        }
+        this.strokeStartMs.delete(act.pointerId);
+        const cmd = this.stack.endStroke(act.pointerId, params.tier);
+        if (cmd) this.callbacks.onStrokeEnd(cmd);
+      } else if (act.type === 'cancel_stroke') {
+        this.strokeStartMs.delete(act.pointerId);
+        this.stack.cancelStroke(act.pointerId);
+      } else if (act.type === 'gesture_update') {
+        const pan = this.stack.getPan();
+        this.stack.setZoom(this.stack.getZoom() * act.scaleFactor, pan.x + act.panDx, pan.y + act.panDy);
+      }
+    }
+    this.syncToolbarLock();
+  }
+
+  private attachListeners(): void {
+    // Scope Safari edge-swipe/Scribble prevention strictly to #canvas-stage (`P1-3`)
+    this.stage.addEventListener(
+      'touchstart',
+      (e) => {
+        for (const touch of Array.from(e.changedTouches)) {
+          const isEdge =
+            touch.clientX < SAFARI_EDGE_GUARD_PX || touch.clientX > window.innerWidth - SAFARI_EDGE_GUARD_PX;
+          const touchType = (touch as Touch & { touchType?: string }).touchType;
+          if (isEdge || touchType === 'stylus') {
+            e.preventDefault();
+            return;
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 && e.pointerType === 'mouse') return;
+      this.callbacks.onFirstPointerDown();
+      if (!this.firstDownFired) {
+        this.firstDownFired = true;
+      }
+      try {
+        this.canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic test pointers
+      }
+      const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
+      const params = this.callbacks.getParams();
+      const actions = this.machine.handleDown(
+        {
+          pointerId: e.pointerId,
+          pointerType: pType,
+          clientX: e.clientX,
+          clientY: e.clientY,
+          width: e.width,
+          height: e.height,
+          timestampMs: e.timeStamp,
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+        },
+        { pinchZoomEnabled: params.pinchZoomEnabled }
+      );
+      this.dispatchActions(actions, e);
+    });
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (e.buttons === 0 && e.pointerType !== 'touch') return;
+      const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+      const list = events.length > 0 ? events : [e];
+      const params = this.callbacks.getParams();
+
+      for (const cev of list) {
+        const pType = cev.pointerType === 'pen' || cev.pointerType === 'mouse' ? cev.pointerType : 'touch';
+        const actions = this.machine.handleMove(
+          {
+            pointerId: e.pointerId,
+            pointerType: pType,
+            clientX: cev.clientX,
+            clientY: cev.clientY,
+            width: cev.width,
+            height: cev.height,
+            timestampMs: cev.timeStamp,
+            viewportWidth: window.innerWidth,
+            viewportHeight: window.innerHeight,
+          },
+          { pinchZoomEnabled: params.pinchZoomEnabled }
+        );
+        this.dispatchActions(actions, cev);
+      }
+    });
+
+    const onEnd = (e: PointerEvent) => {
+      const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
+      const actions = this.machine.handleUp({
+        pointerId: e.pointerId,
+        pointerType: pType,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        width: e.width,
+        height: e.height,
+        timestampMs: e.timeStamp,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      });
+      this.dispatchActions(actions, e);
+    };
+
+    this.canvas.addEventListener('pointerup', onEnd);
+    this.canvas.addEventListener('pointercancel', (e) => {
+      const actions = this.machine.handleCancel(e.pointerId);
+      this.dispatchActions(actions, e);
+    });
+  }
+}
+
+/**
+ * Installs Android Chrome 0ms post-stroke tap activation (`OUTCOME-SKIP-01`) and
+ * Active-Stroke Toolbar Lock across primary UI buttons.
+ */
+export function bindTactileButtonTap(
+  button: HTMLButtonElement,
+  shell: HTMLElement,
+  handler: () => void
+): void {
+  let lastPointerActivationMs = -1000;
+  let activePointerId: number | null = null;
+
+  button.addEventListener('pointerdown', (e) => {
+    if (shell.dataset.strokeActive === 'true') return;
+    if (e.pointerType !== 'mouse') {
+      activePointerId = e.pointerId;
+    }
+  });
+
+  button.addEventListener('pointerup', (e) => {
+    if (shell.dataset.strokeActive === 'true') {
+      activePointerId = null;
+      return;
+    }
+    if (e.pointerType !== 'mouse' && activePointerId === e.pointerId) {
+      activePointerId = null;
+      const rect = button.getBoundingClientRect();
+      if (
+        e.clientX >= rect.left - 4 &&
+        e.clientX <= rect.right + 4 &&
+        e.clientY >= rect.top - 4 &&
+        e.clientY <= rect.bottom + 4
+      ) {
+        lastPointerActivationMs = e.timeStamp;
+        handler();
+      }
+    }
+  });
+
+  button.addEventListener('pointercancel', () => {
+    activePointerId = null;
+  });
+
+  button.addEventListener('click', (e) => {
+    if (shell.dataset.strokeActive === 'true') return;
+    if (e.timeStamp - lastPointerActivationMs < 500) return;
+    handler();
+  });
+}
