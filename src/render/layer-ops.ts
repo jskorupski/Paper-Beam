@@ -67,6 +67,7 @@ export function convertLayersToColoringPageOp(
   coloring: ColoringLayerController,
   registry: CanvasSurfaceRegistry
 ): number {
+  coloring.clearRegionMaskCache(registry);
   const flatCanvas = document.createElement('canvas');
   flatCanvas.width = width;
   flatCanvas.height = height;

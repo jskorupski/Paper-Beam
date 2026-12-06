@@ -1,0 +1,183 @@
+/* Accessibility (Keyboard Focus, High Contrast, Reduced Motion, Color-Shape Helpers), Left-Handed & Print */
+
+.clay-btn:focus-visible,
+.swatch-btn:focus-visible,
+.tier-card:focus-visible,
+.gallery-thumb-btn:focus-visible,
+.parent-action-btn:focus-visible,
+.parent-switch-input:focus-visible,
+.studio-sb-cell:focus-visible,
+.studio-saved-swatch:focus-visible,
+.sticker-card-btn:focus-visible,
+.coloring-card-btn:focus-visible,
+.studio-range:focus-visible,
+.replay-scrubber:focus-visible,
+.parent-file-label:has(:focus-visible) {
+  outline: 3px solid var(--accent-coral);
+  outline-offset: 2px;
+}
+
+/* Desktop & Tablet Left-Handed Mirror (phones keep bottom layout in responsive.css) */
+@media (min-width: 761px) {
+  body.left-handed .desk-workspace {
+    grid-template-columns: minmax(0, 1fr) 82px;
+    grid-template-areas:
+      "stage tools"
+      "colors colors";
+  }
+
+  body.left-handed .brush-popover,
+  body.left-handed .shapes-popover,
+  body.left-handed .symmetry-popover,
+  body.left-handed .paper-popover,
+  body.left-handed .layers-popover {
+    left: auto;
+    right: 98px;
+  }
+}
+
+/* Color-Shape Crayon Symbols (including Create/Studio light pastels) */
+body.color-shape-helpers .swatch-btn {
+  position: relative;
+}
+
+body.color-shape-helpers .swatch-btn::after {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+body.color-shape-helpers .swatch-btn[data-swatch-id="white"]::after,
+body.color-shape-helpers .swatch-btn[data-swatch-id="sunshine"]::after,
+body.color-shape-helpers .swatch-btn[data-swatch-id="butter"]::after,
+body.color-shape-helpers .swatch-btn[data-swatch-id="peach"]::after,
+body.color-shape-helpers .swatch-btn[data-swatch-id="mint_ice"]::after,
+body.color-shape-helpers .swatch-btn[data-swatch-id="rose"]::after,
+body.color-shape-helpers .swatch-btn[data-swatch-id="lavender"]::after,
+body.color-shape-helpers .swatch-btn[data-swatch-id="peach_skin"]::after {
+  color: #23272f;
+  text-shadow: none;
+}
+
+body.color-shape-helpers .swatch-btn[data-shape-hint="circle"]::after {
+  content: "\25CF";
+}
+body.color-shape-helpers .swatch-btn[data-shape-hint="triangle"]::after {
+  content: "\25B2";
+}
+body.color-shape-helpers .swatch-btn[data-shape-hint="square"]::after {
+  content: "\25A0";
+}
+body.color-shape-helpers .swatch-btn[data-shape-hint="diamond"]::after {
+  content: "\25C6";
+}
+body.color-shape-helpers .swatch-btn[data-shape-hint="star"]::after {
+  content: "\2605";
+}
+body.color-shape-helpers .swatch-btn[data-shape-hint="hex"]::after {
+  content: "\2B22";
+}
+
+/* High Contrast Theme (#1B365D crisp borders across every swatch, card & tile) */
+body.high-contrast {
+  --clay-border: #1b365d;
+  --clay-lip: #1b365d;
+  --accent-coral: #1b365d;
+}
+
+body.high-contrast .clay-btn,
+body.high-contrast .tier-card,
+body.high-contrast .gallery-card,
+body.high-contrast .parent-action-btn,
+body.high-contrast .coloring-card-btn,
+body.high-contrast .sticker-card-btn {
+  border-width: 3px;
+  border-color: #1b365d;
+}
+
+body.high-contrast .swatch-btn,
+body.high-contrast .paper-chip,
+body.high-contrast .studio-sb-cell,
+body.high-contrast .studio-saved-swatch {
+  border: 2.5px solid #1b365d;
+  box-shadow: 0 2px 0 #1b365d;
+}
+
+body.high-contrast .swatch-btn.active {
+  box-shadow:
+    0 5px 0 #1b365d,
+    0 0 0 4px #1b365d;
+}
+
+/* Reduced Motion toggle (`body.reduced-motion` targets `#app-shell` & nested dialogs) */
+html body.reduced-motion #app-shell *,
+html body.reduced-motion #app-shell *::before,
+html body.reduced-motion #app-shell *::after {
+  animation: none;
+  transition: none;
+}
+
+@media (max-width: 760px) {
+  .tier-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tier-card {
+    min-height: 92px;
+    flex-direction: row;
+    padding: 12px 16px;
+  }
+
+  .gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .parent-actions-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .layers-popover {
+    left: 12px;
+    right: 12px;
+    top: auto;
+    bottom: 136px;
+  }
+}
+
+@media print {
+  body #app-shell header,
+  body #app-shell .tool-rail,
+  body #app-shell .crayon-rack,
+  body #app-shell .desk-popover,
+  body #app-shell dialog,
+  body #app-shell .undo-toast {
+    display: none;
+  }
+
+  body,
+  body #app-shell,
+  body #app-shell .desk-workspace,
+  body #app-shell .canvas-stage,
+  body #app-shell .paper-mat {
+    background: #ffffff;
+    display: block;
+    width: 100%;
+    height: auto;
+    padding: 0;
+    margin: 0;
+  }
+
+  body #app-shell #studio-canvas {
+    box-shadow: none;
+    max-width: 100%;
+    width: 100%;
+    height: auto;
+  }
+}

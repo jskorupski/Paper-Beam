@@ -89,7 +89,7 @@ function createPlaceholderThumb(art: StoredArtworkMeta): SVGSVGElement {
 
 function createHoldProgressRing(): { svg: SVGSVGElement; circle: SVGCircleElement } {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'hold-ring-svg');
+  svg.setAttribute('class', 'gallery-delete-ring-svg hold-ring-svg');
   svg.setAttribute('viewBox', '0 0 48 48');
   svg.setAttribute('aria-hidden', 'true');
   svg.style.setProperty('position', 'absolute');
@@ -100,12 +100,12 @@ function createHoldProgressRing(): { svg: SVGSVGElement; circle: SVGCircleElemen
   svg.style.setProperty('transform', 'rotate(-90deg)');
 
   const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  circle.setAttribute('class', 'hold-ring-arc');
+  circle.setAttribute('class', 'gallery-delete-ring-track hold-ring-arc');
   circle.setAttribute('cx', '24');
   circle.setAttribute('cy', '24');
   circle.setAttribute('r', String(HOLD_RING_RADIUS));
   circle.setAttribute('fill', 'none');
-  circle.setAttribute('stroke', '#D9452B');
+  circle.setAttribute('stroke', 'var(--accent-coral)');
   circle.setAttribute('stroke-width', '3.5');
   circle.setAttribute('stroke-linecap', 'round');
   circle.setAttribute('stroke-dasharray', HOLD_RING_CIRCUMFERENCE.toFixed(2));
@@ -484,6 +484,12 @@ export class GalleryView {
     button.addEventListener('pointerup', onRelease);
     button.addEventListener('pointercancel', onRelease);
     button.addEventListener('pointerleave', onRelease);
+    button.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      if (this.shell.dataset.strokeActive === 'true') return;
+      void this.handleConfirmedDelete(artworkId);
+    });
   }
 
   private cancelActiveHold(): void {

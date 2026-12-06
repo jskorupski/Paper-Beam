@@ -110,7 +110,7 @@ export class ColoringLayerController {
     const cached = this.regionMaskCache.get(regionId);
     if (cached) return cached;
 
-    if (this.regionMaskCache.size >= 6) {
+    if (this.regionMaskCache.size >= 2) {
       const oldestKey = this.regionMaskCache.keys().next().value;
       if (oldestKey !== undefined) {
         registry.releaseCanvas(`l2-mask-${oldestKey}`);

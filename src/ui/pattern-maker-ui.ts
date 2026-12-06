@@ -132,6 +132,14 @@ export class PatternStudioModal {
     });
 
     this.bindDrawCanvasPointers();
+    this.dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.onTapFeedback();
+      this.close();
+    });
+    this.dialog.addEventListener('close', () => {
+      if (this.drawCanvas.width > 0) this.close();
+    });
   }
 
   open(tier: StudioTier): void {

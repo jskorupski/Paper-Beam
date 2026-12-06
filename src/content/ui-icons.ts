@@ -234,8 +234,10 @@ const UI_ICON_SYMBOLS = `<defs>
     <path d="m12 3 9 4.5-9 4.5-9-4.5Z" fill="currentColor" fill-opacity="0.22"/><path d="m3 12 9 4.5 9-4.5M3 16.5 12 21l9-4.5"/>
   </symbol>
   <symbol id="icon-drawing-to-coloring" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity="0.14"/>
-    <path d="M7.5 15.5c1.8-4.5 4.2-4.5 6 0 1-2.5 2-2.5 3 0"/><circle cx="9.5" cy="9" r="1.5" fill="currentColor"/>
+    <rect x="3.5" y="4.5" width="14" height="15" rx="3" stroke-dasharray="3 2.5"/>
+    <path d="M6.5 14.5c2-4 5-4 8 0" stroke-dasharray="2.5 2"/>
+    <path d="m14.5 19.5 6-6-2-2-6 6Z" fill="currentColor" fill-opacity="0.28"/>
+    <path d="M19 4v3M17.5 5.5h3" stroke-width="2.1"/>
   </symbol>
   <symbol id="icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <polygon points="7 5 19 12 7 19" fill="currentColor" fill-opacity="0.26"/>

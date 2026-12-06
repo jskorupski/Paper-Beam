@@ -48,6 +48,16 @@ body.left-handed .desk-workspace {
   padding: 10px 8px;
 }
 
+.tool-rail.can-scroll-end {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 18px), transparent 100%);
+}
+
+.crayon-rack.can-scroll-end {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+}
+
 .tool-rail::-webkit-scrollbar,
 .crayon-rack::-webkit-scrollbar {
   display: none;

@@ -48,39 +48,55 @@ export class ArtworkSessionManager {
     return count;
   }
 
-  scheduleSnapshotSave(artworkId: string, prefs: StudioPreferences): void {
+  cancelPendingSnapshot(): void {
     window.clearTimeout(this.snapshotTimer);
+    this.snapshotTimer = 0;
+  }
+
+  scheduleSnapshotSave(artworkId: string, prefs: StudioPreferences): void {
+    this.cancelPendingSnapshot();
     this.snapshotTimer = window.setTimeout(() => {
       void this.flushSnapshotNow(artworkId, prefs);
     }, 800);
   }
 
   async flushSnapshotNow(artworkId: string, prefs: StudioPreferences): Promise<void> {
+    this.cancelPendingSnapshot();
     try {
-      const snaps = await this.stack.captureSnapshotBuffers();
-      if (!snaps) return;
+      // Capture synchronous artboard metadata BEFORE awaiting `toBlob` so quick sheet switches never race
       const dims = this.stack.getDimensions();
+      const paperId = this.stack.getActivePaper();
+      const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
       const refs = new Set<string>();
       for (const inst of this.stack.stickers.getInstances()) {
         refs.add(inst.assetId);
       }
       const pat = this.stack.getActivePatternId();
       if (pat) refs.add(pat);
-      await this.db.saveArtworkSnapshot(
-        artworkId,
-        snaps.thumbnailBytes,
-        snaps.compositeBytes,
-        this.stack.getActivePaper(),
-        {
-          width: dims.width,
-          height: dims.height,
-          layerCount: MAX_PAINT_LAYERS_BY_TIER[prefs.tier],
-          coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
-          referencedAssetIds: Array.from(refs),
-        }
-      );
+      const snaps = await this.stack.captureSnapshotBuffers();
+      if (!snaps) return;
+      await this.db.saveArtworkSnapshot(artworkId, snaps.thumbnailBytes, snaps.compositeBytes, paperId, {
+        width: dims.width,
+        height: dims.height,
+        layerCount: MAX_PAINT_LAYERS_BY_TIER[prefs.tier],
+        coloringSheetId,
+        referencedAssetIds: Array.from(refs),
+      });
+      void this.enforceStorageQuotaGuard();
     } catch {
       // Non-fatal in private browsing without IDB
+    }
+  }
+
+  async enforceStorageQuotaGuard(): Promise<void> {
+    try {
+      await this.db.purgeExpiredDeletedArtworks(7 * 24 * 3600 * 1000);
+      const est = await this.db.getStorageEstimate();
+      if (est.ratio > 0.8) {
+        await this.db.purgeExpiredDeletedArtworks(0);
+      }
+    } catch {
+      // Non-fatal fallback
     }
   }
 

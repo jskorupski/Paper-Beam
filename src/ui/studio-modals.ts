@@ -142,6 +142,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
         ctx.applyBodyPrefs();
         ctx.renderSwatches();
         tierController.sync();
+        ctx.syncMuteUi();
         void ctx.restoreLatestArtwork();
       }),
     onTapFeedback: tap,

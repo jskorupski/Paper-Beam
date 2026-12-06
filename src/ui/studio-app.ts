@@ -18,7 +18,7 @@ import { loadPreferences, savePreferences } from '../storage/prefs-store';
 import { StudioDatabase } from '../storage/studio-db';
 import { ArtworkSessionManager } from './artwork-session';
 import type { ColoringPickerModal } from './coloring-picker';
-import { bindDeskToolbarEvents, renderDeskSwatches } from './desk-toolbar';
+import { bindDeskToolbarEvents, renderDeskSwatches, syncContainerScrollCue } from './desk-toolbar';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { ParentGateModal } from './parent-gate-modal';
@@ -169,6 +169,16 @@ export class StudioApp {
     this.syncToolUi();
     this.syncUndoRedoUi();
     this.syncColoringUi();
+    const syncScrolls = () => {
+      syncContainerScrollCue(document.getElementById('tool-rail'));
+      syncContainerScrollCue(this.rack);
+    };
+    document.getElementById('tool-rail')?.addEventListener('scroll', syncScrolls, { passive: true });
+    this.rack.addEventListener('scroll', syncScrolls, { passive: true });
+    window.addEventListener('resize', syncScrolls, { passive: true });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') this.closePopovers();
+    });
     installViewportGuard(() => {
       const portrait = window.innerWidth <= 760 && window.innerHeight > window.innerWidth;
       const dims = portrait && !this.stack.getActiveColoringPageId() ? ARTBOARD_PORTRAIT : ARTBOARD_LANDSCAPE;
@@ -179,7 +189,9 @@ export class StudioApp {
       ) {
         this.stack.resizeArtboard(dims.width, dims.height, this.prefs.tier);
       }
+      syncScrolls();
     });
+    syncScrolls();
 
     void this.restoreLatestArtwork();
     this.installDebugApi();
@@ -210,8 +222,8 @@ export class StudioApp {
     }
   }
 
-  private startFreshSheet(): void {
-    void this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
+  private async startFreshSheet(): Promise<void> {
+    await this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
     this.activeArtworkId = `art-${Date.now()}`;
     this.storedCommandCount = 0;
     this.stack.resetBlankArtboard(this.prefs.tier);
@@ -223,6 +235,7 @@ export class StudioApp {
   }
 
   private async openArtworkById(id: string): Promise<void> {
+    this.session.cancelPendingSnapshot();
     const replay = await this.db.getReplay(id);
     this.activeArtworkId = id;
     if (replay) {
@@ -239,6 +252,7 @@ export class StudioApp {
 
   private async launchReplayForArtwork(id: string, speed?: 1 | 2 | 4): Promise<void> {
     await this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
+    this.stack.releaseTransientCaches();
     const payload = await this.session.loadReplayPayload(id);
     if (!payload) return;
     await this.replayPlayer.open(payload.replay, payload.meta, { speed, autoPlay: true });
@@ -430,7 +444,9 @@ export class StudioApp {
           this.sound.playButtonTap();
           this.haptics.trigger('tap');
         },
-        onNewSheet: () => this.startFreshSheet(),
+        onNewSheet: () => {
+          void this.startFreshSheet();
+        },
         onConvertDrawingToColoring: () => {
           this.stack.convertDrawingToColoringPage();
           this.prefs.stayInsideLines = true;
@@ -467,6 +483,17 @@ export class StudioApp {
           this.sound.playButtonTap();
           this.haptics.trigger('tap');
         },
+        onOpenMobileTier: () => {
+          this.closePopovers();
+          if (this.prefs.tierLocked) {
+            this.sound.playUndoCue(false);
+            this.haptics.trigger('undo');
+            return;
+          }
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.tierController.open();
+        },
         onTapFeedback: () => this.sound.playButtonTap(),
       },
       () => this.closePopovers()
@@ -484,10 +511,18 @@ export class StudioApp {
       stayBtn.classList.toggle('active', this.prefs.stayInsideLines);
       stayBtn.setAttribute('aria-pressed', this.prefs.stayInsideLines ? 'true' : 'false');
     }
-    const modeColor = document.getElementById('btn-mode-color');
-    const modeDraw = document.getElementById('btn-mode-draw');
-    modeColor?.classList.toggle('active', hasColoring);
-    modeDraw?.classList.toggle('active', !hasColoring);
+    for (const [id, active] of [
+      ['btn-mode-color', hasColoring],
+      ['btn-mobile-mode-color', hasColoring],
+      ['btn-mode-draw', !hasColoring],
+      ['btn-mobile-mode-draw', !hasColoring],
+    ] as const) {
+      const btn = document.getElementById(id);
+      if (btn) {
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
   }
 
   private syncToolUi(): void {
@@ -557,6 +592,7 @@ export class StudioApp {
     this.closePopovers();
     const el = document.getElementById(id);
     if (el) el.hidden = false;
+    this.syncPopoverTriggers();
   }
 
   private togglePopover(id: string): void {
@@ -565,11 +601,28 @@ export class StudioApp {
     const wasHidden = el.hidden;
     this.closePopovers();
     el.hidden = !wasHidden;
+    this.syncPopoverTriggers();
   }
 
   private closePopovers(): void {
     for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
       pop.hidden = true;
+    }
+    this.syncPopoverTriggers();
+  }
+
+  private syncPopoverTriggers(): void {
+    const map: ReadonlyArray<readonly [string, string]> = [
+      ['btn-shapes', 'shapes-popover'],
+      ['btn-paper-sheet', 'paper-popover'],
+      ['btn-layers', 'layers-popover'],
+    ];
+    for (const [btnId, popId] of map) {
+      const pop = document.getElementById(popId);
+      const btn = document.getElementById(btnId);
+      if (btn && pop) {
+        btn.setAttribute('aria-pressed', pop.hidden ? 'false' : 'true');
+      }
     }
   }
 
@@ -586,6 +639,7 @@ export class StudioApp {
     this.renderSwatches();
     this.tierController.sync();
     this.syncPopoverUi();
+    syncContainerScrollCue(document.getElementById('tool-rail'));
   }
 
   private installDebugApi(): void {

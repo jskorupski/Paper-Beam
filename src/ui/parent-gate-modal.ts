@@ -242,6 +242,13 @@ export class ParentGateModal {
         this.cancelHold();
       }
     });
+
+    this.gateBtn.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      if (this.shell.dataset.strokeActive === 'true' || this.dialog.open) return;
+      this.completeHold();
+    });
   }
 
   private applyUnstyledFallbackLayout(): void {
@@ -365,9 +372,6 @@ export class ParentGateModal {
 
     const actionsGrid = document.createElement('div');
     actionsGrid.className = 'parent-actions-grid';
-    actionsGrid.style.setProperty('display', 'grid');
-    actionsGrid.style.setProperty('grid-template-columns', 'repeat(auto-fit, minmax(180px, 1fr))');
-    actionsGrid.style.setProperty('gap', '10px');
 
     const exportPngBtn = this.createActionButton(
       'btn-parent-export-png',
@@ -405,7 +409,7 @@ export class ParentGateModal {
     const downloadBackupBtn = this.createActionButton(
       'btn-parent-backup-download',
       '#icon-download',
-      'Download Backup (.paperbeam-backup.json)',
+      'Download Backup (.json)',
       async () => {
         this.callbacks.onTapFeedback();
         this.setStatus('Creating backup...');
@@ -581,9 +585,16 @@ export class ParentGateModal {
     btn.style.setProperty('font-family', 'var(--font-ui)');
     btn.style.setProperty('font-weight', '700');
     btn.style.setProperty('cursor', 'pointer');
-    btn.innerHTML = `<svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="${iconHref}"/></svg><span></span>`;
-    const span = btn.querySelector('span');
-    if (span) span.textContent = label;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'btn-svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const useEl = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    useEl.setAttribute('href', iconHref);
+    svg.appendChild(useEl);
+    const span = document.createElement('span');
+    span.textContent = label;
+    btn.append(svg, span);
     bindTactileButtonTap(btn, this.shell, () => {
       void onClick();
     });

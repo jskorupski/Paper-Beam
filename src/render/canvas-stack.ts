@@ -1,4 +1,4 @@
-import { BRUSH_SPECS, getDabStepPx } from '../core/brush-math';
+import { BRUSH_SPECS } from '../core/brush-math';
 import { CommandHistory } from '../core/command-log';
 import {
   ARTBOARD_LANDSCAPE,
@@ -6,7 +6,6 @@ import {
   MAX_PAINT_LAYERS_BY_TIER,
   WET_TILE_SIZE,
 } from '../core/constants';
-import { sampleSegmentDabs } from '../core/spline';
 import type {
   BrushToolId,
   FillCommand,
@@ -54,7 +53,12 @@ import {
   reorderLayerOp,
 } from './layer-ops';
 import { StickerLayerManager } from './sticker-layer';
-import { type ActiveStrokeState, getWetCompositeOp, stampStrokeDab } from './stroke-executor';
+import {
+  type ActiveStrokeState,
+  advanceActiveStrokeSegments,
+  getWetCompositeOp,
+  stampActiveStrokeDab,
+} from './stroke-executor';
 import { WetTilePool } from './wet-tile-pool';
 
 /**
@@ -230,12 +234,18 @@ export class CanvasStack {
   resizeArtboard(width: number, height: number, tier: StudioTier): void {
     this.logicalWidth = width;
     this.logicalHeight = height;
-    this.ensureLayerCount(MAX_PAINT_LAYERS_BY_TIER[tier]);
+    this.ensureLayerCount(Math.max(this.layers.length, MAX_PAINT_LAYERS_BY_TIER[tier]));
     this.displayCanvas.width = width;
     this.displayCanvas.height = height;
     this.registry.trackExistingDisplayCanvas('display', this.displayCanvas);
     this.markDirty();
     this.renderImmediate();
+  }
+
+  releaseTransientCaches(): void {
+    this.coloring.clearRegionMaskCache(this.registry);
+    this.stickers.clearCache();
+    this.wetPool.disposeAll();
   }
 
   syncTier(tier: StudioTier): void {
@@ -637,25 +647,6 @@ export class CanvasStack {
     this.renderImmediate();
   }
 
-  private getRunnerHost(): CommandRunnerHost {
-    return {
-      registry: this.registry,
-      wetPool: this.wetPool,
-      coloring: this.coloring,
-      stickers: this.stickers,
-      customPatternTiles: this.customPatternTiles,
-      getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
-      getLayerCtx: (idx) => this.layerCtxs[idx],
-      getAllLayerCtxs: () => this.layerCtxs,
-      setActivePaper: (paperId) => {
-        this.activePaper = paperId;
-      },
-      clearSelectedSticker: () => {
-        this.selectedStickerId = null;
-      },
-    };
-  }
-
   private restoreAndReplay(
     targetCursor: number,
     checkpoint: ReturnType<CommandHistory['findNearestCheckpoint']>
@@ -670,6 +661,25 @@ export class CanvasStack {
     this.renderImmediate();
   }
 
+  private getRunnerHost(): CommandRunnerHost {
+    return {
+      registry: this.registry,
+      wetPool: this.wetPool,
+      coloring: this.coloring,
+      stickers: this.stickers,
+      customPatternTiles: this.customPatternTiles,
+      getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
+      getLayerCtx: (idx) => this.layerCtxs[idx],
+      getAllLayerCtxs: () => this.layerCtxs,
+      setActivePaper: (p) => {
+        this.activePaper = p;
+      },
+      clearSelectedSticker: () => {
+        this.selectedStickerId = null;
+      },
+    };
+  }
+
   executeCommand(cmd: StudioCommand): void {
     executeStudioCommand(this.getRunnerHost(), cmd);
   }
@@ -678,54 +688,25 @@ export class CanvasStack {
     stroke: ActiveStrokeState,
     dab: { x: number; y: number; p: number; t: number; a: number; arcDist: number; velocityPxPerMs: number }
   ): void {
-    const layerCtx = this.layerCtxs[stroke.layerIndex];
-    if (!layerCtx) return;
-    stampStrokeDab({
-      layerCtx,
-      wetPool: this.wetPool,
-      poolStrokeId: stroke.pointerId,
-      tool: stroke.tool,
-      subMode: stroke.subMode,
-      color: stroke.color,
-      patternTile: stroke.patternTile,
-      sizePx: stroke.sizePx,
-      opacity: stroke.opacity,
-      slotIndex: stroke.slotIndex,
-      seed: stroke.seed,
-      dabIndex: stroke.dabIndex,
+    stampActiveStrokeDab(
+      stroke,
       dab,
-      prevX: stroke.prevX,
-      prevY: stroke.prevY,
-      isWet: stroke.isWet,
-      hasClipMask: stroke.clipMask !== null,
-      logicalWidth: this.logicalWidth,
-      logicalHeight: this.logicalHeight,
-      symmetry: stroke.symmetry,
-      symmetryCenter: stroke.symmetryCenter,
-    });
-    stroke.prevX = dab.x;
-    stroke.prevY = dab.y;
-    stroke.dabIndex += 1;
+      this.layerCtxs[stroke.layerIndex],
+      this.wetPool,
+      this.logicalWidth,
+      this.logicalHeight
+    );
   }
 
   private advanceCommittedSegments(stroke: ActiveStrokeState, flushFinal: boolean): void {
-    const pts = stroke.points;
-    const step = getDabStepPx(stroke.tool, stroke.sizePx);
-    const limit = flushFinal ? pts.length - 1 : Math.max(0, pts.length - 2);
-    while (stroke.committedSegIdx < limit) {
-      const i = stroke.committedSegIdx;
-      const p0 = pts[Math.max(0, i - 1)];
-      const p1 = pts[i];
-      const p2 = pts[i + 1];
-      const p3 = pts[Math.min(pts.length - 1, i + 2)];
-      const seg = sampleSegmentDabs(p0, p1, p2, p3, step, stroke.carry, stroke.arcDist);
-      for (const dab of seg.dabs) {
-        this.stampDabForStroke(stroke, dab);
-      }
-      stroke.carry = seg.nextCarry;
-      stroke.arcDist = seg.nextArcDist;
-      stroke.committedSegIdx += 1;
-    }
+    advanceActiveStrokeSegments(
+      stroke,
+      flushFinal,
+      this.layerCtxs[stroke.layerIndex],
+      this.wetPool,
+      this.logicalWidth,
+      this.logicalHeight
+    );
   }
 
   private captureLayerForCheckpoint(layerIndex: number) {

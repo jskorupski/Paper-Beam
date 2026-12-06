@@ -140,6 +140,14 @@ export class FoldStudioModal {
     });
 
     this.bindCanvasPointers();
+    this.dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.onTapFeedback();
+      this.close();
+    });
+    this.dialog.addEventListener('close', () => {
+      if (this.previewCanvas.width > 0) this.close();
+    });
   }
 
   open(tier: StudioTier): void {

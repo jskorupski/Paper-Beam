@@ -147,14 +147,13 @@ export class PointerController {
         this.firstDownFired = true;
       }
       const params = this.callbacks.getParams();
-      if (params.tool === 'bucket') {
+      if (params.tool === 'bucket' || params.tool === 'eyedropper') {
+        const isPalm =
+          (e.pointerType === 'touch' && (e.width > 45 || e.height > 45)) || this.machine.hasActiveDrawings();
+        if (isPalm) return;
         const pt = this.stack.clientToLogical(e.clientX, e.clientY);
-        this.callbacks.onBucketFill(pt.x, pt.y);
-        return;
-      }
-      if (params.tool === 'eyedropper') {
-        const pt = this.stack.clientToLogical(e.clientX, e.clientY);
-        this.callbacks.onEyedropperSample?.(pt.x, pt.y);
+        if (params.tool === 'bucket') this.callbacks.onBucketFill(pt.x, pt.y);
+        else this.callbacks.onEyedropperSample?.(pt.x, pt.y);
         return;
       }
       try {
@@ -241,11 +240,15 @@ export function bindTactileButtonTap(
 ): void {
   let lastPointerActivationMs = -1000;
   let activePointerId: number | null = null;
+  let downX = 0;
+  let downY = 0;
 
   button.addEventListener('pointerdown', (e) => {
     if (shell.dataset.strokeActive === 'true') return;
     if (e.pointerType !== 'mouse') {
       activePointerId = e.pointerId;
+      downX = e.clientX;
+      downY = e.clientY;
     }
   });
 
@@ -256,6 +259,7 @@ export function bindTactileButtonTap(
     }
     if (e.pointerType !== 'mouse' && activePointerId === e.pointerId) {
       activePointerId = null;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
       const rect = button.getBoundingClientRect();
       if (
         e.clientX >= rect.left - 4 &&

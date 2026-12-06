@@ -35,7 +35,17 @@ export interface DeskToolbarActions {
   onConfirmClear: () => void;
   onTogglePhoneZoom: () => void;
   onOpenGallery: () => void;
+  onOpenMobileTier: () => void;
   onTapFeedback: () => void;
+}
+
+export function syncContainerScrollCue(el: HTMLElement | null): void {
+  if (!el) return;
+  const horizontal = el.scrollWidth > el.clientWidth + 4;
+  const vertical = el.scrollHeight > el.clientHeight + 4;
+  const hasMoreX = horizontal && el.scrollLeft + el.clientWidth < el.scrollWidth - 6;
+  const hasMoreY = vertical && el.scrollTop + el.clientHeight < el.scrollHeight - 6;
+  el.classList.toggle('can-scroll-end', hasMoreX || hasMoreY);
 }
 
 export function renderDeskSwatches(
@@ -67,6 +77,7 @@ export function renderDeskSwatches(
     });
     rack.appendChild(btn);
   }
+  syncContainerScrollCue(rack);
 }
 
 export function bindDeskToolbarEvents(
@@ -118,6 +129,7 @@ export function bindDeskToolbarEvents(
   bindById('btn-drawing-to-coloring', actions.onConvertDrawingToColoring);
   bindById('btn-phone-zoom', actions.onTogglePhoneZoom);
   bindById('btn-gallery', actions.onOpenGallery);
+  bindById('btn-mobile-tier', actions.onOpenMobileTier);
 
   for (const stampBtn of document.querySelectorAll<HTMLButtonElement>('[data-shape-stamp]')) {
     bindTactileButtonTap(stampBtn, shell, () => {
