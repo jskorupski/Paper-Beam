@@ -1,0 +1,485 @@
+import { STUDIO_THEMES } from '../content/coloring';
+import { getStickersByTheme } from '../content/starter-stickers';
+import { getSwatchesForTier } from '../core/color-palettes';
+import {
+  applyDieCutBorderToRgba,
+  DIE_CUT_BORDER_PX,
+  extractTrimmedStickerBounds,
+  fitStickerDimensions,
+  STICKER_MAX_DIM,
+} from '../core/die-cut';
+import type { CuratedStickerDef, StickerAsset, StickerFinish, StudioTier, ThemeId } from '../core/types';
+import { bindTactileButtonTap } from '../input/pointer-controller';
+
+export const STICKER_DRAW_BUFFER_PX = 320;
+const STICKER_STROKE_WIDTH_PX = 14;
+
+const THEME_ICONS: Record<ThemeId, string> = {
+  animals: '#icon-theme-animals',
+  fantasy: '#icon-theme-fantasy',
+  nature: '#icon-theme-nature',
+  space: '#icon-theme-space',
+  dinos_ocean: '#icon-theme-dinos',
+  everyday: '#icon-theme-everyday',
+};
+
+export interface StickerStudioCallbacks {
+  onSelectCuratedSticker: (sticker: CuratedStickerDef, finish: StickerFinish) => void;
+  onCreateCustomSticker: (asset: StickerAsset) => void;
+  onSelectCustomSticker?: (asset: StickerAsset, finish: StickerFinish) => void;
+  getCustomStickers?: () => readonly StickerAsset[];
+  onTapFeedback: () => void;
+  onPlaceFeedback: () => void;
+}
+
+/**
+ * Interactive Curated Sticker Tray & Live Die-Cut Sticker Maker (`#sticker-studio-dialog`).
+ * Zero reading required: 6-theme visual tabs, 72 curated vinyl stickers, 320x320 custom draw pad,
+ * tactile color swatches, Matte/Sparkle/Holo finish selector, and strict `CANVAS-MEM-01` buffer teardown.
+ */
+export class StickerStudioModal {
+  private dialog: HTMLDialogElement;
+  private tabsEl: HTMLElement;
+  private gridEl: HTMLElement;
+  private drawCanvas: HTMLCanvasElement;
+  private colorRowEl: HTMLElement;
+  private clearBtn: HTMLButtonElement;
+  private commitBtn: HTMLButtonElement;
+  private finishBtns: HTMLButtonElement[] = [];
+  private shell: HTMLElement;
+  private callbacks: StickerStudioCallbacks;
+
+  private activeTier: StudioTier = 'play';
+  private activeTheme: ThemeId = 'animals';
+  private activeFinish: StickerFinish = 'matte';
+  private activeColor = '#EE3233';
+  private activePointerId: number | null = null;
+  private lastPoint: { x: number; y: number } | null = null;
+  private hasDrawnInk = false;
+  private customCounter = 1;
+
+  constructor(shell: HTMLElement, callbacks: StickerStudioCallbacks) {
+    this.shell = shell;
+    this.callbacks = callbacks;
+
+    const dlg = document.getElementById('sticker-studio-dialog');
+    const tabs = document.getElementById('sticker-theme-tabs');
+    const grid = document.getElementById('sticker-gallery-grid');
+    const canvas = document.getElementById('sticker-draw-canvas');
+    const colors = document.getElementById('sticker-color-row');
+    const clearBtn = document.getElementById('btn-sticker-clear');
+    const commitBtn = document.getElementById('btn-sticker-commit');
+    const closeBtn = document.getElementById('btn-close-sticker-studio');
+
+    if (
+      !(dlg instanceof HTMLDialogElement) ||
+      !tabs ||
+      !grid ||
+      !(canvas instanceof HTMLCanvasElement) ||
+      !colors ||
+      !(clearBtn instanceof HTMLButtonElement) ||
+      !(commitBtn instanceof HTMLButtonElement) ||
+      !(closeBtn instanceof HTMLButtonElement)
+    ) {
+      throw new Error('Missing sticker studio dialog DOM elements');
+    }
+
+    this.dialog = dlg;
+    this.tabsEl = tabs;
+    this.gridEl = grid;
+    this.drawCanvas = canvas;
+    this.colorRowEl = colors;
+    this.clearBtn = clearBtn;
+    this.commitBtn = commitBtn;
+
+    const finishEls = dlg.querySelectorAll<HTMLButtonElement>('[data-sticker-finish]');
+    for (const btn of finishEls) {
+      this.finishBtns.push(btn);
+      const finishAttr = btn.dataset.stickerFinish;
+      if (finishAttr === 'matte' || finishAttr === 'sparkle' || finishAttr === 'holo') {
+        bindTactileButtonTap(btn, this.shell, () => {
+          this.activeFinish = finishAttr;
+          this.callbacks.onTapFeedback();
+          this.syncFinishButtons();
+        });
+      }
+    }
+
+    bindTactileButtonTap(closeBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.close();
+    });
+
+    bindTactileButtonTap(this.clearBtn, this.shell, () => {
+      this.clearDrawCanvas();
+      this.callbacks.onTapFeedback();
+    });
+
+    bindTactileButtonTap(this.commitBtn, this.shell, () => {
+      this.handleCommitCustomSticker();
+    });
+
+    this.dialog.addEventListener('close', () => {
+      this.teardownBuffers();
+    });
+
+    this.bindCanvasPointers();
+  }
+
+  open(tier: StudioTier = 'play'): void {
+    this.activeTier = tier;
+    this.hasDrawnInk = false;
+    this.activePointerId = null;
+    this.lastPoint = null;
+    this.drawCanvas.width = STICKER_DRAW_BUFFER_PX;
+    this.drawCanvas.height = STICKER_DRAW_BUFFER_PX;
+    this.clearDrawCanvas();
+
+    this.renderThemeTabs();
+    this.renderGalleryGrid();
+    this.renderColorRow();
+    this.syncFinishButtons();
+    this.syncCommitState();
+
+    if (!this.dialog.open) {
+      this.dialog.showModal();
+    }
+  }
+
+  close(): void {
+    this.teardownBuffers();
+    if (this.dialog.open) {
+      this.dialog.close();
+    }
+  }
+
+  private teardownBuffers(): void {
+    this.activePointerId = null;
+    this.lastPoint = null;
+    // Release custom draw pad backing store (`CANVAS-MEM-01`)
+    this.drawCanvas.width = 0;
+    this.drawCanvas.height = 0;
+    this.teardownGridThumbCanvases();
+  }
+
+  private teardownGridThumbCanvases(): void {
+    const thumbs = this.gridEl.querySelectorAll('canvas');
+    for (const c of thumbs) {
+      c.width = 0;
+      c.height = 0;
+    }
+    this.gridEl.innerHTML = '';
+  }
+
+  private clearDrawCanvas(): void {
+    if (this.drawCanvas.width <= 0) return;
+    const ctx = this.drawCanvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, this.drawCanvas.width, this.drawCanvas.height);
+    }
+    this.hasDrawnInk = false;
+    this.syncCommitState();
+  }
+
+  private syncCommitState(): void {
+    this.commitBtn.disabled = !this.hasDrawnInk;
+    this.commitBtn.classList.toggle('is-disabled', !this.hasDrawnInk);
+    this.clearBtn.disabled = !this.hasDrawnInk;
+    this.clearBtn.classList.toggle('is-disabled', !this.hasDrawnInk);
+  }
+
+  private syncFinishButtons(): void {
+    for (const btn of this.finishBtns) {
+      const active = btn.dataset.stickerFinish === this.activeFinish;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    this.drawCanvas.dataset.stickerFinish = this.activeFinish;
+  }
+
+  private renderThemeTabs(): void {
+    this.tabsEl.innerHTML = '';
+    for (const theme of STUDIO_THEMES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = theme.id === this.activeTheme;
+      btn.className = active ? 'clay-btn theme-tab-btn active' : 'clay-btn theme-tab-btn';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.stickerTheme = theme.id;
+      btn.setAttribute('aria-label', `${theme.label} Stickers`);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.style.setProperty('--tab-accent', theme.accentHex);
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'btn-svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', THEME_ICONS[theme.id]);
+      svg.appendChild(use);
+      btn.appendChild(svg);
+
+      bindTactileButtonTap(btn, this.shell, () => {
+        this.activeTheme = theme.id;
+        this.callbacks.onTapFeedback();
+        this.renderThemeTabs();
+        this.renderGalleryGrid();
+      });
+      this.tabsEl.appendChild(btn);
+    }
+  }
+
+  private renderGalleryGrid(): void {
+    this.teardownGridThumbCanvases();
+
+    // Show user-created custom stickers in the tray first
+    const customAssets = (this.callbacks.getCustomStickers?.() ?? []).filter((a) => a.trayVisible);
+    for (const asset of customAssets) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sticker-card-btn custom-sticker-card';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.customStickerId = asset.id;
+      btn.setAttribute('aria-label', 'Place Custom Sticker');
+
+      const thumb = document.createElement('canvas');
+      thumb.className = 'sticker-thumb-canvas';
+      thumb.width = asset.width;
+      thumb.height = asset.height;
+      thumb.setAttribute('aria-hidden', 'true');
+      const tctx = thumb.getContext('2d');
+      if (tctx) {
+        const img = tctx.createImageData(asset.width, asset.height);
+        img.data.set(new Uint8ClampedArray(asset.rgbaBytes));
+        tctx.putImageData(img, 0, 0);
+      }
+      btn.appendChild(thumb);
+
+      bindTactileButtonTap(btn, this.shell, () => {
+        this.callbacks.onPlaceFeedback();
+        const chosenFinish = this.activeFinish;
+        this.close();
+        if (this.callbacks.onSelectCustomSticker) {
+          this.callbacks.onSelectCustomSticker(asset, chosenFinish);
+        } else {
+          this.callbacks.onCreateCustomSticker(asset);
+        }
+      });
+      this.gridEl.appendChild(btn);
+    }
+
+    const stickers = getStickersByTheme(this.activeTheme);
+    for (const sticker of stickers) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sticker-card-btn';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.stickerId = sticker.id;
+      btn.setAttribute('aria-label', `Place ${sticker.label} Sticker`);
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('viewBox', '0 0 100 100');
+      svg.setAttribute('class', 'sticker-thumb-svg');
+      svg.setAttribute('aria-hidden', 'true');
+
+      const halo = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      halo.setAttribute('d', sticker.pathData);
+      halo.setAttribute('fill', '#FFFDF9');
+      halo.setAttribute('stroke', '#FFFDF9');
+      halo.setAttribute('stroke-width', '13');
+      halo.setAttribute('stroke-linejoin', 'round');
+      halo.setAttribute('stroke-linecap', 'round');
+
+      const art = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      art.setAttribute('d', sticker.pathData);
+      art.setAttribute('fill', sticker.fillHex);
+      art.setAttribute('stroke', '#2B241D');
+      art.setAttribute('stroke-width', '3.5');
+      art.setAttribute('stroke-linejoin', 'round');
+      art.setAttribute('stroke-linecap', 'round');
+
+      svg.appendChild(halo);
+      svg.appendChild(art);
+      btn.appendChild(svg);
+
+      bindTactileButtonTap(btn, this.shell, () => {
+        const chosenFinish = this.activeFinish;
+        this.callbacks.onPlaceFeedback();
+        this.close();
+        this.callbacks.onSelectCuratedSticker(sticker, chosenFinish);
+      });
+      this.gridEl.appendChild(btn);
+    }
+  }
+
+  private renderColorRow(): void {
+    this.colorRowEl.innerHTML = '';
+    const swatches = getSwatchesForTier(this.activeTier);
+    for (const swatch of swatches) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const active = swatch.hex.toLowerCase() === this.activeColor.toLowerCase();
+      btn.className = active ? 'swatch-btn sticker-color-btn active' : 'swatch-btn sticker-color-btn';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.stickerColor = swatch.hex;
+      btn.setAttribute('aria-label', `${swatch.label} sticker ink`);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.style.setProperty('background', swatch.hex);
+
+      bindTactileButtonTap(btn, this.shell, () => {
+        this.activeColor = swatch.hex;
+        this.callbacks.onTapFeedback();
+        this.renderColorRow();
+      });
+      this.colorRowEl.appendChild(btn);
+    }
+  }
+
+  private clientToCanvas(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = this.drawCanvas.getBoundingClientRect();
+    const nx = (clientX - rect.left) / Math.max(1, rect.width);
+    const ny = (clientY - rect.top) / Math.max(1, rect.height);
+    return {
+      x: Math.max(0, Math.min(STICKER_DRAW_BUFFER_PX, nx * STICKER_DRAW_BUFFER_PX)),
+      y: Math.max(0, Math.min(STICKER_DRAW_BUFFER_PX, ny * STICKER_DRAW_BUFFER_PX)),
+    };
+  }
+
+  private drawSegment(from: { x: number; y: number }, to: { x: number; y: number }): void {
+    if (this.drawCanvas.width <= 0) return;
+    const ctx = this.drawCanvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.strokeStyle = this.activeColor;
+    ctx.fillStyle = this.activeColor;
+    ctx.lineWidth = STICKER_STROKE_WIDTH_PX;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    if (Math.hypot(to.x - from.x, to.y - from.y) < 0.5) {
+      ctx.beginPath();
+      ctx.arc(to.x, to.y, STICKER_STROKE_WIDTH_PX * 0.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  private bindCanvasPointers(): void {
+    this.drawCanvas.addEventListener('pointerdown', (e) => {
+      if (this.drawCanvas.width <= 0) return;
+      if (e.button > 0 && e.pointerType === 'mouse') return;
+      try {
+        this.drawCanvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic test pointers
+      }
+      const pt = this.clientToCanvas(e.clientX, e.clientY);
+      this.activePointerId = e.pointerId;
+      this.lastPoint = pt;
+      this.drawSegment(pt, pt);
+      if (!this.hasDrawnInk) {
+        this.hasDrawnInk = true;
+        this.syncCommitState();
+      }
+    });
+
+    this.drawCanvas.addEventListener('pointermove', (e) => {
+      if (this.activePointerId !== e.pointerId || !this.lastPoint) return;
+      const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+      const list = events.length > 0 ? events : [e];
+      for (const cev of list) {
+        const pt = this.clientToCanvas(cev.clientX, cev.clientY);
+        this.drawSegment(this.lastPoint, pt);
+        this.lastPoint = pt;
+      }
+    });
+
+    const endStroke = (e: PointerEvent) => {
+      if (this.activePointerId !== e.pointerId) return;
+      this.activePointerId = null;
+      this.lastPoint = null;
+    };
+
+    this.drawCanvas.addEventListener('pointerup', endStroke);
+    this.drawCanvas.addEventListener('pointercancel', endStroke);
+  }
+
+  private handleCommitCustomSticker(): void {
+    if (this.drawCanvas.width <= 0) return;
+    const ctx = this.drawCanvas.getContext('2d');
+    if (!ctx) return;
+
+    const w = this.drawCanvas.width;
+    const h = this.drawCanvas.height;
+    const raw = ctx.getImageData(0, 0, w, h);
+    const bounds = extractTrimmedStickerBounds(raw.data, w, h);
+    if (!bounds) {
+      this.callbacks.onTapFeedback();
+      return;
+    }
+
+    const trimW = bounds.maxX - bounds.minX + 1;
+    const trimH = bounds.maxY - bounds.minY + 1;
+    const fitted = fitStickerDimensions(trimW, trimH, DIE_CUT_BORDER_PX, STICKER_MAX_DIM);
+
+    const workCanvas = document.createElement('canvas');
+    workCanvas.width = fitted.canvasWidth;
+    workCanvas.height = fitted.canvasHeight;
+    const wctx = workCanvas.getContext('2d');
+    if (!wctx) {
+      workCanvas.width = 0;
+      workCanvas.height = 0;
+      return;
+    }
+
+    wctx.drawImage(
+      this.drawCanvas,
+      bounds.minX,
+      bounds.minY,
+      trimW,
+      trimH,
+      fitted.pad,
+      fitted.pad,
+      fitted.drawWidth,
+      fitted.drawHeight
+    );
+    const trimmed = wctx.getImageData(0, 0, fitted.canvasWidth, fitted.canvasHeight);
+    workCanvas.width = 0;
+    workCanvas.height = 0;
+
+    const finish = this.activeFinish;
+    const seed = (Date.now() ^ (this.customCounter * 2654435761)) >>> 0;
+    const dieCut = applyDieCutBorderToRgba(trimmed.data, fitted.canvasWidth, fitted.canvasHeight, {
+      borderPx: DIE_CUT_BORDER_PX,
+      finish,
+      seed,
+    });
+    if (!dieCut) {
+      this.callbacks.onTapFeedback();
+      return;
+    }
+
+    const rgbaBytes = new ArrayBuffer(dieCut.rgba.byteLength);
+    new Uint8ClampedArray(rgbaBytes).set(dieCut.rgba);
+
+    const asset: StickerAsset = {
+      id: `stk-custom-${Date.now()}-${this.customCounter++}`,
+      createdAt: Date.now(),
+      trayVisible: true,
+      width: dieCut.width,
+      height: dieCut.height,
+      finish,
+      rgbaBytes,
+    };
+
+    this.callbacks.onPlaceFeedback();
+    this.close();
+    this.callbacks.onCreateCustomSticker(asset);
+  }
+}

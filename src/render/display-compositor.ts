@@ -1,0 +1,120 @@
+import { getSymmetryGuideLines } from '../core/fold-math';
+import type { PaperId, SymmetryMode } from '../core/types';
+import { getPaperTileCanvas } from './paper-textures';
+import type { StickerLayerManager } from './sticker-layer';
+import { type ActiveStrokeState, renderLiveStrokePreview } from './stroke-executor';
+import type { WetTilePool } from './wet-tile-pool';
+
+export interface RippleEffect {
+  x: number;
+  y: number;
+  color: string;
+  startedAt: number;
+  durationMs: number;
+}
+
+export interface DisplayCompositeInput {
+  ctx: CanvasRenderingContext2D;
+  logicalWidth: number;
+  logicalHeight: number;
+  activePaper: PaperId;
+  zoom: number;
+  panX: number;
+  panY: number;
+  layers: readonly HTMLCanvasElement[];
+  layerVisible: readonly boolean[];
+  activeStrokes: Map<number, ActiveStrokeState>;
+  wetPool: WetTilePool;
+  previewClipTileCtx: CanvasRenderingContext2D | null;
+  previewClipTileCanvas: HTMLCanvasElement | null;
+  lineArtCanvas: HTMLCanvasElement | null;
+  stickers: StickerLayerManager;
+  selectedStickerId: string | null;
+  symmetryMode: SymmetryMode;
+  ripples: RippleEffect[];
+}
+
+/**
+ * Composites Paper (L0), Paint Layers + Wet Stroke Previews (L1), Coloring Ink (L2),
+ * Vector/Vinyl Stickers (L3), Symmetry Guide Overlay, and Fill Ripples onto Display Canvas.
+ * Returns `true` if ripples are animating and another rAF frame should be scheduled.
+ */
+export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActiveRipples: boolean } {
+  const { ctx, logicalWidth, logicalHeight } = input;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const paperTile = getPaperTileCanvas(input.activePaper);
+  const pat = ctx.createPattern(paperTile, 'repeat');
+  ctx.fillStyle = pat ?? '#FCF9F2';
+  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+
+  if (input.zoom !== 1 || input.panX !== 0 || input.panY !== 0) {
+    ctx.translate(logicalWidth * 0.5 + input.panX, logicalHeight * 0.5 + input.panY);
+    ctx.scale(input.zoom, input.zoom);
+    ctx.translate(-logicalWidth * 0.5, -logicalHeight * 0.5);
+  }
+
+  for (let i = 0; i < input.layers.length; i++) {
+    if (!input.layerVisible[i]) continue;
+    ctx.drawImage(input.layers[i], 0, 0);
+
+    for (const stroke of input.activeStrokes.values()) {
+      if (stroke.layerIndex !== i) continue;
+      renderLiveStrokePreview({
+        ctx,
+        stroke,
+        wetPool: input.wetPool,
+        previewClipTileCtx: input.previewClipTileCtx,
+        previewClipTileCanvas: input.previewClipTileCanvas,
+      });
+    }
+  }
+
+  if (input.lineArtCanvas) {
+    ctx.drawImage(input.lineArtCanvas, 0, 0);
+  }
+
+  input.stickers.renderToContext(ctx, input.selectedStickerId);
+
+  if (input.symmetryMode !== 'none') {
+    const cx = logicalWidth * 0.5;
+    const cy = logicalHeight * 0.5;
+    const guides = getSymmetryGuideLines(cx, cy, logicalWidth, logicalHeight, input.symmetryMode);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(232, 106, 51, 0.34)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([12, 10]);
+    for (const seg of guides) {
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(232, 106, 51, 0.55)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const now = performance.now();
+  const activeRipples = input.ripples.filter((r) => now - r.startedAt < r.durationMs);
+  input.ripples.length = 0;
+  for (const r of activeRipples) {
+    input.ripples.push(r);
+    const t = (now - r.startedAt) / r.durationMs;
+    ctx.save();
+    ctx.strokeStyle = r.color;
+    ctx.globalAlpha = (1 - t) * 0.55;
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(r.x, r.y, 18 + t * 90, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.restore();
+  return { hasActiveRipples: input.ripples.length > 0 };
+}

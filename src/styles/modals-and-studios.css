@@ -294,3 +294,109 @@ body.left-handed .desk-popover {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.sticker-studio-card,
+.pattern-studio-card {
+  background: var(--clay-bg);
+  border: 3px solid var(--clay-border);
+  border-radius: 28px;
+  padding: 16px;
+  width: min(94vw, 840px);
+  max-height: 90dvh;
+  box-shadow: 0 22px 48px rgba(45, 36, 28, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.sticker-studio-body {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sticker-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 8px;
+  overflow-y: auto;
+  padding: 4px;
+  align-content: start;
+  max-height: 52dvh;
+}
+
+.sticker-card-btn {
+  min-width: 56px;
+  min-height: 56px;
+  aspect-ratio: 1;
+  border-radius: 18px;
+  border: 2px solid var(--clay-border);
+  background: #faf4e8;
+  padding: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.sticker-card-btn.active {
+  border-color: var(--accent-coral);
+  box-shadow: 0 4px 0 var(--accent-coral);
+}
+
+.sticker-card-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.sticker-maker-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+#sticker-draw-canvas {
+  width: min(62vw, 240px);
+  height: min(62vw, 240px);
+  border-radius: 20px;
+  background: repeating-conic-gradient(#f5ece0 0% 25%, #fffdf9 0% 50%) 50% / 20px 20px;
+  border: 2px dashed var(--clay-lip);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+.pattern-studio-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.pattern-canvases-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+#pattern-draw-canvas,
+#pattern-tiled-preview {
+  width: min(40vw, 220px);
+  height: min(40vw, 220px);
+  border-radius: 18px;
+  border: 2px solid var(--clay-border);
+  background: #fcf9f2;
+  touch-action: none;
+}
+
+#pattern-draw-canvas {
+  border-style: dashed;
+  cursor: crosshair;
+}

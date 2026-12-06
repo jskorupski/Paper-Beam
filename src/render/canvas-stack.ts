@@ -6,9 +6,6 @@ import {
   MAX_PAINT_LAYERS_BY_TIER,
   WET_TILE_SIZE,
 } from '../core/constants';
-import { getSymmetryGuideLines } from '../core/fold-math';
-import { decompressRgba32 } from '../core/rle-codec';
-import { renderShapeCommand } from '../core/shapes';
 import { sampleSegmentDabs } from '../core/spline';
 import type {
   BrushToolId,
@@ -16,40 +13,37 @@ import type {
   FoldCutOp,
   FoldMode,
   PaperId,
+  PatternAsset,
+  PatternFillCommand,
+  PlaceStickerCommand,
   QuantizedPoint,
   RainbowSubMode,
   ShapeCommand,
   ShapeKind,
   ShapeStyleMode,
   StampCutoutCommand,
+  StickerAsset,
+  StickerFinish,
   StudioCommand,
   StudioTier,
   SymmetryMode,
 } from '../core/types';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { ColoringLayerController } from './coloring-layer-controller';
-import { stampCutoutOntoLayer } from './fold-renderer';
-import { getPaperTileCanvas } from './paper-textures';
 import {
-  type ActiveStrokeState,
-  getWetCompositeOp,
-  renderLiveStrokePreview,
-  replayStrokeCommand,
-  stampStrokeDab,
-} from './stroke-executor';
+  type CommandRunnerHost,
+  executeStudioCommand,
+  resolvePatternTileCanvas,
+  restoreCommandsWithCheckpoint,
+} from './command-runner';
+import { compositeDisplayFrame, type RippleEffect } from './display-compositor';
+import { StickerLayerManager } from './sticker-layer';
+import { type ActiveStrokeState, getWetCompositeOp, stampStrokeDab } from './stroke-executor';
 import { WetTilePool } from './wet-tile-pool';
-
-interface RippleEffect {
-  x: number;
-  y: number;
-  color: string;
-  startedAt: number;
-  durationMs: number;
-}
 
 /**
  * Coordinates L0 (Paper), L1 (Paint Layers 1..3), L2 (Coloring Line-Art + RegionIdMap),
- * per-stroke WetTilePool Stay-Inside-Lines clipping, Shapes, RLE Undo/Redo, and rAF compositing.
+ * L3 Stickers, Pattern Fills, per-stroke WetTilePool Stay-Inside-Lines clipping, and RLE Undo/Redo.
  */
 export class CanvasStack {
   readonly registry = new CanvasSurfaceRegistry();
@@ -73,9 +67,13 @@ export class CanvasStack {
   private panX = 0;
   private panY = 0;
 
-  // L2 Smart Coloring & Symmetry State
-  private readonly coloring = new ColoringLayerController();
+  // L2 Smart Coloring, L3 Stickers, Pattern & Symmetry State
+  readonly coloring = new ColoringLayerController();
+  readonly stickers = new StickerLayerManager();
+  readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
   private symmetryMode: SymmetryMode = 'none';
+  private selectedStickerId: string | null = null;
+  private activePatternId: string | null = null;
   private previewClipTileCanvas: HTMLCanvasElement | null = null;
   private previewClipTileCtx: CanvasRenderingContext2D | null = null;
   private ripples: RippleEffect[] = [];
@@ -129,6 +127,61 @@ export class CanvasStack {
     this.symmetryMode = mode;
     this.markDirty();
     this.renderImmediate();
+  }
+
+  getActivePatternId(): string | null {
+    return this.activePatternId;
+  }
+
+  setActivePattern(patternId: string | null, customAsset?: PatternAsset): void {
+    if (customAsset) {
+      this.customPatternTiles.delete(customAsset.id);
+      resolvePatternTileCanvas(
+        customAsset.id,
+        this.customPatternTiles,
+        new Map([[customAsset.id, customAsset]])
+      );
+    }
+    this.activePatternId = patternId;
+  }
+
+  selectSticker(instanceId: string | null): void {
+    this.selectedStickerId = instanceId;
+    this.markDirty();
+  }
+
+  registerCustomSticker(asset: StickerAsset): void {
+    this.stickers.registerCustomAsset(asset);
+  }
+
+  placeSticker(
+    assetId: string,
+    tier: StudioTier,
+    cx?: number,
+    cy?: number,
+    finish: StickerFinish = 'matte',
+    scale = 1
+  ): PlaceStickerCommand {
+    const px = Math.round(cx ?? this.logicalWidth * 0.5);
+    const py = Math.round(cy ?? this.logicalHeight * 0.5);
+    const created = this.stickers.addInstance({
+      assetId,
+      cx: px,
+      cy: py,
+      scale,
+      rotationRad: 0,
+      finish,
+    });
+    this.selectedStickerId = created.instanceId;
+    const cmd: PlaceStickerCommand = {
+      kind: 'place_sticker',
+      id: this.history.allocateCommandId(),
+      instance: created,
+    };
+    this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
+    this.markDirty();
+    this.renderImmediate();
+    return cmd;
   }
 
   setPaper(paperId: PaperId, recordCommand = true): void {
@@ -239,10 +292,35 @@ export class CanvasStack {
     y: number,
     color: string,
     tier: StudioTier,
-    glitter = false
-  ): FillCommand | null {
+    glitter = false,
+    forcedPatternId?: string | null
+  ): FillCommand | PatternFillCommand | null {
     const layerCtx = this.layerCtxs[this.activeLayerIndex];
     if (!layerCtx) return null;
+
+    const patternId = forcedPatternId === undefined ? this.activePatternId : forcedPatternId;
+    if (patternId) {
+      const cmd: PatternFillCommand = {
+        kind: 'pattern_fill',
+        id: this.history.allocateCommandId(),
+        layerIndex: this.activeLayerIndex,
+        patternId,
+        x: Math.round(x),
+        y: Math.round(y),
+      };
+      this.executeCommand(cmd);
+      this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
+      this.ripples.push({
+        x: cmd.x,
+        y: cmd.y,
+        color,
+        startedAt: performance.now(),
+        durationMs: 160,
+      });
+      this.markDirty();
+      this.renderImmediate();
+      return cmd;
+    }
 
     const seed = (this.baseSeed ^ ((this.history.getCursor() + 1) * 31337)) >>> 0;
     const cmd: FillCommand = {
@@ -485,6 +563,8 @@ export class CanvasStack {
     this.wetPool.disposeAll();
     this.history.reset();
     this.coloring.clear(this.registry);
+    this.stickers.clearInstances();
+    this.selectedStickerId = null;
     for (const ctx of this.layerCtxs) {
       ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
     }
@@ -507,73 +587,41 @@ export class CanvasStack {
     this.renderImmediate();
   }
 
+  private getRunnerHost(): CommandRunnerHost {
+    return {
+      registry: this.registry,
+      wetPool: this.wetPool,
+      coloring: this.coloring,
+      stickers: this.stickers,
+      customPatternTiles: this.customPatternTiles,
+      getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
+      getLayerCtx: (idx) => this.layerCtxs[idx],
+      getAllLayerCtxs: () => this.layerCtxs,
+      setActivePaper: (paperId) => {
+        this.activePaper = paperId;
+      },
+      clearSelectedSticker: () => {
+        this.selectedStickerId = null;
+      },
+    };
+  }
+
   private restoreAndReplay(
     targetCursor: number,
     checkpoint: ReturnType<CommandHistory['findNearestCheckpoint']>
   ): void {
-    for (const ctx of this.layerCtxs) {
-      ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
-    }
-    let replayStart = 0;
-    if (checkpoint) {
-      const targetCtx = this.layerCtxs[checkpoint.layerIndex];
-      if (targetCtx) {
-        const rgba = decompressRgba32(checkpoint.rleBytes);
-        const imgData = targetCtx.createImageData(checkpoint.width, checkpoint.height);
-        imgData.data.set(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength));
-        targetCtx.putImageData(imgData, 0, 0);
-        replayStart = checkpoint.commandCursor;
-      }
-    }
-    const cmds = this.history.getActiveCommands();
-    for (let i = replayStart; i < targetCursor; i++) {
-      this.executeCommand(cmds[i]);
-    }
+    restoreCommandsWithCheckpoint(
+      this.getRunnerHost(),
+      this.history.getActiveCommands(),
+      targetCursor,
+      checkpoint
+    );
     this.markDirty();
     this.renderImmediate();
   }
 
   executeCommand(cmd: StudioCommand): void {
-    if (cmd.kind === 'set_paper') {
-      this.activePaper = cmd.paperId;
-      return;
-    }
-    if (cmd.kind === 'clear_layer') {
-      this.layerCtxs[cmd.layerIndex]?.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
-      return;
-    }
-    if (cmd.kind === 'fill') {
-      this.coloring.executeFillCommand(
-        this.layerCtxs[cmd.layerIndex],
-        this.logicalWidth,
-        this.logicalHeight,
-        cmd
-      );
-      return;
-    }
-    if (cmd.kind === 'shape') {
-      const ctx = this.layerCtxs[cmd.layerIndex];
-      if (ctx) renderShapeCommand(ctx, cmd);
-      return;
-    }
-    if (cmd.kind === 'stamp_cutout') {
-      const ctx = this.layerCtxs[cmd.layerIndex];
-      if (ctx) stampCutoutOntoLayer(ctx, cmd.foldMode, cmd.paperColor, cmd.cuts, cmd.cx, cmd.cy, cmd.sizePx);
-      return;
-    }
-    if (cmd.kind === 'stroke') {
-      const targetCtx = this.layerCtxs[cmd.layerIndex];
-      if (!targetCtx) return;
-      replayStrokeCommand({
-        cmd,
-        targetCtx,
-        wetPool: this.wetPool,
-        registry: this.registry,
-        coloring: this.coloring,
-        logicalWidth: this.logicalWidth,
-        logicalHeight: this.logicalHeight,
-      });
-    }
+    executeStudioCommand(this.getRunnerHost(), cmd);
   }
 
   private stampDabForStroke(
@@ -655,83 +703,29 @@ export class CanvasStack {
 
   renderImmediate(): void {
     this.dirty = false;
-    const ctx = this.displayCtx;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-
-    const paperTile = getPaperTileCanvas(this.activePaper);
-    const pat = ctx.createPattern(paperTile, 'repeat');
-    ctx.fillStyle = pat ?? '#FCF9F2';
-    ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
-
-    if (this.zoom !== 1 || this.panX !== 0 || this.panY !== 0) {
-      ctx.translate(this.logicalWidth * 0.5 + this.panX, this.logicalHeight * 0.5 + this.panY);
-      ctx.scale(this.zoom, this.zoom);
-      ctx.translate(-this.logicalWidth * 0.5, -this.logicalHeight * 0.5);
-    }
-
-    for (let i = 0; i < this.layers.length; i++) {
-      if (!this.layerVisible[i]) continue;
-      ctx.drawImage(this.layers[i], 0, 0);
-
-      for (const stroke of this.activeStrokes.values()) {
-        if (stroke.layerIndex !== i) continue;
-        renderLiveStrokePreview({
-          ctx,
-          stroke,
-          wetPool: this.wetPool,
-          previewClipTileCtx: this.previewClipTileCtx,
-          previewClipTileCanvas: this.previewClipTileCanvas,
-        });
-      }
-    }
-
-    // L2: Crisp Ink Coloring Line-Art Overlay (always above L1 paint)
-    const lineArtCanvas = this.coloring.getLineArtCanvas();
-    if (lineArtCanvas) {
-      ctx.drawImage(lineArtCanvas, 0, 0);
-    }
-
-    // Display-only faint dashed Symmetry guide overlay (zero ink committed to L1)
-    if (this.symmetryMode !== 'none') {
-      const cx = this.logicalWidth * 0.5;
-      const cy = this.logicalHeight * 0.5;
-      const guides = getSymmetryGuideLines(cx, cy, this.logicalWidth, this.logicalHeight, this.symmetryMode);
-      ctx.save();
-      ctx.strokeStyle = 'rgba(232, 106, 51, 0.34)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([12, 10]);
-      for (const seg of guides) {
-        ctx.beginPath();
-        ctx.moveTo(seg.x1, seg.y1);
-        ctx.lineTo(seg.x2, seg.y2);
-        ctx.stroke();
-      }
-      ctx.setLineDash([]);
-      ctx.fillStyle = 'rgba(232, 106, 51, 0.55)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Brief 160ms bucket fill ripple
-    const now = performance.now();
-    this.ripples = this.ripples.filter((r) => now - r.startedAt < r.durationMs);
-    for (const r of this.ripples) {
-      const t = (now - r.startedAt) / r.durationMs;
-      ctx.save();
-      ctx.strokeStyle = r.color;
-      ctx.globalAlpha = (1 - t) * 0.55;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, 18 + t * 90, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+    const { hasActiveRipples } = compositeDisplayFrame({
+      ctx: this.displayCtx,
+      logicalWidth: this.logicalWidth,
+      logicalHeight: this.logicalHeight,
+      activePaper: this.activePaper,
+      zoom: this.zoom,
+      panX: this.panX,
+      panY: this.panY,
+      layers: this.layers,
+      layerVisible: this.layerVisible,
+      activeStrokes: this.activeStrokes,
+      wetPool: this.wetPool,
+      previewClipTileCtx: this.previewClipTileCtx,
+      previewClipTileCanvas: this.previewClipTileCanvas,
+      lineArtCanvas: this.coloring.getLineArtCanvas(),
+      stickers: this.stickers,
+      selectedStickerId: this.selectedStickerId,
+      symmetryMode: this.symmetryMode,
+      ripples: this.ripples,
+    });
+    if (hasActiveRipples) {
       this.markDirty();
     }
-
-    ctx.restore();
   }
 
   getPixelHash(): string {

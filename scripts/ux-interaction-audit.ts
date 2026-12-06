@@ -24,6 +24,7 @@ import {
   runMultitouchCodrawAndPalm,
 } from './ux-flows/core-flows';
 import { runFoldcutSnipUnfoldAndHandoff, runSymmetryMandalaLive } from './ux-flows/fold-and-symmetry-flows';
+import { runPatternMakerWrapAndFill, runStickerMakerRoundtrip } from './ux-flows/sticker-and-pattern-flows';
 import type { FlowResult, FlowRunner } from './ux-flows/types';
 
 export type { FlowResult, FlowRunner } from './ux-flows/types';
@@ -37,6 +38,8 @@ const FLOW_REGISTRY: Record<string, FlowRunner> = {
   'shapes-and-scene-stamps': runShapesAndSceneStamps,
   'foldcut-snip-unfold-and-handoff': runFoldcutSnipUnfoldAndHandoff,
   'symmetry-mandala-live': runSymmetryMandalaLive,
+  'sticker-maker-roundtrip': runStickerMakerRoundtrip,
+  'pattern-maker-wrap-and-fill': runPatternMakerWrapAndFill,
 };
 
 function parseCli(argv: readonly string[]): {

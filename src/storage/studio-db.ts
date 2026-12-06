@@ -1,5 +1,12 @@
 import { IDB_NAME, IDB_VERSION } from '../core/constants';
-import type { PaperId, StoredArtworkMeta, StoredArtworkReplay, StudioCommand } from '../core/types';
+import type {
+  PaperId,
+  PatternAsset,
+  StickerAsset,
+  StoredArtworkMeta,
+  StoredArtworkReplay,
+  StudioCommand,
+} from '../core/types';
 
 /**
  * Safari-safe IndexedDB persistence layer (`DrawingStudioDB`, `SAVE-COMPAT-01`).
@@ -146,6 +153,62 @@ export class StudioDatabase {
         cursor.continue();
       };
       req.onerror = () => reject(req.error ?? new Error('getLatestArtworkId failed'));
+    });
+  }
+
+  async saveStickerAsset(asset: StickerAsset): Promise<void> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('stickers', 'readwrite');
+      tx.objectStore('stickers').put(asset);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('saveStickerAsset failed'));
+    });
+  }
+
+  async getStickerAsset(id: string): Promise<StickerAsset | null> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('stickers', 'readonly');
+      const req = tx.objectStore('stickers').get(id);
+      req.onsuccess = () => resolve((req.result as StickerAsset | undefined) ?? null);
+      req.onerror = () => reject(req.error ?? new Error('getStickerAsset failed'));
+    });
+  }
+
+  async listVisibleStickers(): Promise<StickerAsset[]> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('stickers', 'readonly');
+      const req = tx.objectStore('stickers').getAll();
+      req.onsuccess = () => {
+        const list = (req.result as StickerAsset[] | undefined) ?? [];
+        resolve(list.filter((s) => s.trayVisible).sort((a, b) => b.createdAt - a.createdAt));
+      };
+      req.onerror = () => reject(req.error ?? new Error('listVisibleStickers failed'));
+    });
+  }
+
+  async savePatternAsset(asset: PatternAsset): Promise<void> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('patterns', 'readwrite');
+      tx.objectStore('patterns').put(asset);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('savePatternAsset failed'));
+    });
+  }
+
+  async listVisiblePatterns(): Promise<PatternAsset[]> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('patterns', 'readonly');
+      const req = tx.objectStore('patterns').getAll();
+      req.onsuccess = () => {
+        const list = (req.result as PatternAsset[] | undefined) ?? [];
+        resolve(list.filter((p) => p.trayVisible).sort((a, b) => b.createdAt - a.createdAt));
+      };
+      req.onerror = () => reject(req.error ?? new Error('listVisiblePatterns failed'));
     });
   }
 

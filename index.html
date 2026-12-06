@@ -252,6 +252,28 @@
             <path d="M14 5h6v14h-6Z" fill="currentColor" fill-opacity="0.28"/>
             <path d="m9 12-3-2v4ZM15 12l3-2v4Z"/>
           </symbol>
+          <symbol id="icon-mode-stickers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 4h10a3 3 0 0 1 3 3v6l-7 7H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" fill="currentColor" fill-opacity="0.16"/>
+            <path d="M13 20v-4a3 3 0 0 1 3-3h4"/>
+            <circle cx="10" cy="10" r="1.4" fill="currentColor"/>
+          </symbol>
+          <symbol id="icon-mode-pattern" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="4" width="6.5" height="6.5" rx="1.5" fill="currentColor" fill-opacity="0.24"/>
+            <circle cx="17" cy="7.2" r="3.2"/>
+            <circle cx="7.2" cy="17" r="3.2"/>
+            <rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" fill="currentColor" fill-opacity="0.24"/>
+          </symbol>
+          <symbol id="icon-sticker-matte" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="7.5" fill="currentColor" fill-opacity="0.2"/>
+          </symbol>
+          <symbol id="icon-sticker-sparkle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 14 9l6 2-6 2-2 6-2-6-6-2 6-2Z" fill="currentColor" fill-opacity="0.26"/>
+            <circle cx="18.5" cy="18.5" r="1.2" fill="currentColor"/>
+          </symbol>
+          <symbol id="icon-sticker-holo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 3 19.8 7.5 19.8 16.5 12 21 4.2 16.5 4.2 7.5" fill="currentColor" fill-opacity="0.22"/>
+            <path d="M12 3v18M4.2 7.5 19.8 16.5M19.8 7.5 4.2 16.5" stroke-opacity="0.65"/>
+          </symbol>
         </defs>
       </svg>
 
@@ -281,6 +303,12 @@
           </button>
           <button type="button" id="btn-mode-fold" class="clay-btn mode-pill desktop-mode-pill" data-touch-role="primary" aria-label="Paper Fold Cutout" aria-pressed="false">
             <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-fold"/></svg>
+          </button>
+          <button type="button" id="btn-mode-stickers" class="clay-btn mode-pill desktop-mode-pill" data-touch-role="primary" aria-label="Stickers Studio" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-stickers"/></svg>
+          </button>
+          <button type="button" id="btn-mode-pattern" class="clay-btn mode-pill desktop-mode-pill create-only-tool" data-touch-role="primary" aria-label="Pattern Maker" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-pattern"/></svg>
           </button>
         </nav>
 
@@ -353,6 +381,12 @@
             </button>
             <button type="button" id="btn-mobile-mode-fold" class="clay-btn" data-touch-role="primary" aria-label="Open Paper Fold Cutout">
               <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-fold"/></svg>
+            </button>
+            <button type="button" id="btn-mobile-mode-stickers" class="clay-btn" data-touch-role="primary" aria-label="Open Stickers Studio">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-stickers"/></svg>
+            </button>
+            <button type="button" id="btn-mobile-mode-pattern" class="clay-btn create-only-tool" data-touch-role="primary" aria-label="Open Pattern Maker">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-mode-pattern"/></svg>
             </button>
           </div>
         </div>
@@ -462,6 +496,72 @@
                   <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Stickers Studio Dialog (72 Curated Stickers + Custom Live Die-Cut Maker) -->
+      <dialog id="sticker-studio-dialog" class="visual-dialog" aria-label="Stickers Studio">
+        <div class="dialog-card sticker-studio-card">
+          <div class="picker-header">
+            <div id="sticker-theme-tabs" class="coloring-theme-tabs" role="tablist" aria-label="Sticker Themes"></div>
+            <button type="button" id="btn-close-sticker-studio" class="clay-btn" data-touch-role="primary" aria-label="Close Stickers Studio">
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
+            </button>
+          </div>
+          <div class="sticker-studio-body">
+            <div id="sticker-gallery-grid" class="sticker-gallery-grid" aria-label="Theme Stickers"></div>
+            <section class="sticker-maker-panel" aria-label="Draw Your Own Sticker">
+              <canvas id="sticker-draw-canvas" width="320" height="320" aria-label="Custom Sticker Canvas"></canvas>
+              <div id="sticker-color-row" class="fold-paper-row" aria-label="Sticker Ink Colors"></div>
+              <div class="fold-bottom-actions">
+                <button type="button" class="clay-btn active" data-sticker-finish="matte" data-touch-role="primary" aria-label="Matte Vinyl Sticker" aria-pressed="true">
+                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-matte"/></svg>
+                </button>
+                <button type="button" class="clay-btn" data-sticker-finish="sparkle" data-touch-role="primary" aria-label="Sparkle Glitter Sticker" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-sparkle"/></svg>
+                </button>
+                <button type="button" class="clay-btn" data-sticker-finish="holo" data-touch-role="primary" aria-label="Holo Rainbow Sticker" aria-pressed="false">
+                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-holo"/></svg>
+                </button>
+                <button type="button" id="btn-sticker-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Sticker Canvas">
+                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
+                </button>
+                <button type="button" id="btn-sticker-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Make and Put Sticker">
+                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </dialog>
+
+      <!-- Seamless Pattern Maker Studio Dialog (Create / Studio) -->
+      <dialog id="pattern-studio-dialog" class="visual-dialog" aria-label="Pattern Maker Studio">
+        <div class="dialog-card pattern-studio-card">
+          <div class="picker-header">
+            <div id="pattern-starter-row" class="coloring-theme-tabs" aria-label="Starter Patterns"></div>
+            <div class="top-group-right">
+              <button type="button" id="btn-pattern-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Pattern Tile">
+                <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-clear-broom"/></svg>
+              </button>
+              <button type="button" id="btn-close-pattern-studio" class="clay-btn" data-touch-role="primary" aria-label="Close Pattern Maker">
+                <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="pattern-studio-body">
+            <div class="pattern-canvases-row">
+              <canvas id="pattern-draw-canvas" width="256" height="256" aria-label="Pattern Tile Canvas"></canvas>
+              <canvas id="pattern-tiled-preview" width="256" height="256" aria-label="Tiled Pattern Preview"></canvas>
+            </div>
+            <div id="pattern-tiling-row" class="fold-punch-row" aria-label="Pattern Repeat Style"></div>
+            <div id="pattern-color-row" class="fold-paper-row" aria-label="Pattern Colors"></div>
+            <div class="fold-bottom-actions">
+              <button type="button" id="btn-pattern-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Use Pattern Fill">
+                <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
+              </button>
             </div>
           </div>
         </div>

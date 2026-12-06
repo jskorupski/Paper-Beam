@@ -1,27 +1,26 @@
 import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
 import { SIZE_PEBBLE_PX } from '../core/brush-math';
-import { getSwatchesForTier, PAPER_STOCKS } from '../core/color-palettes';
 import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
 import type {
   BrushSizePreset,
-  BrushToolId,
-  PaperId,
-  RainbowSubMode,
-  ShapeKind,
   StudioCommand,
   StudioMode,
   StudioPreferences,
   StudioTier,
   SymmetryMode,
 } from '../core/types';
-import { bindTactileButtonTap, PointerController } from '../input/pointer-controller';
+import { PointerController } from '../input/pointer-controller';
 import { installViewportGuard } from '../input/viewport-guard';
 import { CanvasStack } from '../render/canvas-stack';
 import { loadPreferences, savePreferences } from '../storage/prefs-store';
 import { StudioDatabase } from '../storage/studio-db';
 import { ColoringPickerModal } from './coloring-picker';
+import { bindDeskToolbarEvents, renderDeskSwatches } from './desk-toolbar';
 import { FoldStudioModal } from './fold-studio-ui';
+import { PatternStudioModal } from './pattern-maker-ui';
+import { StickerStudioModal } from './sticker-maker-ui';
+import { installStudioDebugApi } from './studio-debug-api';
 import { SymmetryPopover } from './symmetry-popover';
 
 /**
@@ -35,6 +34,8 @@ export class StudioApp {
   readonly pointerCtrl: PointerController;
   readonly coloringPicker: ColoringPickerModal;
   readonly foldStudio: FoldStudioModal;
+  readonly stickerStudio: StickerStudioModal;
+  readonly patternStudio: PatternStudioModal;
   readonly symmetryPopover: SymmetryPopover;
 
   private prefs: StudioPreferences;
@@ -101,6 +102,63 @@ export class StudioApp {
       this.sound.playButtonTap();
       this.haptics.trigger('tap');
       this.closePopovers();
+    });
+
+    this.stickerStudio = new StickerStudioModal(shell, {
+      onSelectCuratedSticker: (sticker, finish) => {
+        const cmd = this.stack.placeSticker(sticker.id, this.prefs.tier, undefined, undefined, finish);
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+        this.syncUndoRedoUi();
+        void this.persistCommand(cmd);
+      },
+      onCreateCustomSticker: (asset) => {
+        this.stack.registerCustomSticker(asset);
+        void this.db.saveStickerAsset(asset).catch(() => undefined);
+        const cmd = this.stack.placeSticker(asset.id, this.prefs.tier, undefined, undefined, asset.finish);
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+        this.syncUndoRedoUi();
+        void this.persistCommand(cmd);
+      },
+      onSelectCustomSticker: (asset, finish) => {
+        this.stack.registerCustomSticker(asset);
+        const cmd = this.stack.placeSticker(asset.id, this.prefs.tier, undefined, undefined, finish);
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+        this.syncUndoRedoUi();
+        void this.persistCommand(cmd);
+      },
+      getCustomStickers: () => this.stack.stickers.getTrayCustomAssets(),
+      onTapFeedback: () => {
+        this.sound.playButtonTap();
+        this.haptics.trigger('tap');
+      },
+      onPlaceFeedback: () => {
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+      },
+    });
+
+    this.patternStudio = new PatternStudioModal(shell, {
+      onCommit: (result) => {
+        this.stack.setActivePattern(result.patternId, result.starterId ? undefined : result.asset);
+        if (!result.starterId) {
+          void this.db.savePatternAsset(result.asset).catch(() => undefined);
+        }
+        this.prefs.activeTool = 'bucket';
+        savePreferences(this.prefs);
+        this.syncToolUi();
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+      },
+      onTapFeedback: () => {
+        this.sound.playButtonTap();
+        this.haptics.trigger('tap');
+      },
+      onDrawFeedback: () => {
+        this.sound.playBrushFoley('marker', 0.45);
+      },
     });
 
     this.pointerCtrl = new PointerController(canvas, stage, shell, this.stack, {
@@ -220,298 +278,193 @@ export class StudioApp {
   }
 
   private renderSwatches(): void {
-    this.rack.innerHTML = '';
-    const swatches = getSwatchesForTier(this.prefs.tier);
-    for (const sw of swatches) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const isActive = sw.hex.toUpperCase() === this.prefs.activeColor.toUpperCase();
-      btn.className = isActive ? 'swatch-btn active' : 'swatch-btn';
-      btn.dataset.touchRole = 'primary';
-      btn.dataset.swatchId = sw.id;
-      btn.dataset.shapeHint = sw.shapeHint;
-      btn.setAttribute('aria-label', sw.label);
-      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-      btn.style.setProperty('background-color', sw.hex);
-      bindTactileButtonTap(btn, this.shell, () => {
-        this.prefs.activeColor = sw.hex;
-        savePreferences(this.prefs);
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        for (const el of this.rack.querySelectorAll('.swatch-btn')) {
-          const active = el === btn;
-          el.classList.toggle('active', active);
-          el.setAttribute('aria-pressed', active ? 'true' : 'false');
-        }
-      });
-      this.rack.appendChild(btn);
-    }
+    renderDeskSwatches(this.rack, this.shell, this.prefs, (hex) => {
+      this.prefs.activeColor = hex;
+      this.stack.setActivePattern(null);
+      savePreferences(this.prefs);
+      this.sound.playButtonTap();
+      this.haptics.trigger('tap');
+    });
   }
 
   private bindControls(): void {
-    for (const toolBtn of document.querySelectorAll<HTMLButtonElement>('.tool-btn')) {
-      bindTactileButtonTap(toolBtn, this.shell, () => {
-        const toolId = toolBtn.dataset.tool as BrushToolId | undefined;
-        if (!toolId) return;
-        const alreadyActive = this.prefs.activeTool === toolId;
-        this.prefs.activeTool = toolId;
-        savePreferences(this.prefs);
-        this.syncToolUi();
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        if (alreadyActive && toolId !== 'bucket') {
-          this.togglePopover('brush-popover');
-        } else if (toolId === 'rainbow_glitter') {
-          this.openPopover('brush-popover');
-        } else {
+    bindDeskToolbarEvents(
+      this.shell,
+      () => this.prefs,
+      {
+        onSelectColor: (hex) => {
+          this.prefs.activeColor = hex;
+          this.stack.setActivePattern(null);
+          savePreferences(this.prefs);
+        },
+        onSelectTool: (toolId, alreadyActive) => {
+          this.prefs.activeTool = toolId;
+          savePreferences(this.prefs);
+          this.syncToolUi();
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          if (alreadyActive && toolId !== 'bucket') this.togglePopover('brush-popover');
+          else if (toolId === 'rainbow_glitter') this.openPopover('brush-popover');
+          else this.closePopovers();
+        },
+        onOpenDrawMode: () => {
           this.closePopovers();
-        }
-      });
-    }
-
-    const modeDrawBtn = document.getElementById('btn-mode-draw');
-    if (modeDrawBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(modeDrawBtn, this.shell, () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        if (window.innerWidth <= 760) {
-          this.togglePopover('mode-popover');
-        } else {
           this.currentMode = 'draw';
           this.shell.dataset.mode = 'draw';
           this.syncColoringUi();
-        }
-      });
-    }
-
-    const modeColorBtn = document.getElementById('btn-mode-color');
-    const mobileColorBtn = document.getElementById('btn-mobile-mode-color');
-    for (const btn of [modeColorBtn, mobileColorBtn]) {
-      if (btn instanceof HTMLButtonElement) {
-        bindTactileButtonTap(btn, this.shell, () => {
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+        },
+        onOpenMobileModePopover: () => {
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.togglePopover('mode-popover');
+        },
+        onOpenColoringPicker: () => {
           this.closePopovers();
           this.sound.playButtonTap();
           this.haptics.trigger('tap');
           this.coloringPicker.open();
-        });
-      }
-    }
-
-    const modeFoldBtn = document.getElementById('btn-mode-fold');
-    const mobileFoldBtn = document.getElementById('btn-mobile-mode-fold');
-    for (const btn of [modeFoldBtn, mobileFoldBtn]) {
-      if (btn instanceof HTMLButtonElement) {
-        bindTactileButtonTap(btn, this.shell, () => {
+        },
+        onOpenFoldStudio: () => {
           this.closePopovers();
           this.sound.playButtonTap();
           this.haptics.trigger('tap');
           this.foldStudio.open(this.prefs.tier);
-        });
-      }
-    }
-
-    const symBtn = document.getElementById('btn-symmetry');
-    if (symBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(symBtn, this.shell, () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        this.symmetryPopover.render(this.prefs.tier, this.stack.getSymmetryMode());
-        this.togglePopover('symmetry-popover');
-      });
-    }
-
-    const mobileDrawBtn = document.getElementById('btn-mobile-mode-draw');
-    if (mobileDrawBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(mobileDrawBtn, this.shell, () => {
-        this.closePopovers();
-        this.currentMode = 'draw';
-        this.shell.dataset.mode = 'draw';
-        this.sound.playButtonTap();
-      });
-    }
-
-    const stayInsideBtn = document.getElementById('btn-stay-inside');
-    if (stayInsideBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(stayInsideBtn, this.shell, () => {
-        this.prefs.stayInsideLines = !this.prefs.stayInsideLines;
-        savePreferences(this.prefs);
-        this.stack.setStayInsideLines(this.prefs.stayInsideLines);
-        this.syncColoringUi();
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      });
-    }
-
-    const shapesBtn = document.getElementById('btn-shapes');
-    if (shapesBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(shapesBtn, this.shell, () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        this.togglePopover('shapes-popover');
-      });
-    }
-
-    for (const stampBtn of document.querySelectorAll<HTMLButtonElement>('[data-shape-stamp]')) {
-      bindTactileButtonTap(stampBtn, this.shell, () => {
-        const kind = stampBtn.dataset.shapeStamp as ShapeKind | undefined;
-        if (!kind) return;
-        const dims = this.stack.getDimensions();
-        const r = Math.round(Math.min(dims.width, dims.height) * 0.11);
-        const cmd = this.stack.placeShape(
-          kind,
-          dims.width * 0.5,
-          dims.height * 0.5,
-          r,
-          r,
-          this.prefs.activeColor,
-          'fill',
-          6,
-          this.prefs.tier
-        );
-        void this.persistCommand(cmd);
-        this.closePopovers();
-        this.syncUndoRedoUi();
-        this.sound.playBucketPop();
-        this.haptics.trigger('tap');
-      });
-    }
-
-    for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-size-preset]')) {
-      bindTactileButtonTap(btn, this.shell, () => {
-        const preset = btn.dataset.sizePreset as BrushSizePreset | undefined;
-        if (!preset) return;
-        this.prefs.brushSizePx = SIZE_PEBBLE_PX[preset];
-        savePreferences(this.prefs);
-        this.syncPopoverUi();
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      });
-    }
-
-    for (const btn of document.querySelectorAll<HTMLButtonElement>('[data-rainbow-sub]')) {
-      bindTactileButtonTap(btn, this.shell, () => {
-        const sub = btn.dataset.rainbowSub as RainbowSubMode | undefined;
-        if (!sub) return;
-        this.prefs.rainbowSubMode = sub;
-        savePreferences(this.prefs);
-        this.syncPopoverUi();
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      });
-    }
-
-    const undoBtn = document.getElementById('btn-undo');
-    if (undoBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(undoBtn, this.shell, () => {
-        if (this.stack.undo()) {
-          this.sound.playUndoCue(false);
-          this.haptics.trigger('undo');
+        },
+        onOpenStickerStudio: () => {
+          this.closePopovers();
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.stickerStudio.open(this.prefs.tier);
+        },
+        onOpenPatternStudio: () => {
+          this.closePopovers();
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.patternStudio.open(this.prefs.tier);
+        },
+        onToggleSymmetryPopover: () => {
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.symmetryPopover.render(this.prefs.tier, this.stack.getSymmetryMode());
+          this.togglePopover('symmetry-popover');
+        },
+        onToggleStayInside: () => {
+          this.prefs.stayInsideLines = !this.prefs.stayInsideLines;
+          savePreferences(this.prefs);
+          this.stack.setStayInsideLines(this.prefs.stayInsideLines);
+          this.syncColoringUi();
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+        },
+        onToggleShapesPopover: () => {
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.togglePopover('shapes-popover');
+        },
+        onStampShape: (kind) => {
+          const dims = this.stack.getDimensions();
+          const r = Math.round(Math.min(dims.width, dims.height) * 0.11);
+          const cmd = this.stack.placeShape(
+            kind,
+            dims.width * 0.5,
+            dims.height * 0.5,
+            r,
+            r,
+            this.prefs.activeColor,
+            'fill',
+            6,
+            this.prefs.tier
+          );
+          void this.persistCommand(cmd);
+          this.closePopovers();
           this.syncUndoRedoUi();
-        }
-      });
-    }
-
-    const redoBtn = document.getElementById('btn-redo');
-    if (redoBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(redoBtn, this.shell, () => {
-        if (this.stack.redo()) {
-          this.sound.playUndoCue(true);
-          this.haptics.trigger('undo');
+          this.sound.playBucketPop();
+          this.haptics.trigger('tap');
+        },
+        onSelectSizePreset: (preset) => {
+          this.prefs.brushSizePx = SIZE_PEBBLE_PX[preset];
+          savePreferences(this.prefs);
+          this.syncPopoverUi();
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+        },
+        onSelectRainbowSub: (sub) => {
+          this.prefs.rainbowSubMode = sub;
+          savePreferences(this.prefs);
+          this.syncPopoverUi();
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+        },
+        onUndo: () => {
+          if (this.stack.undo()) {
+            this.sound.playUndoCue(false);
+            this.haptics.trigger('undo');
+            this.syncUndoRedoUi();
+          }
+        },
+        onRedo: () => {
+          if (this.stack.redo()) {
+            this.sound.playUndoCue(true);
+            this.haptics.trigger('undo');
+            this.syncUndoRedoUi();
+          }
+        },
+        onToggleMute: () => {
+          this.prefs.sfxEnabled = !this.prefs.sfxEnabled;
+          savePreferences(this.prefs);
+          this.sound.setEnabled(this.prefs.sfxEnabled);
+          if (this.prefs.sfxEnabled) this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.syncMuteUi();
+        },
+        onTogglePaperPopover: () => {
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+          this.togglePopover('paper-popover');
+        },
+        onSelectPaperStock: (paperId) => {
+          this.prefs.activePaper = paperId;
+          savePreferences(this.prefs);
+          this.stack.setPaper(paperId, true);
+          this.syncPopoverUi();
           this.syncUndoRedoUi();
-        }
-      });
-    }
-
-    const muteBtn = document.getElementById('btn-mute');
-    if (muteBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(muteBtn, this.shell, () => {
-        this.prefs.sfxEnabled = !this.prefs.sfxEnabled;
-        savePreferences(this.prefs);
-        this.sound.setEnabled(this.prefs.sfxEnabled);
-        if (this.prefs.sfxEnabled) this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        this.syncMuteUi();
-      });
-    }
-
-    const paperBtn = document.getElementById('btn-paper-sheet');
-    if (paperBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(paperBtn, this.shell, () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        this.togglePopover('paper-popover');
-      });
-    }
-
-    for (const stockBtn of document.querySelectorAll<HTMLButtonElement>('[data-paper-stock]')) {
-      bindTactileButtonTap(stockBtn, this.shell, () => {
-        const paperId = stockBtn.dataset.paperStock as PaperId | undefined;
-        if (!paperId || !PAPER_STOCKS[paperId]) return;
-        this.prefs.activePaper = paperId;
-        savePreferences(this.prefs);
-        this.stack.setPaper(paperId, true);
-        this.syncPopoverUi();
-        this.syncUndoRedoUi();
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      });
-    }
-
-    const newSheetBtn = document.getElementById('btn-new-sheet');
-    if (newSheetBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(newSheetBtn, this.shell, () => {
-        this.activeArtworkId = `art-${Date.now()}`;
-        this.storedCommandCount = 0;
-        this.stack.resetBlankArtboard(this.prefs.tier);
-        this.closePopovers();
-        this.syncUndoRedoUi();
-        this.syncColoringUi();
-        this.sound.playClearWhoosh();
-        this.haptics.trigger('tap');
-      });
-    }
-
-    const clearTriggerBtn = document.getElementById('btn-clear-trigger');
-    const clearDialog = document.getElementById('confirm-clear-dialog');
-    if (clearTriggerBtn instanceof HTMLButtonElement && clearDialog instanceof HTMLDialogElement) {
-      bindTactileButtonTap(clearTriggerBtn, this.shell, () => {
-        this.closePopovers();
-        clearDialog.showModal();
-        this.sound.playButtonTap();
-      });
-    }
-
-    const clearConfirmBtn = document.getElementById('btn-confirm-clear-yes');
-    if (clearConfirmBtn instanceof HTMLButtonElement && clearDialog instanceof HTMLDialogElement) {
-      bindTactileButtonTap(clearConfirmBtn, this.shell, () => {
-        const cmd = this.stack.clearActiveLayer(this.prefs.tier);
-        void this.persistCommand(cmd);
-        clearDialog.close();
-        this.syncUndoRedoUi();
-        this.sound.playClearWhoosh();
-        this.haptics.trigger('clear');
-      });
-    }
-
-    const clearCancelBtn = document.getElementById('btn-confirm-clear-no');
-    if (clearCancelBtn instanceof HTMLButtonElement && clearDialog instanceof HTMLDialogElement) {
-      bindTactileButtonTap(clearCancelBtn, this.shell, () => {
-        clearDialog.close();
-        this.sound.playButtonTap();
-      });
-    }
-
-    const zoomBtn = document.getElementById('btn-phone-zoom');
-    if (zoomBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(zoomBtn, this.shell, () => {
-        const nextZoom = this.stack.getZoom() > 1.2 ? 1 : 2;
-        this.stack.setZoom(nextZoom, 0, 0);
-        zoomBtn.classList.toggle('active', nextZoom > 1);
-        zoomBtn.setAttribute('aria-pressed', nextZoom > 1 ? 'true' : 'false');
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      });
-    }
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+        },
+        onNewSheet: () => {
+          this.activeArtworkId = `art-${Date.now()}`;
+          this.storedCommandCount = 0;
+          this.stack.resetBlankArtboard(this.prefs.tier);
+          this.closePopovers();
+          this.syncUndoRedoUi();
+          this.syncColoringUi();
+          this.sound.playClearWhoosh();
+          this.haptics.trigger('tap');
+        },
+        onConfirmClear: () => {
+          const cmd = this.stack.clearActiveLayer(this.prefs.tier);
+          void this.persistCommand(cmd);
+          this.syncUndoRedoUi();
+          this.sound.playClearWhoosh();
+          this.haptics.trigger('clear');
+        },
+        onTogglePhoneZoom: () => {
+          const nextZoom = this.stack.getZoom() > 1.2 ? 1 : 2;
+          this.stack.setZoom(nextZoom, 0, 0);
+          const zoomBtn = document.getElementById('btn-phone-zoom');
+          if (zoomBtn) {
+            zoomBtn.classList.toggle('active', nextZoom > 1);
+            zoomBtn.setAttribute('aria-pressed', nextZoom > 1 ? 'true' : 'false');
+          }
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+        },
+        onTapFeedback: () => this.sound.playButtonTap(),
+      },
+      () => this.closePopovers()
+    );
 
     this.syncMuteUi();
     this.syncPopoverUi();
@@ -629,7 +582,7 @@ export class StudioApp {
   }
 
   private installDebugApi(): void {
-    window.__STUDIO_DEBUG__ = {
+    installStudioDebugApi({
       getTier: () => this.prefs.tier,
       setTier: (tier) => this.setTier(tier),
       getMode: () => this.currentMode,
@@ -638,6 +591,8 @@ export class StudioApp {
         this.shell.dataset.mode = mode;
         if (mode === 'color') this.coloringPicker.open();
         if (mode === 'fold') this.foldStudio.open(this.prefs.tier);
+        if (mode === 'stickers') this.stickerStudio.open(this.prefs.tier);
+        if (mode === 'pattern') this.patternStudio.open(this.prefs.tier);
       },
       setHighContrast: (enabled) => {
         this.prefs.highContrast = enabled;
@@ -655,39 +610,18 @@ export class StudioApp {
         this.prefs.leftHanded = enabled;
         this.applyBodyPrefs();
       },
-      setSeed: (seed) => this.stack.setSeed(seed),
-      getCanvasPixelHash: () => this.stack.getPixelHash(),
-      readCanvasPixel: (x, y) => this.stack.readPixel(x, y),
-      getUndoDepth: () => this.stack.history.getCursor(),
-      getRedoDepth: () => this.stack.history.getRedoDepth(),
-      getBackingStoreBytes: () => this.stack.getTotalBackingStoreBytes(),
-      getWetTileCount: () => this.stack.wetPool.getAllocatedTileCount(),
-      getActiveStrokeCount: () => this.stack.getActiveStrokeCount(),
+      stack: this.stack,
       getStoredCommandCount: async () => {
         const replay = await this.db.getReplay(this.activeArtworkId);
         return replay ? replay.commands.length : this.storedCommandCount;
       },
-      triggerUndo: () => {
-        this.stack.undo();
-        this.syncUndoRedoUi();
-      },
-      triggerRedo: () => {
-        this.stack.redo();
-        this.syncUndoRedoUi();
-      },
-      clearCanvasConfirmed: () => {
-        this.stack.clearActiveLayer(this.prefs.tier);
-        this.syncUndoRedoUi();
-      },
-      loadColoringPage: async (pageId) => {
-        await this.handleSelectColoringPage(pageId);
-      },
+      syncUndoRedoUi: () => this.syncUndoRedoUi(),
+      handleSelectColoringPage: (pageId) => this.handleSelectColoringPage(pageId),
       setStayInsideLines: (enabled) => {
         this.prefs.stayInsideLines = enabled;
         this.stack.setStayInsideLines(enabled);
         this.syncColoringUi();
       },
-      getColoringRegionAt: (x, y) => this.stack.getColoringRegionAt(x, y),
       placeShape: (kind, cx, cy, rx, ry) => {
         const cmd = this.stack.placeShape(
           kind,
@@ -703,21 +637,39 @@ export class StudioApp {
         void this.persistCommand(cmd);
         this.syncUndoRedoUi();
       },
-      getSymmetryMode: () => this.stack.getSymmetryMode(),
       setSymmetryMode: (mode) => this.setSymmetryMode(mode),
       stampFoldCutout: (foldMode, paperColor, cuts) => {
         const cmd = this.stack.stampFoldCutout(foldMode, paperColor, cuts, this.prefs.tier);
         void this.persistCommand(cmd);
         this.syncUndoRedoUi();
       },
-      openParentGate: () => undefined,
-      closeModals: () => {
+      placeStickerAsset: (assetId, cx, cy, finish) => {
+        const cmd = this.stack.placeSticker(assetId, this.prefs.tier, cx, cy, finish);
+        void this.persistCommand(cmd);
+        this.syncUndoRedoUi();
+      },
+      setActivePatternId: (patternId) => this.stack.setActivePattern(patternId),
+      fillWithPattern: (patternId, x, y) => {
+        const cmd = this.stack.applyBucketFill(
+          x,
+          y,
+          this.prefs.activeColor,
+          this.prefs.tier,
+          false,
+          patternId
+        );
+        if (cmd) void this.persistCommand(cmd);
+        this.syncUndoRedoUi();
+      },
+      closeAllModals: () => {
         this.closePopovers();
         this.coloringPicker.close();
         this.foldStudio.close();
+        this.stickerStudio.close();
+        this.patternStudio.close();
         const dlg = document.getElementById('confirm-clear-dialog');
         if (dlg instanceof HTMLDialogElement && dlg.open) dlg.close();
       },
-    };
+    });
   }
 }

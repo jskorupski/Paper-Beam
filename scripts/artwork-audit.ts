@@ -11,6 +11,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ALL_COLORING_PAGES } from '../src/content/coloring';
 import { SCENE_STAMPS } from '../src/content/scene-stamps';
+import { STARTER_PATTERNS } from '../src/content/starter-patterns';
+import { CURATED_STICKERS } from '../src/content/starter-stickers';
 import { ARTBOARD_LANDSCAPE, MAX_PAINT_LAYERS_BY_TIER } from '../src/core/constants';
 import { FOLD_MODES_BY_TIER } from '../src/core/fold-math';
 import type { FoldCutOp, FoldMode } from '../src/core/types';
@@ -354,6 +356,99 @@ async function main(): Promise<void> {
       });
     }
 
+    // 4. Audit all 72 Curated Stickers (non-empty + zero edge clip)
+    const stickerEntries = await page.evaluate((stickers) => {
+      const entries: TileSheetEntry[] = [];
+      const c = document.createElement('canvas');
+      c.width = 128;
+      c.height = 128;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      if (!ctx) throw new Error('Missing sticker canvas ctx');
+
+      for (const s of stickers) {
+        ctx.fillStyle = '#EADECD';
+        ctx.fillRect(0, 0, 128, 128);
+        ctx.save();
+        ctx.translate(16, 16);
+        ctx.scale(0.96, 0.96);
+        const path = new Path2D(s.pathData);
+        // Die-cut vinyl outer border halo
+        ctx.strokeStyle = '#FFFDF9';
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.stroke(path);
+        ctx.fillStyle = s.fillHex;
+        ctx.fill(path);
+        ctx.strokeStyle = '#2B241D';
+        ctx.lineWidth = 3.5;
+        ctx.stroke(path);
+        ctx.restore();
+
+        const data = ctx.getImageData(0, 0, 128, 128).data;
+        let inkPx = 0;
+        let edgeClip = 0;
+        for (let y = 0; y < 128; y++) {
+          for (let x = 0; x < 128; x++) {
+            const idx = (y * 128 + x) * 4;
+            const isMat =
+              Math.abs(data[idx] - 234) < 3 &&
+              Math.abs(data[idx + 1] - 222) < 3 &&
+              Math.abs(data[idx + 2] - 205) < 3;
+            if (!isMat) {
+              inkPx++;
+              if (x < 3 || x >= 125 || y < 3 || y >= 125) edgeClip++;
+            }
+          }
+        }
+        entries.push({
+          label: s.label,
+          sublabel: s.theme,
+          dataUrl: c.toDataURL('image/png'),
+          badgeOk: inkPx > 140 && edgeClip / Math.max(1, inkPx) <= 0.01,
+        });
+      }
+      return entries;
+    }, CURATED_STICKERS);
+
+    // 5. Audit all 12 Starter Patterns via real production `fillWithPattern` (2x2 seamless 512x512 crop)
+    const patternEntries: TileSheetEntry[] = [];
+    await page.evaluate(() => {
+      window.__STUDIO_DEBUG__?.setTier('studio');
+    });
+    for (const pat of STARTER_PATTERNS) {
+      const patResult = await page.evaluate(async (p) => {
+        const dbg = window.__STUDIO_DEBUG__;
+        dbg?.clearCanvasConfirmed();
+        dbg?.fillWithPattern(p.id, 400, 300);
+        // Wait for transient fill ripple animation to settle so the pattern sheet shows pure tile pixels
+        await new Promise((r) => setTimeout(r, 320));
+        const src = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        if (!src) return { url: '', ok: false };
+        const crop = document.createElement('canvas');
+        crop.width = 256;
+        crop.height = 256;
+        const cctx = crop.getContext('2d', { willReadFrequently: true });
+        if (!cctx) return { url: '', ok: false };
+        // Crop 512x512 top-left corner downsampled to 256x256 -> displays full 2x2 repeating grid & seam!
+        cctx.drawImage(src, 0, 0, 512, 512, 0, 0, 256, 256);
+        const d = cctx.getImageData(0, 0, 256, 256).data;
+        let minCh = 255;
+        let maxCh = 0;
+        for (let i = 0; i < d.length; i += 16) {
+          minCh = Math.min(minCh, d[i], d[i + 1], d[i + 2]);
+          maxCh = Math.max(maxCh, d[i], d[i + 1], d[i + 2]);
+        }
+        return { url: crop.toDataURL('image/png'), ok: maxCh - minCh > 15 };
+      }, pat);
+      patternEntries.push({
+        label: pat.label,
+        sublabel: pat.tiling,
+        dataUrl: patResult.url,
+        badgeOk: patResult.ok,
+      });
+    }
+
     // Save labeled <= 1.4 MB contact sheets on an offscreen sheet compositor page
     const sheetPage = await browser.newPage();
     try {
@@ -398,11 +493,27 @@ async function main(): Promise<void> {
         join(outDir, 'artwork-ui-icons.jpg'),
         'Paperbeam Artwork Audit — Self-Hosted UI Icon Sprite'
       );
+      const s5 = await saveGridContactSheet(
+        sheetPage,
+        stickerEntries,
+        9,
+        join(outDir, 'artwork-stickers.jpg'),
+        'Paperbeam Artwork Audit — 72 Curated Vinyl Stickers (6 Themes)'
+      );
+      const s6 = await saveGridContactSheet(
+        sheetPage,
+        patternEntries,
+        4,
+        join(outDir, 'artwork-patterns.jpg'),
+        'Paperbeam Artwork Audit — 12 Starter Patterns (2x2 Seamless Repeats)'
+      );
       sheets.push(
         { name: basename(s1.path), ...s1 },
         { name: basename(s2.path), ...s2 },
         { name: basename(s3.path), ...s3 },
-        { name: basename(s4.path), ...s4 }
+        { name: basename(s4.path), ...s4 },
+        { name: basename(s5.path), ...s5 },
+        { name: basename(s6.path), ...s6 }
       );
     } finally {
       await sheetPage.close();
@@ -410,10 +521,14 @@ async function main(): Promise<void> {
 
     const failedColoring = coloringResults.filter((r) => !r.passed);
     const failedStamps = stampIconResults.stampEntries.filter((s) => !s.badgeOk);
+    const failedStickers = stickerEntries.filter((s) => !s.badgeOk);
+    const failedPatterns = patternEntries.filter((p) => !p.badgeOk);
     const passed =
       externalRequests.length === 0 &&
       failedColoring.length === 0 &&
       failedStamps.length === 0 &&
+      failedStickers.length === 0 &&
+      failedPatterns.length === 0 &&
       stampIconResults.iconIssues.length === 0 &&
       foldEntries.every((f) => f.badgeOk);
 
@@ -424,6 +539,10 @@ async function main(): Promise<void> {
       failedColoring: failedColoring.map((c) => ({ id: c.id, reason: c.reason })),
       stampCount: stampIconResults.stampEntries.length,
       failedStamps: failedStamps.map((s) => s.label),
+      stickerCount: stickerEntries.length,
+      failedStickers: failedStickers.map((s) => s.label),
+      patternCount: patternEntries.length,
+      failedPatterns: failedPatterns.map((p) => p.label),
       iconCount: stampIconResults.iconEntries.length,
       iconIssues: stampIconResults.iconIssues,
       foldCount: foldEntries.length,
@@ -436,7 +555,7 @@ async function main(): Promise<void> {
     );
 
     process.stdout.write(
-      `[artwork-audit] coloring=${coloringResults.length - failedColoring.length}/${coloringResults.length}, stamps=${stampIconResults.stampEntries.length - failedStamps.length}/${stampIconResults.stampEntries.length}, icons=${stampIconResults.iconEntries.length}, folds=${foldEntries.length}, passed=${passed}\n`
+      `[artwork-audit] coloring=${coloringResults.length - failedColoring.length}/${coloringResults.length}, stamps=${stampIconResults.stampEntries.length - failedStamps.length}/${stampIconResults.stampEntries.length}, stickers=${stickerEntries.length - failedStickers.length}/${stickerEntries.length}, patterns=${patternEntries.length - failedPatterns.length}/${patternEntries.length}, icons=${stampIconResults.iconEntries.length}, folds=${foldEntries.length}, passed=${passed}\n`
     );
     if (!passed) {
       throw new Error(`Artwork audit failed: ${JSON.stringify(summaryReport.failedColoring)}`);

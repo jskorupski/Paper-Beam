@@ -168,6 +168,103 @@ export interface StampCutoutCommand {
   cuts: FoldCutOp[];
 }
 
+export type StickerFinish = 'matte' | 'sparkle' | 'holo';
+
+export interface CuratedStickerDef {
+  id: string;
+  theme: ThemeId;
+  label: string;
+  fillHex: string;
+  accentHex?: string;
+  pathData: string;
+}
+
+export interface StickerAsset {
+  id: string;
+  createdAt: number;
+  trayVisible: boolean;
+  width: number;
+  height: number;
+  finish: StickerFinish;
+  rgbaBytes: ArrayBuffer;
+}
+
+export interface StickerInstance {
+  instanceId: string;
+  assetId: string;
+  cx: number;
+  cy: number;
+  scale: number;
+  rotationRad: number;
+  finish: StickerFinish;
+}
+
+export interface PlaceStickerCommand {
+  kind: 'place_sticker';
+  id: number;
+  instance: StickerInstance;
+}
+
+export interface TransformStickerCommand {
+  kind: 'transform_sticker';
+  id: number;
+  instanceId: string;
+  cx: number;
+  cy: number;
+  scale: number;
+  rotationRad: number;
+}
+
+export interface RemoveStickerCommand {
+  kind: 'remove_sticker';
+  id: number;
+  instanceId: string;
+}
+
+export type PatternTilingMode = 'grid' | 'brick' | 'half_drop' | 'kaleidoscope';
+
+export type StarterPatternMotif =
+  | 'polka'
+  | 'stars'
+  | 'hearts'
+  | 'stripes'
+  | 'waves'
+  | 'checkers'
+  | 'diamonds'
+  | 'confetti'
+  | 'florals'
+  | 'fish'
+  | 'planets'
+  | 'leaves';
+
+export interface StarterPatternDef {
+  id: string;
+  label: string;
+  tiling: PatternTilingMode;
+  bgHex: string;
+  accentHex: string;
+  motif: StarterPatternMotif;
+}
+
+export interface PatternAsset {
+  id: string;
+  createdAt: number;
+  trayVisible: boolean;
+  width: number;
+  height: number;
+  tiling: PatternTilingMode;
+  rgbaBytes: ArrayBuffer;
+}
+
+export interface PatternFillCommand {
+  kind: 'pattern_fill';
+  id: number;
+  layerIndex: number;
+  patternId: string;
+  x: number;
+  y: number;
+}
+
 export interface SetPaperCommand {
   kind: 'set_paper';
   id: number;
@@ -179,6 +276,10 @@ export type StudioCommand =
   | FillCommand
   | ShapeCommand
   | StampCutoutCommand
+  | PlaceStickerCommand
+  | TransformStickerCommand
+  | RemoveStickerCommand
+  | PatternFillCommand
   | SetColoringCommand
   | ClearLayerCommand
   | SetPaperCommand;
@@ -266,6 +367,11 @@ export interface StudioDebugApi {
   getSymmetryMode: () => SymmetryMode;
   setSymmetryMode: (mode: SymmetryMode) => void;
   stampFoldCutout: (foldMode: FoldMode, paperColor: string, cuts: FoldCutOp[]) => void;
+  getStickerCount: () => number;
+  placeStickerAsset: (assetId: string, cx?: number, cy?: number, finish?: StickerFinish) => void;
+  getActivePatternId: () => string | null;
+  setActivePatternId: (patternId: string | null) => void;
+  fillWithPattern: (patternId: string, x: number, y: number) => void;
   openParentGate: () => void;
   closeModals: () => void;
 }
