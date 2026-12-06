@@ -1,0 +1,407 @@
+import type {
+  BackupPayloadV1,
+  BackupSerializedArtwork,
+  BackupSerializedPattern,
+  BackupSerializedSticker,
+  PaperId,
+  PatternAsset,
+  PatternTilingMode,
+  StickerAsset,
+  StickerFinish,
+  StoredArtworkMeta,
+  StoredArtworkReplay,
+  StudioPreferences,
+} from '../core/types';
+import { sanitizePreferences } from './prefs-store';
+
+export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
+
+const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_LOOKUP = new Int16Array(128).fill(-1);
+for (let i = 0; i < BASE64_ALPHABET.length; i++) {
+  BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(i)] = i;
+}
+
+const CRC32_TABLE = new Uint32Array(256);
+for (let n = 0; n < 256; n++) {
+  let c = n;
+  for (let k = 0; k < 8; k++) {
+    c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  }
+  CRC32_TABLE[n] = c >>> 0;
+}
+
+const VALID_PAPERS = new Set<PaperId>(['warm_ivory', 'cold_press', 'kraft_tan', 'starry_midnight']);
+const VALID_FINISHES = new Set<StickerFinish>(['matte', 'sparkle', 'holo']);
+const VALID_TILINGS = new Set<PatternTilingMode>(['grid', 'brick', 'half_drop', 'kaleidoscope']);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Deterministic IEEE 802.3 32-bit CRC checksum over UTF-8 bytes, returned as lowercase 8-hex string.
+ */
+export function computeCrc32Hex(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc = (crc >>> 8) ^ CRC32_TABLE[(crc ^ bytes[i]) & 0xff];
+  }
+  return ((crc ^ 0xffffffff) >>> 0).toString(16).padStart(8, '0');
+}
+
+/**
+ * Portable stack-safe RFC 4648 Base64 encoder for `ArrayBuffer` (works in both browser & Node Vitest).
+ */
+export function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  if (bytes.length === 0) return '';
+
+  const chunks: string[] = [];
+  let current = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const hasB1 = i + 1 < bytes.length;
+    const hasB2 = i + 2 < bytes.length;
+    const b1 = hasB1 ? bytes[i + 1] : 0;
+    const b2 = hasB2 ? bytes[i + 2] : 0;
+
+    const c0 = b0 >>> 2;
+    const c1 = ((b0 & 0x03) << 4) | (b1 >>> 4);
+    const c2 = ((b1 & 0x0f) << 2) | (b2 >>> 6);
+    const c3 = b2 & 0x3f;
+
+    current +=
+      BASE64_ALPHABET[c0] +
+      BASE64_ALPHABET[c1] +
+      (hasB1 ? BASE64_ALPHABET[c2] : '=') +
+      (hasB2 ? BASE64_ALPHABET[c3] : '=');
+
+    if (current.length >= 16384) {
+      chunks.push(current);
+      current = '';
+    }
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks.join('');
+}
+
+/**
+ * Portable strict RFC 4648 Base64 decoder returning a fresh `ArrayBuffer`.
+ */
+export function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const clean = b64.replace(/[\r\n\t ]+/g, '');
+  if (clean.length === 0) return new ArrayBuffer(0);
+  if (clean.length % 4 !== 0) {
+    throw new Error('Invalid base64 length');
+  }
+
+  let padding = 0;
+  if (clean.endsWith('==')) padding = 2;
+  else if (clean.endsWith('=')) padding = 1;
+
+  const outLen = (clean.length / 4) * 3 - padding;
+  const out = new Uint8Array(outLen);
+  let outIdx = 0;
+
+  for (let i = 0; i < clean.length; i += 4) {
+    const isLast = i + 4 === clean.length;
+    const ch0 = clean.charCodeAt(i);
+    const ch1 = clean.charCodeAt(i + 1);
+    const ch2 = clean.charCodeAt(i + 2);
+    const ch3 = clean.charCodeAt(i + 3);
+
+    const v0 = ch0 < 128 ? BASE64_LOOKUP[ch0] : -1;
+    const v1 = ch1 < 128 ? BASE64_LOOKUP[ch1] : -1;
+    const v2 = ch2 === 61 && isLast && padding >= 1 ? 0 : ch2 < 128 ? BASE64_LOOKUP[ch2] : -1;
+    const v3 = ch3 === 61 && isLast && padding >= 1 ? 0 : ch3 < 128 ? BASE64_LOOKUP[ch3] : -1;
+
+    if (v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0) {
+      throw new Error('Invalid base64 character');
+    }
+    if (!isLast && (ch2 === 61 || ch3 === 61)) {
+      throw new Error('Invalid base64 padding');
+    }
+    if (ch2 === 61 && ch3 !== 61) {
+      throw new Error('Invalid base64 padding');
+    }
+
+    const triple = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+    out[outIdx++] = (triple >>> 16) & 0xff;
+    if (outIdx < outLen) out[outIdx++] = (triple >>> 8) & 0xff;
+    if (outIdx < outLen) out[outIdx++] = triple & 0xff;
+  }
+
+  return out.buffer;
+}
+
+export interface StudioBackupData {
+  preferences: StudioPreferences;
+  artworks: StoredArtworkMeta[];
+  replays: StoredArtworkReplay[];
+  stickers: StickerAsset[];
+  patterns: PatternAsset[];
+}
+
+export type ParseBackupResult = ({ ok: true } & StudioBackupData) | { ok: false; error: string };
+
+/**
+ * Serializes studio preferences, artworks, replays, and ALL stickers/patterns
+ * (including `trayVisible: false` assets referenced by artworks) into an atomic CRC32-signed JSON backup.
+ */
+export function serializeStudioBackup(input: StudioBackupData & { exportedAt?: number }): string {
+  const exportedAt =
+    typeof input.exportedAt === 'number' && Number.isFinite(input.exportedAt) ? input.exportedAt : Date.now();
+
+  const artworks: BackupSerializedArtwork[] = input.artworks.map((art) => {
+    const { thumbnailBytes, compositeBytes, ...rest } = art;
+    return {
+      ...rest,
+      thumbnailB64: arrayBufferToBase64(thumbnailBytes),
+      compositeB64: arrayBufferToBase64(compositeBytes),
+    };
+  });
+
+  const stickers: BackupSerializedSticker[] = input.stickers.map((stk) => {
+    const { rgbaBytes, ...rest } = stk;
+    return {
+      ...rest,
+      rgbaB64: arrayBufferToBase64(rgbaBytes),
+    };
+  });
+
+  const patterns: BackupSerializedPattern[] = input.patterns.map((pat) => {
+    const { rgbaBytes, ...rest } = pat;
+    return {
+      ...rest,
+      rgbaB64: arrayBufferToBase64(rgbaBytes),
+    };
+  });
+
+  const canonicalPayload = {
+    schemaVersion: 1 as const,
+    exportedAt,
+    preferences: input.preferences,
+    artworks,
+    replays: input.replays,
+    stickers,
+    patterns,
+  };
+
+  const crc32 = computeCrc32Hex(JSON.stringify(canonicalPayload));
+  const payload: BackupPayloadV1 = {
+    schemaVersion: 1,
+    exportedAt,
+    crc32,
+    preferences: input.preferences,
+    artworks,
+    replays: input.replays,
+    stickers,
+    patterns,
+  };
+
+  return JSON.stringify(payload);
+}
+
+function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
+  if (!isPlainObject(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    typeof raw.createdAt !== 'number' ||
+    typeof raw.updatedAt !== 'number' ||
+    typeof raw.width !== 'number' ||
+    typeof raw.height !== 'number' ||
+    typeof raw.layerCount !== 'number' ||
+    typeof raw.paperId !== 'string' ||
+    !VALID_PAPERS.has(raw.paperId as PaperId) ||
+    !Array.isArray(raw.referencedAssetIds) ||
+    typeof raw.thumbnailB64 !== 'string' ||
+    typeof raw.compositeB64 !== 'string'
+  ) {
+    return null;
+  }
+
+  const referencedAssetIds = raw.referencedAssetIds.filter((id): id is string => typeof id === 'string');
+  if (referencedAssetIds.length !== raw.referencedAssetIds.length) return null;
+
+  const thumbnailBytes = base64ToArrayBuffer(raw.thumbnailB64);
+  const compositeBytes = base64ToArrayBuffer(raw.compositeB64);
+
+  const meta: StoredArtworkMeta = {
+    id: raw.id,
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+    width: raw.width,
+    height: raw.height,
+    layerCount: raw.layerCount,
+    paperId: raw.paperId as PaperId,
+    referencedAssetIds,
+    thumbnailBytes,
+    compositeBytes,
+  };
+  if (typeof raw.coloringSheetId === 'string') meta.coloringSheetId = raw.coloringSheetId;
+  if (typeof raw.deletedAt === 'number') meta.deletedAt = raw.deletedAt;
+  return meta;
+}
+
+function decodeReplayRecord(raw: unknown): StoredArtworkReplay | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.artworkId !== 'string' || typeof raw.seed !== 'number' || !Array.isArray(raw.commands)) {
+    return null;
+  }
+  return {
+    artworkId: raw.artworkId,
+    seed: raw.seed,
+    commands: raw.commands as StoredArtworkReplay['commands'],
+  };
+}
+
+function decodeStickerRecord(raw: unknown): StickerAsset | null {
+  if (!isPlainObject(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    typeof raw.createdAt !== 'number' ||
+    typeof raw.trayVisible !== 'boolean' ||
+    typeof raw.width !== 'number' ||
+    typeof raw.height !== 'number' ||
+    typeof raw.finish !== 'string' ||
+    !VALID_FINISHES.has(raw.finish as StickerFinish) ||
+    typeof raw.rgbaB64 !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    createdAt: raw.createdAt,
+    trayVisible: raw.trayVisible,
+    width: raw.width,
+    height: raw.height,
+    finish: raw.finish as StickerFinish,
+    rgbaBytes: base64ToArrayBuffer(raw.rgbaB64),
+  };
+}
+
+function decodePatternRecord(raw: unknown): PatternAsset | null {
+  if (!isPlainObject(raw)) return null;
+  if (
+    typeof raw.id !== 'string' ||
+    typeof raw.createdAt !== 'number' ||
+    typeof raw.trayVisible !== 'boolean' ||
+    typeof raw.width !== 'number' ||
+    typeof raw.height !== 'number' ||
+    typeof raw.tiling !== 'string' ||
+    !VALID_TILINGS.has(raw.tiling as PatternTilingMode) ||
+    typeof raw.rgbaB64 !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    createdAt: raw.createdAt,
+    trayVisible: raw.trayVisible,
+    width: raw.width,
+    height: raw.height,
+    tiling: raw.tiling as PatternTilingMode,
+    rgbaBytes: base64ToArrayBuffer(raw.rgbaB64),
+  };
+}
+
+/**
+ * Parses and validates a `.paperbeam-backup.json` payload: enforces 25 MB size bound,
+ * `schemaVersion === 1`, array structure, canonical CRC32 checksum, and fresh `ArrayBuffer` decoding.
+ */
+export function parseAndValidateStudioBackup(jsonText: string): ParseBackupResult {
+  if (typeof jsonText !== 'string' || jsonText.length === 0) {
+    return { ok: false, error: 'Backup file is empty.' };
+  }
+  if (new TextEncoder().encode(jsonText).byteLength > MAX_BACKUP_BYTES) {
+    return { ok: false, error: 'Backup file exceeds the 25 MB size limit.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    return { ok: false, error: 'Backup file is not valid JSON.' };
+  }
+
+  if (!isPlainObject(parsed)) {
+    return { ok: false, error: 'Backup root must be a JSON object.' };
+  }
+  if (parsed.schemaVersion !== 1) {
+    return { ok: false, error: 'Unsupported backup schema version.' };
+  }
+  if (typeof parsed.exportedAt !== 'number' || !Number.isFinite(parsed.exportedAt)) {
+    return { ok: false, error: 'Backup timestamp is missing or invalid.' };
+  }
+  if (typeof parsed.crc32 !== 'string' || !/^[0-9a-fA-F]{8}$/.test(parsed.crc32)) {
+    return { ok: false, error: 'Backup checksum is missing or malformed.' };
+  }
+  if (!isPlainObject(parsed.preferences)) {
+    return { ok: false, error: 'Backup preferences are missing or invalid.' };
+  }
+  if (
+    !Array.isArray(parsed.artworks) ||
+    !Array.isArray(parsed.replays) ||
+    !Array.isArray(parsed.stickers) ||
+    !Array.isArray(parsed.patterns)
+  ) {
+    return { ok: false, error: 'Backup collections must be arrays.' };
+  }
+
+  const canonicalPayload = {
+    schemaVersion: 1 as const,
+    exportedAt: parsed.exportedAt,
+    preferences: parsed.preferences,
+    artworks: parsed.artworks,
+    replays: parsed.replays,
+    stickers: parsed.stickers,
+    patterns: parsed.patterns,
+  };
+  const expectedCrc = computeCrc32Hex(JSON.stringify(canonicalPayload));
+  if (expectedCrc !== parsed.crc32.toLowerCase()) {
+    return { ok: false, error: 'Backup checksum mismatch (file may be corrupted or modified).' };
+  }
+
+  try {
+    const artworks: StoredArtworkMeta[] = [];
+    for (const rawArt of parsed.artworks) {
+      const decoded = decodeArtworkRecord(rawArt);
+      if (!decoded) return { ok: false, error: 'Invalid artwork record in backup.' };
+      artworks.push(decoded);
+    }
+
+    const replays: StoredArtworkReplay[] = [];
+    for (const rawReplay of parsed.replays) {
+      const decoded = decodeReplayRecord(rawReplay);
+      if (!decoded) return { ok: false, error: 'Invalid replay record in backup.' };
+      replays.push(decoded);
+    }
+
+    const stickers: StickerAsset[] = [];
+    for (const rawSticker of parsed.stickers) {
+      const decoded = decodeStickerRecord(rawSticker);
+      if (!decoded) return { ok: false, error: 'Invalid sticker record in backup.' };
+      stickers.push(decoded);
+    }
+
+    const patterns: PatternAsset[] = [];
+    for (const rawPattern of parsed.patterns) {
+      const decoded = decodePatternRecord(rawPattern);
+      if (!decoded) return { ok: false, error: 'Invalid pattern record in backup.' };
+      patterns.push(decoded);
+    }
+
+    return {
+      ok: true,
+      preferences: sanitizePreferences(parsed.preferences),
+      artworks,
+      replays,
+      stickers,
+      patterns,
+    };
+  } catch {
+    return { ok: false, error: 'Failed to decode binary asset payloads in backup.' };
+  }
+}

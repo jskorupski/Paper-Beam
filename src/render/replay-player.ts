@@ -1,0 +1,698 @@
+import { ARTBOARD_LANDSCAPE, MAX_CHECKPOINTS, MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
+import { compressRgba32, decompressRgba32 } from '../core/rle-codec';
+import type {
+  PaperId,
+  PatternAsset,
+  RleLayerCheckpoint,
+  StickerAsset,
+  StickerInstance,
+  StoredArtworkReplay,
+  StudioCommand,
+} from '../core/types';
+import { bindTactileButtonTap } from '../input/pointer-controller';
+import { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import { ColoringLayerController } from './coloring-layer-controller';
+import { executeStudioCommand, resolvePatternTileCanvas } from './command-runner';
+import { compositeDisplayFrame, type RippleEffect } from './display-compositor';
+import { StickerLayerManager } from './sticker-layer';
+import type { ActiveStrokeState } from './stroke-executor';
+import { WetTilePool } from './wet-tile-pool';
+
+export const MAX_RLE_CHECKPOINTS = MAX_CHECKPOINTS;
+export const REPLAY_MIN_DURATION_MS = 4000;
+export const REPLAY_MAX_DURATION_MS = 18000;
+export const REPLAY_BASE_STEP_MS = 450;
+const REPLAY_MAX_DISPLAY_DIM = 800;
+
+export type ReplaySpeed = 1 | 2 | 4;
+
+export interface ReplayPlayerCallbacks {
+  onClose?(): void;
+  onTapFeedback(): void;
+}
+
+export interface ReplayArtworkMeta {
+  width?: number;
+  height?: number;
+  paperId?: PaperId;
+  layerCount?: number;
+  customStickers?: readonly StickerAsset[];
+  customPatterns?: readonly PatternAsset[];
+}
+
+export interface ReplayOpenOptions {
+  speed?: ReplaySpeed;
+  autoPlay?: boolean;
+}
+
+export interface ReplayProgress {
+  cursor: number;
+  total: number;
+  playing: boolean;
+  speed: ReplaySpeed;
+}
+
+interface ReplayCheckpoint {
+  commandCursor: number;
+  paperId: PaperId;
+  coloringPageId: string | null;
+  layerCheckpoints: RleLayerCheckpoint[];
+  stickerInstances: StickerInstance[];
+}
+
+export function computeReplayDurationMs(commandCount: number, speed: ReplaySpeed = 1): number {
+  if (commandCount <= 0) return 0;
+  const base = Math.max(
+    REPLAY_MIN_DURATION_MS,
+    Math.min(REPLAY_MAX_DURATION_MS, commandCount * REPLAY_BASE_STEP_MS)
+  );
+  return Math.round(base / speed);
+}
+
+function createSvgIcon(href: string): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'btn-svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', href);
+  svg.appendChild(use);
+  return svg;
+}
+
+function getCommandMaxLayerIndex(commands: readonly StudioCommand[]): number {
+  let maxLayer = 0;
+  for (const cmd of commands) {
+    if ('layerIndex' in cmd && typeof cmd.layerIndex === 'number' && cmd.layerIndex > maxLayer) {
+      maxLayer = cmd.layerIndex;
+    }
+  }
+  return maxLayer;
+}
+
+/**
+ * Deterministic Movie Replay Player (`#replay-dialog` / `#replay-dialog-card`).
+ * Reconstructs saved artworks at adaptive 1x/2x/4x speed (`4000ms..18000ms` at 1x)
+ * with <= 3 bounded paint layers, synchronous pure-JS RLE checkpoints (<= 6),
+ * and strict CanvasSurfaceRegistry + WetTilePool teardown on close (`CANVAS-MEM-01`).
+ */
+export class ReplayPlayer {
+  private shell: HTMLElement;
+  private callbacks: ReplayPlayerCallbacks;
+  private dialog: HTMLDialogElement;
+  private card: HTMLElement;
+  private replayCanvas: HTMLCanvasElement;
+  private replayCtx: CanvasRenderingContext2D;
+  private playPauseBtn: HTMLButtonElement;
+  private scrubberEl: HTMLInputElement;
+  private speedBtns: HTMLButtonElement[] = [];
+
+  private readonly registry = new CanvasSurfaceRegistry();
+  private readonly wetPool = new WetTilePool();
+  private readonly coloring = new ColoringLayerController();
+  private readonly stickers = new StickerLayerManager();
+  private readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
+  private readonly emptyActiveStrokes = new Map<number, ActiveStrokeState>();
+  private readonly ripples: RippleEffect[] = [];
+
+  private layers: HTMLCanvasElement[] = [];
+  private layerCtxs: CanvasRenderingContext2D[] = [];
+  private compositeCanvas: HTMLCanvasElement | null = null;
+  private compositeCtx: CanvasRenderingContext2D | null = null;
+
+  private logicalWidth: number = ARTBOARD_LANDSCAPE.width;
+  private logicalHeight: number = ARTBOARD_LANDSCAPE.height;
+  private displayWidth = 800;
+  private displayHeight = 600;
+  private initialPaperId: PaperId = 'warm_ivory';
+  private activePaper: PaperId = 'warm_ivory';
+
+  private commands: StudioCommand[] = [];
+  private cursor = 0;
+  private playing = false;
+  private speed: ReplaySpeed = 1;
+  private checkpoints: ReplayCheckpoint[] = [];
+  private checkpointStride = 1;
+
+  private openSeq = 0;
+  private rafId: number | null = null;
+  private lastTickMs = 0;
+  private stepAccumMs = 0;
+  private steppingAsync = false;
+  private seekingInFlight = false;
+  private pendingSeekIndex: number | null = null;
+
+  constructor(shell: HTMLElement, callbacks: ReplayPlayerCallbacks);
+  constructor(callbacks: ReplayPlayerCallbacks);
+  constructor(shellOrCallbacks: HTMLElement | ReplayPlayerCallbacks, maybeCallbacks?: ReplayPlayerCallbacks) {
+    if (shellOrCallbacks instanceof HTMLElement) {
+      this.shell = shellOrCallbacks;
+      if (!maybeCallbacks) throw new Error('ReplayPlayer callbacks are required');
+      this.callbacks = maybeCallbacks;
+    } else {
+      this.shell = document.getElementById('app-shell') ?? document.body;
+      this.callbacks = shellOrCallbacks;
+    }
+
+    const dlg = document.getElementById('replay-dialog');
+    const card = document.getElementById('replay-dialog-card');
+    if (!(dlg instanceof HTMLDialogElement) || !card) {
+      throw new Error('Missing replay dialog DOM elements');
+    }
+    this.dialog = dlg;
+    this.card = card;
+
+    const ui = this.buildUi();
+    this.replayCanvas = ui.canvas;
+    const ctx = this.replayCanvas.getContext('2d', { alpha: false });
+    if (!ctx) throw new Error('Failed to acquire 2D context on #replay-canvas');
+    this.replayCtx = ctx;
+    this.playPauseBtn = ui.playPauseBtn;
+    this.scrubberEl = ui.scrubberEl;
+    this.speedBtns = ui.speedBtns;
+
+    this.dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.callbacks.onTapFeedback();
+      this.close();
+    });
+  }
+
+  private makeBtn(className: string, label: string, onTap: () => void, id?: string): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    if (id) btn.id = id;
+    btn.className = className;
+    btn.dataset.touchRole = 'primary';
+    btn.setAttribute('aria-label', label);
+    bindTactileButtonTap(btn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      onTap();
+    });
+    return btn;
+  }
+
+  private buildUi(): {
+    canvas: HTMLCanvasElement;
+    playPauseBtn: HTMLButtonElement;
+    scrubberEl: HTMLInputElement;
+    speedBtns: HTMLButtonElement[];
+  } {
+    this.card.innerHTML = '';
+    const header = document.createElement('div');
+    header.className = 'picker-header replay-header';
+
+    const leftControls = document.createElement('div');
+    leftControls.className = 'top-group-left replay-controls';
+
+    const playPauseBtn = this.makeBtn(
+      'clay-btn replay-playpause-btn',
+      'Play Movie Replay',
+      () => this.togglePlayPause(),
+      'btn-replay-playpause'
+    );
+    playPauseBtn.setAttribute('aria-pressed', 'false');
+    playPauseBtn.appendChild(createSvgIcon('#icon-play'));
+    leftControls.appendChild(playPauseBtn);
+
+    const speedGroup = document.createElement('div');
+    speedGroup.className = 'replay-speed-group';
+    speedGroup.setAttribute('role', 'group');
+    speedGroup.setAttribute('aria-label', 'Replay Speed');
+
+    const speedBtns: HTMLButtonElement[] = [];
+    for (const sp of [1, 2, 4] as const) {
+      const btn = this.makeBtn(
+        sp === 1 ? 'clay-btn replay-speed-btn active' : 'clay-btn replay-speed-btn',
+        `${sp}x Speed`,
+        () => this.setSpeed(sp)
+      );
+      btn.dataset.replaySpeed = String(sp);
+      btn.setAttribute('aria-pressed', sp === 1 ? 'true' : 'false');
+      btn.textContent = `${sp}×`;
+      speedGroup.appendChild(btn);
+      speedBtns.push(btn);
+    }
+    leftControls.appendChild(speedGroup);
+    header.appendChild(leftControls);
+
+    const closeBtn = this.makeBtn('clay-btn', 'Close Movie Replay', () => this.close(), 'btn-close-replay');
+    closeBtn.appendChild(createSvgIcon('#icon-close'));
+    header.appendChild(closeBtn);
+    this.card.appendChild(header);
+
+    const stage = document.createElement('div');
+    stage.className = 'replay-canvas-stage';
+    const canvas = Object.assign(document.createElement('canvas'), {
+      id: 'replay-canvas',
+      className: 'replay-canvas',
+      width: 800,
+      height: 600,
+    });
+    canvas.setAttribute('aria-label', 'Artwork Movie Canvas');
+    stage.appendChild(canvas);
+    this.card.appendChild(stage);
+
+    const scrubberRow = document.createElement('div');
+    scrubberRow.className = 'replay-scrubber-row';
+    const scrubberEl = Object.assign(document.createElement('input'), {
+      id: 'replay-scrubber',
+      className: 'replay-scrubber',
+      type: 'range',
+      min: '0',
+      max: '0',
+      value: '0',
+      step: '1',
+    });
+    scrubberEl.setAttribute('aria-label', 'Movie Timeline');
+    scrubberEl.addEventListener('input', () => {
+      this.pause();
+      const target = Number(scrubberEl.value);
+      if (Number.isFinite(target)) void this.seekToCommand(target);
+    });
+    scrubberRow.appendChild(scrubberEl);
+    this.card.appendChild(scrubberRow);
+
+    return { canvas, playPauseBtn, scrubberEl, speedBtns };
+  }
+
+  async open(
+    replay: StoredArtworkReplay,
+    meta: ReplayArtworkMeta,
+    options?: ReplayOpenOptions
+  ): Promise<void> {
+    this.openSeq += 1;
+    const seq = this.openSeq;
+
+    this.stopAnimationLoop();
+    this.teardownSurfaces();
+
+    this.logicalWidth = meta.width && meta.width > 0 ? meta.width : ARTBOARD_LANDSCAPE.width;
+    this.logicalHeight = meta.height && meta.height > 0 ? meta.height : ARTBOARD_LANDSCAPE.height;
+
+    const maxLayerInCmds = getCommandMaxLayerIndex(replay.commands);
+    const layerCount = Math.min(
+      MAX_PAINT_LAYERS_BY_TIER.studio,
+      Math.max(1, meta.layerCount ?? 1, maxLayerInCmds + 1)
+    );
+
+    const displayScale = Math.min(
+      1,
+      REPLAY_MAX_DISPLAY_DIM / Math.max(this.logicalWidth, this.logicalHeight)
+    );
+    this.displayWidth = Math.max(1, Math.round(this.logicalWidth * displayScale));
+    this.displayHeight = Math.max(1, Math.round(this.logicalHeight * displayScale));
+    this.replayCanvas.width = this.displayWidth;
+    this.replayCanvas.height = this.displayHeight;
+    this.replayCanvas.style.setProperty('aspect-ratio', `${this.logicalWidth} / ${this.logicalHeight}`);
+    this.registry.trackExistingDisplayCanvas('replay-display', this.replayCanvas);
+
+    for (let i = 0; i < layerCount; i++) {
+      const canvas = this.registry.allocateCanvas(`replay-layer-${i}`, this.logicalWidth, this.logicalHeight);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error(`Failed creating replay layer ${i}`);
+      this.layers.push(canvas);
+      this.layerCtxs.push(ctx);
+    }
+
+    this.compositeCanvas = this.registry.allocateCanvas(
+      'replay-composite',
+      this.logicalWidth,
+      this.logicalHeight
+    );
+    this.compositeCtx = this.compositeCanvas.getContext('2d', { alpha: false });
+
+    for (const sticker of meta.customStickers ?? []) {
+      this.stickers.registerCustomAsset(sticker);
+    }
+    if (meta.customPatterns && meta.customPatterns.length > 0) {
+      const patMap = new Map<string, PatternAsset>(meta.customPatterns.map((p) => [p.id, p]));
+      for (const pat of meta.customPatterns) {
+        resolvePatternTileCanvas(pat.id, this.customPatternTiles, patMap);
+      }
+    }
+
+    const hasSetPaper = replay.commands.some((cmd) => cmd.kind === 'set_paper');
+    this.initialPaperId = hasSetPaper ? 'warm_ivory' : (meta.paperId ?? 'warm_ivory');
+    this.activePaper = this.initialPaperId;
+    this.commands = [...replay.commands];
+    this.cursor = 0;
+    this.checkpoints = [];
+    this.checkpointStride = Math.max(1, Math.ceil(this.commands.length / MAX_RLE_CHECKPOINTS));
+    this.stepAccumMs = 0;
+    this.steppingAsync = false;
+    this.seekingInFlight = false;
+    this.pendingSeekIndex = null;
+
+    this.setSpeed(options?.speed ?? 1);
+    this.scrubberEl.min = '0';
+    this.scrubberEl.max = String(this.commands.length);
+    this.scrubberEl.value = '0';
+    this.scrubberEl.disabled = this.commands.length === 0;
+
+    if (!this.dialog.open) this.dialog.showModal();
+    if (seq !== this.openSeq) {
+      this.teardownSurfaces();
+      return;
+    }
+
+    this.renderFrame();
+    this.syncControlsUi();
+    if (options?.autoPlay !== false && this.commands.length > 0) this.play();
+  }
+
+  close(): void {
+    this.openSeq += 1;
+    this.pause();
+    this.teardownSurfaces();
+    this.commands = [];
+    this.cursor = 0;
+    this.checkpoints = [];
+    if (this.dialog.open) this.dialog.close();
+    this.callbacks.onClose?.();
+  }
+
+  setSpeed(speed: ReplaySpeed): void {
+    this.speed = speed;
+    this.syncControlsUi();
+  }
+
+  play(): void {
+    if (this.commands.length === 0) return;
+    if (this.cursor >= this.commands.length) {
+      void this.seekToCommand(0).then(() => {
+        if (this.dialog.open) this.startPlaybackLoop();
+      });
+      return;
+    }
+    this.startPlaybackLoop();
+  }
+
+  private startPlaybackLoop(): void {
+    this.playing = true;
+    this.stepAccumMs = 0;
+    this.lastTickMs = performance.now();
+    this.syncControlsUi();
+    this.scheduleNextTick();
+  }
+
+  pause(): void {
+    this.playing = false;
+    this.stopAnimationLoop();
+    this.syncControlsUi();
+  }
+
+  togglePlayPause(): void {
+    if (this.playing) this.pause();
+    else this.play();
+  }
+
+  async seekToCommand(index: number): Promise<void> {
+    if (this.seekingInFlight) {
+      this.pendingSeekIndex = index;
+      return;
+    }
+    this.seekingInFlight = true;
+    let nextTarget: number | null = index;
+    try {
+      while (nextTarget !== null) {
+        const clamped = Math.max(0, Math.min(this.commands.length, Math.round(nextTarget)));
+        this.pendingSeekIndex = null;
+        await this.performSeek(clamped);
+        nextTarget = this.pendingSeekIndex;
+      }
+    } finally {
+      this.seekingInFlight = false;
+    }
+  }
+
+  getProgress(): ReplayProgress {
+    return { cursor: this.cursor, total: this.commands.length, playing: this.playing, speed: this.speed };
+  }
+
+  getAllocatedLayerCount(): number {
+    return this.layers.length;
+  }
+
+  getCheckpointCount(): number {
+    return this.checkpoints.length;
+  }
+
+  getBackingStoreBytes(): number {
+    return this.registry.getTotalBytes() + this.wetPool.getBackingStoreBytes();
+  }
+
+  private async stepColoringCommand(pageId: string | null, seq: number): Promise<boolean> {
+    await this.coloring.loadPage(pageId, this.registry);
+    if (seq !== this.openSeq) return false;
+    this.cursor += 1;
+    this.maybeCaptureCheckpoint(this.cursor);
+    return true;
+  }
+
+  private async performSeek(targetCursor: number): Promise<void> {
+    const seq = this.openSeq;
+    if (targetCursor === this.cursor) {
+      this.renderFrame();
+      this.syncControlsUi();
+      return;
+    }
+
+    if (targetCursor < this.cursor) {
+      const cp = this.findNearestCheckpoint(targetCursor);
+      for (const ctx of this.layerCtxs) ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
+      this.stickers.clearInstances();
+      this.ripples.length = 0;
+
+      if (cp) {
+        this.activePaper = cp.paperId;
+        if (this.coloring.getActivePageId() !== cp.coloringPageId) {
+          await this.coloring.loadPage(cp.coloringPageId, this.registry);
+          if (seq !== this.openSeq) return;
+        }
+        for (const layerCp of cp.layerCheckpoints) {
+          const ctx = this.layerCtxs[layerCp.layerIndex];
+          if (!ctx) continue;
+          const rgba = decompressRgba32(layerCp.rleBytes);
+          const imgData = ctx.createImageData(layerCp.width, layerCp.height);
+          imgData.data.set(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+          ctx.putImageData(imgData, 0, 0);
+        }
+        this.stickers.setInstances(cp.stickerInstances);
+        this.cursor = cp.commandCursor;
+      } else {
+        this.activePaper = this.initialPaperId;
+        this.coloring.clear(this.registry);
+        this.cursor = 0;
+      }
+    }
+
+    while (this.cursor < targetCursor) {
+      if (seq !== this.openSeq) return;
+      const cmd = this.commands[this.cursor];
+      if (!cmd) break;
+      if (cmd.kind === 'set_coloring') {
+        if (!(await this.stepColoringCommand(cmd.pageId, seq))) return;
+      } else {
+        this.executeSyncCommand(cmd);
+      }
+    }
+
+    this.renderFrame();
+    this.syncControlsUi();
+  }
+
+  private executeSyncCommand(cmd: StudioCommand): void {
+    executeStudioCommand(
+      {
+        registry: this.registry,
+        wetPool: this.wetPool,
+        coloring: this.coloring,
+        stickers: this.stickers,
+        customPatternTiles: this.customPatternTiles,
+        getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
+        getLayerCtx: (idx) => this.layerCtxs[idx],
+        getAllLayerCtxs: () => this.layerCtxs,
+        setActivePaper: (paperId) => {
+          this.activePaper = paperId;
+        },
+        clearSelectedSticker: () => undefined,
+      },
+      cmd
+    );
+    if (cmd.kind === 'fill' || cmd.kind === 'pattern_fill') {
+      this.ripples.push({
+        x: cmd.x,
+        y: cmd.y,
+        color: cmd.kind === 'fill' ? cmd.color : '#E86A33',
+        startedAt: performance.now(),
+        durationMs: 180,
+      });
+    }
+    this.cursor += 1;
+    this.maybeCaptureCheckpoint(this.cursor);
+  }
+
+  private maybeCaptureCheckpoint(commandCursor: number): void {
+    if (commandCursor <= 0 || commandCursor % this.checkpointStride !== 0) return;
+    if (this.checkpoints.length >= MAX_RLE_CHECKPOINTS) return;
+    if (this.checkpoints.some((cp) => cp.commandCursor === commandCursor)) return;
+
+    const layerCheckpoints: RleLayerCheckpoint[] = [];
+    for (let i = 0; i < this.layerCtxs.length; i++) {
+      const ctx = this.layerCtxs[i];
+      if (!ctx) continue;
+      const img = ctx.getImageData(0, 0, this.logicalWidth, this.logicalHeight);
+      layerCheckpoints.push({
+        commandCursor,
+        layerIndex: i,
+        width: this.logicalWidth,
+        height: this.logicalHeight,
+        rleBytes: compressRgba32(new Uint32Array(img.data.buffer)),
+      });
+    }
+
+    this.checkpoints.push({
+      commandCursor,
+      paperId: this.activePaper,
+      coloringPageId: this.coloring.getActivePageId(),
+      layerCheckpoints,
+      stickerInstances: this.stickers.getInstances().map((inst) => ({ ...inst })),
+    });
+  }
+
+  private findNearestCheckpoint(targetCursor: number): ReplayCheckpoint | null {
+    return this.checkpoints.reduce<ReplayCheckpoint | null>(
+      (best, cp) =>
+        cp.commandCursor <= targetCursor && (!best || cp.commandCursor > best.commandCursor) ? cp : best,
+      null
+    );
+  }
+
+  private scheduleNextTick(): void {
+    if (this.rafId !== null || !this.playing) return;
+    this.rafId = requestAnimationFrame((now) => {
+      this.rafId = null;
+      void this.handleAnimationFrame(now);
+    });
+  }
+
+  private stopAnimationLoop(): void {
+    if (this.rafId === null) return;
+    cancelAnimationFrame(this.rafId);
+    this.rafId = null;
+  }
+
+  private async handleAnimationFrame(now: number): Promise<void> {
+    if (!this.playing || !this.dialog.open) return;
+    if (this.steppingAsync || this.seekingInFlight) {
+      this.lastTickMs = now;
+      this.scheduleNextTick();
+      return;
+    }
+
+    const total = this.commands.length;
+    if (total === 0 || this.cursor >= total) {
+      this.pause();
+      return;
+    }
+
+    const totalDurationMs = computeReplayDurationMs(total, this.speed);
+    const intervalMs = Math.max(1, totalDurationMs / total);
+    const dt = Math.min(100, Math.max(0, now - this.lastTickMs));
+    this.lastTickMs = now;
+    this.stepAccumMs += dt;
+
+    const frameStartMs = performance.now();
+    const seq = this.openSeq;
+
+    while (this.stepAccumMs >= intervalMs && this.cursor < total && this.playing) {
+      this.stepAccumMs -= intervalMs;
+      const nextCmd = this.commands[this.cursor];
+      if (!nextCmd) break;
+      if (nextCmd.kind === 'set_coloring') {
+        this.steppingAsync = true;
+        let ok = false;
+        try {
+          ok = await this.stepColoringCommand(nextCmd.pageId, seq);
+        } finally {
+          this.steppingAsync = false;
+        }
+        if (!ok || !this.playing) break;
+      } else {
+        this.executeSyncCommand(nextCmd);
+      }
+      if (performance.now() - frameStartMs > 12) break;
+    }
+
+    if (seq !== this.openSeq) return;
+    this.renderFrame();
+    this.syncControlsUi();
+
+    if (this.cursor >= total) {
+      this.playing = false;
+      this.syncControlsUi();
+      return;
+    }
+    this.scheduleNextTick();
+  }
+
+  private renderFrame(): void {
+    if (!this.compositeCtx || !this.compositeCanvas) return;
+    compositeDisplayFrame({
+      ctx: this.compositeCtx,
+      logicalWidth: this.logicalWidth,
+      logicalHeight: this.logicalHeight,
+      activePaper: this.activePaper,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      layers: this.layers,
+      layerVisible: this.layers.map(() => true),
+      activeStrokes: this.emptyActiveStrokes,
+      wetPool: this.wetPool,
+      previewClipTileCtx: null,
+      previewClipTileCanvas: null,
+      lineArtCanvas: this.coloring.getLineArtCanvas(),
+      stickers: this.stickers,
+      selectedStickerId: null,
+      symmetryMode: 'none',
+      ripples: this.ripples,
+    });
+
+    this.replayCtx.clearRect(0, 0, this.displayWidth, this.displayHeight);
+    this.replayCtx.imageSmoothingEnabled = true;
+    this.replayCtx.imageSmoothingQuality = 'high';
+    this.replayCtx.drawImage(this.compositeCanvas, 0, 0, this.displayWidth, this.displayHeight);
+  }
+
+  private syncControlsUi(): void {
+    this.scrubberEl.value = String(this.cursor);
+    this.playPauseBtn.setAttribute('aria-label', this.playing ? 'Pause Movie Replay' : 'Play Movie Replay');
+    this.playPauseBtn.setAttribute('aria-pressed', this.playing ? 'true' : 'false');
+    const useEl = this.playPauseBtn.querySelector('use');
+    if (useEl) useEl.setAttribute('href', this.playing ? '#icon-pause' : '#icon-play');
+    for (const btn of this.speedBtns) {
+      const active = Number(btn.dataset.replaySpeed) === this.speed;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+
+  private teardownSurfaces(): void {
+    this.coloring.clear(this.registry);
+    this.stickers.dispose();
+    for (const tile of this.customPatternTiles.values()) {
+      tile.width = 0;
+      tile.height = 0;
+    }
+    this.customPatternTiles.clear();
+    this.wetPool.disposeAll();
+    this.registry.releaseAllExcept(new Set());
+    this.layers = [];
+    this.layerCtxs = [];
+    this.compositeCanvas = null;
+    this.compositeCtx = null;
+    this.ripples.length = 0;
+  }
+}

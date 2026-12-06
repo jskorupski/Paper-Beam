@@ -29,7 +29,18 @@ export interface DebugApiAdapter {
   placeStickerAsset: (assetId: string, cx?: number, cy?: number, finish?: StickerFinish) => void;
   setActivePatternId: (patternId: string | null) => void;
   fillWithPattern: (patternId: string, x: number, y: number) => void;
+  openParentGate: () => void;
   closeAllModals: () => void;
+  getActiveColor: () => string;
+  getBrushOpacity: () => number;
+  setBrushOpacity: (opacity: number) => void;
+  convertDrawingToColoringPage: () => Promise<number>;
+  getGalleryCount: () => Promise<number>;
+  openGallery: () => Promise<void>;
+  openTierSwitcher: () => void;
+  playMovieReplay: (speed?: 1 | 2 | 4) => Promise<void>;
+  exportBackupJson: () => Promise<string>;
+  importBackupJson: (json: string) => Promise<{ ok: boolean; artworks: number }>;
 }
 
 export function installStudioDebugApi(adapter: DebugApiAdapter): void {
@@ -75,7 +86,22 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     getActivePatternId: () => adapter.stack.getActivePatternId(),
     setActivePatternId: adapter.setActivePatternId,
     fillWithPattern: adapter.fillWithPattern,
-    openParentGate: () => undefined,
+    openParentGate: adapter.openParentGate,
     closeModals: adapter.closeAllModals,
+    getActiveLayerIndex: () => adapter.stack.getActiveLayerIndex(),
+    getLayerCount: () => adapter.stack.getLayerCount(),
+    setActiveLayer: (i) => adapter.stack.setActiveLayer(i),
+    toggleLayerVisibility: (i) => adapter.stack.toggleLayerVisibility(i),
+    reorderLayer: (from, to) => adapter.stack.reorderLayer(from, to),
+    convertDrawingToColoringPage: adapter.convertDrawingToColoringPage,
+    getActiveColor: adapter.getActiveColor,
+    getBrushOpacity: adapter.getBrushOpacity,
+    setBrushOpacity: adapter.setBrushOpacity,
+    getGalleryCount: adapter.getGalleryCount,
+    openGallery: adapter.openGallery,
+    openTierSwitcher: adapter.openTierSwitcher,
+    playMovieReplay: adapter.playMovieReplay,
+    exportBackupJson: adapter.exportBackupJson,
+    importBackupJson: adapter.importBackupJson,
   };
 }

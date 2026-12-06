@@ -118,3 +118,26 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
   ctx.restore();
   return { hasActiveRipples: input.ripples.length > 0 };
 }
+
+export function computeCanvasFnvHash(ctx: CanvasRenderingContext2D, width: number, height: number): string {
+  const data = ctx.getImageData(0, 0, width, height).data;
+  let hash = 2166136261;
+  for (let i = 0; i < data.length; i += 17) {
+    hash ^= data[i];
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+export function readCanvasRgbaPixel(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  x: number,
+  y: number
+): [number, number, number, number] {
+  const ix = Math.max(0, Math.min(width - 1, Math.round(x)));
+  const iy = Math.max(0, Math.min(height - 1, Math.round(y)));
+  const d = ctx.getImageData(ix, iy, 1, 1).data;
+  return [d[0], d[1], d[2], d[3]];
+}

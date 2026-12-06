@@ -316,6 +316,41 @@ export interface StudioPreferences {
   rainbowSubMode: RainbowSubMode;
   activeColor: string;
   brushSizePx: number;
+  brushOpacity: number;
+  savedSwatches: string[];
+}
+
+export interface BackupSerializedArtwork
+  extends Omit<StoredArtworkMeta, 'thumbnailBytes' | 'compositeBytes'> {
+  thumbnailB64: string;
+  compositeB64: string;
+}
+
+export interface BackupSerializedSticker extends Omit<StickerAsset, 'rgbaBytes'> {
+  rgbaB64: string;
+}
+
+export interface BackupSerializedPattern extends Omit<PatternAsset, 'rgbaBytes'> {
+  rgbaB64: string;
+}
+
+export interface BackupPayloadV1 {
+  schemaVersion: 1;
+  exportedAt: number;
+  crc32: string;
+  preferences: StudioPreferences;
+  artworks: BackupSerializedArtwork[];
+  replays: StoredArtworkReplay[];
+  stickers: BackupSerializedSticker[];
+  patterns: BackupSerializedPattern[];
+}
+
+export interface BackupRestoreResult {
+  ok: boolean;
+  error?: string;
+  artworks: number;
+  stickers: number;
+  patterns: number;
 }
 
 export interface StoredArtworkMeta {
@@ -374,6 +409,21 @@ export interface StudioDebugApi {
   fillWithPattern: (patternId: string, x: number, y: number) => void;
   openParentGate: () => void;
   closeModals: () => void;
+  getActiveLayerIndex: () => number;
+  getLayerCount: () => number;
+  setActiveLayer: (index: number) => void;
+  toggleLayerVisibility: (index: number) => void;
+  reorderLayer: (fromIndex: number, toIndex: number) => void;
+  convertDrawingToColoringPage: () => Promise<number>;
+  getActiveColor: () => string;
+  getBrushOpacity: () => number;
+  setBrushOpacity: (opacity: number) => void;
+  getGalleryCount: () => Promise<number>;
+  openGallery: () => Promise<void>;
+  openTierSwitcher: () => void;
+  playMovieReplay: (speed?: 1 | 2 | 4) => Promise<void>;
+  exportBackupJson: () => Promise<string>;
+  importBackupJson: (json: string) => Promise<{ ok: boolean; artworks: number }>;
 }
 
 declare global {

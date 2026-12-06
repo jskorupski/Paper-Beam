@@ -19,6 +19,7 @@ export interface PointerControllerCallbacks {
   onFirstPointerDown: () => void;
   onStrokeSample: (tool: BrushToolId, velocity: number) => void;
   onBucketFill: (x: number, y: number) => void;
+  onEyedropperSample?: (x: number, y: number) => void;
   onStrokeEnd: (cmd: StudioCommand) => void;
 }
 
@@ -149,6 +150,11 @@ export class PointerController {
       if (params.tool === 'bucket') {
         const pt = this.stack.clientToLogical(e.clientX, e.clientY);
         this.callbacks.onBucketFill(pt.x, pt.y);
+        return;
+      }
+      if (params.tool === 'eyedropper') {
+        const pt = this.stack.clientToLogical(e.clientX, e.clientY);
+        this.callbacks.onEyedropperSample?.(pt.x, pt.y);
         return;
       }
       try {

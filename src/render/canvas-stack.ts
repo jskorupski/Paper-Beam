@@ -28,6 +28,7 @@ import type {
   StudioTier,
   SymmetryMode,
 } from '../core/types';
+import { sampleCanvasHexColor } from './advanced-brushes';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { ColoringLayerController } from './coloring-layer-controller';
 import {
@@ -35,8 +36,23 @@ import {
   executeStudioCommand,
   resolvePatternTileCanvas,
   restoreCommandsWithCheckpoint,
+  runReplaySequence,
 } from './command-runner';
-import { compositeDisplayFrame, type RippleEffect } from './display-compositor';
+import {
+  compositeDisplayFrame,
+  computeCanvasFnvHash,
+  type RippleEffect,
+  readCanvasRgbaPixel,
+} from './display-compositor';
+import {
+  buildFoldCutoutCommandOp,
+  buildShapeCommandOp,
+  captureArtworkSnapshotBuffers,
+  captureLayerCheckpointData,
+  convertLayersToColoringPageOp,
+  executeBucketFillOp,
+  reorderLayerOp,
+} from './layer-ops';
 import { StickerLayerManager } from './sticker-layer';
 import { type ActiveStrokeState, getWetCompositeOp, stampStrokeDab } from './stroke-executor';
 import { WetTilePool } from './wet-tile-pool';
@@ -238,8 +254,74 @@ export class CanvasStack {
       }
       this.layerVisible[topVisible] = true;
       this.activeLayerIndex = topVisible;
+    } else if (this.activeLayerIndex >= needed) {
+      this.activeLayerIndex = needed - 1;
     }
     this.markDirty();
+  }
+
+  getActiveLayerIndex(): number {
+    return this.activeLayerIndex;
+  }
+
+  getLayerCount(): number {
+    return this.layers.length;
+  }
+
+  getLayerVisibility(): readonly boolean[] {
+    return this.layerVisible.slice(0, this.layers.length);
+  }
+
+  setActiveLayer(index: number): void {
+    if (index < 0 || index >= this.layers.length) return;
+    this.activeLayerIndex = index;
+    this.markDirty();
+  }
+
+  toggleLayerVisibility(index: number): void {
+    if (index < 0 || index >= this.layers.length) return;
+    this.layerVisible[index] = !this.layerVisible[index];
+    this.markDirty();
+    this.renderImmediate();
+  }
+
+  reorderLayer(fromIndex: number, toIndex: number): void {
+    this.activeLayerIndex = reorderLayerOp(
+      this.layers,
+      this.layerCtxs,
+      this.layerVisible,
+      this.activeLayerIndex,
+      fromIndex,
+      toIndex,
+      this.layers.length
+    );
+    this.markDirty();
+    this.renderImmediate();
+  }
+
+  convertDrawingToColoringPage(): number {
+    const count = convertLayersToColoringPageOp(
+      this.layers,
+      this.layerVisible,
+      this.layers.length,
+      this.logicalWidth,
+      this.logicalHeight,
+      this.coloring,
+      this.registry
+    );
+    this.markDirty();
+    this.renderImmediate();
+    return count;
+  }
+
+  sampleDisplayColorAt(x: number, y: number): string | null {
+    this.renderImmediate();
+    return sampleCanvasHexColor(this.displayCtx, x, y, this.logicalWidth, this.logicalHeight);
+  }
+
+  captureSnapshotBuffers(): Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null> {
+    this.renderImmediate();
+    return captureArtworkSnapshotBuffers(this.displayCanvas);
   }
 
   private ensureLayerCount(count: number): void {
@@ -295,58 +377,28 @@ export class CanvasStack {
     glitter = false,
     forcedPatternId?: string | null
   ): FillCommand | PatternFillCommand | null {
-    const layerCtx = this.layerCtxs[this.activeLayerIndex];
-    if (!layerCtx) return null;
-
-    const patternId = forcedPatternId === undefined ? this.activePatternId : forcedPatternId;
-    if (patternId) {
-      const cmd: PatternFillCommand = {
-        kind: 'pattern_fill',
-        id: this.history.allocateCommandId(),
-        layerIndex: this.activeLayerIndex,
-        patternId,
-        x: Math.round(x),
-        y: Math.round(y),
-      };
-      this.executeCommand(cmd);
-      this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
-      this.ripples.push({
-        x: cmd.x,
-        y: cmd.y,
-        color,
-        startedAt: performance.now(),
-        durationMs: 160,
-      });
+    const cmd = executeBucketFillOp({
+      x,
+      y,
+      color,
+      tier,
+      glitter,
+      patternId: forcedPatternId === undefined ? this.activePatternId : forcedPatternId,
+      activeLayerIndex: this.activeLayerIndex,
+      baseSeed: this.baseSeed,
+      logicalWidth: this.logicalWidth,
+      logicalHeight: this.logicalHeight,
+      layerCtx: this.layerCtxs[this.activeLayerIndex],
+      history: this.history,
+      coloring: this.coloring,
+      ripples: this.ripples,
+      executeCommand: (c) => this.executeCommand(c),
+      captureCheckpoint: () => this.captureLayerForCheckpoint(this.activeLayerIndex),
+    });
+    if (cmd) {
       this.markDirty();
       this.renderImmediate();
-      return cmd;
     }
-
-    const seed = (this.baseSeed ^ ((this.history.getCursor() + 1) * 31337)) >>> 0;
-    const cmd: FillCommand = {
-      kind: 'fill',
-      id: this.history.allocateCommandId(),
-      layerIndex: this.activeLayerIndex,
-      x: Math.round(x),
-      y: Math.round(y),
-      color,
-      glitter,
-      seed,
-    };
-
-    const changed = this.coloring.executeFillCommand(layerCtx, this.logicalWidth, this.logicalHeight, cmd);
-    if (!changed) return null;
-
-    this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
-    this.ripples.push({
-      x: cmd.x,
-      y: cmd.y,
-      color,
-      startedAt: performance.now(),
-      durationMs: 160,
-    });
-    this.markDirty();
-    this.renderImmediate();
     return cmd;
   }
 
@@ -362,21 +414,19 @@ export class CanvasStack {
     tier: StudioTier,
     stampPath?: string
   ): ShapeCommand {
-    const cmd: ShapeCommand = {
-      kind: 'shape',
-      id: this.history.allocateCommandId(),
-      layerIndex: this.activeLayerIndex,
+    const cmd = buildShapeCommandOp(
+      this.history.allocateCommandId(),
+      this.activeLayerIndex,
       shapeKind,
-      stampPath,
-      cx: Math.round(cx),
-      cy: Math.round(cy),
-      rx: Math.round(rx),
-      ry: Math.round(ry),
-      rotationRad: 0,
+      cx,
+      cy,
+      rx,
+      ry,
       color,
       styleMode,
       strokeWidth,
-    };
+      stampPath
+    );
     this.executeCommand(cmd);
     this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
     this.markDirty();
@@ -391,20 +441,16 @@ export class CanvasStack {
     tier: StudioTier,
     sizePx?: number
   ): StampCutoutCommand {
-    const dim = Math.round(sizePx ?? Math.min(this.logicalWidth, this.logicalHeight) * 0.72);
-    const cmd: StampCutoutCommand = {
-      kind: 'stamp_cutout',
-      id: this.history.allocateCommandId(),
-      layerIndex: this.activeLayerIndex,
+    const cmd = buildFoldCutoutCommandOp(
+      this.history.allocateCommandId(),
+      this.activeLayerIndex,
+      this.logicalWidth,
+      this.logicalHeight,
       foldMode,
       paperColor,
-      cx: Math.round(this.logicalWidth * 0.5),
-      cy: Math.round(this.logicalHeight * 0.5),
-      sizePx: dim,
-      cuts: cuts.map((op) =>
-        op.kind === 'punch' ? { ...op } : { ...op, points: op.points.map((p) => ({ ...p })) }
-      ),
-    };
+      cuts,
+      sizePx
+    );
     this.executeCommand(cmd);
     this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
     this.markDirty();
@@ -427,6 +473,9 @@ export class CanvasStack {
     const { lockedRegionId, clipMask } = this.coloring.getLockedStrokeRegion(pt.x, pt.y, this.registry);
     const useWet = spec.isWetComposite || lockedRegionId > 0;
 
+    const patId = tool === 'pattern_brush' ? (this.activePatternId ?? 'pat-polka') : undefined;
+    const patTile = patId ? resolvePatternTileCanvas(patId, this.customPatternTiles) : null;
+
     const stroke: ActiveStrokeState = {
       pointerId,
       slotIndex,
@@ -434,6 +483,8 @@ export class CanvasStack {
       tool,
       subMode,
       color,
+      patternId: patId,
+      patternTile: patTile,
       sizePx,
       opacity,
       seed,
@@ -447,6 +498,8 @@ export class CanvasStack {
       carry: 0,
       arcDist: 0,
       dabIndex: 0,
+      prevX: pt.x,
+      prevY: pt.y,
       isWet: useWet,
       lockedRegionId,
       clipMask,
@@ -502,6 +555,7 @@ export class CanvasStack {
       tool: stroke.tool,
       subMode: stroke.subMode,
       color: stroke.color,
+      patternId: stroke.patternId,
       size: stroke.sizePx,
       opacity: stroke.opacity,
       symmetry: stroke.symmetry,
@@ -576,13 +630,9 @@ export class CanvasStack {
   async replayFromCommands(commands: readonly StudioCommand[], tier: StudioTier): Promise<void> {
     this.resetBlankArtboard(tier);
     this.history.loadPersistedCommands(commands);
-    for (const cmd of commands) {
-      if (cmd.kind === 'set_coloring') {
-        await this.loadColoringPage(cmd.pageId, tier, false);
-      } else {
-        this.executeCommand(cmd);
-      }
-    }
+    await runReplaySequence(this.getRunnerHost(), commands, (pageId) =>
+      this.loadColoringPage(pageId, tier, false)
+    );
     this.markDirty();
     this.renderImmediate();
   }
@@ -637,12 +687,15 @@ export class CanvasStack {
       tool: stroke.tool,
       subMode: stroke.subMode,
       color: stroke.color,
+      patternTile: stroke.patternTile,
       sizePx: stroke.sizePx,
       opacity: stroke.opacity,
       slotIndex: stroke.slotIndex,
       seed: stroke.seed,
       dabIndex: stroke.dabIndex,
       dab,
+      prevX: stroke.prevX,
+      prevY: stroke.prevY,
       isWet: stroke.isWet,
       hasClipMask: stroke.clipMask !== null,
       logicalWidth: this.logicalWidth,
@@ -650,6 +703,8 @@ export class CanvasStack {
       symmetry: stroke.symmetry,
       symmetryCenter: stroke.symmetryCenter,
     });
+    stroke.prevX = dab.x;
+    stroke.prevY = dab.y;
     stroke.dabIndex += 1;
   }
 
@@ -673,21 +728,13 @@ export class CanvasStack {
     }
   }
 
-  private captureLayerForCheckpoint(layerIndex: number): {
-    layerIndex: number;
-    width: number;
-    height: number;
-    rgba: Uint32Array;
-  } | null {
-    const ctx = this.layerCtxs[layerIndex];
-    if (!ctx) return null;
-    const img = ctx.getImageData(0, 0, this.logicalWidth, this.logicalHeight);
-    return {
+  private captureLayerForCheckpoint(layerIndex: number) {
+    return captureLayerCheckpointData(
+      this.layerCtxs[layerIndex],
       layerIndex,
-      width: this.logicalWidth,
-      height: this.logicalHeight,
-      rgba: new Uint32Array(img.data.buffer),
-    };
+      this.logicalWidth,
+      this.logicalHeight
+    );
   }
 
   markDirty(): void {
@@ -730,21 +777,12 @@ export class CanvasStack {
 
   getPixelHash(): string {
     this.renderImmediate();
-    const data = this.displayCtx.getImageData(0, 0, this.logicalWidth, this.logicalHeight).data;
-    let hash = 2166136261;
-    for (let i = 0; i < data.length; i += 17) {
-      hash ^= data[i];
-      hash = Math.imul(hash, 16777619);
-    }
-    return (hash >>> 0).toString(16);
+    return computeCanvasFnvHash(this.displayCtx, this.logicalWidth, this.logicalHeight);
   }
 
   readPixel(x: number, y: number): [number, number, number, number] {
     this.renderImmediate();
-    const ix = Math.max(0, Math.min(this.logicalWidth - 1, Math.round(x)));
-    const iy = Math.max(0, Math.min(this.logicalHeight - 1, Math.round(y)));
-    const d = this.displayCtx.getImageData(ix, iy, 1, 1).data;
-    return [d[0], d[1], d[2], d[3]];
+    return readCanvasRgbaPixel(this.displayCtx, this.logicalWidth, this.logicalHeight, x, y);
   }
 
   getActiveStrokeCount(): number {

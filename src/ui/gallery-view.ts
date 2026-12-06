@@ -1,0 +1,597 @@
+import { PAPER_STOCKS } from '../core/color-palettes';
+import {
+  GALLERY_DELETE_HOLD_MS as CONST_GALLERY_DELETE_HOLD_MS,
+  GALLERY_DELETE_UNDO_MS,
+} from '../core/constants';
+import type { StoredArtworkMeta } from '../core/types';
+import { bindTactileButtonTap } from '../input/pointer-controller';
+import type { StudioDatabase } from '../storage/studio-db';
+
+export const GALLERY_DELETE_HOLD_MS = CONST_GALLERY_DELETE_HOLD_MS;
+export const GALLERY_UNDO_TOAST_MS = GALLERY_DELETE_UNDO_MS;
+
+const HOLD_RING_RADIUS = 20;
+const HOLD_RING_CIRCUMFERENCE = 2 * Math.PI * HOLD_RING_RADIUS;
+const HOLD_MOVE_CANCEL_PX = 28;
+const A2HS_MIN_ARTWORKS = 3;
+
+export interface GalleryViewCallbacks {
+  db: StudioDatabase;
+  onOpenArtwork(id: string): Promise<void>;
+  onPlayReplay(id: string, speed?: 1 | 2 | 4): Promise<void>;
+  onNewSheet(): Promise<void>;
+  onTapFeedback(): void;
+  onDeletedArtwork(id: string): void;
+  onRestoredArtwork(id: string): void;
+}
+
+export function isNonStandaloneIos(): boolean {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  const ua = navigator.userAgent;
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!isIOS) return false;
+  const mediaStandalone =
+    typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
+  const navStandalone = Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+  return !mediaStandalone && !navStandalone;
+}
+
+function createSvgIcon(href: string, className = 'btn-svg'): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', className);
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', href);
+  svg.appendChild(use);
+  return svg;
+}
+
+function createPlaceholderThumb(art: StoredArtworkMeta): SVGSVGElement {
+  const paper = PAPER_STOCKS[art.paperId];
+  const bgHex = paper ? paper.baseHex : '#FCF9F2';
+  const strokeHex = art.paperId === 'starry_midnight' ? '#8CA6DB' : '#CFC3B0';
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 160 120');
+  svg.setAttribute('class', 'gallery-thumb-placeholder');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg.setAttribute('x', '4');
+  bg.setAttribute('y', '4');
+  bg.setAttribute('width', '152');
+  bg.setAttribute('height', '112');
+  bg.setAttribute('rx', '14');
+  bg.setAttribute('fill', bgHex);
+  bg.setAttribute('stroke', strokeHex);
+  bg.setAttribute('stroke-width', '3');
+  svg.appendChild(bg);
+
+  const curve = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  curve.setAttribute('d', 'M34 80 C52 54, 72 90, 96 62 C108 48, 120 56, 128 70');
+  curve.setAttribute('fill', 'none');
+  curve.setAttribute('stroke', '#E86A33');
+  curve.setAttribute('stroke-width', '6');
+  curve.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(curve);
+
+  const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  dot.setAttribute('cx', '52');
+  dot.setAttribute('cy', '40');
+  dot.setAttribute('r', '10');
+  dot.setAttribute('fill', '#FCD116');
+  svg.appendChild(dot);
+
+  return svg;
+}
+
+function createHoldProgressRing(): { svg: SVGSVGElement; circle: SVGCircleElement } {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'hold-ring-svg');
+  svg.setAttribute('viewBox', '0 0 48 48');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.setProperty('position', 'absolute');
+  svg.style.setProperty('inset', '0');
+  svg.style.setProperty('width', '100%');
+  svg.style.setProperty('height', '100%');
+  svg.style.setProperty('pointer-events', 'none');
+  svg.style.setProperty('transform', 'rotate(-90deg)');
+
+  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  circle.setAttribute('class', 'hold-ring-arc');
+  circle.setAttribute('cx', '24');
+  circle.setAttribute('cy', '24');
+  circle.setAttribute('r', String(HOLD_RING_RADIUS));
+  circle.setAttribute('fill', 'none');
+  circle.setAttribute('stroke', '#D9452B');
+  circle.setAttribute('stroke-width', '3.5');
+  circle.setAttribute('stroke-linecap', 'round');
+  circle.setAttribute('stroke-dasharray', HOLD_RING_CIRCUMFERENCE.toFixed(2));
+  circle.setAttribute('stroke-dashoffset', HOLD_RING_CIRCUMFERENCE.toFixed(2));
+  svg.appendChild(circle);
+
+  return { svg, circle };
+}
+
+/**
+ * Saved Artwork Gallery (`#gallery-dialog` / `#gallery-dialog-card`).
+ * Visual masonry grid with Object URL lifecycle hygiene, Duplicate, Movie Replay launch,
+ * 1500ms Hold-to-Delete radial ring + 5000ms `#studio-undo-toast` restore, and iOS A2HS nudge.
+ */
+export class GalleryView {
+  private shell: HTMLElement;
+  private callbacks: GalleryViewCallbacks;
+  private dialog: HTMLDialogElement;
+  private card: HTMLElement;
+  private gridEl: HTMLElement;
+  private nudgeSlotEl: HTMLElement;
+
+  private activeObjectUrls: string[] = [];
+  private renderSeq = 0;
+  private nudgeDismissed = false;
+  private renderedCount = 0;
+
+  private activeHoldCancel: (() => void) | null = null;
+  private toastTimerId: number | null = null;
+  private toastHomeParent: HTMLElement | null = null;
+
+  constructor(shell: HTMLElement, callbacks: GalleryViewCallbacks);
+  constructor(callbacks: GalleryViewCallbacks);
+  constructor(shellOrCallbacks: HTMLElement | GalleryViewCallbacks, maybeCallbacks?: GalleryViewCallbacks) {
+    if (shellOrCallbacks instanceof HTMLElement) {
+      this.shell = shellOrCallbacks;
+      if (!maybeCallbacks) {
+        throw new Error('GalleryView callbacks are required');
+      }
+      this.callbacks = maybeCallbacks;
+    } else {
+      this.shell = document.getElementById('app-shell') ?? document.body;
+      this.callbacks = shellOrCallbacks;
+    }
+
+    const dlg = document.getElementById('gallery-dialog');
+    const card = document.getElementById('gallery-dialog-card');
+    if (!(dlg instanceof HTMLDialogElement) || !card) {
+      throw new Error('Missing gallery dialog DOM elements');
+    }
+    this.dialog = dlg;
+    this.card = card;
+
+    const ui = this.buildShellUi();
+    this.nudgeSlotEl = ui.nudgeSlotEl;
+    this.gridEl = ui.gridEl;
+
+    this.dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.callbacks.onTapFeedback();
+      this.close();
+    });
+  }
+
+  private buildShellUi(): { nudgeSlotEl: HTMLElement; gridEl: HTMLElement } {
+    this.card.innerHTML = '';
+
+    const header = document.createElement('div');
+    header.className = 'picker-header gallery-header';
+
+    const newSheetBtn = document.createElement('button');
+    newSheetBtn.type = 'button';
+    newSheetBtn.id = 'btn-gallery-new-sheet';
+    newSheetBtn.className = 'clay-btn gallery-new-btn';
+    newSheetBtn.dataset.touchRole = 'primary';
+    newSheetBtn.setAttribute('aria-label', 'New Sheet');
+    newSheetBtn.appendChild(createSvgIcon('#icon-new-sheet'));
+    const newLabel = document.createElement('span');
+    newLabel.className = 'gallery-new-label';
+    newLabel.textContent = '+ New Sheet';
+    newSheetBtn.appendChild(newLabel);
+    bindTactileButtonTap(newSheetBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.close();
+      void this.callbacks.onNewSheet();
+    });
+    header.appendChild(newSheetBtn);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.id = 'btn-close-gallery';
+    closeBtn.className = 'clay-btn';
+    closeBtn.dataset.touchRole = 'primary';
+    closeBtn.setAttribute('aria-label', 'Close Gallery');
+    closeBtn.appendChild(createSvgIcon('#icon-close'));
+    bindTactileButtonTap(closeBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.close();
+    });
+    header.appendChild(closeBtn);
+    this.card.appendChild(header);
+
+    const nudgeSlotEl = document.createElement('div');
+    nudgeSlotEl.className = 'gallery-nudge-slot';
+    nudgeSlotEl.hidden = true;
+    this.card.appendChild(nudgeSlotEl);
+
+    const gridEl = document.createElement('div');
+    gridEl.className = 'gallery-grid';
+    gridEl.setAttribute('aria-label', 'Saved Artworks');
+    this.card.appendChild(gridEl);
+
+    return { nudgeSlotEl, gridEl };
+  }
+
+  async open(): Promise<void> {
+    if (!this.dialog.open) {
+      this.dialog.showModal();
+    }
+    await this.refresh();
+  }
+
+  close(): void {
+    this.renderSeq += 1;
+    this.cancelActiveHold();
+    this.restoreToastHomeParent();
+    this.revokeObjectUrls();
+    this.gridEl.innerHTML = '';
+    this.renderedCount = 0;
+    if (this.dialog.open) {
+      this.dialog.close();
+    }
+  }
+
+  isOpen(): boolean {
+    return this.dialog.open;
+  }
+
+  getRenderedCardCount(): number {
+    return this.renderedCount;
+  }
+
+  getActiveObjectUrlCount(): number {
+    return this.activeObjectUrls.length;
+  }
+
+  async refresh(): Promise<void> {
+    const seq = ++this.renderSeq;
+    this.cancelActiveHold();
+    this.revokeObjectUrls();
+
+    let artworks: StoredArtworkMeta[] = [];
+    try {
+      artworks = await this.callbacks.db.listArtworks(false);
+    } catch {
+      artworks = [];
+    }
+    if (seq !== this.renderSeq) return;
+
+    this.renderA2hsNudge(artworks.length);
+    this.renderArtworks(artworks);
+  }
+
+  private renderA2hsNudge(artworkCount: number): void {
+    this.nudgeSlotEl.innerHTML = '';
+    const showNudge = !this.nudgeDismissed && artworkCount >= A2HS_MIN_ARTWORKS && isNonStandaloneIos();
+    this.nudgeSlotEl.hidden = !showNudge;
+    if (!showNudge) return;
+
+    const banner = document.createElement('aside');
+    banner.className = 'gallery-nudge-banner';
+    banner.setAttribute('role', 'note');
+
+    const text = document.createElement('p');
+    text.className = 'gallery-nudge-text';
+    text.textContent =
+      'Safari tip: Tap Share → Add to Home Screen so your child’s drawings stay safe offline.';
+    banner.appendChild(text);
+
+    const dismissBtn = document.createElement('button');
+    dismissBtn.type = 'button';
+    dismissBtn.className = 'clay-btn gallery-nudge-close';
+    dismissBtn.dataset.touchRole = 'primary';
+    dismissBtn.setAttribute('aria-label', 'Dismiss Safari Tip');
+    dismissBtn.appendChild(createSvgIcon('#icon-close'));
+    bindTactileButtonTap(dismissBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.nudgeDismissed = true;
+      this.nudgeSlotEl.hidden = true;
+      this.nudgeSlotEl.innerHTML = '';
+    });
+    banner.appendChild(dismissBtn);
+
+    this.nudgeSlotEl.appendChild(banner);
+  }
+
+  private renderArtworks(artworks: readonly StoredArtworkMeta[]): void {
+    this.gridEl.innerHTML = '';
+    this.renderedCount = artworks.length;
+
+    if (artworks.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'gallery-empty-state';
+      const emptyBtn = document.createElement('button');
+      emptyBtn.type = 'button';
+      emptyBtn.className = 'clay-btn gallery-empty-new-btn';
+      emptyBtn.dataset.touchRole = 'primary';
+      emptyBtn.setAttribute('aria-label', 'Start a New Drawing');
+      emptyBtn.appendChild(createSvgIcon('#icon-new-sheet'));
+      bindTactileButtonTap(emptyBtn, this.shell, () => {
+        this.callbacks.onTapFeedback();
+        this.close();
+        void this.callbacks.onNewSheet();
+      });
+      empty.appendChild(emptyBtn);
+      this.gridEl.appendChild(empty);
+      return;
+    }
+
+    for (const art of artworks) {
+      this.gridEl.appendChild(this.createArtworkCard(art));
+    }
+  }
+
+  private createArtworkCard(art: StoredArtworkMeta): HTMLElement {
+    const cardEl = document.createElement('article');
+    cardEl.className = 'gallery-card';
+    cardEl.dataset.artworkId = art.id;
+
+    const thumbBtn = document.createElement('button');
+    thumbBtn.type = 'button';
+    thumbBtn.className = 'gallery-thumb-btn';
+    thumbBtn.dataset.touchRole = 'primary';
+    thumbBtn.setAttribute('aria-label', 'Open Saved Artwork');
+    thumbBtn.style.setProperty('aspect-ratio', `${art.width || 1600} / ${art.height || 1200}`);
+
+    if (art.thumbnailBytes && art.thumbnailBytes.byteLength > 0) {
+      const url = URL.createObjectURL(new Blob([art.thumbnailBytes], { type: 'image/png' }));
+      this.activeObjectUrls.push(url);
+      const img = document.createElement('img');
+      img.className = 'gallery-thumb-img';
+      img.src = url;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      thumbBtn.appendChild(img);
+    } else {
+      thumbBtn.appendChild(createPlaceholderThumb(art));
+    }
+
+    bindTactileButtonTap(thumbBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.close();
+      void this.callbacks.onOpenArtwork(art.id);
+    });
+    cardEl.appendChild(thumbBtn);
+
+    const actions = document.createElement('div');
+    actions.className = 'gallery-card-actions';
+
+    const playBtn = document.createElement('button');
+    playBtn.type = 'button';
+    playBtn.className = 'clay-btn gallery-action-btn gallery-play-btn';
+    playBtn.dataset.action = 'replay';
+    playBtn.dataset.touchRole = 'primary';
+    playBtn.setAttribute('aria-label', 'Play Drawing Movie');
+    playBtn.appendChild(createSvgIcon('#icon-play'));
+    bindTactileButtonTap(playBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      this.close();
+      void this.callbacks.onPlayReplay(art.id);
+    });
+    actions.appendChild(playBtn);
+
+    const dupBtn = document.createElement('button');
+    dupBtn.type = 'button';
+    dupBtn.className = 'clay-btn gallery-action-btn gallery-dup-btn';
+    dupBtn.dataset.action = 'duplicate';
+    dupBtn.dataset.touchRole = 'primary';
+    dupBtn.setAttribute('aria-label', 'Duplicate Artwork');
+    dupBtn.appendChild(createSvgIcon('#icon-duplicate'));
+    bindTactileButtonTap(dupBtn, this.shell, () => {
+      this.callbacks.onTapFeedback();
+      void this.handleDuplicate(art.id);
+    });
+    actions.appendChild(dupBtn);
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'clay-btn danger-chip gallery-action-btn gallery-delete-btn';
+    delBtn.dataset.action = 'delete';
+    delBtn.dataset.touchRole = 'primary';
+    delBtn.setAttribute('aria-label', 'Hold to Delete Artwork');
+    delBtn.style.setProperty('position', 'relative');
+    delBtn.appendChild(createSvgIcon('#icon-trash'));
+    const ring = createHoldProgressRing();
+    delBtn.appendChild(ring.svg);
+    this.bindHoldToDelete(delBtn, ring.circle, art.id);
+    actions.appendChild(delBtn);
+
+    cardEl.appendChild(actions);
+    return cardEl;
+  }
+
+  private bindHoldToDelete(button: HTMLButtonElement, ringCircle: SVGCircleElement, artworkId: string): void {
+    let holdPointerId: number | null = null;
+    let holdStartX = 0;
+    let holdStartY = 0;
+    let holdStartedAt = 0;
+    let rafId: number | null = null;
+
+    const resetRing = (): void => {
+      button.classList.remove('is-holding');
+      ringCircle.setAttribute('stroke-dashoffset', HOLD_RING_CIRCUMFERENCE.toFixed(2));
+    };
+
+    const cancelHold = (): void => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      if (holdPointerId !== null) {
+        holdPointerId = null;
+        resetRing();
+      }
+      if (this.activeHoldCancel === cancelHold) {
+        this.activeHoldCancel = null;
+      }
+    };
+
+    const stepHold = (now: number): void => {
+      if (holdPointerId === null) return;
+      const elapsed = now - holdStartedAt;
+      const progress = Math.min(1, Math.max(0, elapsed / GALLERY_DELETE_HOLD_MS));
+      const offset = HOLD_RING_CIRCUMFERENCE * (1 - progress);
+      ringCircle.setAttribute('stroke-dashoffset', offset.toFixed(2));
+
+      if (progress >= 1) {
+        cancelHold();
+        void this.handleConfirmedDelete(artworkId);
+        return;
+      }
+      rafId = requestAnimationFrame(stepHold);
+    };
+
+    button.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 && e.pointerType === 'mouse') return;
+      if (this.shell.dataset.strokeActive === 'true') return;
+      this.cancelActiveHold();
+      holdPointerId = e.pointerId;
+      holdStartX = e.clientX;
+      holdStartY = e.clientY;
+      holdStartedAt = performance.now();
+      this.activeHoldCancel = cancelHold;
+      button.classList.add('is-holding');
+      try {
+        button.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic test pointers
+      }
+      rafId = requestAnimationFrame(stepHold);
+    });
+
+    button.addEventListener('pointermove', (e) => {
+      if (holdPointerId !== e.pointerId) return;
+      if (Math.hypot(e.clientX - holdStartX, e.clientY - holdStartY) > HOLD_MOVE_CANCEL_PX) {
+        cancelHold();
+      }
+    });
+
+    const onRelease = (e: PointerEvent): void => {
+      if (holdPointerId !== e.pointerId) return;
+      cancelHold();
+    };
+
+    button.addEventListener('pointerup', onRelease);
+    button.addEventListener('pointercancel', onRelease);
+    button.addEventListener('pointerleave', onRelease);
+  }
+
+  private cancelActiveHold(): void {
+    if (this.activeHoldCancel) {
+      this.activeHoldCancel();
+      this.activeHoldCancel = null;
+    }
+  }
+
+  private async handleDuplicate(artworkId: string): Promise<void> {
+    const newId = await this.callbacks.db.duplicateArtwork(artworkId);
+    if (newId && this.dialog.open) {
+      await this.refresh();
+    }
+  }
+
+  private async handleConfirmedDelete(artworkId: string): Promise<void> {
+    const deleted = await this.callbacks.db.softDeleteArtwork(artworkId);
+    if (!deleted) return;
+    this.callbacks.onTapFeedback();
+    this.callbacks.onDeletedArtwork(artworkId);
+    if (this.dialog.open) {
+      await this.refresh();
+    }
+    this.showUndoToast(artworkId);
+  }
+
+  private showUndoToast(artworkId: string): void {
+    const toast = document.getElementById('studio-undo-toast');
+    if (!toast) return;
+
+    this.clearToastTimer();
+    if (!this.toastHomeParent && toast.parentElement) {
+      this.toastHomeParent = toast.parentElement;
+    }
+    if (this.dialog.open && toast.parentElement !== this.dialog) {
+      this.dialog.appendChild(toast);
+    }
+
+    toast.innerHTML = '';
+
+    const label = document.createElement('span');
+    label.className = 'undo-toast-label';
+    label.textContent = 'Deleted';
+    toast.appendChild(label);
+
+    const undoBtn = document.createElement('button');
+    undoBtn.type = 'button';
+    undoBtn.id = 'btn-undo-delete';
+    undoBtn.className = 'clay-btn undo-toast-btn';
+    undoBtn.dataset.touchRole = 'primary';
+    undoBtn.setAttribute('aria-label', 'Undo Delete');
+    undoBtn.appendChild(createSvgIcon('#icon-undo'));
+    const undoText = document.createElement('span');
+    undoText.className = 'undo-toast-btn-text';
+    undoText.textContent = 'Undo';
+    undoBtn.appendChild(undoText);
+
+    bindTactileButtonTap(undoBtn, this.shell, () => {
+      void this.handleUndoDelete(artworkId);
+    });
+    toast.appendChild(undoBtn);
+    toast.hidden = false;
+
+    this.toastTimerId = window.setTimeout(() => {
+      this.hideUndoToast();
+    }, GALLERY_UNDO_TOAST_MS);
+  }
+
+  private async handleUndoDelete(artworkId: string): Promise<void> {
+    this.hideUndoToast();
+    const restored = await this.callbacks.db.restoreArtwork(artworkId);
+    if (!restored) return;
+    this.callbacks.onTapFeedback();
+    this.callbacks.onRestoredArtwork(artworkId);
+    if (this.dialog.open) {
+      await this.refresh();
+    }
+  }
+
+  private hideUndoToast(): void {
+    this.clearToastTimer();
+    const toast = document.getElementById('studio-undo-toast');
+    if (toast) {
+      toast.hidden = true;
+      toast.innerHTML = '';
+    }
+    this.restoreToastHomeParent();
+  }
+
+  private clearToastTimer(): void {
+    if (this.toastTimerId !== null) {
+      window.clearTimeout(this.toastTimerId);
+      this.toastTimerId = null;
+    }
+  }
+
+  private restoreToastHomeParent(): void {
+    const toast = document.getElementById('studio-undo-toast');
+    if (toast && this.toastHomeParent && toast.parentElement !== this.toastHomeParent) {
+      this.toastHomeParent.appendChild(toast);
+    }
+  }
+
+  private revokeObjectUrls(): void {
+    for (const url of this.activeObjectUrls) {
+      URL.revokeObjectURL(url);
+    }
+    this.activeObjectUrls = [];
+  }
+}

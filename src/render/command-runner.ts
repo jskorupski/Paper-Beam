@@ -105,6 +105,10 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
   if (cmd.kind === 'stroke') {
     const targetCtx = host.getLayerCtx(cmd.layerIndex);
     if (!targetCtx) return;
+    const patTile =
+      cmd.tool === 'pattern_brush'
+        ? resolvePatternTileCanvas(cmd.patternId ?? 'pat-polka', host.customPatternTiles)
+        : null;
     replayStrokeCommand({
       cmd,
       targetCtx,
@@ -113,6 +117,7 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
       coloring: host.coloring,
       logicalWidth: width,
       logicalHeight: height,
+      patternTile: patTile,
     });
   }
 }
@@ -151,5 +156,19 @@ export function restoreCommandsWithCheckpoint(
 
   for (let i = replayStart; i < targetCursor; i++) {
     executeStudioCommand(host, commands[i]);
+  }
+}
+
+export async function runReplaySequence(
+  host: CommandRunnerHost,
+  commands: readonly StudioCommand[],
+  loadColoringPage: (pageId: string | null) => Promise<void>
+): Promise<void> {
+  for (const cmd of commands) {
+    if (cmd.kind === 'set_coloring') {
+      await loadColoringPage(cmd.pageId);
+    } else {
+      executeStudioCommand(host, cmd);
+    }
   }
 }

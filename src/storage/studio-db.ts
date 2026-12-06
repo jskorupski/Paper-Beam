@@ -6,6 +6,7 @@ import type {
   StoredArtworkMeta,
   StoredArtworkReplay,
   StudioCommand,
+  StudioPreferences,
 } from '../core/types';
 
 /**
@@ -102,7 +103,14 @@ export class StudioDatabase {
     artworkId: string,
     thumbnailBytes: ArrayBuffer,
     compositeBytes: ArrayBuffer,
-    paperId: PaperId
+    paperId: PaperId,
+    extra?: {
+      width?: number;
+      height?: number;
+      layerCount?: number;
+      coloringSheetId?: string;
+      referencedAssetIds?: string[];
+    }
   ): Promise<void> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
@@ -110,17 +118,224 @@ export class StudioDatabase {
       const store = tx.objectStore('artworks');
       const req = store.get(artworkId);
       req.onsuccess = () => {
+        const now = Date.now();
         const existing = req.result as StoredArtworkMeta | undefined;
-        if (!existing) return;
-        existing.updatedAt = Date.now();
+        if (!existing) {
+          store.put({
+            id: artworkId,
+            createdAt: now,
+            updatedAt: now,
+            width: extra?.width ?? 1600,
+            height: extra?.height ?? 1200,
+            layerCount: extra?.layerCount ?? 1,
+            paperId,
+            coloringSheetId: extra?.coloringSheetId,
+            referencedAssetIds: extra?.referencedAssetIds ?? [],
+            thumbnailBytes,
+            compositeBytes,
+          } satisfies StoredArtworkMeta);
+          return;
+        }
+        existing.updatedAt = now;
         existing.paperId = paperId;
         existing.thumbnailBytes = thumbnailBytes;
         existing.compositeBytes = compositeBytes;
+        if (extra?.width) existing.width = extra.width;
+        if (extra?.height) existing.height = extra.height;
+        if (extra?.layerCount) existing.layerCount = extra.layerCount;
+        if (extra && 'coloringSheetId' in extra) existing.coloringSheetId = extra.coloringSheetId;
+        if (extra?.referencedAssetIds) existing.referencedAssetIds = extra.referencedAssetIds;
         store.put(existing);
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('saveArtworkSnapshot failed'));
     });
+  }
+
+  async listArtworks(includeDeleted = false): Promise<StoredArtworkMeta[]> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('artworks', 'readonly');
+      const req = tx.objectStore('artworks').getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as StoredArtworkMeta[] | undefined) ?? [];
+        const filtered = includeDeleted ? rows : rows.filter((r) => !r.deletedAt);
+        resolve(filtered.sort((a, b) => b.updatedAt - a.updatedAt));
+      };
+      req.onerror = () => reject(req.error ?? new Error('listArtworks failed'));
+    });
+  }
+
+  async getArtworkMeta(id: string): Promise<StoredArtworkMeta | null> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('artworks', 'readonly');
+      const req = tx.objectStore('artworks').get(id);
+      req.onsuccess = () => resolve((req.result as StoredArtworkMeta | undefined) ?? null);
+      req.onerror = () => reject(req.error ?? new Error('getArtworkMeta failed'));
+    });
+  }
+
+  async softDeleteArtwork(id: string): Promise<boolean> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      let updated = false;
+      const tx = db.transaction('artworks', 'readwrite');
+      const store = tx.objectStore('artworks');
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const row = req.result as StoredArtworkMeta | undefined;
+        if (!row) return;
+        row.deletedAt = Date.now();
+        store.put(row);
+        updated = true;
+      };
+      tx.oncomplete = () => resolve(updated);
+      tx.onerror = () => reject(tx.error ?? new Error('softDeleteArtwork failed'));
+    });
+  }
+
+  async restoreArtwork(id: string): Promise<boolean> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      let updated = false;
+      const tx = db.transaction('artworks', 'readwrite');
+      const store = tx.objectStore('artworks');
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const row = req.result as StoredArtworkMeta | undefined;
+        if (!row) return;
+        row.deletedAt = undefined;
+        row.updatedAt = Date.now();
+        store.put(row);
+        updated = true;
+      };
+      tx.oncomplete = () => resolve(updated);
+      tx.onerror = () => reject(tx.error ?? new Error('restoreArtwork failed'));
+    });
+  }
+
+  async purgeExpiredDeletedArtworks(olderThanMs: number): Promise<number> {
+    const db = await this.open();
+    const cutoff = Date.now() - olderThanMs;
+    return new Promise((resolve, reject) => {
+      let purged = 0;
+      const tx = db.transaction(['artworks', 'artwork_replays'], 'readwrite');
+      const artStore = tx.objectStore('artworks');
+      const replayStore = tx.objectStore('artwork_replays');
+      const req = artStore.getAll();
+      req.onsuccess = () => {
+        const rows = (req.result as StoredArtworkMeta[] | undefined) ?? [];
+        for (const row of rows) {
+          if (typeof row.deletedAt === 'number' && row.deletedAt < cutoff) {
+            artStore.delete(row.id);
+            replayStore.delete(row.id);
+            purged += 1;
+          }
+        }
+      };
+      tx.oncomplete = () => resolve(purged);
+      tx.onerror = () => reject(tx.error ?? new Error('purgeExpiredDeletedArtworks failed'));
+    });
+  }
+
+  async duplicateArtwork(id: string): Promise<string | null> {
+    const meta = await this.getArtworkMeta(id);
+    if (!meta) return null;
+    const replay = await this.getReplay(id);
+    const newId = `art-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const now = Date.now();
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['artworks', 'artwork_replays'], 'readwrite');
+      tx.objectStore('artworks').put({
+        ...meta,
+        id: newId,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: undefined,
+      } satisfies StoredArtworkMeta);
+      if (replay) {
+        tx.objectStore('artwork_replays').put({
+          ...replay,
+          artworkId: newId,
+        } satisfies StoredArtworkReplay);
+      }
+      tx.oncomplete = () => resolve(newId);
+      tx.onerror = () => reject(tx.error ?? new Error('duplicateArtwork failed'));
+    });
+  }
+
+  async exportAllRecords(): Promise<{
+    artworks: StoredArtworkMeta[];
+    replays: StoredArtworkReplay[];
+    stickers: StickerAsset[];
+    patterns: PatternAsset[];
+  }> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(['artworks', 'artwork_replays', 'stickers', 'patterns'], 'readonly');
+      const aReq = tx.objectStore('artworks').getAll();
+      const rReq = tx.objectStore('artwork_replays').getAll();
+      const sReq = tx.objectStore('stickers').getAll();
+      const pReq = tx.objectStore('patterns').getAll();
+      tx.oncomplete = () => {
+        resolve({
+          artworks: ((aReq.result as StoredArtworkMeta[] | undefined) ?? []).filter((a) => !a.deletedAt),
+          replays: (rReq.result as StoredArtworkReplay[] | undefined) ?? [],
+          stickers: (sReq.result as StickerAsset[] | undefined) ?? [],
+          patterns: (pReq.result as PatternAsset[] | undefined) ?? [],
+        });
+      };
+      tx.onerror = () => reject(tx.error ?? new Error('exportAllRecords failed'));
+    });
+  }
+
+  async replaceAllRecordsAtomic(records: {
+    artworks: StoredArtworkMeta[];
+    replays: StoredArtworkReplay[];
+    stickers: StickerAsset[];
+    patterns: PatternAsset[];
+    preferences?: StudioPreferences;
+  }): Promise<void> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(
+        ['artworks', 'artwork_replays', 'stickers', 'patterns', 'preferences'],
+        'readwrite'
+      );
+      const artStore = tx.objectStore('artworks');
+      const repStore = tx.objectStore('artwork_replays');
+      const stkStore = tx.objectStore('stickers');
+      const patStore = tx.objectStore('patterns');
+      const prefStore = tx.objectStore('preferences');
+      artStore.clear();
+      repStore.clear();
+      stkStore.clear();
+      patStore.clear();
+      for (const a of records.artworks) artStore.put(a);
+      for (const r of records.replays) repStore.put(r);
+      for (const s of records.stickers) stkStore.put(s);
+      for (const p of records.patterns) patStore.put(p);
+      if (records.preferences) prefStore.put({ key: 'prefs', value: records.preferences });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('replaceAllRecordsAtomic failed'));
+    });
+  }
+
+  async getStorageEstimate(): Promise<{ usageBytes: number; quotaBytes: number; ratio: number }> {
+    try {
+      if (navigator.storage?.estimate) {
+        const est = await navigator.storage.estimate();
+        const usageBytes = est.usage ?? 0;
+        const quotaBytes = est.quota ?? 0;
+        const ratio = quotaBytes > 0 ? usageBytes / quotaBytes : 0;
+        return { usageBytes, quotaBytes, ratio };
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+    return { usageBytes: 0, quotaBytes: 0, ratio: 0 };
   }
 
   async getReplay(artworkId: string): Promise<StoredArtworkReplay | null> {

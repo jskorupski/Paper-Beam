@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import { getSwatchesForTier } from '../../src/core/color-palettes';
+import { MAX_PAINT_LAYERS_BY_TIER } from '../../src/core/constants';
+import { buildRegionIdMap } from '../../src/core/region-mask';
+import type { SampledDab } from '../../src/core/spline';
+import {
+  MAX_SMUDGE_RADIUS_PX,
+  renderAdvancedBrushDab,
+  sampleCanvasHexColor,
+} from '../../src/render/advanced-brushes';
+import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
+import { getSafeDowngradedLayerIndex, TIER_HOLD_MS } from '../../src/ui/tier-controller';
+
+function createMockCtx(pixelRgba: [number, number, number, number]): {
+  ctx: CanvasRenderingContext2D;
+  sampledWidths: number[];
+} {
+  const sampledWidths: number[] = [];
+  const gradient = { addColorStop: () => undefined };
+  const mockCtx = {
+    canvas: { width: 400, height: 400 },
+    globalCompositeOperation: 'source-over',
+    globalAlpha: 1,
+    fillStyle: '#000000',
+    strokeStyle: '#000000',
+    lineWidth: 1,
+    save: () => undefined,
+    restore: () => undefined,
+    translate: () => undefined,
+    rotate: () => undefined,
+    beginPath: () => undefined,
+    arc: () => undefined,
+    ellipse: () => undefined,
+    moveTo: () => undefined,
+    lineTo: () => undefined,
+    fill: () => undefined,
+    stroke: () => undefined,
+    clip: () => undefined,
+    fillRect: () => undefined,
+    drawImage: () => undefined,
+    createPattern: () => null,
+    createRadialGradient: () => gradient,
+    getImageData: (_x: number, _y: number, w: number, h: number) => {
+      sampledWidths.push(w);
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let i = 0; i < w * h; i++) {
+        data[i * 4] = pixelRgba[0];
+        data[i * 4 + 1] = pixelRgba[1];
+        data[i * 4 + 2] = pixelRgba[2];
+        data[i * 4 + 3] = pixelRgba[3];
+      }
+      return { data, width: w, height: h };
+    },
+  };
+  return { ctx: mockCtx as unknown as CanvasRenderingContext2D, sampledWidths };
+}
+
+describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring', () => {
+  it('computes non-destructive layer downgrade indices across Play, Create, and Studio', () => {
+    expect(TIER_HOLD_MS).toBe(800);
+    expect(MAX_PAINT_LAYERS_BY_TIER).toEqual({ play: 1, create: 2, studio: 3 });
+
+    expect(getSafeDowngradedLayerIndex(3, [true, false, true], 'play')).toBe(2);
+    expect(getSafeDowngradedLayerIndex(3, [true, true, false], 'play')).toBe(1);
+    expect(getSafeDowngradedLayerIndex(3, [false, false, false], 'play')).toBe(0);
+    expect(getSafeDowngradedLayerIndex(0, [], 'play')).toBe(0);
+
+    expect(getSafeDowngradedLayerIndex(3, [true, true, true], 'create')).toBe(1);
+    expect(getSafeDowngradedLayerIndex(3, [true, false, true], 'create')).toBe(0);
+    expect(getSafeDowngradedLayerIndex(3, [true, true, true], 'studio')).toBe(2);
+  });
+
+  it('enforces exact swatch counts per tier with Paper White always present', () => {
+    const playSwatches = getSwatchesForTier('play');
+    const createSwatches = getSwatchesForTier('create');
+    const studioSwatches = getSwatchesForTier('studio');
+
+    expect(playSwatches).toHaveLength(11);
+    expect(createSwatches).toHaveLength(19);
+    expect(studioSwatches).toHaveLength(19);
+
+    expect(playSwatches.some((s) => s.hex.toUpperCase() === '#FFFFFF')).toBe(true);
+    expect(createSwatches.some((s) => s.hex.toUpperCase() === '#FFFFFF')).toBe(true);
+    expect(studioSwatches.some((s) => s.hex.toUpperCase() === '#FFFFFF')).toBe(true);
+  });
+
+  it('clamps smudge radius to <= 48px and samples canvas hex colors accurately', () => {
+    expect(MAX_SMUDGE_RADIUS_PX).toBeLessThanOrEqual(48);
+    expect(MAX_SMUDGE_RADIUS_PX).toBe(48);
+
+    const opaque = createMockCtx([238, 50, 51, 255]);
+    expect(sampleCanvasHexColor(opaque.ctx, 10, 10, 400, 400)).toBe('#EE3233');
+    expect(sampleCanvasHexColor(opaque.ctx, 10, 10, 0, 400)).toBeNull();
+
+    const transparent = createMockCtx([238, 50, 51, 11]);
+    expect(sampleCanvasHexColor(transparent.ctx, 10, 10, 400, 400)).toBeNull();
+
+    const dab: SampledDab = {
+      x: 120,
+      y: 120,
+      p: 0.7,
+      t: 0.2,
+      a: 0,
+      arcDist: 20,
+      velocityPxPerMs: 0.4,
+    };
+
+    for (const tool of ['chalk', 'spray', 'fineliner', 'pattern_brush'] as const) {
+      renderAdvancedBrushDab(opaque.ctx, dab, {
+        tool,
+        color: '#275DAD',
+        sizePx: 32,
+        opacity: 0.85,
+        strokeSeed: 1337,
+        dabIndex: 2,
+      });
+    }
+
+    // Even with an oversized 240px brush, smudge patch width never exceeds 2 * MAX_SMUDGE_RADIUS_PX (96px)
+    const smudgeMock = createMockCtx([39, 93, 173, 255]);
+    renderAdvancedBrushDab(smudgeMock.ctx, dab, {
+      tool: 'smudge',
+      color: '#275DAD',
+      sizePx: 240,
+      opacity: 0.8,
+      strokeSeed: 1337,
+      dabIndex: 3,
+      prevX: 108,
+      prevY: 112,
+    });
+    expect(smudgeMock.sampledWidths.length).toBe(1);
+    expect(smudgeMock.sampledWidths[0]).toBeLessThanOrEqual(MAX_SMUDGE_RADIUS_PX * 2);
+  });
+
+  it('seals a 1px gap in a 64x64 square into a closed fillable interior coloring region', () => {
+    expect(EDGE_GRADIENT_THRESHOLD).toBe(35);
+    const width = 64;
+    const height = 64;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+
+    // Draw a black 1px hollow square (12..52) with a 1px gap at (32, 12)
+    for (let x = 12; x <= 52; x++) {
+      for (const y of [12, 52]) {
+        if (y === 12 && x === 32) continue;
+        const p = (y * width + x) * 4;
+        rgba[p] = 20;
+        rgba[p + 1] = 20;
+        rgba[p + 2] = 20;
+        rgba[p + 3] = 255;
+      }
+    }
+    for (let y = 12; y <= 52; y++) {
+      for (const x of [12, 52]) {
+        const p = (y * width + x) * 4;
+        rgba[p] = 20;
+        rgba[p + 1] = 20;
+        rgba[p + 2] = 20;
+        rgba[p + 3] = 255;
+      }
+    }
+
+    const mask = computeSobelClosedEdgeMask(rgba, width, height, EDGE_GRADIENT_THRESHOLD);
+    expect(mask[12 * width + 32]).toBe(1);
+
+    const inkRgba = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < mask.length; i++) {
+      if (mask[i] === 1) {
+        const p = i * 4;
+        inkRgba[p] = 43;
+        inkRgba[p + 1] = 36;
+        inkRgba[p + 2] = 29;
+        inkRgba[p + 3] = 255;
+      }
+    }
+
+    const regionMap = buildRegionIdMap(inkRgba, width, height);
+    const interiorId = regionMap.ids[32 * width + 32];
+    const exteriorId = regionMap.ids[4 * width + 4];
+    expect(interiorId).toBeGreaterThan(0);
+    expect(exteriorId).toBeGreaterThan(0);
+    expect(interiorId).not.toBe(exteriorId);
+  });
+});

@@ -15,6 +15,8 @@ export interface ActiveStrokeState {
   tool: BrushToolId;
   subMode: RainbowSubMode;
   color: string;
+  patternId?: string;
+  patternTile?: HTMLCanvasElement | null;
   sizePx: number;
   opacity: number;
   seed: number;
@@ -25,6 +27,8 @@ export interface ActiveStrokeState {
   carry: number;
   arcDist: number;
   dabIndex: number;
+  prevX?: number;
+  prevY?: number;
   isWet: boolean;
   lockedRegionId: number;
   clipMask: HTMLCanvasElement | null;
@@ -53,12 +57,15 @@ export function stampStrokeDab(params: {
   tool: BrushToolId;
   subMode: RainbowSubMode;
   color: string;
+  patternTile?: HTMLCanvasElement | null;
   sizePx: number;
   opacity: number;
   slotIndex: number;
   seed: number;
   dabIndex: number;
   dab: DabSample;
+  prevX?: number;
+  prevY?: number;
   isWet: boolean;
   hasClipMask: boolean;
   logicalWidth: number;
@@ -106,6 +113,9 @@ export function stampStrokeDab(params: {
             slotIndex: params.slotIndex,
             strokeSeed: copySeed,
             dabIndex: params.dabIndex,
+            prevX: params.prevX,
+            prevY: params.prevY,
+            patternTile: params.patternTile,
           },
           entry.tx * WET_TILE_SIZE,
           entry.ty * WET_TILE_SIZE
@@ -121,6 +131,9 @@ export function stampStrokeDab(params: {
         slotIndex: params.slotIndex,
         strokeSeed: copySeed,
         dabIndex: params.dabIndex,
+        prevX: params.prevX,
+        prevY: params.prevY,
+        patternTile: params.patternTile,
       });
     }
   }
@@ -134,8 +147,9 @@ export function replayStrokeCommand(params: {
   coloring: ColoringLayerController;
   logicalWidth: number;
   logicalHeight: number;
+  patternTile?: HTMLCanvasElement | null;
 }): void {
-  const { cmd, targetCtx, wetPool, registry, coloring, logicalWidth, logicalHeight } = params;
+  const { cmd, targetCtx, wetPool, registry, coloring, logicalWidth, logicalHeight, patternTile } = params;
   const spec = BRUSH_SPECS[cmd.tool];
   const step = getDabStepPx(cmd.tool, cmd.size);
   const dabs = sampleSplineDabs(cmd.points, step);
@@ -149,6 +163,7 @@ export function replayStrokeCommand(params: {
     wetPool.beginStroke(tempId);
   }
   for (let i = 0; i < dabs.length; i++) {
+    const prev = i > 0 ? dabs[i - 1] : dabs[0];
     stampStrokeDab({
       layerCtx: targetCtx,
       wetPool,
@@ -156,12 +171,15 @@ export function replayStrokeCommand(params: {
       tool: cmd.tool,
       subMode: cmd.subMode ?? 'rainbow',
       color: cmd.color,
+      patternTile,
       sizePx: cmd.size,
       opacity: cmd.opacity,
       slotIndex: cmd.slotIndex,
       seed: cmd.seed,
       dabIndex: i,
       dab: dabs[i],
+      prevX: prev?.x,
+      prevY: prev?.y,
       isWet: useWet,
       hasClipMask: clipMask !== null,
       logicalWidth,

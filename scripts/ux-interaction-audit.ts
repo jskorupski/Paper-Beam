@@ -25,6 +25,11 @@ import {
 } from './ux-flows/core-flows';
 import { runFoldcutSnipUnfoldAndHandoff, runSymmetryMandalaLive } from './ux-flows/fold-and-symmetry-flows';
 import { runPatternMakerWrapAndFill, runStickerMakerRoundtrip } from './ux-flows/sticker-and-pattern-flows';
+import {
+  runGalleryMovieReplayAndSafeDelete,
+  runParentGateA11yAndBackup,
+  runTiersLayersAndDrawingToColoring,
+} from './ux-flows/tiers-gallery-parent-flows';
 import type { FlowResult, FlowRunner } from './ux-flows/types';
 
 export type { FlowResult, FlowRunner } from './ux-flows/types';
@@ -40,6 +45,9 @@ const FLOW_REGISTRY: Record<string, FlowRunner> = {
   'symmetry-mandala-live': runSymmetryMandalaLive,
   'sticker-maker-roundtrip': runStickerMakerRoundtrip,
   'pattern-maker-wrap-and-fill': runPatternMakerWrapAndFill,
+  'tiers-layers-and-drawing-to-coloring': runTiersLayersAndDrawingToColoring,
+  'gallery-movie-replay-and-safe-delete': runGalleryMovieReplayAndSafeDelete,
+  'parent-gate-a11y-and-backup': runParentGateA11yAndBackup,
 };
 
 function parseCli(argv: readonly string[]): {

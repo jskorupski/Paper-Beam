@@ -2,6 +2,7 @@ import { BRUSH_SPECS, computeDabGeometry, computeRainbowHue } from '../core/brus
 import { createPrng, deriveSeed, hexToRgba, hslToCss } from '../core/prng';
 import type { SampledDab } from '../core/spline';
 import type { BrushToolId, RainbowSubMode } from '../core/types';
+import { renderAdvancedBrushDab } from './advanced-brushes';
 import { getPaperHeightmap } from './paper-textures';
 
 export interface DabRenderParams {
@@ -13,6 +14,9 @@ export interface DabRenderParams {
   slotIndex: number;
   strokeSeed: number;
   dabIndex: number;
+  prevX?: number;
+  prevY?: number;
+  patternTile?: HTMLCanvasElement | null;
 }
 
 function drawFourPointStar(
@@ -144,8 +148,32 @@ export function renderBrushDab(
       return;
     }
 
-    case 'crayon':
-    case 'chalk': {
+    case 'chalk':
+    case 'spray':
+    case 'fineliner':
+    case 'smudge':
+    case 'pattern_brush': {
+      renderAdvancedBrushDab(
+        ctx,
+        dab,
+        {
+          tool: params.tool,
+          color: params.color,
+          sizePx: params.sizePx,
+          opacity: params.opacity,
+          strokeSeed: params.strokeSeed,
+          dabIndex: params.dabIndex,
+          prevX: params.prevX,
+          prevY: params.prevY,
+          patternTile: params.patternTile,
+        },
+        originX,
+        originY
+      );
+      return;
+    }
+
+    case 'crayon': {
       ctx.save();
       const [r, g, b] = hexToRgba(params.color);
       const heightmap = getPaperHeightmap();
@@ -155,8 +183,7 @@ export function renderBrushDab(
       ctx.rotate(geom.angleRad);
 
       // Solid centerline core (`alpha >= 64`) ensures freehand Magic Bucket fills never leak through crayon pores
-      const coreAlpha = params.tool === 'crayon' ? 0.32 : 0.22;
-      ctx.fillStyle = `rgba(${r},${g},${b},${coreAlpha})`;
+      ctx.fillStyle = `rgba(${r},${g},${b},0.32)`;
       ctx.beginPath();
       ctx.ellipse(0, 0, rx * 0.56, ry * 0.56, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -177,22 +204,6 @@ export function renderBrushDab(
         ctx.beginPath();
         ctx.arc(gx, gy, dotR, 0, Math.PI * 2);
         ctx.fill();
-      }
-      ctx.restore();
-      return;
-    }
-
-    case 'spray': {
-      ctx.save();
-      const [r, g, b] = hexToRgba(params.color);
-      const droplets = Math.max(12, Math.min(44, Math.round(geom.radiusX * 1.3)));
-      for (let i = 0; i < droplets; i++) {
-        const ang = rng.range(0, Math.PI * 2);
-        const dist = geom.radiusX * Math.sqrt(rng.nextFloat());
-        const dx = lx + Math.cos(ang) * dist;
-        const dy = ly + Math.sin(ang) * dist;
-        ctx.fillStyle = `rgba(${r},${g},${b},${rng.range(0.22, 0.7).toFixed(2)})`;
-        ctx.fillRect(dx, dy, rng.range(1.2, 2.8), rng.range(1.2, 2.8));
       }
       ctx.restore();
       return;

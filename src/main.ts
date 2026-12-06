@@ -1,3 +1,4 @@
+import { mountUiIconSprite } from './content/ui-icons';
 import { StudioApp } from './ui/studio-app';
 
 if ('serviceWorker' in navigator && window.location.port !== '8443') {
@@ -6,4 +7,5 @@ if ('serviceWorker' in navigator && window.location.port !== '8443') {
   });
 }
 
+mountUiIconSprite();
 new StudioApp();

@@ -13,15 +13,21 @@ import type {
 import { PointerController } from '../input/pointer-controller';
 import { installViewportGuard } from '../input/viewport-guard';
 import { CanvasStack } from '../render/canvas-stack';
+import type { ReplayPlayer } from '../render/replay-player';
 import { loadPreferences, savePreferences } from '../storage/prefs-store';
 import { StudioDatabase } from '../storage/studio-db';
-import { ColoringPickerModal } from './coloring-picker';
+import { ArtworkSessionManager } from './artwork-session';
+import type { ColoringPickerModal } from './coloring-picker';
 import { bindDeskToolbarEvents, renderDeskSwatches } from './desk-toolbar';
-import { FoldStudioModal } from './fold-studio-ui';
-import { PatternStudioModal } from './pattern-maker-ui';
-import { StickerStudioModal } from './sticker-maker-ui';
+import type { FoldStudioModal } from './fold-studio-ui';
+import type { GalleryView } from './gallery-view';
+import type { ParentGateModal } from './parent-gate-modal';
+import type { PatternStudioModal } from './pattern-maker-ui';
+import type { StickerStudioModal } from './sticker-maker-ui';
 import { installStudioDebugApi } from './studio-debug-api';
-import { SymmetryPopover } from './symmetry-popover';
+import { createStudioModals } from './studio-modals';
+import type { SymmetryPopover } from './symmetry-popover';
+import type { TierController } from './tier-controller';
 
 /**
  * Main Paperbeam application orchestrator (`src/ui/studio-app.ts`).
@@ -37,6 +43,11 @@ export class StudioApp {
   readonly stickerStudio: StickerStudioModal;
   readonly patternStudio: PatternStudioModal;
   readonly symmetryPopover: SymmetryPopover;
+  readonly tierController: TierController;
+  readonly galleryView: GalleryView;
+  readonly replayPlayer: ReplayPlayer;
+  readonly parentGate: ParentGateModal;
+  readonly session: ArtworkSessionManager;
 
   private prefs: StudioPreferences;
   private shell: HTMLElement;
@@ -67,99 +78,44 @@ export class StudioApp {
     this.stack.setStayInsideLines(this.prefs.stayInsideLines);
     this.stack.syncTier(this.prefs.tier);
     this.activeArtworkId = `art-${Date.now()}`;
-
-    this.coloringPicker = new ColoringPickerModal(
+    this.session = new ArtworkSessionManager(this.db, this.stack);
+    const modals = createStudioModals({
       shell,
-      (page) => {
-        void this.handleSelectColoringPage(page ? page.id : null);
+      canvas,
+      db: this.db,
+      sound: this.sound,
+      haptics: this.haptics,
+      stack: this.stack,
+      session: this.session,
+      getPrefs: () => this.prefs,
+      setPrefs: (next) => {
+        this.prefs = next;
       },
-      () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      }
-    );
-
-    this.foldStudio = new FoldStudioModal(shell, {
-      onCommit: (foldMode, paperColor, ops) => {
-        const cmd = this.stack.stampFoldCutout(foldMode, paperColor, ops, this.prefs.tier);
-        this.sound.playBucketPop();
-        this.haptics.trigger('bucket');
-        this.syncUndoRedoUi();
-        void this.persistCommand(cmd);
-      },
-      onTapFeedback: () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      },
-      onCutFeedback: () => {
-        this.sound.playBucketPop();
-        this.haptics.trigger('bucket');
-      },
+      setTier: (tier) => this.setTier(tier),
+      setSymmetryMode: (mode) => this.setSymmetryMode(mode),
+      handleSelectColoringPage: (pageId) => this.handleSelectColoringPage(pageId),
+      persistCommand: (cmd) => this.persistCommand(cmd),
+      syncUndoRedoUi: () => this.syncUndoRedoUi(),
+      syncToolUi: () => this.syncToolUi(),
+      syncMuteUi: () => this.syncMuteUi(),
+      syncPopoverUi: () => this.syncPopoverUi(),
+      renderSwatches: () => this.renderSwatches(),
+      applyBodyPrefs: () => this.applyBodyPrefs(),
+      closePopovers: () => this.closePopovers(),
+      openArtworkById: (id) => this.openArtworkById(id),
+      launchReplayForArtwork: (id, speed) => this.launchReplayForArtwork(id, speed),
+      startFreshSheet: () => this.startFreshSheet(),
+      restoreLatestArtwork: () => this.restoreLatestArtwork(),
     });
-
-    this.symmetryPopover = new SymmetryPopover(shell, 'symmetry-popover-grid', (mode) => {
-      this.setSymmetryMode(mode);
-      this.sound.playButtonTap();
-      this.haptics.trigger('tap');
-      this.closePopovers();
-    });
-
-    this.stickerStudio = new StickerStudioModal(shell, {
-      onSelectCuratedSticker: (sticker, finish) => {
-        const cmd = this.stack.placeSticker(sticker.id, this.prefs.tier, undefined, undefined, finish);
-        this.sound.playBucketPop();
-        this.haptics.trigger('bucket');
-        this.syncUndoRedoUi();
-        void this.persistCommand(cmd);
-      },
-      onCreateCustomSticker: (asset) => {
-        this.stack.registerCustomSticker(asset);
-        void this.db.saveStickerAsset(asset).catch(() => undefined);
-        const cmd = this.stack.placeSticker(asset.id, this.prefs.tier, undefined, undefined, asset.finish);
-        this.sound.playBucketPop();
-        this.haptics.trigger('bucket');
-        this.syncUndoRedoUi();
-        void this.persistCommand(cmd);
-      },
-      onSelectCustomSticker: (asset, finish) => {
-        this.stack.registerCustomSticker(asset);
-        const cmd = this.stack.placeSticker(asset.id, this.prefs.tier, undefined, undefined, finish);
-        this.sound.playBucketPop();
-        this.haptics.trigger('bucket');
-        this.syncUndoRedoUi();
-        void this.persistCommand(cmd);
-      },
-      getCustomStickers: () => this.stack.stickers.getTrayCustomAssets(),
-      onTapFeedback: () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      },
-      onPlaceFeedback: () => {
-        this.sound.playBucketPop();
-        this.haptics.trigger('bucket');
-      },
-    });
-
-    this.patternStudio = new PatternStudioModal(shell, {
-      onCommit: (result) => {
-        this.stack.setActivePattern(result.patternId, result.starterId ? undefined : result.asset);
-        if (!result.starterId) {
-          void this.db.savePatternAsset(result.asset).catch(() => undefined);
-        }
-        this.prefs.activeTool = 'bucket';
-        savePreferences(this.prefs);
-        this.syncToolUi();
-        this.sound.playBucketPop();
-        this.haptics.trigger('bucket');
-      },
-      onTapFeedback: () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      },
-      onDrawFeedback: () => {
-        this.sound.playBrushFoley('marker', 0.45);
-      },
-    });
+    this.coloringPicker = modals.coloringPicker;
+    this.foldStudio = modals.foldStudio;
+    this.stickerStudio = modals.stickerStudio;
+    this.patternStudio = modals.patternStudio;
+    this.symmetryPopover = modals.symmetryPopover;
+    this.tierController = modals.tierController;
+    this.galleryView = modals.galleryView;
+    this.replayPlayer = modals.replayPlayer;
+    this.parentGate = modals.parentGate;
 
     this.pointerCtrl = new PointerController(canvas, stage, shell, this.stack, {
       getParams: () => ({
@@ -168,7 +124,7 @@ export class StudioApp {
         subMode: this.prefs.rainbowSubMode,
         color: this.prefs.activeColor,
         sizePx: this.prefs.brushSizePx,
-        opacity: 1,
+        opacity: this.prefs.brushOpacity,
         pinchZoomEnabled: this.prefs.tier !== 'play',
       }),
       onFirstPointerDown: () => {
@@ -188,6 +144,18 @@ export class StudioApp {
           this.syncUndoRedoUi();
           void this.persistCommand(cmd);
         }
+      },
+      onEyedropperSample: (x, y) => {
+        const hex = this.stack.sampleDisplayColorAt(x, y);
+        if (!hex) return;
+        this.prefs.activeColor = hex;
+        this.prefs.activeTool = 'crayon';
+        savePreferences(this.prefs);
+        this.renderSwatches();
+        this.syncToolUi();
+        this.tierController.sync();
+        this.sound.playButtonTap();
+        this.haptics.trigger('tap');
       },
       onStrokeEnd: (cmd) => {
         this.syncUndoRedoUi();
@@ -232,13 +200,7 @@ export class StudioApp {
 
   private async persistCommand(cmd: StudioCommand): Promise<void> {
     try {
-      const dims = this.stack.getDimensions();
-      this.storedCommandCount = await this.db.appendReplayCommand(this.activeArtworkId, cmd, 1337, {
-        width: dims.width,
-        height: dims.height,
-        layerCount: 1,
-        paperId: this.prefs.activePaper,
-      });
+      this.storedCommandCount = await this.session.persistCommand(this.activeArtworkId, cmd, this.prefs);
       if (!this.persistenceRequested) {
         this.persistenceRequested = true;
         void this.db.requestPersistence();
@@ -248,8 +210,43 @@ export class StudioApp {
     }
   }
 
+  private startFreshSheet(): void {
+    void this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
+    this.activeArtworkId = `art-${Date.now()}`;
+    this.storedCommandCount = 0;
+    this.stack.resetBlankArtboard(this.prefs.tier);
+    this.closePopovers();
+    this.syncUndoRedoUi();
+    this.syncColoringUi();
+    this.sound.playClearWhoosh();
+    this.haptics.trigger('tap');
+  }
+
+  private async openArtworkById(id: string): Promise<void> {
+    const replay = await this.db.getReplay(id);
+    this.activeArtworkId = id;
+    if (replay) {
+      this.storedCommandCount = replay.commands.length;
+      await this.stack.replayFromCommands(replay.commands, this.prefs.tier);
+    } else {
+      this.storedCommandCount = 0;
+      this.stack.resetBlankArtboard(this.prefs.tier);
+    }
+    this.syncUndoRedoUi();
+    this.syncColoringUi();
+    this.tierController.sync();
+  }
+
+  private async launchReplayForArtwork(id: string, speed?: 1 | 2 | 4): Promise<void> {
+    await this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
+    const payload = await this.session.loadReplayPayload(id);
+    if (!payload) return;
+    await this.replayPlayer.open(payload.replay, payload.meta, { speed, autoPlay: true });
+  }
+
   private async restoreLatestArtwork(): Promise<void> {
     try {
+      await this.session.hydrateCustomAssets();
       const latestId = await this.db.getLatestArtworkId();
       if (!latestId) return;
       const replay = await this.db.getReplay(latestId);
@@ -433,15 +430,16 @@ export class StudioApp {
           this.sound.playButtonTap();
           this.haptics.trigger('tap');
         },
-        onNewSheet: () => {
-          this.activeArtworkId = `art-${Date.now()}`;
-          this.storedCommandCount = 0;
-          this.stack.resetBlankArtboard(this.prefs.tier);
+        onNewSheet: () => this.startFreshSheet(),
+        onConvertDrawingToColoring: () => {
+          this.stack.convertDrawingToColoringPage();
+          this.prefs.stayInsideLines = true;
+          this.stack.setStayInsideLines(true);
+          savePreferences(this.prefs);
           this.closePopovers();
-          this.syncUndoRedoUi();
           this.syncColoringUi();
-          this.sound.playClearWhoosh();
-          this.haptics.trigger('tap');
+          this.sound.playBucketPop();
+          this.haptics.trigger('bucket');
         },
         onConfirmClear: () => {
           const cmd = this.stack.clearActiveLayer(this.prefs.tier);
@@ -458,6 +456,14 @@ export class StudioApp {
             zoomBtn.classList.toggle('active', nextZoom > 1);
             zoomBtn.setAttribute('aria-pressed', nextZoom > 1 ? 'true' : 'false');
           }
+          this.sound.playButtonTap();
+          this.haptics.trigger('tap');
+        },
+        onOpenGallery: () => {
+          this.closePopovers();
+          void this.session
+            .flushSnapshotNow(this.activeArtworkId, this.prefs)
+            .then(() => this.galleryView.open());
           this.sound.playButtonTap();
           this.haptics.trigger('tap');
         },
@@ -578,6 +584,7 @@ export class StudioApp {
     this.stack.syncTier(tier);
     this.applyBodyPrefs();
     this.renderSwatches();
+    this.tierController.sync();
     this.syncPopoverUi();
   }
 
@@ -593,6 +600,7 @@ export class StudioApp {
         if (mode === 'fold') this.foldStudio.open(this.prefs.tier);
         if (mode === 'stickers') this.stickerStudio.open(this.prefs.tier);
         if (mode === 'pattern') this.patternStudio.open(this.prefs.tier);
+        if (mode === 'gallery') void this.galleryView.open();
       },
       setHighContrast: (enabled) => {
         this.prefs.highContrast = enabled;
@@ -661,12 +669,46 @@ export class StudioApp {
         if (cmd) void this.persistCommand(cmd);
         this.syncUndoRedoUi();
       },
+      openParentGate: () => this.parentGate.open(),
+      getActiveColor: () => this.prefs.activeColor,
+      getBrushOpacity: () => this.prefs.brushOpacity,
+      setBrushOpacity: (alpha) => {
+        this.prefs.brushOpacity = Math.max(0.1, Math.min(1, alpha));
+        savePreferences(this.prefs);
+        this.tierController.sync();
+      },
+      convertDrawingToColoringPage: async () => this.stack.convertDrawingToColoringPage(),
+      getGalleryCount: async () => (await this.db.listArtworks()).length,
+      openGallery: async () => {
+        await this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
+        await this.galleryView.open();
+      },
+      openTierSwitcher: () => this.tierController.open(),
+      playMovieReplay: async (speed) => {
+        await this.launchReplayForArtwork(this.activeArtworkId, speed);
+      },
+      exportBackupJson: () => this.session.exportBackupJson(this.prefs),
+      importBackupJson: async (json) => {
+        const res = await this.session.importBackupJson(json, (restored) => {
+          this.prefs = restored;
+          this.stack.syncTier(restored.tier);
+          this.applyBodyPrefs();
+          this.renderSwatches();
+          this.tierController.sync();
+        });
+        await this.restoreLatestArtwork();
+        return { ok: res.ok, artworks: res.artworks };
+      },
       closeAllModals: () => {
         this.closePopovers();
         this.coloringPicker.close();
         this.foldStudio.close();
         this.stickerStudio.close();
         this.patternStudio.close();
+        this.tierController.close();
+        this.galleryView.close();
+        this.replayPlayer.close();
+        this.parentGate.close();
         const dlg = document.getElementById('confirm-clear-dialog');
         if (dlg instanceof HTMLDialogElement && dlg.open) dlg.close();
       },

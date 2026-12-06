@@ -44,7 +44,13 @@ body.left-handed .desk-workspace {
   justify-content: safe center;
   gap: 10px;
   overflow-y: auto;
+  scrollbar-width: none;
   padding: 10px 8px;
+}
+
+.tool-rail::-webkit-scrollbar,
+.crayon-rack::-webkit-scrollbar {
+  display: none;
 }
 
 .canvas-stage {
@@ -138,6 +144,10 @@ body.left-handed .desk-workspace {
 }
 
 #app-shell[data-tier="play"] .create-only-tool {
+  display: none;
+}
+
+#app-shell:not([data-tier="studio"]) .studio-only-tool {
   display: none;
 }
 

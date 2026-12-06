@@ -80,6 +80,18 @@ export class ColoringLayerController {
     return { loadedPageId: this.activePageId };
   }
 
+  setCustomColoringLayer(
+    pageId: string,
+    lineArtCanvas: HTMLCanvasElement,
+    regionMap: RegionIdMap,
+    registry: CanvasSurfaceRegistry
+  ): void {
+    this.clearRegionMaskCache(registry);
+    this.activePageId = pageId;
+    this.lineArtCanvas = lineArtCanvas;
+    this.regionMap = regionMap;
+  }
+
   getLockedStrokeRegion(
     x: number,
     y: number,

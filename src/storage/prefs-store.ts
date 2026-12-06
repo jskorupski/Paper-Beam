@@ -23,6 +23,8 @@ export function createDefaultPreferences(): StudioPreferences {
     rainbowSubMode: 'rainbow',
     activeColor: '#EE3233',
     brushSizePx: 26,
+    brushOpacity: 1,
+    savedSwatches: ['#EE3233', '#FF7A1A', '#FCD116', '#00A86B', '#00AEEF', '#7B4BB7'],
   };
 }
 
@@ -62,6 +64,15 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
       typeof obj.brushSizePx === 'number' && obj.brushSizePx >= 4 && obj.brushSizePx <= 96
         ? obj.brushSizePx
         : 26,
+    brushOpacity:
+      typeof obj.brushOpacity === 'number' && obj.brushOpacity >= 0.1 && obj.brushOpacity <= 1
+        ? obj.brushOpacity
+        : 1,
+    savedSwatches: Array.isArray(obj.savedSwatches)
+      ? obj.savedSwatches
+          .filter((c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))
+          .slice(0, 6)
+      : defaults.savedSwatches,
   };
 }
 

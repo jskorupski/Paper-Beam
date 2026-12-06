@@ -31,8 +31,10 @@ export interface DeskToolbarActions {
   onTogglePaperPopover: () => void;
   onSelectPaperStock: (paperId: PaperId) => void;
   onNewSheet: () => void;
+  onConvertDrawingToColoring: () => void;
   onConfirmClear: () => void;
   onTogglePhoneZoom: () => void;
+  onOpenGallery: () => void;
   onTapFeedback: () => void;
 }
 
@@ -113,7 +115,9 @@ export function bindDeskToolbarEvents(
   bindById('btn-mute', actions.onToggleMute);
   bindById('btn-paper-sheet', actions.onTogglePaperPopover);
   bindById('btn-new-sheet', actions.onNewSheet);
+  bindById('btn-drawing-to-coloring', actions.onConvertDrawingToColoring);
   bindById('btn-phone-zoom', actions.onTogglePhoneZoom);
+  bindById('btn-gallery', actions.onOpenGallery);
 
   for (const stampBtn of document.querySelectorAll<HTMLButtonElement>('[data-shape-stamp]')) {
     bindTactileButtonTap(stampBtn, shell, () => {
