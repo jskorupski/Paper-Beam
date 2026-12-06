@@ -229,6 +229,10 @@ body.left-handed .desk-workspace {
   opacity: 0.78;
 }
 
+#app-shell[data-tier="play"] .create-only-tool {
+  display: none;
+}
+
 .phone-only-btn {
   display: none;
 }
@@ -363,10 +367,100 @@ body.left-handed .desk-popover {
   background: transparent;
   overflow: visible;
   margin: auto;
+  max-width: min(94vw, 860px);
+  max-height: min(88dvh, 760px);
 }
 
 .visual-dialog::backdrop {
   background: rgba(45, 36, 28, 0.36);
+}
+
+.coloring-picker-card {
+  background: var(--clay-bg);
+  border: 3px solid var(--clay-border);
+  border-radius: 28px;
+  padding: 18px;
+  width: min(92vw, 820px);
+  max-height: 84dvh;
+  box-shadow: 0 22px 48px rgba(45, 36, 28, 0.25);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.picker-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.coloring-theme-tabs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+}
+
+.theme-tab-btn.active {
+  border-color: var(--tab-accent, var(--accent-coral));
+  box-shadow:
+    0 5px 0 var(--tab-accent, var(--accent-coral)),
+    0 8px 16px rgba(58, 43, 28, 0.16);
+}
+
+.coloring-pages-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+  gap: 14px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.coloring-card-btn {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 10px;
+  border-radius: 20px;
+  border: 2px solid var(--clay-border);
+  background: #fcf9f2;
+  box-shadow: 0 3px 0 var(--clay-lip);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.coloring-thumb-svg {
+  width: 100%;
+  height: 100%;
+}
+
+.blank-card-svg {
+  width: 44px;
+  height: 44px;
+  color: var(--ink-primary);
+}
+
+.complexity-dots {
+  position: absolute;
+  bottom: 8px;
+  right: 10px;
+  display: inline-flex;
+  gap: 4px;
+}
+
+.complexity-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent-coral);
 }
 
 .visual-confirm-card {
@@ -443,11 +537,27 @@ body.high-contrast .swatch-btn {
     gap: 6px;
   }
 
+  .desktop-mode-pill {
+    display: none;
+  }
+
+  .floating-stay-inside {
+    position: absolute;
+    top: 56px;
+    left: 0;
+    z-index: 15;
+  }
+
   .floating-redo {
     position: absolute;
     top: 56px;
     left: 0;
     z-index: 15;
+  }
+
+  .coloring-pages-grid {
+    grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+    gap: 10px;
   }
 
   .desk-workspace {

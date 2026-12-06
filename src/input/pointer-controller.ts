@@ -18,6 +18,7 @@ export interface PointerControllerCallbacks {
   getParams: () => ActiveBrushParams;
   onFirstPointerDown: () => void;
   onStrokeSample: (tool: BrushToolId, velocity: number) => void;
+  onBucketFill: (x: number, y: number) => void;
   onStrokeEnd: (cmd: StudioCommand) => void;
 }
 
@@ -144,13 +145,18 @@ export class PointerController {
       if (!this.firstDownFired) {
         this.firstDownFired = true;
       }
+      const params = this.callbacks.getParams();
+      if (params.tool === 'bucket') {
+        const pt = this.stack.clientToLogical(e.clientX, e.clientY);
+        this.callbacks.onBucketFill(pt.x, pt.y);
+        return;
+      }
       try {
         this.canvas.setPointerCapture(e.pointerId);
       } catch {
         // Ignore synthetic test pointers
       }
       const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
-      const params = this.callbacks.getParams();
       const actions = this.machine.handleDown(
         {
           pointerId: e.pointerId,

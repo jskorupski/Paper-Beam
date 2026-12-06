@@ -17,6 +17,7 @@ export function createDefaultPreferences(): StudioPreferences {
     highContrast: false,
     reducedMotion: prefersReduced,
     colorShapeHelpers: false,
+    stayInsideLines: true,
     activePaper: 'warm_ivory',
     activeTool: 'crayon',
     rainbowSubMode: 'rainbow',
@@ -48,6 +49,7 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
     highContrast: Boolean(obj.highContrast),
     reducedMotion: typeof obj.reducedMotion === 'boolean' ? obj.reducedMotion : defaults.reducedMotion,
     colorShapeHelpers: Boolean(obj.colorShapeHelpers),
+    stayInsideLines: typeof obj.stayInsideLines === 'boolean' ? obj.stayInsideLines : true,
     activePaper: paper,
     activeTool:
       typeof obj.activeTool === 'string' ? (obj.activeTool as StudioPreferences['activeTool']) : 'crayon',

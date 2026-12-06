@@ -7,41 +7,43 @@ import {
   WET_TILE_SIZE,
 } from '../core/constants';
 import { decompressRgba32 } from '../core/rle-codec';
-import { sampleSegmentDabs, sampleSplineDabs } from '../core/spline';
+import { renderShapeCommand } from '../core/shapes';
+import { sampleSegmentDabs } from '../core/spline';
 import type {
   BrushToolId,
+  FillCommand,
   PaperId,
   QuantizedPoint,
   RainbowSubMode,
+  ShapeCommand,
+  ShapeKind,
+  ShapeStyleMode,
   StudioCommand,
   StudioTier,
 } from '../core/types';
-import { renderBrushDab } from './brush-renderer';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import { ColoringLayerController } from './coloring-layer-controller';
 import { getPaperTileCanvas } from './paper-textures';
+import {
+  type ActiveStrokeState,
+  getWetCompositeOp,
+  renderLiveStrokePreview,
+  replayStrokeCommand,
+  stampStrokeDab,
+} from './stroke-executor';
 import { WetTilePool } from './wet-tile-pool';
 
-export interface ActiveStrokeState {
-  pointerId: number;
-  slotIndex: number;
-  layerIndex: number;
-  tool: BrushToolId;
-  subMode: RainbowSubMode;
+interface RippleEffect {
+  x: number;
+  y: number;
   color: string;
-  sizePx: number;
-  opacity: number;
-  seed: number;
-  points: QuantizedPoint[];
-  committedSegIdx: number;
-  carry: number;
-  arcDist: number;
-  dabIndex: number;
-  isWet: boolean;
+  startedAt: number;
+  durationMs: number;
 }
 
 /**
- * Coordinates L0 (Paper), L1 (Paint Layers 1..3), WetTilePool scratch tiles,
- * synchronous RLE Undo/Redo, and dirty-rect rAF compositing onto `#studio-canvas`.
+ * Coordinates L0 (Paper), L1 (Paint Layers 1..3), L2 (Coloring Line-Art + RegionIdMap),
+ * per-stroke WetTilePool Stay-Inside-Lines clipping, Shapes, RLE Undo/Redo, and rAF compositing.
  */
 export class CanvasStack {
   readonly registry = new CanvasSurfaceRegistry();
@@ -65,15 +67,25 @@ export class CanvasStack {
   private panX = 0;
   private panY = 0;
 
+  // L2 Smart Coloring Controller
+  private readonly coloring = new ColoringLayerController();
+  private previewClipTileCanvas: HTMLCanvasElement | null = null;
+  private previewClipTileCtx: CanvasRenderingContext2D | null = null;
+  private ripples: RippleEffect[] = [];
+
   constructor(displayCanvas: HTMLCanvasElement, initialPortrait = false) {
     this.displayCanvas = displayCanvas;
     const isWebKit =
       /AppleWebKit/i.test(navigator.userAgent) && !/Chrome|Chromium|Edg/i.test(navigator.userAgent);
     const ctx = displayCanvas.getContext('2d', { alpha: false, desynchronized: !isWebKit });
-    if (!ctx) {
-      throw new Error('Failed to acquire 2D context on #studio-canvas');
-    }
+    if (!ctx) throw new Error('Failed to acquire 2D context on #studio-canvas');
     this.displayCtx = ctx;
+    this.previewClipTileCanvas = this.registry.allocateCanvas(
+      'l4-clip-preview',
+      WET_TILE_SIZE,
+      WET_TILE_SIZE
+    );
+    this.previewClipTileCtx = this.previewClipTileCanvas.getContext('2d');
     const dims = initialPortrait ? ARTBOARD_PORTRAIT : ARTBOARD_LANDSCAPE;
     this.resizeArtboard(dims.width, dims.height, 'play');
   }
@@ -86,17 +98,26 @@ export class CanvasStack {
     return this.activePaper;
   }
 
+  getActiveColoringPageId(): string | null {
+    return this.coloring.getActivePageId();
+  }
+
+  getStayInsideLines(): boolean {
+    return this.coloring.isStayInsideLinesEnabled();
+  }
+
+  setStayInsideLines(enabled: boolean): void {
+    this.coloring.setStayInsideLines(enabled);
+  }
+
+  getColoringRegionAt(x: number, y: number): number {
+    return this.coloring.getRegionAt(x, y);
+  }
+
   setPaper(paperId: PaperId, recordCommand = true): void {
     this.activePaper = paperId;
     if (recordCommand) {
-      this.history.pushCommand(
-        {
-          kind: 'set_paper',
-          id: this.history.allocateCommandId(),
-          paperId,
-        },
-        'play'
-      );
+      this.history.pushCommand({ kind: 'set_paper', id: this.history.allocateCommandId(), paperId }, 'play');
     }
     this.markDirty();
   }
@@ -123,9 +144,7 @@ export class CanvasStack {
   resizeArtboard(width: number, height: number, tier: StudioTier): void {
     this.logicalWidth = width;
     this.logicalHeight = height;
-    const maxLayers = MAX_PAINT_LAYERS_BY_TIER[tier];
-    this.ensureLayerCount(maxLayers);
-
+    this.ensureLayerCount(MAX_PAINT_LAYERS_BY_TIER[tier]);
     this.displayCanvas.width = width;
     this.displayCanvas.height = height;
     this.registry.trackExistingDisplayCanvas('display', this.displayCanvas);
@@ -133,10 +152,6 @@ export class CanvasStack {
     this.renderImmediate();
   }
 
-  /**
-   * Non-destructive tier switch (`TIER-ISOLATION-01`): never deletes hidden upper layers;
-   * automatically binds `activeLayerIndex` to topmost visible layer on downgrade to `play`.
-   */
   syncTier(tier: StudioTier): void {
     const needed = MAX_PAINT_LAYERS_BY_TIER[tier];
     if (needed > this.layers.length) {
@@ -169,6 +184,26 @@ export class CanvasStack {
     }
   }
 
+  async loadColoringPage(pageId: string | null, tier: StudioTier, recordCommand = true): Promise<void> {
+    if (
+      pageId &&
+      (this.logicalWidth !== ARTBOARD_LANDSCAPE.width || this.logicalHeight !== ARTBOARD_LANDSCAPE.height)
+    ) {
+      this.resizeArtboard(ARTBOARD_LANDSCAPE.width, ARTBOARD_LANDSCAPE.height, tier);
+    }
+    await this.coloring.loadPage(pageId, this.registry);
+
+    if (recordCommand) {
+      this.history.pushCommand(
+        { kind: 'set_coloring', id: this.history.allocateCommandId(), pageId },
+        tier,
+        () => this.captureLayerForCheckpoint(this.activeLayerIndex)
+      );
+    }
+    this.markDirty();
+    this.renderImmediate();
+  }
+
   clientToLogical(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.displayCanvas.getBoundingClientRect();
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
@@ -179,6 +214,78 @@ export class CanvasStack {
       x: (cx - this.logicalWidth * 0.5 - this.panX) / this.zoom + this.logicalWidth * 0.5,
       y: (cy - this.logicalHeight * 0.5 - this.panY) / this.zoom + this.logicalHeight * 0.5,
     };
+  }
+
+  applyBucketFill(
+    x: number,
+    y: number,
+    color: string,
+    tier: StudioTier,
+    glitter = false
+  ): FillCommand | null {
+    const layerCtx = this.layerCtxs[this.activeLayerIndex];
+    if (!layerCtx) return null;
+
+    const seed = (this.baseSeed ^ ((this.history.getCursor() + 1) * 31337)) >>> 0;
+    const cmd: FillCommand = {
+      kind: 'fill',
+      id: this.history.allocateCommandId(),
+      layerIndex: this.activeLayerIndex,
+      x: Math.round(x),
+      y: Math.round(y),
+      color,
+      glitter,
+      seed,
+    };
+
+    const changed = this.coloring.executeFillCommand(layerCtx, this.logicalWidth, this.logicalHeight, cmd);
+    if (!changed) return null;
+
+    this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
+    this.ripples.push({
+      x: cmd.x,
+      y: cmd.y,
+      color,
+      startedAt: performance.now(),
+      durationMs: 160,
+    });
+    this.markDirty();
+    this.renderImmediate();
+    return cmd;
+  }
+
+  placeShape(
+    shapeKind: ShapeKind,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    color: string,
+    styleMode: ShapeStyleMode,
+    strokeWidth: number,
+    tier: StudioTier,
+    stampPath?: string
+  ): ShapeCommand {
+    const cmd: ShapeCommand = {
+      kind: 'shape',
+      id: this.history.allocateCommandId(),
+      layerIndex: this.activeLayerIndex,
+      shapeKind,
+      stampPath,
+      cx: Math.round(cx),
+      cy: Math.round(cy),
+      rx: Math.round(rx),
+      ry: Math.round(ry),
+      rotationRad: 0,
+      color,
+      styleMode,
+      strokeWidth,
+    };
+    this.executeCommand(cmd);
+    this.history.pushCommand(cmd, tier, () => this.captureLayerForCheckpoint(this.activeLayerIndex));
+    this.markDirty();
+    this.renderImmediate();
+    return cmd;
   }
 
   beginStroke(
@@ -193,6 +300,9 @@ export class CanvasStack {
   ): void {
     const spec = BRUSH_SPECS[tool];
     const seed = (this.baseSeed ^ ((this.history.getCursor() + 1) * 7919) ^ (slotIndex * 104729)) >>> 0;
+    const { lockedRegionId, clipMask } = this.coloring.getLockedStrokeRegion(pt.x, pt.y, this.registry);
+    const useWet = spec.isWetComposite || lockedRegionId > 0;
+
     const stroke: ActiveStrokeState = {
       pointerId,
       slotIndex,
@@ -208,7 +318,9 @@ export class CanvasStack {
       carry: 0,
       arcDist: 0,
       dabIndex: 0,
-      isWet: spec.isWetComposite,
+      isWet: useWet,
+      lockedRegionId,
+      clipMask,
     };
     if (stroke.isWet) {
       this.wetPool.beginStroke(pointerId);
@@ -245,8 +357,13 @@ export class CanvasStack {
     const layerCtx = this.layerCtxs[stroke.layerIndex];
     if (stroke.isWet && layerCtx) {
       const spec = BRUSH_SPECS[stroke.tool];
-      const compOp = stroke.tool === 'marker' || stroke.tool === 'watercolor' ? 'multiply' : 'source-over';
-      this.wetPool.commitStroke(pointerId, layerCtx, compOp, spec.defaultAlpha * stroke.opacity);
+      this.wetPool.commitStroke(
+        pointerId,
+        layerCtx,
+        getWetCompositeOp(stroke.tool),
+        spec.defaultAlpha * stroke.opacity,
+        stroke.clipMask
+      );
     }
 
     const cmd: StudioCommand = {
@@ -259,6 +376,7 @@ export class CanvasStack {
       size: stroke.sizePx,
       opacity: stroke.opacity,
       symmetry: 'none',
+      lockedRegionId: stroke.lockedRegionId > 0 ? stroke.lockedRegionId : undefined,
       slotIndex: stroke.slotIndex,
       seed: stroke.seed,
       points: stroke.points,
@@ -282,9 +400,7 @@ export class CanvasStack {
 
   clearActiveLayer(tier: StudioTier): StudioCommand {
     const layerCtx = this.layerCtxs[this.activeLayerIndex];
-    if (layerCtx) {
-      layerCtx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
-    }
+    layerCtx?.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
     const cmd: StudioCommand = {
       kind: 'clear_layer',
       id: this.history.allocateCommandId(),
@@ -316,6 +432,7 @@ export class CanvasStack {
     this.activeStrokes.clear();
     this.wetPool.disposeAll();
     this.history.reset();
+    this.coloring.clear(this.registry);
     for (const ctx of this.layerCtxs) {
       ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
     }
@@ -324,11 +441,15 @@ export class CanvasStack {
     this.renderImmediate();
   }
 
-  replayFromCommands(commands: readonly StudioCommand[], tier: StudioTier): void {
+  async replayFromCommands(commands: readonly StudioCommand[], tier: StudioTier): Promise<void> {
     this.resetBlankArtboard(tier);
     this.history.loadPersistedCommands(commands);
     for (const cmd of commands) {
-      this.executeCommand(cmd);
+      if (cmd.kind === 'set_coloring') {
+        await this.loadColoringPage(cmd.pageId, tier, false);
+      } else {
+        this.executeCommand(cmd);
+      }
     }
     this.markDirty();
     this.renderImmediate();
@@ -366,67 +487,35 @@ export class CanvasStack {
       return;
     }
     if (cmd.kind === 'clear_layer') {
+      this.layerCtxs[cmd.layerIndex]?.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
+      return;
+    }
+    if (cmd.kind === 'fill') {
+      this.coloring.executeFillCommand(
+        this.layerCtxs[cmd.layerIndex],
+        this.logicalWidth,
+        this.logicalHeight,
+        cmd
+      );
+      return;
+    }
+    if (cmd.kind === 'shape') {
       const ctx = this.layerCtxs[cmd.layerIndex];
-      ctx?.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
+      if (ctx) renderShapeCommand(ctx, cmd);
       return;
     }
     if (cmd.kind === 'stroke') {
       const targetCtx = this.layerCtxs[cmd.layerIndex];
       if (!targetCtx) return;
-      const spec = BRUSH_SPECS[cmd.tool];
-      const step = getDabStepPx(cmd.tool, cmd.size);
-      const dabs = sampleSplineDabs(cmd.points, step);
-
-      if (spec.isWetComposite) {
-        const tempId = -1000 - cmd.id;
-        this.wetPool.beginStroke(tempId);
-        const margin = cmd.size * 1.4;
-        for (let i = 0; i < dabs.length; i++) {
-          const dab = dabs[i];
-          const entries = this.wetPool.touchBounds(
-            tempId,
-            dab.x - margin,
-            dab.y - margin,
-            dab.x + margin,
-            dab.y + margin,
-            this.logicalWidth,
-            this.logicalHeight
-          );
-          for (const entry of entries) {
-            renderBrushDab(
-              entry.tile.ctx,
-              dab,
-              {
-                tool: cmd.tool,
-                subMode: cmd.subMode,
-                color: cmd.color,
-                sizePx: cmd.size,
-                opacity: cmd.opacity,
-                slotIndex: cmd.slotIndex,
-                strokeSeed: cmd.seed,
-                dabIndex: i,
-              },
-              entry.tx * WET_TILE_SIZE,
-              entry.ty * WET_TILE_SIZE
-            );
-          }
-        }
-        const compOp = cmd.tool === 'marker' || cmd.tool === 'watercolor' ? 'multiply' : 'source-over';
-        this.wetPool.commitStroke(tempId, targetCtx, compOp, spec.defaultAlpha * cmd.opacity);
-      } else {
-        for (let i = 0; i < dabs.length; i++) {
-          renderBrushDab(targetCtx, dabs[i], {
-            tool: cmd.tool,
-            subMode: cmd.subMode,
-            color: cmd.color,
-            sizePx: cmd.size,
-            opacity: cmd.opacity,
-            slotIndex: cmd.slotIndex,
-            strokeSeed: cmd.seed,
-            dabIndex: i,
-          });
-        }
-      }
+      replayStrokeCommand({
+        cmd,
+        targetCtx,
+        wetPool: this.wetPool,
+        registry: this.registry,
+        coloring: this.coloring,
+        logicalWidth: this.logicalWidth,
+        logicalHeight: this.logicalHeight,
+      });
     }
   }
 
@@ -436,54 +525,30 @@ export class CanvasStack {
   ): void {
     const layerCtx = this.layerCtxs[stroke.layerIndex];
     if (!layerCtx) return;
-    const margin = stroke.sizePx * 1.5;
-    if (stroke.isWet) {
-      const entries = this.wetPool.touchBounds(
-        stroke.pointerId,
-        dab.x - margin,
-        dab.y - margin,
-        dab.x + margin,
-        dab.y + margin,
-        this.logicalWidth,
-        this.logicalHeight
-      );
-      for (const entry of entries) {
-        renderBrushDab(
-          entry.tile.ctx,
-          dab,
-          {
-            tool: stroke.tool,
-            subMode: stroke.subMode,
-            color: stroke.color,
-            sizePx: stroke.sizePx,
-            opacity: stroke.opacity,
-            slotIndex: stroke.slotIndex,
-            strokeSeed: stroke.seed,
-            dabIndex: stroke.dabIndex,
-          },
-          entry.tx * WET_TILE_SIZE,
-          entry.ty * WET_TILE_SIZE
-        );
-      }
-    } else {
-      renderBrushDab(layerCtx, dab, {
-        tool: stroke.tool,
-        subMode: stroke.subMode,
-        color: stroke.color,
-        sizePx: stroke.sizePx,
-        opacity: stroke.opacity,
-        slotIndex: stroke.slotIndex,
-        strokeSeed: stroke.seed,
-        dabIndex: stroke.dabIndex,
-      });
-    }
+    stampStrokeDab({
+      layerCtx,
+      wetPool: this.wetPool,
+      poolStrokeId: stroke.pointerId,
+      tool: stroke.tool,
+      subMode: stroke.subMode,
+      color: stroke.color,
+      sizePx: stroke.sizePx,
+      opacity: stroke.opacity,
+      slotIndex: stroke.slotIndex,
+      seed: stroke.seed,
+      dabIndex: stroke.dabIndex,
+      dab,
+      isWet: stroke.isWet,
+      hasClipMask: stroke.clipMask !== null,
+      logicalWidth: this.logicalWidth,
+      logicalHeight: this.logicalHeight,
+    });
     stroke.dabIndex += 1;
   }
 
   private advanceCommittedSegments(stroke: ActiveStrokeState, flushFinal: boolean): void {
     const pts = stroke.points;
     const step = getDabStepPx(stroke.tool, stroke.sizePx);
-    // Segment i depends on p3 = pts[i + 2]. Wait until pts[i + 2] arrives unless flushing on pointerup.
     const limit = flushFinal ? pts.length - 1 : Math.max(0, pts.length - 2);
     while (stroke.committedSegIdx < limit) {
       const i = stroke.committedSegIdx;
@@ -535,54 +600,53 @@ export class CanvasStack {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
 
-    // L0: Tileable paper stock
     const paperTile = getPaperTileCanvas(this.activePaper);
     const pat = ctx.createPattern(paperTile, 'repeat');
     ctx.fillStyle = pat ?? '#FCF9F2';
     ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
 
-    // Apply CanvasViewportTransform affine matrix
     if (this.zoom !== 1 || this.panX !== 0 || this.panY !== 0) {
       ctx.translate(this.logicalWidth * 0.5 + this.panX, this.logicalHeight * 0.5 + this.panY);
       ctx.scale(this.zoom, this.zoom);
       ctx.translate(-this.logicalWidth * 0.5, -this.logicalHeight * 0.5);
     }
 
-    // L1: Paint layers + live active WetTilePool strokes
     for (let i = 0; i < this.layers.length; i++) {
       if (!this.layerVisible[i]) continue;
       ctx.drawImage(this.layers[i], 0, 0);
 
       for (const stroke of this.activeStrokes.values()) {
         if (stroke.layerIndex !== i) continue;
-        if (stroke.isWet) {
-          const spec = BRUSH_SPECS[stroke.tool];
-          ctx.save();
-          ctx.globalCompositeOperation =
-            stroke.tool === 'marker' || stroke.tool === 'watercolor' ? 'multiply' : 'source-over';
-          ctx.globalAlpha = spec.defaultAlpha * stroke.opacity;
-          for (const entry of this.wetPool.getStrokeTiles(stroke.pointerId)) {
-            ctx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
-          }
-          ctx.restore();
-        }
-        // Live display-only preview of trailing uncommitted segment so 0ms visual lag stays bit-exact on commit
-        if (stroke.committedSegIdx < stroke.points.length - 1 && stroke.tool !== 'eraser') {
-          const pts = stroke.points;
-          const tailStart = pts[stroke.committedSegIdx];
-          const tailEnd = pts[pts.length - 1];
-          ctx.save();
-          ctx.strokeStyle = stroke.color;
-          ctx.globalAlpha = 0.55 * stroke.opacity;
-          ctx.lineCap = 'round';
-          ctx.lineWidth = stroke.sizePx;
-          ctx.beginPath();
-          ctx.moveTo(tailStart.x, tailStart.y);
-          ctx.lineTo(tailEnd.x, tailEnd.y);
-          ctx.stroke();
-          ctx.restore();
-        }
+        renderLiveStrokePreview({
+          ctx,
+          stroke,
+          wetPool: this.wetPool,
+          previewClipTileCtx: this.previewClipTileCtx,
+          previewClipTileCanvas: this.previewClipTileCanvas,
+        });
       }
+    }
+
+    // L2: Crisp Ink Coloring Line-Art Overlay (always above L1 paint)
+    const lineArtCanvas = this.coloring.getLineArtCanvas();
+    if (lineArtCanvas) {
+      ctx.drawImage(lineArtCanvas, 0, 0);
+    }
+
+    // Brief 160ms bucket fill ripple
+    const now = performance.now();
+    this.ripples = this.ripples.filter((r) => now - r.startedAt < r.durationMs);
+    for (const r of this.ripples) {
+      const t = (now - r.startedAt) / r.durationMs;
+      ctx.save();
+      ctx.strokeStyle = r.color;
+      ctx.globalAlpha = (1 - t) * 0.55;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(r.x, r.y, 18 + t * 90, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      this.markDirty();
     }
 
     ctx.restore();

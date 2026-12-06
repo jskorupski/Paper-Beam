@@ -36,17 +36,47 @@ export type SymmetryMode =
   | 'pinwheel_8'
   | 'spiral';
 
+export type ColoringComplexity = 1 | 2 | 3;
+
+export interface ColoringPageDef {
+  id: string;
+  theme: ThemeId;
+  title: string;
+  complexity: ColoringComplexity;
+  /** Compact SVG inner paths rendered inside canonical `viewBox="0 0 1600 1200"` */
+  svgBody: string;
+}
+
+export type ShapeKind =
+  | 'circle'
+  | 'rounded_square'
+  | 'triangle'
+  | 'heart'
+  | 'star'
+  | 'cloud'
+  | 'rainbow_arc'
+  | 'speech_bubble'
+  | 'diamond'
+  | 'moon'
+  | 'flower'
+  | 'arrow'
+  | 'polygon';
+
+export type ShapeStyleMode = 'fill' | 'outline' | 'both';
+
+export interface SceneStampDef {
+  id: string;
+  theme: ThemeId;
+  label: string;
+  pathData: string;
+}
+
 export interface QuantizedPoint {
-  /** Quantized to 0.25px logical fixed-point */
   x: number;
   y: number;
-  /** Pressure 0..1 */
   p: number;
-  /** Tilt magnitude 0..1 */
   t: number;
-  /** Tilt azimuth in radians */
   a: number;
-  /** Elapsed simulation ms from stroke start */
   dt: number;
 }
 
@@ -80,6 +110,28 @@ export interface FillCommand {
   seed: number;
 }
 
+export interface ShapeCommand {
+  kind: 'shape';
+  id: number;
+  layerIndex: number;
+  shapeKind: ShapeKind;
+  stampPath?: string;
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  rotationRad: number;
+  color: string;
+  styleMode: ShapeStyleMode;
+  strokeWidth: number;
+}
+
+export interface SetColoringCommand {
+  kind: 'set_coloring';
+  id: number;
+  pageId: string | null;
+}
+
 export interface ClearLayerCommand {
   kind: 'clear_layer';
   id: number;
@@ -92,7 +144,13 @@ export interface SetPaperCommand {
   paperId: PaperId;
 }
 
-export type StudioCommand = StrokeCommand | FillCommand | ClearLayerCommand | SetPaperCommand;
+export type StudioCommand =
+  | StrokeCommand
+  | FillCommand
+  | ShapeCommand
+  | SetColoringCommand
+  | ClearLayerCommand
+  | SetPaperCommand;
 
 export interface RleLayerCheckpoint {
   commandCursor: number;
@@ -120,6 +178,7 @@ export interface StudioPreferences {
   highContrast: boolean;
   reducedMotion: boolean;
   colorShapeHelpers: boolean;
+  stayInsideLines: boolean;
   activePaper: PaperId;
   activeTool: BrushToolId;
   rainbowSubMode: RainbowSubMode;
@@ -169,6 +228,10 @@ export interface StudioDebugApi {
   triggerUndo: () => void;
   triggerRedo: () => void;
   clearCanvasConfirmed: () => void;
+  loadColoringPage: (pageId: string | null) => Promise<void>;
+  setStayInsideLines: (enabled: boolean) => void;
+  getColoringRegionAt: (x: number, y: number) => number;
+  placeShape: (kind: ShapeKind, cx: number, cy: number, rx: number, ry: number) => void;
   openParentGate: () => void;
   closeModals: () => void;
 }

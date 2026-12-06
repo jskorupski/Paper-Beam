@@ -1,0 +1,190 @@
+import type { ShapeCommand, ShapeKind, StudioTier } from './types';
+
+export const PLAY_SHAPES: readonly ShapeKind[] = [
+  'circle',
+  'rounded_square',
+  'triangle',
+  'heart',
+  'star',
+  'cloud',
+  'rainbow_arc',
+];
+
+export const CREATE_SHAPES: readonly ShapeKind[] = [
+  ...PLAY_SHAPES,
+  'speech_bubble',
+  'diamond',
+  'moon',
+  'flower',
+  'arrow',
+];
+
+export const STUDIO_SHAPES: readonly ShapeKind[] = [...CREATE_SHAPES, 'polygon'];
+
+export function getShapesForTier(tier: StudioTier): readonly ShapeKind[] {
+  if (tier === 'play') return PLAY_SHAPES;
+  if (tier === 'create') return CREATE_SHAPES;
+  return STUDIO_SHAPES;
+}
+
+/**
+ * Traces a normalized shape geometry centered at `(0, 0)` with half-extents `(rx, ry)`.
+ */
+export function traceShapePath(ctx: CanvasRenderingContext2D, kind: ShapeKind, rx: number, ry: number): void {
+  const ax = Math.max(8, Math.abs(rx));
+  const ay = Math.max(8, Math.abs(ry));
+  ctx.beginPath();
+
+  switch (kind) {
+    case 'circle':
+      ctx.ellipse(0, 0, ax, ay, 0, 0, Math.PI * 2);
+      break;
+    case 'rounded_square': {
+      const r = Math.min(ax, ay) * 0.28;
+      ctx.roundRect(-ax, -ay, ax * 2, ay * 2, r);
+      break;
+    }
+    case 'triangle':
+      ctx.moveTo(0, -ay);
+      ctx.lineTo(ax, ay);
+      ctx.lineTo(-ax, ay);
+      ctx.closePath();
+      break;
+    case 'diamond':
+      ctx.moveTo(0, -ay);
+      ctx.lineTo(ax, 0);
+      ctx.lineTo(0, ay);
+      ctx.lineTo(-ax, 0);
+      ctx.closePath();
+      break;
+    case 'heart':
+      ctx.moveTo(0, ay * 0.88);
+      ctx.bezierCurveTo(-ax * 1.15, ay * 0.2, -ax * 1.05, -ay * 0.85, 0, -ay * 0.35);
+      ctx.bezierCurveTo(ax * 1.05, -ay * 0.85, ax * 1.15, ay * 0.2, 0, ay * 0.88);
+      ctx.closePath();
+      break;
+    case 'star': {
+      const spikes = 5;
+      const outer = Math.min(ax, ay);
+      const inner = outer * 0.44;
+      for (let i = 0; i < spikes * 2; i++) {
+        const rad = i % 2 === 0 ? outer : inner;
+        const ang = -Math.PI / 2 + (i * Math.PI) / spikes;
+        const px = Math.cos(ang) * rad * (ax / outer);
+        const py = Math.sin(ang) * rad * (ay / outer);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      break;
+    }
+    case 'cloud':
+      ctx.arc(-ax * 0.42, ay * 0.12, ay * 0.46, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.arc(-ax * 0.08, -ay * 0.28, ay * 0.52, Math.PI * 1.0, Math.PI * 1.95);
+      ctx.arc(ax * 0.42, ay * 0.05, ay * 0.48, -Math.PI * 0.45, Math.PI * 0.5);
+      ctx.closePath();
+      break;
+    case 'moon':
+      ctx.arc(0, 0, Math.min(ax, ay), -Math.PI * 0.45, Math.PI * 0.45, true);
+      ctx.arc(ax * 0.35, 0, Math.min(ax, ay) * 0.8, Math.PI * 0.38, -Math.PI * 0.38, false);
+      ctx.closePath();
+      break;
+    case 'flower': {
+      const petals = 6;
+      const r = Math.min(ax, ay);
+      for (let i = 0; i < petals; i++) {
+        const ang = (i * Math.PI * 2) / petals;
+        const px = Math.cos(ang) * r * 0.55;
+        const py = Math.sin(ang) * r * 0.55;
+        ctx.moveTo(px + r * 0.4, py);
+        ctx.arc(px, py, r * 0.4, 0, Math.PI * 2);
+      }
+      break;
+    }
+    case 'speech_bubble': {
+      const r = Math.min(ax, ay) * 0.32;
+      ctx.roundRect(-ax, -ay * 0.85, ax * 2, ay * 1.45, r);
+      ctx.moveTo(-ax * 0.3, ay * 0.58);
+      ctx.lineTo(-ax * 0.52, ay);
+      ctx.lineTo(ax * 0.05, ay * 0.58);
+      break;
+    }
+    case 'arrow':
+      ctx.moveTo(-ax, -ay * 0.36);
+      ctx.lineTo(ax * 0.15, -ay * 0.36);
+      ctx.lineTo(ax * 0.15, -ay * 0.82);
+      ctx.lineTo(ax, 0);
+      ctx.lineTo(ax * 0.15, ay * 0.82);
+      ctx.lineTo(ax * 0.15, ay * 0.36);
+      ctx.lineTo(-ax, ay * 0.36);
+      ctx.closePath();
+      break;
+    case 'polygon': {
+      const sides = 6;
+      for (let i = 0; i < sides; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI * 2) / sides;
+        const px = Math.cos(ang) * ax;
+        const py = Math.sin(ang) * ay;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      break;
+    }
+    case 'rainbow_arc':
+      ctx.arc(0, ay * 0.45, Math.min(ax, ay), Math.PI, 0, false);
+      break;
+  }
+}
+
+export function renderShapeCommand(ctx: CanvasRenderingContext2D, cmd: ShapeCommand): void {
+  ctx.save();
+  ctx.translate(cmd.cx, cmd.cy);
+  ctx.rotate(cmd.rotationRad);
+
+  if (cmd.stampPath) {
+    const path = new Path2D(cmd.stampPath);
+    const scale = Math.min(cmd.rx, cmd.ry) / 48;
+    ctx.scale(scale, scale);
+    ctx.translate(-50, -50);
+    ctx.fillStyle = cmd.color;
+    ctx.strokeStyle = cmd.color;
+    ctx.lineWidth = Math.max(3, cmd.strokeWidth / Math.max(0.5, scale));
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (cmd.styleMode === 'fill' || cmd.styleMode === 'both') ctx.fill(path);
+    if (cmd.styleMode === 'outline' || cmd.styleMode === 'both') ctx.stroke(path);
+    ctx.restore();
+    return;
+  }
+
+  if (cmd.shapeKind === 'rainbow_arc') {
+    const bands = ['#EE3233', '#FF7A1A', '#FCD116', '#00A86B', '#00AEEF', '#7B4BB7'];
+    const baseR = Math.min(cmd.rx, cmd.ry);
+    const bandW = Math.max(6, (baseR * 0.68) / bands.length);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < bands.length; i++) {
+      ctx.strokeStyle = bands[i];
+      ctx.lineWidth = bandW;
+      ctx.beginPath();
+      ctx.arc(0, cmd.ry * 0.45, Math.max(8, baseR - i * bandW), Math.PI, 0, false);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  traceShapePath(ctx, cmd.shapeKind, cmd.rx, cmd.ry);
+  ctx.fillStyle = cmd.color;
+  ctx.strokeStyle = cmd.color;
+  ctx.lineWidth = Math.max(4, cmd.strokeWidth);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  if (cmd.styleMode === 'fill' || cmd.styleMode === 'both') {
+    ctx.fill();
+  }
+  if (cmd.styleMode === 'outline' || cmd.styleMode === 'both') {
+    ctx.stroke();
+  }
+  ctx.restore();
+}
