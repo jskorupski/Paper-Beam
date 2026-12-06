@@ -94,7 +94,8 @@
     min-height: 56px;
   }
 
-  .parent-action-btn {
+  .parent-action-btn,
+  .parent-theme-btn {
     min-width: 56px;
     min-height: 56px;
     height: 56px;

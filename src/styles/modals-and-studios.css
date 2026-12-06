@@ -136,10 +136,12 @@
 
 .paper-chip[data-paper-stock="warm_ivory"] {
   background: #fcf9f2;
+  color: #2d231b;
 }
 
 .paper-chip[data-paper-stock="cold_press"] {
   background: #eff2f5;
+  color: #2d231b;
 }
 
 .paper-chip[data-paper-stock="kraft_tan"] {
@@ -164,9 +166,9 @@
   width: auto;
   height: 56px;
   min-height: 56px;
-  background: linear-gradient(180deg, #4b9179 0%, var(--sage) 100%);
-  border-color: var(--sage-deep);
-  box-shadow: 0 3px 0 var(--sage-deep);
+  background: linear-gradient(180deg, var(--sheet-new-top) 0%, var(--sheet-new-bottom) 100%);
+  border-color: var(--sheet-new-border);
+  box-shadow: 0 3px 0 var(--sheet-new-lip);
   color: #ffffff;
 }
 
@@ -179,10 +181,10 @@
   width: auto;
   height: 56px;
   min-height: 56px;
-  background: #fff5e8;
-  border-color: #dfb58e;
-  box-shadow: 0 3px 0 #dfc4a6;
-  color: #6e3e19;
+  background: var(--danger-chip-bg);
+  border-color: var(--danger-chip-border);
+  box-shadow: 0 3px 0 var(--danger-chip-lip);
+  color: var(--danger-chip-ink);
 }
 
 .compact-only-tier-btn {
@@ -243,7 +245,7 @@
 }
 
 .visual-dialog::backdrop {
-  background: rgba(45, 35, 27, 0.36);
+  background: var(--backdrop-scrim);
 }
 
 .coloring-picker-card,
@@ -316,7 +318,7 @@
   padding: 10px;
   border-radius: 20px;
   border: 2px solid var(--walnut-outline);
-  background: var(--paper-ivory);
+  background: var(--artwork-paper-bg);
   box-shadow: 0 3px 0 var(--clay-bevel);
   display: flex;
   align-items: center;
@@ -391,13 +393,13 @@
 .confirm-yes {
   background: var(--sage-soft);
   border-color: var(--sage);
-  color: #007d4f;
+  color: var(--confirm-yes-ink);
 }
 
 .confirm-no {
   background: var(--danger-soft);
   border-color: var(--danger-berry);
-  color: #b42318;
+  color: var(--confirm-no-ink);
 }
 
 .fold-studio-body {
@@ -486,7 +488,7 @@
   min-height: 56px;
   border-radius: 18px;
   border: 2px solid var(--walnut-outline);
-  background: var(--birch-light);
+  background: var(--artwork-paper-bg);
   padding: 8px;
   display: flex;
   align-items: center;
@@ -569,7 +571,7 @@
   height: clamp(124px, min(38vw, 28dvh), 210px);
   border-radius: 18px;
   border: 2px solid var(--walnut-outline);
-  background: var(--paper-ivory);
+  background: var(--artwork-paper-bg);
   touch-action: none;
 }
 

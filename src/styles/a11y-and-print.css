@@ -157,6 +157,85 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
     0 0 0 5px #1b365d;
 }
 
+/* Dark High-Contrast Theme (#FFE082 warm gold rings + pure white ink on charcoal walnut) */
+:root[data-theme="dark"] body.high-contrast {
+  --birch-oat: #120e0b;
+  --birch-light: #1c1612;
+  --ceramic-cream: #221c17;
+  --ceramic-soft: #2b231d;
+  --walnut-outline: #ffe082;
+  --clay-bevel: #b89635;
+  --espresso-ink: #ffffff;
+  --espresso-muted: #f2e4c7;
+  --terracotta: #ffe082;
+  --terracotta-deep: #b89635;
+  --terracotta-soft: #3c2f14;
+  --clay-border: #ffe082;
+  --clay-lip: #b89635;
+  --ink-primary: #ffffff;
+  --accent-coral: #ffe082;
+}
+
+:root[data-theme="dark"] body.high-contrast .clay-btn,
+:root[data-theme="dark"] body.high-contrast .binder-tab,
+:root[data-theme="dark"] body.high-contrast .tier-card,
+:root[data-theme="dark"] body.high-contrast .gallery-card,
+:root[data-theme="dark"] body.high-contrast .parent-action-btn,
+:root[data-theme="dark"] body.high-contrast .parent-theme-card,
+:root[data-theme="dark"] body.high-contrast .coloring-card-btn,
+:root[data-theme="dark"] body.high-contrast .sticker-card-btn,
+:root[data-theme="dark"] body.high-contrast .folio-card,
+:root[data-theme="dark"] body.high-contrast .history-rocker,
+:root[data-theme="dark"] body.high-contrast .desk-popover,
+:root[data-theme="dark"] body.high-contrast .tier-color-controls {
+  border-width: 2.5px;
+  border-color: #ffe082;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] body.high-contrast .coloring-card-btn,
+:root[data-theme="dark"] body.high-contrast .sticker-card-btn {
+  color: #10203a;
+}
+
+:root[data-theme="dark"] body.high-contrast #app-shell .tier-btn,
+:root[data-theme="dark"] body.high-contrast .sheet-new-btn,
+:root[data-theme="dark"] body.high-contrast .danger-chip {
+  border-color: #ffe082;
+  box-shadow: 0 3px 0 #b89635;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] body.high-contrast .swatch-btn,
+:root[data-theme="dark"] body.high-contrast .studio-sb-cell,
+:root[data-theme="dark"] body.high-contrast .studio-saved-swatch {
+  border: 2.5px solid #ffe082;
+  box-shadow: 0 2px 0 #b89635;
+}
+
+:root[data-theme="dark"] body.high-contrast .swatch-btn.active {
+  box-shadow:
+    inset 0 0 0 2px #120e0b,
+    0 5px 0 #b89635,
+    0 0 0 4px #ffe082;
+}
+
+:root[data-theme="dark"] body.high-contrast button:focus-visible,
+:root[data-theme="dark"] body.high-contrast input:focus-visible,
+:root[data-theme="dark"] body.high-contrast [role="slider"]:focus-visible,
+:root[data-theme="dark"] body.high-contrast .parent-file-label:has(:focus-visible) {
+  outline: 3px solid #ffe082;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px #120e0b,
+    0 0 0 5px #ffe082;
+}
+
+/* Subtle dark-mode drop shadow so bright craft SVG tools read cleanly */
+:root[data-theme="dark"] .clay-btn .btn-svg {
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
+}
+
 /* Reduced Motion (`prefers-reduced-motion` + `body.reduced-motion` across `#app-shell` & dialogs) */
 @media (prefers-reduced-motion: reduce) {
   html body #app-shell *,
@@ -201,6 +280,10 @@ html body.reduced-motion #app-shell *::after {
 }
 
 @media print {
+  :root {
+    color-scheme: light;
+  }
+
   body #app-shell header,
   body #app-shell .binder-tabs-row,
   body #app-shell .folio-header,

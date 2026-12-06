@@ -1,5 +1,11 @@
 import { join } from 'node:path';
-import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
+import {
+  auditThemeContrast,
+  type Browser,
+  type Page,
+  saveActionFilmstrip,
+  type ViewportPreset,
+} from '../lib/agent-harness';
 import { dragStroke, type FlowResult, selectSwatch, selectTool } from './types';
 
 async function holdLocator(page: Page, selector: string, durationMs: number): Promise<void> {
@@ -268,19 +274,55 @@ export async function runParentGateA11yAndBackup(ctx: {
     symbols: document.body.classList.contains('color-shape-helpers'),
   }));
 
-  // Reset visual classes so subsequent tests run clean, and verify backup roundtrip
-  const backupRes = await page.evaluate(async () => {
-    const dbg = window.__STUDIO_DEBUG__;
-    if (!dbg) return { ok: false, artworks: 0 };
-    const json = await dbg.exportBackupJson();
-    dbg.clearCanvasConfirmed();
-    return dbg.importBackupJson(json);
-  });
+  // 4. Dark Mode System Detection, Parent Override Persistence Across Reload & Contrast Audit
   await page.evaluate(() => {
     window.__STUDIO_DEBUG__?.setHighContrast(false);
     window.__STUDIO_DEBUG__?.setLeftHanded(false);
     window.__STUDIO_DEBUG__?.setColorShapeHelpers(false);
   });
+  const canvasHashBeforeDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.waitForTimeout(60);
+  const resolvedDarkAuto = await page.evaluate(() => window.__STUDIO_DEBUG__?.getResolvedTheme() ?? 'light');
+  const canvasHashInDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  const darkContrast = await auditThemeContrast(page, 'dark');
+
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+  await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator('.parent-theme-btn[data-theme-pref="light"]').click();
+  await page.waitForTimeout(40);
+  const resolvedLightOverride = await page.evaluate(
+    () => window.__STUDIO_DEBUG__?.getResolvedTheme() ?? 'dark'
+  );
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(
+    () =>
+      Boolean(window.__STUDIO_DEBUG__) && document.getElementById('app-shell')?.dataset.restored === 'true'
+  );
+  const overridePersisted = await page.evaluate(() => ({
+    pref: window.__STUDIO_DEBUG__?.getThemePreference(),
+    resolved: window.__STUDIO_DEBUG__?.getResolvedTheme(),
+  }));
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+  await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator('.parent-theme-btn[data-theme-pref="dark"]').click();
+  await page.locator('#btn-close-parent-gate').click();
+  await page.waitForTimeout(80);
+  const darkDeskPng = await page.screenshot({ type: 'png' });
+  const darkOverrideContrast = await auditThemeContrast(page, 'dark');
+
+  // Restore system theme and verify JSON backup roundtrip
+  const backupRes = await page.evaluate(async () => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return { ok: false, artworks: 0 };
+    dbg.setThemePreference('system');
+    const json = await dbg.exportBackupJson();
+    dbg.clearCanvasConfirmed();
+    return dbg.importBackupJson(json);
+  });
+  await page.waitForTimeout(50);
   const backupPng = await page.screenshot({ type: 'png' });
 
   const film = await saveActionFilmstrip(
@@ -288,16 +330,27 @@ export async function runParentGateA11yAndBackup(ctx: {
     [
       { label: 'Parent Gate Open', png: parentOpenPng },
       { label: 'HC + LH + Shapes', png: a11yDeskPng },
+      { label: 'Moonlit Dark Mode', png: darkDeskPng },
       { label: 'Backup Restored', png: backupPng },
     ],
     join(outDir, `filmstrip-parent-${preset.name}.jpg`)
   );
+
+  const darkOk =
+    resolvedDarkAuto === 'dark' &&
+    canvasHashBeforeDark === canvasHashInDark &&
+    darkContrast.passed &&
+    resolvedLightOverride === 'light' &&
+    overridePersisted.pref === 'light' &&
+    overridePersisted.resolved === 'light' &&
+    darkOverrideContrast.passed;
 
   const passed =
     !openedEarly &&
     bodyFlags.hc &&
     bodyFlags.lh &&
     bodyFlags.symbols &&
+    darkOk &&
     backupRes.ok &&
     backupRes.artworks >= 1 &&
     externalUrls.length === 0;
@@ -306,7 +359,7 @@ export async function runParentGateA11yAndBackup(ctx: {
     flow: 'parent-gate-a11y-and-backup',
     viewport: preset.name,
     passed,
-    details: `early=${openedEarly}, flags=${JSON.stringify(bodyFlags)}, backup=${JSON.stringify(backupRes)}, net=${externalUrls.length}`,
+    details: `early=${openedEarly}, flags=${JSON.stringify(bodyFlags)}, darkOk=${darkOk}, backup=${JSON.stringify(backupRes)}, net=${externalUrls.length}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };

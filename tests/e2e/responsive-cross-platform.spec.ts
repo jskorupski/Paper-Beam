@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
   applySimulatedSafeArea,
+  auditThemeContrast,
   auditViewportGeometry,
   VIEWPORT_PRESETS,
 } from '../../scripts/lib/agent-harness';
@@ -100,5 +101,42 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       expect(report.gapViolations, `${preset.name} gapViolations`).toEqual([]);
       expect(report.reachabilityViolations, `${preset.name} reachabilityViolations`).toEqual([]);
     }
+  });
+
+  test('supports system dark mode, persists Parent Settings override across reload, and preserves canvas true colors', async ({
+    page,
+  }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.evaluate(() => document.fonts.ready);
+
+    const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(blankHash);
+
+    const autoDarkContrast = await auditThemeContrast(page, 'dark');
+    expect(autoDarkContrast.violations).toEqual([]);
+    expect(autoDarkContrast.passed).toBe(true);
+
+    // Override to light while OS remains dark -> survives reload without auto-clearing
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+    await page.locator('.parent-theme-btn[data-theme-pref="light"]').click();
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getThemePreference())).toBe('light');
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getResolvedTheme())).toBe('light');
+
+    // Switch explicitly to dark while OS is light and check contrast
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+    await page.locator('.parent-theme-btn[data-theme-pref="dark"]').click();
+    await page.locator('#btn-close-parent-gate').click();
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getResolvedTheme())).toBe('dark');
+    const overrideDarkContrast = await auditThemeContrast(page, 'dark');
+    expect(overrideDarkContrast.violations).toEqual([]);
+    expect(overrideDarkContrast.passed).toBe(true);
   });
 });

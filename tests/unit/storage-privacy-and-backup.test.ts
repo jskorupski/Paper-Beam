@@ -9,20 +9,25 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     expect(defaults.sfxEnabled).toBe(true);
     expect(defaults.hapticsEnabled).toBe(true);
     expect(defaults.tier).toBe('play');
+    expect(defaults.themePreference).toBe('system');
 
     const sanitized = sanitizePreferences({
       tier: 'invalid_tier',
+      themePreference: 'sepia_invalid',
       sfxEnabled: false,
       activeColor: 'javascript:alert(1)',
       brushSizePx: 9999,
       activePaper: 'starry_midnight',
     });
     expect(sanitized.tier).toBe('play');
+    expect(sanitized.themePreference).toBe('system');
     expect(sanitized.sfxEnabled).toBe(false);
     expect(sanitized.hapticsEnabled).toBe(true);
     expect(sanitized.activeColor).toBe('#EE3233');
     expect(sanitized.brushSizePx).toBe(26);
     expect(sanitized.activePaper).toBe('starry_midnight');
+    expect(sanitizePreferences({ themePreference: 'dark' }).themePreference).toBe('dark');
+    expect(sanitizePreferences({ themePreference: 'light' }).themePreference).toBe('light');
   });
 
   it('always keeps Paper White visible in Play, Create, and Studio palettes', () => {

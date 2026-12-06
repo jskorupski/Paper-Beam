@@ -11,6 +11,7 @@ export function createDefaultPreferences(): StudioPreferences {
     schemaVersion: 1,
     tier: 'play',
     tierLocked: false,
+    themePreference: 'system',
     leftHanded: false,
     sfxEnabled: true,
     hapticsEnabled: true,
@@ -40,11 +41,14 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
       ? obj.activePaper
       : 'warm_ivory';
   const sub = obj.rainbowSubMode === 'glitter' ? 'glitter' : 'rainbow';
+  const themePreference =
+    obj.themePreference === 'light' || obj.themePreference === 'dark' ? obj.themePreference : 'system';
 
   return {
     schemaVersion: 1,
     tier,
     tierLocked: Boolean(obj.tierLocked),
+    themePreference,
     leftHanded: Boolean(obj.leftHanded),
     sfxEnabled: typeof obj.sfxEnabled === 'boolean' ? obj.sfxEnabled : defaults.sfxEnabled,
     hapticsEnabled: typeof obj.hapticsEnabled === 'boolean' ? obj.hapticsEnabled : defaults.hapticsEnabled,

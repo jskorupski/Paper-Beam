@@ -1,11 +1,13 @@
 import type {
   FoldCutOp,
   FoldMode,
+  ResolvedTheme,
   ShapeKind,
   StickerFinish,
   StudioMode,
   StudioTier,
   SymmetryMode,
+  ThemePreference,
 } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 
@@ -18,6 +20,9 @@ export interface DebugApiAdapter {
   setReducedMotion: (enabled: boolean) => void;
   setColorShapeHelpers: (enabled: boolean) => void;
   setLeftHanded: (enabled: boolean) => void;
+  getThemePreference: () => ThemePreference;
+  setThemePreference: (pref: ThemePreference) => void;
+  getResolvedTheme: () => ResolvedTheme;
   stack: CanvasStack;
   getStoredCommandCount: () => Promise<number>;
   syncUndoRedoUi: () => void;
@@ -54,6 +59,9 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     setReducedMotion: adapter.setReducedMotion,
     setColorShapeHelpers: adapter.setColorShapeHelpers,
     setLeftHanded: adapter.setLeftHanded,
+    getThemePreference: adapter.getThemePreference,
+    setThemePreference: adapter.setThemePreference,
+    getResolvedTheme: adapter.getResolvedTheme,
     setSeed: (seed) => adapter.stack.setSeed(seed),
     getCanvasPixelHash: () => adapter.stack.getPixelHash(),
     readCanvasPixel: (x, y) => adapter.stack.readPixel(x, y),

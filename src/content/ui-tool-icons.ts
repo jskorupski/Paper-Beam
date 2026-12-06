@@ -20,21 +20,21 @@ export const UI_TOOL_ICON_SYMBOLS = `
   </symbol>
   <symbol id="icon-sound-on" viewBox="0 0 48 48" fill="none">
     <path d="M22 11 12.5 19H7v10h5.5L22 37Z" fill="#E9A825" stroke="#2D231B" stroke-width="2.3" stroke-linejoin="round"/>
-    <path d="M29.5 17.5a8.5 8.5 0 0 1 0 13" stroke="#3E7C67" stroke-width="2.8" stroke-linecap="round"/>
-    <path d="M35.5 13a14.5 14.5 0 0 1 0 22" stroke="#3E7C67" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M29.5 17.5a8.5 8.5 0 0 1 0 13" stroke="var(--sage, #3E7C67)" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M35.5 13a14.5 14.5 0 0 1 0 22" stroke="var(--sage, #3E7C67)" stroke-width="2.8" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-sound-off" viewBox="0 0 48 48" fill="none">
     <path d="M22 11 12.5 19H7v10h5.5L22 37Z" fill="#E8DCC9" stroke="#2D231B" stroke-width="2.3" stroke-linejoin="round"/>
     <path d="m29 18 11 12M40 18 29 30" stroke="#D95D39" stroke-width="3" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-parent-lock" viewBox="0 0 48 48" fill="none">
-    <path d="M16 21v-5a8 8 0 0 1 16 0v5" stroke="#6C5B4D" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M16 21v-5a8 8 0 0 1 16 0v5" stroke="var(--icon-shackle, #6C5B4D)" stroke-width="3.2" stroke-linecap="round"/>
     <rect x="10" y="21" width="28" height="20" rx="5.5" fill="#F3E5C8" stroke="#2D231B" stroke-width="2.3"/>
     <circle cx="24" cy="30" r="3" fill="#2D231B" stroke="none"/>
     <path d="M24 32v4" stroke="#2D231B" stroke-width="2.4" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-tier-play" viewBox="0 0 48 48" fill="none">
-    <path d="M24 40V22" stroke="#2B5B4A" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M24 40V22" stroke="var(--sage, #2B5B4A)" stroke-width="3.4" stroke-linecap="round"/>
     <path d="M24 26c0-9 7-14 15-14 0 9-6 14-15 14Z" fill="#00A86B" stroke="#2D231B" stroke-width="2.2" stroke-linejoin="round"/>
     <path d="M24 30c0-7.5-5.5-12-13-12 0 7.5 4.8 12 13 12Z" fill="#63D19E" stroke="#2D231B" stroke-width="2.2" stroke-linejoin="round"/>
   </symbol>
@@ -105,7 +105,7 @@ export const UI_TOOL_ICON_SYMBOLS = `
   <symbol id="icon-tool-bucket" viewBox="0 0 48 48" fill="none">
     <path d="M12 20l13-11 13 13-13 13c-1.8 1.8-4.8 1.8-6.6 0l-6.4-6.4c-1.8-1.8-1.8-4.8 0-6.6Z" fill="#FFFDF8" stroke="#2D231B" stroke-width="2.1" stroke-linejoin="round"/>
     <path d="M13 21.5l12-10.5 6 6-12 10.5Z" fill="#7B4BB7" fill-opacity="0.24" stroke="none"/>
-    <path d="M19 13c0-4 3-7 6-7s6 3 6 7" stroke="#2D231B" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M19 13c0-4 3-7 6-7s6 3 6 7" stroke="var(--icon-line, #2D231B)" stroke-width="2.2" stroke-linecap="round"/>
     <path d="M36 25s6 7.5 6 11.2a6 6 0 1 1-12 0c0-3.7 6-11.2 6-11.2Z" fill="#FF69B4" stroke="#2D231B" stroke-width="2.1" stroke-linejoin="round"/>
     <ellipse cx="34.2" cy="35" rx="1.4" ry="2.6" fill="#FFD1EA" stroke="none"/>
   </symbol>
@@ -152,12 +152,12 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <path d="M13 8v12M21 8v12M29 8v12" stroke="#FFFDF8" stroke-width="2"/>
     <circle cx="17" cy="14" r="1.8" fill="#FCD116" stroke="none"/>
     <circle cx="25" cy="14" r="1.8" fill="#FCD116" stroke="none"/>
-    <path d="M34 14h4v10H22v5" stroke="#2D231B" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M34 14h4v10H22v5" stroke="var(--icon-line, #2D231B)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="18" y="29" width="8" height="12" rx="3" fill="#C88B4B" stroke="#2D231B" stroke-width="2.1"/>
   </symbol>
   <symbol id="icon-tool-fineliner" viewBox="0 0 48 48" fill="none">
     <g transform="rotate(-42 24 24)">
-      <rect x="5" y="19" width="26" height="10" rx="3" fill="#3D3128" stroke="#2D231B" stroke-width="2.1"/>
+      <rect x="5" y="19" width="26" height="10" rx="3" fill="var(--icon-pen-body, #3D3128)" stroke="#2D231B" stroke-width="2.1"/>
       <rect x="26" y="19" width="5" height="10" fill="#E9A825" stroke="#2D231B" stroke-width="2"/>
       <path d="M31 19l11 5-11 5Z" fill="#E8DCC9" stroke="#2D231B" stroke-width="2" stroke-linejoin="round"/>
       <circle cx="41" cy="24" r="1.8" fill="#23272F" stroke="none"/>
@@ -194,7 +194,7 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <path d="m24 22 4 3-4 3-4-3Z" fill="#FFFDF8" stroke="#2D231B" stroke-width="1.6"/>
     <circle cx="35" cy="34" r="4.5" fill="#FFFDF8" stroke="#D95D39" stroke-width="2.2"/>
     <circle cx="39" cy="23" r="4.5" fill="#FFFDF8" stroke="#D95D39" stroke-width="2.2"/>
-    <path d="m24 26 11 5M24 26l11-2" stroke="#6C5B4D" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="m24 26 11 5M24 26l11-2" stroke="var(--icon-shackle, #6C5B4D)" stroke-width="2.2" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-mode-stickers" viewBox="0 0 48 48" fill="none">
     <rect x="7" y="9" width="28" height="30" rx="6" fill="#FAF4EB" stroke="#B5A186" stroke-width="2" stroke-dasharray="4 3"/>
@@ -242,7 +242,7 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <path d="M7 39.5h32" stroke="#B5A186" stroke-width="3" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-symmetry" viewBox="0 0 48 48" fill="none">
-    <line x1="24" y1="5" x2="24" y2="43" stroke="#475896" stroke-width="2.4" stroke-dasharray="4 3"/>
+    <line x1="24" y1="5" x2="24" y2="43" stroke="var(--indigo-studio, #475896)" stroke-width="2.4" stroke-dasharray="4 3"/>
     <path d="M21 17c-6-6-13.5-3-13.5 4.5 0 6 6 9 13.5 4.5Z" fill="#FF69B4" stroke="#2D231B" stroke-width="2.2"/>
     <path d="M27 17c6-6 13.5-3 13.5 4.5 0 6-6 9-13.5 4.5Z" fill="#00AEEF" stroke="#2D231B" stroke-width="2.2"/>
     <path d="M21 27c-4.5 1.5-9 6-6 10.5 3 3 6 0 6-4.5Z" fill="#FCD116" stroke="#2D231B" stroke-width="2.2"/>
@@ -256,7 +256,7 @@ export const UI_TOOL_ICON_SYMBOLS = `
   <symbol id="icon-layers" viewBox="0 0 48 48" fill="none">
     <path d="m24 31.5 16.5-7.5-16.5-7.5L7.5 24Z" fill="#E3F2EC" stroke="#2D231B" stroke-width="2.2" stroke-linejoin="round"/>
     <path d="m24 24 16.5-7.5L24 9 7.5 16.5Z" fill="#FCE8E1" stroke="#2D231B" stroke-width="2.2" stroke-linejoin="round"/>
-    <path d="m7.5 31.5 16.5 7.5 16.5-7.5" stroke="#475896" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m7.5 31.5 16.5 7.5 16.5-7.5" stroke="var(--indigo-studio, #475896)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
   </symbol>
   <symbol id="icon-drawing-to-coloring" viewBox="0 0 48 48" fill="none">
     <rect x="7" y="9" width="33" height="30" rx="5.5" fill="#FFFDF8" stroke="#2D231B" stroke-width="2.3"/>

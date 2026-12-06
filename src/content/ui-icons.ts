@@ -61,35 +61,35 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="M6.5 18h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.7 8.4 4.3 4.3 0 0 0 6.5 18Z" fill="#E6F6FF" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
   </symbol>
   <symbol id="icon-sym-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="12" cy="12" r="5" fill="#E8DCC9"/><path d="m6 6 12 12"/>
+    <circle cx="12" cy="12" r="5" fill="var(--birch-grain, #E8DCC9)"/><path d="m6 6 12 12"/>
   </symbol>
   <symbol id="icon-sym-mirror-x" viewBox="0 0 24 24" fill="none">
-    <path d="M12 4v16" stroke="#475896" stroke-width="2" stroke-dasharray="2.5 2.5"/>
+    <path d="M12 4v16" stroke="var(--indigo-studio, #475896)" stroke-width="2" stroke-dasharray="2.5 2.5"/>
     <path d="m9 7-5 5 5 5Z" fill="#FF69B4" stroke="#2D231B" stroke-width="1.7" stroke-linejoin="round"/>
     <path d="m15 7 5 5-5 5Z" fill="#00AEEF" stroke="#2D231B" stroke-width="1.7" stroke-linejoin="round"/>
   </symbol>
   <symbol id="icon-sym-mirror-y" viewBox="0 0 24 24" fill="none">
-    <path d="M4 12h16" stroke="#475896" stroke-width="2" stroke-dasharray="2.5 2.5"/>
+    <path d="M4 12h16" stroke="var(--indigo-studio, #475896)" stroke-width="2" stroke-dasharray="2.5 2.5"/>
     <path d="m7 9 5-5 5 5Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.7" stroke-linejoin="round"/>
     <path d="m7 15 5 5 5-5Z" fill="#00A86B" stroke="#2D231B" stroke-width="1.7" stroke-linejoin="round"/>
   </symbol>
   <symbol id="icon-sym-quad" viewBox="0 0 24 24" fill="none">
-    <path d="M12 3v18M3 12h18" stroke="#475896" stroke-width="1.8" stroke-dasharray="2 2"/>
+    <path d="M12 3v18M3 12h18" stroke="var(--indigo-studio, #475896)" stroke-width="1.8" stroke-dasharray="2 2"/>
     <circle cx="7.5" cy="7.5" r="2.3" fill="#EE3233" stroke="#2D231B" stroke-width="1.3"/>
     <circle cx="16.5" cy="7.5" r="2.3" fill="#00AEEF" stroke="#2D231B" stroke-width="1.3"/>
     <circle cx="7.5" cy="16.5" r="2.3" fill="#FCD116" stroke="#2D231B" stroke-width="1.3"/>
     <circle cx="16.5" cy="16.5" r="2.3" fill="#00A86B" stroke="#2D231B" stroke-width="1.3"/>
   </symbol>
   <symbol id="icon-sym-radial6" viewBox="0 0 24 24" fill="none">
-    <path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" stroke="#475896" stroke-width="2" stroke-linecap="round"/>
+    <path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9" stroke="var(--indigo-studio, #475896)" stroke-width="2" stroke-linecap="round"/>
     <circle cx="12" cy="12" r="2.8" fill="#FCD116" stroke="#2D231B" stroke-width="1.6"/>
   </symbol>
   <symbol id="icon-sym-radial8" viewBox="0 0 24 24" fill="none">
-    <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#475896" stroke-width="1.9" stroke-linecap="round"/>
+    <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="var(--indigo-studio, #475896)" stroke-width="1.9" stroke-linecap="round"/>
     <circle cx="12" cy="12" r="2.8" fill="#D95D39" stroke="#2D231B" stroke-width="1.6"/>
   </symbol>
   <symbol id="icon-sym-radial12" viewBox="0 0 24 24" fill="none">
-    <circle cx="12" cy="12" r="8" fill="#E9EDFA" stroke="#475896" stroke-width="1.6"/>
+    <circle cx="12" cy="12" r="8" fill="#E9EDFA" stroke="var(--indigo-studio, #475896)" stroke-width="1.6"/>
     <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#475896" stroke-width="1.7" stroke-linecap="round"/>
     <circle cx="12" cy="12" r="3" fill="#E9A825" stroke="#2D231B" stroke-width="1.6"/>
   </symbol>
@@ -100,7 +100,7 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="M12 12H4a4 4 0 0 1 4-4Z" fill="#00A86B" stroke="#2D231B" stroke-width="1.6" stroke-linejoin="round"/>
   </symbol>
   <symbol id="icon-sym-spiral" viewBox="0 0 24 24" fill="none">
-    <path d="M12 12a1 1 0 0 1 2 0 3 3 0 0 1-6 0 5 5 0 0 1 10 0 7 7 0 0 1-14 0 9 9 0 0 1 16-5.5" stroke="#7B4BB7" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M12 12a1 1 0 0 1 2 0 3 3 0 0 1-6 0 5 5 0 0 1 10 0 7 7 0 0 1-14 0 9 9 0 0 1 16-5.5" stroke="var(--icon-spiral, #7B4BB7)" stroke-width="2.3" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-fold-2" viewBox="0 0 24 24" fill="none">
     <rect x="4" y="4" width="16" height="16" rx="2" fill="#E3F2EC" stroke="#2D231B" stroke-width="1.8"/>
@@ -135,7 +135,7 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
   <symbol id="icon-scissors" viewBox="0 0 24 24" fill="none">
     <circle cx="6.5" cy="6.5" r="2.8" fill="#FFFDF8" stroke="#D95D39" stroke-width="2"/>
     <circle cx="6.5" cy="17.5" r="2.8" fill="#FFFDF8" stroke="#D95D39" stroke-width="2"/>
-    <path d="M8.8 8.3 20 17M8.8 15.7 20 7" stroke="#2D231B" stroke-width="2" stroke-linecap="round"/>
+    <path d="M8.8 8.3 20 17M8.8 15.7 20 7" stroke="var(--icon-line, #2D231B)" stroke-width="2" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-unfold" viewBox="0 0 24 24" fill="none">
     <path d="M4 5h6v14H4Z" fill="#E8DCC9" stroke="#2D231B" stroke-width="1.8" stroke-linejoin="round"/>
@@ -166,11 +166,11 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
   </symbol>
   <symbol id="icon-duplicate" viewBox="0 0 24 24" fill="none">
     <rect x="8" y="8" width="11" height="11" rx="2" fill="#E3F2EC" stroke="#2D231B" stroke-width="1.9"/>
-    <path d="M5 15V6a1 1 0 0 1 1-1h9" stroke="#2D231B" stroke-width="1.9" stroke-linecap="round"/>
+    <path d="M5 15V6a1 1 0 0 1 1-1h9" stroke="var(--icon-line, #2D231B)" stroke-width="1.9" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-download" viewBox="0 0 24 24" fill="none">
-    <path d="M12 4v11M8 11l4 4 4-4" stroke="#3E7C67" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M5 19h14" stroke="#2D231B" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M12 4v11M8 11l4 4 4-4" stroke="var(--sage, #3E7C67)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M5 19h14" stroke="var(--icon-line, #2D231B)" stroke-width="2.2" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-print" viewBox="0 0 24 24" fill="none">
     <path d="M7 8V4h10v4" fill="#FFFDF8" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>

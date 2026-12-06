@@ -587,6 +587,32 @@ const GOLDEN_SCENARIOS: readonly VisualGoldenScenario[] = [
       await page.waitForTimeout(60);
     },
   },
+  {
+    id: 'ipad-landscape-dark-atelier',
+    project: 'golden-ipad-landscape',
+    presetKey: 'ipad-landscape',
+    run: async (page) => {
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.setThemePreference('system'));
+      await setupKittenStayInsideAndBucket(page);
+      await page.waitForTimeout(80);
+    },
+  },
+  {
+    id: 'iphone-pro-dark-studio-box',
+    project: 'golden-iphone-pro',
+    presetKey: 'iphone-pro',
+    run: async (page) => {
+      await page.evaluate(() => {
+        window.__STUDIO_DEBUG__?.setThemePreference('dark');
+        window.__STUDIO_DEBUG__?.setTier('studio');
+      });
+      await page.locator('#app-shell[data-tier="studio"]').waitFor({ state: 'attached' });
+      await page.locator('#btn-paper-sheet').click();
+      await page.locator('#paper-popover').waitFor({ state: 'visible' });
+      await page.waitForTimeout(80);
+    },
+  },
 ];
 
 async function saveGridContactSheet(
@@ -640,6 +666,7 @@ async function main(): Promise<void> {
 
       const { context, page } = await session.openViewportPage(preset);
       try {
+        await page.emulateMedia({ colorScheme: 'light' });
         await page.evaluate((seed) => {
           window.__STUDIO_DEBUG__?.setSeed(seed);
           window.__STUDIO_DEBUG__?.closeModals();
@@ -675,17 +702,17 @@ async function main(): Promise<void> {
     try {
       const s1 = await saveGridContactSheet(
         sheetPage,
-        tileEntries.slice(0, 9),
+        tileEntries.slice(0, 10),
         3,
         join(opts.outDir, 'visual-goldens-1.jpg'),
-        'Paperbeam Visual Goldens 1–9 (iPad Landscape & Portrait, Android Tablet)'
+        'Paperbeam Visual Goldens 1–10 (iPad Landscape & Portrait, Android Tablet)'
       );
       const s2 = await saveGridContactSheet(
         sheetPage,
-        tileEntries.slice(9, 18),
+        tileEntries.slice(10, 20),
         3,
         join(opts.outDir, 'visual-goldens-2.jpg'),
-        'Paperbeam Visual Goldens 10–18 (Tablet Symmetry, iPhone Pro/Landscape, Android Phone, Desktop)'
+        'Paperbeam Visual Goldens 11–20 (iPhone Pro/Landscape, Android Phone, Desktop & Dark Atelier)'
       );
       sheets.push({ name: basename(s1.path), ...s1 }, { name: basename(s2.path), ...s2 });
     } finally {
@@ -694,7 +721,7 @@ async function main(): Promise<void> {
 
     const totalSheetBytes = sheets.reduce((acc, s) => acc + s.bytes, 0);
     const passed =
-      results.length === 18 &&
+      results.length === 20 &&
       results.every((r) => r.passed) &&
       sheets.every((s) => s.bytes <= MAX_PREVIEW_BYTES) &&
       session.runtimeErrors.length === 0 &&
@@ -704,7 +731,7 @@ async function main(): Promise<void> {
       generatedAt: new Date().toISOString(),
       port: opts.port,
       passed,
-      totalGoldens: 18,
+      totalGoldens: 20,
       capturedGoldens: results.length,
       runtimeErrors: session.runtimeErrors,
       externalRequests: session.externalRequests,
@@ -717,7 +744,7 @@ async function main(): Promise<void> {
       'utf8'
     );
 
-    process.stdout.write(`[visual-harness] goldens=${results.length}/18, bytes=${totalSheetBytes}\n`);
+    process.stdout.write(`[visual-harness] goldens=${results.length}/20, bytes=${totalSheetBytes}\n`);
     if (!passed) {
       throw new Error(`Visual harness failed: ${JSON.stringify(report)}`);
     }

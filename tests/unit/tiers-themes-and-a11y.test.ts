@@ -9,6 +9,7 @@ import {
   sampleCanvasHexColor,
 } from '../../src/render/advanced-brushes';
 import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
+import { resolveTheme } from '../../src/ui/theme-controller';
 import { getSafeDowngradedLayerIndex, TIER_HOLD_MS } from '../../src/ui/tier-controller';
 
 function createMockCtx(pixelRgba: [number, number, number, number]): {
@@ -179,5 +180,12 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(interiorId).toBeGreaterThan(0);
     expect(exteriorId).toBeGreaterThan(0);
     expect(interiorId).not.toBe(exteriorId);
+  });
+
+  it('resolves system/light/dark theme preferences deterministically', () => {
+    expect(resolveTheme('system', 'light')).toBe('light');
+    expect(resolveTheme('system', 'dark')).toBe('dark');
+    expect(resolveTheme('light', 'dark')).toBe('light');
+    expect(resolveTheme('dark', 'light')).toBe('dark');
   });
 });

@@ -1,5 +1,9 @@
 export type StudioTier = 'play' | 'create' | 'studio';
 
+export type ThemePreference = 'system' | 'light' | 'dark';
+
+export type ResolvedTheme = 'light' | 'dark';
+
 export type StudioMode = 'draw' | 'color' | 'fold' | 'stickers' | 'pattern' | 'gallery';
 
 export type ThemeId = 'animals' | 'fantasy' | 'nature' | 'space' | 'dinos_ocean' | 'everyday';
@@ -304,6 +308,7 @@ export interface StudioPreferences {
   schemaVersion: 1;
   tier: StudioTier;
   tierLocked: boolean;
+  themePreference: ThemePreference;
   leftHanded: boolean;
   sfxEnabled: boolean;
   hapticsEnabled: boolean;
@@ -383,6 +388,9 @@ export interface StudioDebugApi {
   setReducedMotion: (enabled: boolean) => void;
   setColorShapeHelpers: (enabled: boolean) => void;
   setLeftHanded: (enabled: boolean) => void;
+  getThemePreference: () => ThemePreference;
+  setThemePreference: (pref: ThemePreference) => void;
+  getResolvedTheme: () => ResolvedTheme;
   setSeed: (seed: number) => void;
   getCanvasPixelHash: () => string;
   readCanvasPixel: (x: number, y: number) => [number, number, number, number];

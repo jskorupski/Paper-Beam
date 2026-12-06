@@ -1,10 +1,11 @@
 import { PAPER_STOCKS } from '../core/color-palettes';
 import { PARENT_GATE_HOLD_MS } from '../core/constants';
-import type { BackupRestoreResult, StudioPreferences } from '../core/types';
+import type { BackupRestoreResult, StudioPreferences, ThemePreference } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import type { StudioDatabase } from '../storage/studio-db';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
+import { getSystemTheme } from './theme-controller';
 
 export const PARENT_HOLD_DURATION_MS = PARENT_GATE_HOLD_MS;
 const HOLD_MOVE_CANCEL_PX = 28;
@@ -76,6 +77,7 @@ export class ParentGateModal {
   private holdSession: HoldSession | null = null;
 
   private toggleInputs = new Map<BooleanPrefKey, HTMLInputElement>();
+  private themeButtons = new Map<ThemePreference, HTMLButtonElement>();
   private storageLabelEl: HTMLElement | null = null;
   private storageFillEl: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
@@ -316,27 +318,52 @@ export class ParentGateModal {
 
     const toggleList = document.createElement('div');
     toggleList.className = 'parent-toggle-list';
-    toggleList.style.setProperty('display', 'flex');
-    toggleList.style.setProperty('flex-direction', 'column');
-    toggleList.style.setProperty('gap', '8px');
+
+    const themeCard = document.createElement('div');
+    themeCard.className = 'parent-theme-card';
+    const themeTitle = document.createElement('div');
+    themeTitle.className = 'parent-toggle-label';
+    themeTitle.textContent = 'Desk Appearance';
+    const themeHint = document.createElement('div');
+    themeHint.className = 'parent-toggle-hint';
+    themeHint.textContent = 'Match device setting or choose light/dark desk (canvas colors stay true)';
+    const themeGroup = document.createElement('div');
+    themeGroup.id = 'parent-theme-group';
+    themeGroup.className = 'parent-theme-group';
+    themeGroup.setAttribute('role', 'radiogroup');
+    themeGroup.setAttribute('aria-label', 'Desk Appearance');
+
+    const themeOptions: readonly { pref: ThemePreference; label: string }[] = [
+      { pref: 'system', label: 'Auto' },
+      { pref: 'light', label: 'Light' },
+      { pref: 'dark', label: 'Dark' },
+    ];
+    for (const opt of themeOptions) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'clay-btn parent-theme-btn';
+      btn.setAttribute('role', 'radio');
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.themePref = opt.pref;
+      btn.textContent = opt.label;
+      bindTactileButtonTap(btn, this.shell, () => {
+        this.callbacks.onTapFeedback();
+        this.callbacks.onUpdatePrefs({ themePreference: opt.pref });
+        this.syncToggleStates();
+      });
+      this.themeButtons.set(opt.pref, btn);
+      themeGroup.appendChild(btn);
+    }
+    themeCard.append(themeTitle, themeHint, themeGroup);
+    toggleList.appendChild(themeCard);
 
     for (const spec of PARENT_TOGGLE_SPECS) {
       const row = document.createElement('label');
       row.className = 'parent-toggle-row';
-      row.style.setProperty('display', 'flex');
-      row.style.setProperty('align-items', 'center');
-      row.style.setProperty('justify-content', 'space-between');
-      row.style.setProperty('gap', '12px');
       row.style.setProperty('min-height', '48px');
-      row.style.setProperty('padding', '8px 12px');
-      row.style.setProperty('border-radius', '16px');
-      row.style.setProperty('background', '#faf4e8');
-      row.style.setProperty('cursor', 'pointer');
 
       const textCol = document.createElement('span');
       textCol.className = 'parent-toggle-text';
-      textCol.style.setProperty('display', 'flex');
-      textCol.style.setProperty('flex-direction', 'column');
 
       const labelEl = document.createElement('span');
       labelEl.className = 'parent-toggle-label';
@@ -482,12 +509,6 @@ export class ParentGateModal {
     const storageCard = document.createElement('section');
     storageCard.className = 'parent-storage-card';
     storageCard.setAttribute('aria-label', 'Device Storage Usage');
-    storageCard.style.setProperty('padding', '12px');
-    storageCard.style.setProperty('border-radius', '16px');
-    storageCard.style.setProperty('background', '#faf4e8');
-    storageCard.style.setProperty('display', 'flex');
-    storageCard.style.setProperty('flex-direction', 'column');
-    storageCard.style.setProperty('gap', '6px');
 
     const storageText = document.createElement('div');
     storageText.className = 'parent-storage-label';
@@ -517,10 +538,7 @@ export class ParentGateModal {
     const tipCard = document.createElement('section');
     tipCard.className = 'parent-tip-card';
     tipCard.setAttribute('aria-label', 'Offline Privacy and iPhone or iPad Home Screen Tip');
-    tipCard.style.setProperty('padding', '12px 14px');
-    tipCard.style.setProperty('border-radius', '16px');
-    tipCard.style.setProperty('border', '1.5px solid var(--clay-border)');
-    tipCard.style.setProperty('background', '#fffdf9');
+    tipCard.style.setProperty('border', '1.5px solid var(--walnut-outline)');
 
     const tipTitle = document.createElement('h3');
     tipTitle.className = 'parent-tip-title';
@@ -609,6 +627,20 @@ export class ParentGateModal {
     const prefs = this.callbacks.getPrefs();
     for (const [key, input] of this.toggleInputs) {
       input.checked = Boolean(prefs[key]);
+    }
+    const sysLabel = getSystemTheme() === 'dark' ? 'Dark' : 'Light';
+    for (const [pref, btn] of this.themeButtons) {
+      const checked = prefs.themePreference === pref;
+      btn.setAttribute('aria-checked', checked ? 'true' : 'false');
+      if (pref === 'system') {
+        btn.textContent = `Auto (${sysLabel})`;
+      }
+    }
+  }
+
+  syncFromPrefs(): void {
+    if (this.rendered) {
+      this.syncToggleStates();
     }
   }
 

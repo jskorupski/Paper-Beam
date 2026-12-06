@@ -300,6 +300,14 @@ export function bindAppDebugApi(
       ctx.getPrefs().leftHanded = enabled;
       ctx.applyBodyPrefs();
     },
+    getThemePreference: () => ctx.getPrefs().themePreference,
+    setThemePreference: (pref) => {
+      const p = ctx.getPrefs();
+      p.themePreference = pref;
+      savePreferences(p);
+      ctx.applyBodyPrefs();
+    },
+    getResolvedTheme: () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'),
     stack: ctx.stack,
     getStoredCommandCount: async () => {
       const replay = await ctx.db.getReplay(extra.getActiveArtworkId());

@@ -7,6 +7,7 @@ import { type SpawnedChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { type Browser, type BrowserContext, chromium, type Page } from '@playwright/test';
+import { auditThemeContrast, type ThemeContrastReport } from './contrast-audit';
 import {
   CHROME_LAUNCH_ARGS,
   DEFAULT_LAN_URL,
@@ -24,6 +25,7 @@ import {
 } from './viewport-matrix';
 
 export {
+  auditThemeContrast,
   type Browser,
   type BrowserContext,
   CHROME_LAUNCH_ARGS,
@@ -39,6 +41,7 @@ export {
   type SafeAreaInsets,
   saveActionFilmstrip,
   saveGridContactSheet,
+  type ThemeContrastReport,
   VIEWPORT_PRESETS,
   type ViewportPreset,
 };

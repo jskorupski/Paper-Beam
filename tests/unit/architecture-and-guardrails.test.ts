@@ -114,8 +114,14 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
     expect(indexHtml).toContain("default-src 'self'");
     expect(indexHtml).toContain('user-scalable=no');
+    expect(indexHtml).toContain('<meta name="color-scheme" content="light dark"');
+    expect(indexHtml).not.toMatch(/<script\b(?![^>]*\bsrc=)/i);
     expect(indexHtml).not.toContain('fonts.googleapis.com');
     expect(indexHtml).not.toMatch(/\sstyle="/);
+
+    const baseTokensCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'base-tokens.css'), 'utf8');
+    expect(baseTokensCss).toContain('color-scheme: light dark');
+    expect(baseTokensCss).toContain('light-dark(');
 
     const headers = fs.readFileSync(path.join(repoRoot, 'public', '_headers'), 'utf8');
     expect(headers).toContain("frame-ancestors 'self'");

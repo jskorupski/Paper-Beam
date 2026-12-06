@@ -50,6 +50,7 @@ import {
   type StudioModalsContext,
 } from './studio-modals';
 import type { SymmetryPopover } from './symmetry-popover';
+import { applyThemePreference, installThemeListeners } from './theme-controller';
 import type { TierController } from './tier-controller';
 
 const PLAY_TOOLS = new Set<BrushToolId>([
@@ -228,6 +229,13 @@ export class StudioApp {
     });
 
     this.applyBodyPrefs();
+    installThemeListeners(
+      () => this.prefs.themePreference,
+      (pref) => {
+        this.prefs.themePreference = pref;
+        this.parentGate.syncFromPrefs();
+      }
+    );
     this.syncColorTrayForViewport(true);
     this.syncPaletteTabsUi();
     this.renderSwatches();
@@ -430,12 +438,14 @@ export class StudioApp {
     this.shell.dataset.tier = this.prefs.tier;
     this.shell.dataset.mode = this.currentMode;
     syncActiveColorVar(this.shell, this.prefs.activeColor);
+    applyThemePreference(this.prefs.themePreference);
     document.body.classList.toggle('high-contrast', this.prefs.highContrast);
     document.body.classList.toggle('reduced-motion', this.prefs.reducedMotion);
     document.body.classList.toggle('color-shape-helpers', this.prefs.colorShapeHelpers);
     document.body.classList.toggle('left-handed', this.prefs.leftHanded);
     this.sound.setEnabled(this.prefs.sfxEnabled);
     this.haptics.setEnabled(this.prefs.hapticsEnabled);
+    this.parentGate.syncFromPrefs();
   }
 
   private renderSwatches(): void {

@@ -8,6 +8,7 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { StudioTier } from '../src/core/types';
 import {
+  auditThemeContrast,
   auditViewportGeometry,
   captureTopBarRects,
   compareTopBarRects,
@@ -23,6 +24,7 @@ import {
 interface ProbeOptions {
   viewports: ViewportPreset[];
   tier: StudioTier;
+  colorScheme: 'system' | 'light' | 'dark';
   highContrast: boolean;
   reducedMotion: boolean;
   allStates: boolean;
@@ -35,6 +37,7 @@ interface ProbeOptions {
 function parseArgs(argv: readonly string[]): ProbeOptions {
   let viewportsRaw = 'quick';
   let tier: StudioTier = 'play';
+  let colorScheme: 'system' | 'light' | 'dark' = 'system';
   let highContrast = false;
   let reducedMotion = false;
   let allStates = false;
@@ -61,6 +64,13 @@ function parseArgs(argv: readonly string[]): ProbeOptions {
         break;
       case '--high-contrast':
         highContrast = true;
+        break;
+      case '--color-scheme':
+        if (next !== 'system' && next !== 'light' && next !== 'dark') {
+          throw new Error(`Invalid --color-scheme "${next}"`);
+        }
+        colorScheme = next;
+        i++;
         break;
       case '--reduced-motion':
         reducedMotion = true;
@@ -91,6 +101,7 @@ function parseArgs(argv: readonly string[]): ProbeOptions {
   return {
     viewports: parseViewportSpec(viewportsRaw),
     tier,
+    colorScheme,
     highContrast,
     reducedMotion,
     allStates,
@@ -149,10 +160,12 @@ async function runAllStatesForViewport(
     return rep;
   };
 
-  // 1. Play Default
+  // 1. Play Default (pinned to light media for deterministic 1–10 baseline; State 11 verifies Dark Mode)
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.evaluate(async () => {
     const dbg = window.__STUDIO_DEBUG__;
     if (!dbg) return;
+    dbg.setThemePreference('system');
     dbg.setHighContrast(false);
     dbg.setReducedMotion(false);
     dbg.setLeftHanded(false);
@@ -347,6 +360,71 @@ async function runAllStatesForViewport(
     dbg.setColorShapeHelpers(false);
   });
 
+  // 11. Moonlit Atelier Dark Mode (system dark + canvas invariance + Box + Parent Settings + Dark HC + WCAG)
+  const hashBeforeDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return;
+    dbg.setThemePreference('system');
+    dbg.setTier('play');
+    dbg.closeModals();
+  });
+  await page.waitForTimeout(40);
+  const hashInDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  if (hashBeforeDark !== hashInDark) {
+    extraFailures.push(`[${preset.name}] DARK-MODE-CANVAS-01 hash changed under dark mode`);
+  }
+  const darkContrast1 = await auditThemeContrast(page, 'dark');
+  if (!darkContrast1.passed) {
+    extraFailures.push(
+      `[${preset.name}] DARK-MODE-CONTRAST-01 (play): ${darkContrast1.violations.join(', ')}`
+    );
+  }
+  await record('11a-dark-play', { stateKind: 'clean', checkReachability: true });
+
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+  await page.locator('#btn-paper-sheet').click();
+  const darkContrastBox = await auditThemeContrast(page, 'dark');
+  if (!darkContrastBox.passed) {
+    extraFailures.push(
+      `[${preset.name}] DARK-MODE-CONTRAST-01 (box): ${darkContrastBox.violations.join(', ')}`
+    );
+  }
+  await record('11b-dark-studio-box', { stateKind: 'popover' });
+
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+  await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+  const darkContrastParent = await auditThemeContrast(page, 'dark');
+  if (!darkContrastParent.passed) {
+    extraFailures.push(
+      `[${preset.name}] DARK-MODE-CONTRAST-01 (parent): ${darkContrastParent.violations.join(', ')}`
+    );
+  }
+  await record('11c-dark-parent', { stateKind: 'modal' });
+
+  await page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return;
+    dbg.closeModals();
+    dbg.setHighContrast(true);
+  });
+  const darkContrastHc = await auditThemeContrast(page, 'dark');
+  if (!darkContrastHc.passed) {
+    extraFailures.push(
+      `[${preset.name}] DARK-MODE-CONTRAST-01 (hc): ${darkContrastHc.violations.join(', ')}`
+    );
+  }
+  await record('11d-dark-hc', { stateKind: 'clean', checkReachability: true });
+
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return;
+    dbg.setHighContrast(false);
+    dbg.setThemePreference('system');
+  });
+
   return { reports, frames, extraFailures };
 }
 
@@ -385,15 +463,19 @@ async function main(): Promise<void> {
             `[probe] ${preset.name} (10 states): checks=${res.reports.length} failed=${vpFailed} extra=${res.extraFailures.length}\n`
           );
         } else {
+          if (opts.colorScheme !== 'system') {
+            await page.emulateMedia({ colorScheme: opts.colorScheme });
+          }
           await page.evaluate(
-            ({ tier, hc, rm }) => {
+            ({ tier, hc, rm, cs }) => {
               const dbg = window.__STUDIO_DEBUG__;
               if (!dbg) return;
+              dbg.setThemePreference(cs);
               dbg.setTier(tier);
               dbg.setHighContrast(hc);
               dbg.setReducedMotion(rm);
             },
-            { tier: opts.tier, hc: opts.highContrast, rm: opts.reducedMotion }
+            { tier: opts.tier, hc: opts.highContrast, rm: opts.reducedMotion, cs: opts.colorScheme }
           );
           await page.waitForTimeout(80);
           const report = await auditViewportGeometry(page, preset.name, {

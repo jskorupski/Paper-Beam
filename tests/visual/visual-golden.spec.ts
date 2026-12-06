@@ -4,6 +4,7 @@ const DETERMINISTIC_SEED = 1337;
 const BUCKET_RIPPLE_SETTLE_MS = 320;
 
 async function prepareStudioPage(page: Page): Promise<void> {
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.goto('/');
   await page.waitForSelector('#app-shell[data-restored="true"]');
   await page.evaluate(() => document.fonts.ready);
@@ -249,6 +250,14 @@ test.describe('golden-ipad-landscape', () => {
     await page.waitForTimeout(80);
     await snapGolden(page, 'parent-gate-high-contrast.png');
   });
+
+  test('19. ipad-landscape-dark-atelier', async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setThemePreference('system'));
+    await setupKittenStayInsideAndBucket(page);
+    await page.waitForTimeout(80);
+    await snapGolden(page, 'ipad-landscape-dark-atelier.png');
+  });
 });
 
 test.describe('golden-ipad-portrait', () => {
@@ -407,6 +416,20 @@ test.describe('golden-iphone-pro', () => {
     );
     await page.waitForTimeout(60);
     await snapGolden(page, 'iphone-pro-pattern-studio.png');
+  });
+
+  test('20. iphone-pro-dark-studio-box', async ({ page }) => {
+    await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return;
+      dbg.setThemePreference('dark');
+      dbg.setTier('studio');
+    });
+    await page.locator('#app-shell[data-tier="studio"]').waitFor({ state: 'attached' });
+    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#paper-popover').waitFor({ state: 'visible' });
+    await page.waitForTimeout(80);
+    await snapGolden(page, 'iphone-pro-dark-studio-box.png');
   });
 });
 
