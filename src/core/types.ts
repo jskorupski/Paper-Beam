@@ -112,6 +112,7 @@ export interface FillCommand {
   color: string;
   patternId?: string;
   glitter?: boolean;
+  stayInsideLines?: boolean;
   seed: number;
 }
 
@@ -270,6 +271,7 @@ export interface PatternFillCommand {
   patternId: string;
   x: number;
   y: number;
+  stayInsideLines?: boolean;
 }
 
 export interface SetPaperCommand {
@@ -327,6 +329,8 @@ export interface StudioPreferences {
   brushSizePx: number;
   brushOpacity: number;
   savedSwatches: string[];
+  activeDrawArtworkId?: string;
+  activeColorArtworkId?: string;
 }
 
 export interface BackupSerializedArtwork
@@ -396,6 +400,9 @@ export interface StudioDebugApi {
   setThemePreference: (pref: ThemePreference) => void;
   getResolvedTheme: () => ResolvedTheme;
   getDimensions: () => { width: number; height: number };
+  getSheetClientRect?: () => { left: number; top: number; width: number; height: number };
+  getZoom?: () => number;
+  getActiveArtworkId?: () => string;
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
   setSeed: (seed: number) => void;
   getCanvasPixelHash: () => string;

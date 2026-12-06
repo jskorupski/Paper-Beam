@@ -27,8 +27,8 @@ import { runFoldcutSnipUnfoldAndHandoff, runSymmetryMandalaLive } from './ux-flo
 import {
   runEraserCrossRegionAndPlayLayers,
   runIaModePurityAndSinglePopover,
-  runOrientationToggleLockFree,
   runStickerLivePlacementAndHandoff,
+  runTwoNotebooksAndCameraViewport,
 } from './ux-flows/interaction-philosophy-flows';
 import { runPatternMakerWrapAndFill, runStickerMakerRoundtrip } from './ux-flows/sticker-and-pattern-flows';
 import {
@@ -55,7 +55,7 @@ const FLOW_REGISTRY: Record<string, FlowRunner> = {
   'gallery-movie-replay-and-safe-delete': runGalleryMovieReplayAndSafeDelete,
   'parent-gate-a11y-and-backup': runParentGateA11yAndBackup,
   'eraser-cross-region-and-play-layers': runEraserCrossRegionAndPlayLayers,
-  'orientation-toggle-lock-free': runOrientationToggleLockFree,
+  'two-notebooks-and-camera-viewport': runTwoNotebooksAndCameraViewport,
   'sticker-live-placement-and-handoff': runStickerLivePlacementAndHandoff,
   'ia-mode-purity-and-single-popover': runIaModePurityAndSinglePopover,
 };

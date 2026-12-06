@@ -89,13 +89,12 @@ async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
   await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
   await page.waitForTimeout(80);
 
-  const box = await getCanvasBox(page);
+  const box = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!box) throw new Error('Missing getSheetClientRect for coloring canvas');
   const regions = await page.evaluate(() => {
-    const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
     const dbg = window.__STUDIO_DEBUG__;
-    if (!canvas || !dbg) return null;
-    const cw = canvas.width;
-    const ch = canvas.height;
+    if (!dbg) return null;
+    const { width: cw, height: ch } = dbg.getDimensions();
     const isPaperInterior = (x: number, y: number): boolean => {
       const px = dbg.readCanvasPixel(x, y);
       return px[0] > 200 && px[1] > 200 && px[2] > 200;
@@ -146,10 +145,10 @@ async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
     throw new Error(`Failed locating two separated coloring regions: ${JSON.stringify(regions)}`);
   }
 
-  const axClient = box.x + (regions.ax / regions.cw) * box.width;
-  const ayClient = box.y + (regions.ay / regions.ch) * box.height;
-  const bxClient = box.x + (regions.bx / regions.cw) * box.width;
-  const byClient = box.y + (regions.by / regions.ch) * box.height;
+  const axClient = box.left + (regions.ax / regions.cw) * box.width;
+  const ayClient = box.top + (regions.ay / regions.ch) * box.height;
+  const bxClient = box.left + (regions.bx / regions.cw) * box.width;
+  const byClient = box.top + (regions.by / regions.ch) * box.height;
 
   await selectTool(page, 'marker');
   await selectSwatch(page, 'vermilion');
@@ -233,7 +232,7 @@ const GOLDEN_SCENARIOS: readonly VisualGoldenScenario[] = [
     presetKey: 'ipad-landscape',
     run: async (page) => {
       const box = await getCanvasBox(page);
-      await page.locator('[data-tool="crayon"]').click();
+      await selectTool(page, 'crayon');
       await page.locator('[data-swatch-id="vermilion"]').click();
       await dragStroke(
         page,
@@ -277,7 +276,7 @@ const GOLDEN_SCENARIOS: readonly VisualGoldenScenario[] = [
         box.y + box.height * 0.44,
         8
       );
-      await page.locator('[data-tool="marker"]').click();
+      await selectTool(page, 'marker');
       await page.locator('[data-swatch-id="cobalt"]').click();
       await dragStroke(
         page,
@@ -731,8 +730,9 @@ async function main(): Promise<void> {
     }
 
     const totalSheetBytes = sheets.reduce((acc, s) => acc + s.bytes, 0);
+    const expectedCount = GOLDEN_SCENARIOS.length;
     const passed =
-      results.length === 20 &&
+      results.length === expectedCount &&
       results.every((r) => r.passed) &&
       sheets.every((s) => s.bytes <= MAX_PREVIEW_BYTES) &&
       session.runtimeErrors.length === 0 &&
@@ -742,7 +742,7 @@ async function main(): Promise<void> {
       generatedAt: new Date().toISOString(),
       port: opts.port,
       passed,
-      totalGoldens: 20,
+      totalGoldens: expectedCount,
       capturedGoldens: results.length,
       runtimeErrors: session.runtimeErrors,
       externalRequests: session.externalRequests,
@@ -755,7 +755,9 @@ async function main(): Promise<void> {
       'utf8'
     );
 
-    process.stdout.write(`[visual-harness] goldens=${results.length}/20, bytes=${totalSheetBytes}\n`);
+    process.stdout.write(
+      `[visual-harness] goldens=${results.length}/${expectedCount}, bytes=${totalSheetBytes}\n`
+    );
     if (!passed) {
       throw new Error(`Visual harness failed: ${JSON.stringify(report)}`);
     }

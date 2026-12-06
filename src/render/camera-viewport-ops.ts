@@ -1,0 +1,281 @@
+import type { PaperId, SymmetryMode } from '../core/types';
+import {
+  computeCoverFillZoom,
+  computeDisplayBackingSize,
+  computeSheetCameraTransform,
+  displayToLogicalPoint,
+  logicalToDisplayPoint,
+  type SheetCameraTransform,
+} from '../core/viewport-canvas-math';
+import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import type { ColoringLayerController } from './coloring-layer-controller';
+import type { CommandRunnerHost } from './command-runner';
+import {
+  compositeDisplayFrame,
+  computeCanvasFnvHash,
+  type DisplayCompositeInput,
+  type RippleEffect,
+} from './display-compositor';
+import type { StickerLayerManager } from './sticker-layer';
+import type { ActiveStrokeState } from './stroke-executor';
+import type { WetTilePool } from './wet-tile-pool';
+
+export interface DisplayViewportSize {
+  width: number;
+  height: number;
+}
+
+export interface ViewportCameraHost {
+  displayCanvas: HTMLCanvasElement;
+  displayCtx: CanvasRenderingContext2D;
+  registry: CanvasSurfaceRegistry;
+  vp: DisplayViewportSize;
+  logicalWidth: number;
+  logicalHeight: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+}
+
+export function getCameraTransformOp(
+  h: ViewportCameraHost,
+  zoom = h.zoom,
+  panX = h.panX,
+  panY = h.panY
+): SheetCameraTransform {
+  return computeSheetCameraTransform(
+    h.vp.width || h.logicalWidth,
+    h.vp.height || h.logicalHeight,
+    h.logicalWidth,
+    h.logicalHeight,
+    zoom,
+    panX,
+    panY
+  );
+}
+
+export function getCoverFillZoomOp(h: ViewportCameraHost): number {
+  return computeCoverFillZoom(
+    h.vp.width || h.logicalWidth,
+    h.vp.height || h.logicalHeight,
+    h.logicalWidth,
+    h.logicalHeight
+  );
+}
+
+export function syncViewportCanvasBackingOp(
+  h: ViewportCameraHost,
+  cssWidth: number,
+  cssHeight: number,
+  dpr = 1
+): boolean {
+  const next = computeDisplayBackingSize(cssWidth, cssHeight, dpr);
+  if (next.width === h.vp.width && next.height === h.vp.height) return false;
+  h.vp.width = next.width;
+  h.vp.height = next.height;
+  h.displayCanvas.width = next.width;
+  h.displayCanvas.height = next.height;
+  h.registry.trackExistingDisplayCanvas('display', h.displayCanvas);
+  return true;
+}
+
+export function clientToLogicalWithCameraOp(
+  h: ViewportCameraHost,
+  clientX: number,
+  clientY: number
+): { x: number; y: number } {
+  const rect = h.displayCanvas.getBoundingClientRect();
+  const dw = h.vp.width || h.logicalWidth;
+  const dh = h.vp.height || h.logicalHeight;
+  const dx = ((clientX - rect.left) / Math.max(1, rect.width)) * dw;
+  const dy = ((clientY - rect.top) / Math.max(1, rect.height)) * dh;
+  return displayToLogicalPoint(getCameraTransformOp(h), dx, dy);
+}
+
+export function getSheetClientRectOp(h: ViewportCameraHost): {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+} {
+  const r = h.displayCanvas.getBoundingClientRect();
+  const dw = h.vp.width || h.logicalWidth;
+  const dh = h.vp.height || h.logicalHeight;
+  const cam = getCameraTransformOp(h);
+  const sx = r.width / Math.max(1, dw);
+  const sy = r.height / Math.max(1, dh);
+  return {
+    left: r.left + cam.sheetLeft * sx,
+    top: r.top + cam.sheetTop * sy,
+    width: cam.sheetWidth * sx,
+    height: cam.sheetHeight * sy,
+  };
+}
+
+export function readPixelWithCameraOp(
+  h: ViewportCameraHost,
+  lx: number,
+  ly: number
+): [number, number, number, number] {
+  const dw = h.vp.width || h.logicalWidth;
+  const dh = h.vp.height || h.logicalHeight;
+  const pt = logicalToDisplayPoint(getCameraTransformOp(h), lx, ly);
+  const ix = Math.max(0, Math.min(dw - 1, Math.round(pt.x)));
+  const iy = Math.max(0, Math.min(dh - 1, Math.round(pt.y)));
+  const tmp = document.createElement('canvas');
+  tmp.width = 1;
+  tmp.height = 1;
+  try {
+    const rCtx = tmp.getContext('2d', { willReadFrequently: true });
+    if (!rCtx) return [0, 0, 0, 255];
+    rCtx.drawImage(h.displayCanvas, ix, iy, 1, 1, 0, 0, 1, 1);
+    const d = rCtx.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3]];
+  } finally {
+    tmp.width = 0;
+    tmp.height = 0;
+  }
+}
+
+/**
+ * Hashes the rendered display frame via an isolated `{ willReadFrequently: true }` buffer so
+ * debug pixel checks remain 100% deterministic across calls without triggering GPU-to-CPU
+ * canvas demotion on `#studio-canvas`.
+ */
+export function computeDisplayPixelHashOp(
+  h: ViewportCameraHost,
+  baseInput: Omit<DisplayCompositeInput, 'ctx'>
+): string {
+  const dw = Math.max(1, h.vp.width || h.logicalWidth);
+  const dh = Math.max(1, h.vp.height || h.logicalHeight);
+  const tmp = document.createElement('canvas');
+  tmp.width = dw;
+  tmp.height = dh;
+  try {
+    const rCtx = tmp.getContext('2d', { willReadFrequently: true });
+    if (!rCtx) return computeCanvasFnvHash(h.displayCtx, dw, dh);
+    compositeDisplayFrame({
+      ...baseInput,
+      ctx: rCtx,
+      displayWidth: h.vp.width || undefined,
+      displayHeight: h.vp.height || undefined,
+      matBgColor: '#EDE5D8',
+      includeTransientOverlays: true,
+    });
+    return computeCanvasFnvHash(rCtx, dw, dh);
+  } finally {
+    tmp.width = 0;
+    tmp.height = 0;
+  }
+}
+
+export function renderViewportCompositeOp(
+  h: ViewportCameraHost,
+  baseInput: Omit<DisplayCompositeInput, 'ctx'>,
+  includeTransientOverlays: boolean
+): { hasActiveRipples: boolean } {
+  return compositeDisplayFrame({
+    ...baseInput,
+    ctx: h.displayCtx,
+    displayWidth: h.vp.width || undefined,
+    displayHeight: h.vp.height || undefined,
+    matBgColor: '#EDE5D8',
+    includeTransientOverlays,
+  });
+}
+
+export function renderCleanExportToCanvasOp(
+  baseInput: Omit<DisplayCompositeInput, 'ctx'>,
+  scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
+): HTMLCanvasElement {
+  compositeDisplayFrame({
+    ...baseInput,
+    ctx: scratch.ctx,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    showLineArt: true,
+    includeTransientOverlays: false,
+  });
+  return scratch.canvas;
+}
+
+export function buildStackCompositeBaseOp(state: {
+  logicalWidth: number;
+  logicalHeight: number;
+  activePaper: PaperId;
+  zoom: number;
+  panX: number;
+  panY: number;
+  layers: readonly HTMLCanvasElement[];
+  layerVisible: readonly boolean[];
+  activeStrokes: Map<number, ActiveStrokeState>;
+  wetPool: WetTilePool;
+  previewClipTileCtx: CanvasRenderingContext2D | null;
+  previewClipTileCanvas: HTMLCanvasElement | null;
+  getPreviewScratch: () => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null;
+  coloring: ColoringLayerController;
+  lineArtVisible: boolean;
+  stickers: StickerLayerManager;
+  selectedStickerId: string | null;
+  symmetryMode: SymmetryMode;
+  ripples: RippleEffect[];
+}): Omit<DisplayCompositeInput, 'ctx'> {
+  return {
+    logicalWidth: state.logicalWidth,
+    logicalHeight: state.logicalHeight,
+    activePaper: state.activePaper,
+    zoom: state.zoom,
+    panX: state.panX,
+    panY: state.panY,
+    layers: state.layers,
+    layerVisible: state.layerVisible,
+    activeStrokes: state.activeStrokes,
+    wetPool: state.wetPool,
+    previewClipTileCtx: state.previewClipTileCtx,
+    previewClipTileCanvas: state.previewClipTileCanvas,
+    getPreviewScratch: state.getPreviewScratch,
+    lineArtCanvas: state.coloring.getLineArtCanvas(),
+    showLineArt: state.lineArtVisible,
+    stickers: state.stickers,
+    selectedStickerId: state.selectedStickerId,
+    symmetryMode: state.symmetryMode,
+    ripples: state.ripples,
+  };
+}
+
+export function buildStackRunnerHostOp(state: {
+  registry: CanvasSurfaceRegistry;
+  wetPool: WetTilePool;
+  coloring: ColoringLayerController;
+  stickers: StickerLayerManager;
+  customPatternTiles: Map<string, HTMLCanvasElement>;
+  getLogicalSize: () => { width: number; height: number };
+  getLayerCtx: (idx: number) => CanvasRenderingContext2D | undefined;
+  getAllLayerCtxs: () => readonly CanvasRenderingContext2D[];
+  getInitialPaper: () => PaperId;
+  getInitialColoringPageId: () => string | null;
+  setActivePaper: (p: PaperId) => void;
+  clearSelectedSticker: () => void;
+}): CommandRunnerHost {
+  return state;
+}
+
+export function resetBlankStackStateOp(state: {
+  activeStrokes: Map<number, ActiveStrokeState>;
+  wetPool: WetTilePool;
+  coloring: ColoringLayerController;
+  stickers: StickerLayerManager;
+  registry: CanvasSurfaceRegistry;
+  layerCtxs: readonly CanvasRenderingContext2D[];
+  logicalWidth: number;
+  logicalHeight: number;
+}): void {
+  state.activeStrokes.clear();
+  state.wetPool.disposeAll();
+  state.coloring.clear(state.registry);
+  state.stickers.clearInstances();
+  for (const ctx of state.layerCtxs) {
+    ctx.clearRect(0, 0, state.logicalWidth, state.logicalHeight);
+  }
+}

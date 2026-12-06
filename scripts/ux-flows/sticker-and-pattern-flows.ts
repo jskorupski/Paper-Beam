@@ -47,7 +47,7 @@ export async function runStickerMakerRoundtrip(ctx: {
   await page.locator('#btn-sticker-commit').click();
   await page.waitForTimeout(60);
   await page.locator('#btn-close-sticker-studio').click();
-  await page.waitForTimeout(40);
+  await page.waitForTimeout(80);
 
   const afterCommit = await page.evaluate(() => ({
     count: window.__STUDIO_DEBUG__?.getStickerCount() ?? 0,

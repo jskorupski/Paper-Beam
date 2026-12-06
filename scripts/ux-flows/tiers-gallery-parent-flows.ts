@@ -69,8 +69,11 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   await page.waitForTimeout(80);
   const studioLayersPng = await page.screenshot({ type: 'png' });
 
-  // 4. Turn My Drawing into a Coloring Page + verify fillable regions
+  // 4. Turn My Drawing into a Coloring Page + verify clean fork into new artwork ID & fillable regions
+  const drawArtworkId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   const regionCount = await page.evaluate(() => window.__STUDIO_DEBUG__?.convertDrawingToColoringPage() ?? 0);
+  const forkedArtworkId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
+  const forkClean = Boolean(drawArtworkId && forkedArtworkId && forkedArtworkId !== drawArtworkId);
   const stayInsidePng = await page.screenshot({ type: 'png' });
 
   // 5. Downgrade non-destructively back to Play tier
@@ -95,6 +98,7 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
     tierStudio === 'studio' &&
     layerCountStudio === 3 &&
     regionCount >= 2 &&
+    forkClean &&
     tierAfterDowngrade === 'play' &&
     activeLayerAfter >= 0;
 
@@ -102,7 +106,7 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
     flow: 'tiers-layers-and-drawing-to-coloring',
     viewport: preset.name,
     passed,
-    details: `early=${openedEarly}, layers=${layerCountStudio}, regions=${regionCount}, downgrade=${tierAfterDowngrade}(L${activeLayerAfter})`,
+    details: `early=${openedEarly}, layers=${layerCountStudio}, regions=${regionCount}, forkClean=${forkClean}, downgrade=${tierAfterDowngrade}(L${activeLayerAfter})`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };
@@ -277,6 +281,7 @@ export async function runParentGateA11yAndBackup(ctx: {
     window.__STUDIO_DEBUG__?.setLeftHanded(false);
     window.__STUDIO_DEBUG__?.setColorShapeHelpers(false);
   });
+  await page.waitForTimeout(60);
   const canvasHashBeforeDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.waitForTimeout(60);

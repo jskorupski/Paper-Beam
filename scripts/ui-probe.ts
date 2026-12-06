@@ -314,6 +314,10 @@ async function runAllStatesForViewport(
       '9a-modal-coloring',
       async () => {
         await page.locator('#btn-mode-color').click();
+        await page.waitForTimeout(60);
+        if (!(await page.locator('#coloring-picker-dialog[open]').isVisible())) {
+          await page.locator('#btn-coloring-pages').click();
+        }
       },
     ],
     [
@@ -369,6 +373,11 @@ async function runAllStatesForViewport(
       });
       await record('9g2-modal-parent-bottom', { stateKind: 'modal' });
     }
+    if (label === '9a-modal-coloring') {
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+      await page.locator('#btn-mode-draw').click();
+      await page.waitForTimeout(60);
+    }
   }
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
@@ -402,7 +411,10 @@ async function runAllStatesForViewport(
     dbg.setReducedMotion(false);
     dbg.setLeftHanded(false);
     dbg.setColorShapeHelpers(false);
+    dbg.setTier('play');
+    dbg.closeModals();
   });
+  await page.waitForTimeout(60);
 
   // 11. Moonlit Atelier Dark Mode (system dark + canvas invariance + Box + Parent Settings + Dark HC + WCAG)
   const hashBeforeDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -414,7 +426,7 @@ async function runAllStatesForViewport(
     dbg.setTier('play');
     dbg.closeModals();
   });
-  await page.waitForTimeout(40);
+  await page.waitForTimeout(60);
   const hashInDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   if (hashBeforeDark !== hashInDark) {
     extraFailures.push(`[${preset.name}] DARK-MODE-CANVAS-01 hash changed under dark mode`);

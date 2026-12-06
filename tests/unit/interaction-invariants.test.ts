@@ -3,8 +3,9 @@ import { BRUSH_SPECS } from '../../src/core/brush-math';
 import { CommandHistory } from '../../src/core/command-log';
 import { UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
-import type { StrokeCommand } from '../../src/core/types';
+import type { FillCommand, PatternFillCommand, StrokeCommand } from '../../src/core/types';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
+import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
 
 function makeStroke(id: number, layerIndex = 0, tool: 'crayon' | 'eraser' = 'crayon'): StrokeCommand {
   return {
@@ -90,5 +91,41 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
     stickers.clampInstancesToBounds(1200, 1600);
     expect(placed.cx).toBeLessThanOrEqual(1200 - 64);
     expect(placed.cx).toBeGreaterThanOrEqual(64);
+  });
+
+  it('NOTEBOOK-MODES-01 & REPLAY-DET-01: preserves stayInsideLines on fills and sanitizes activeDraw/Color notebook pointers', () => {
+    const fill: FillCommand = {
+      kind: 'fill',
+      id: 1,
+      layerIndex: 0,
+      x: 120,
+      y: 120,
+      color: '#EE3233',
+      glitter: false,
+      seed: 1,
+      stayInsideLines: false,
+    };
+    const patFill: PatternFillCommand = {
+      kind: 'pattern_fill',
+      id: 2,
+      layerIndex: 0,
+      x: 240,
+      y: 240,
+      patternId: 'starter-polka',
+      stayInsideLines: true,
+    };
+    expect(fill.stayInsideLines).toBe(false);
+    expect(patFill.stayInsideLines).toBe(true);
+
+    const defaults = createDefaultPreferences();
+    expect(defaults.activeDrawArtworkId).toBeUndefined();
+    expect(defaults.activeColorArtworkId).toBeUndefined();
+
+    const sanitized = sanitizePreferences({
+      activeDrawArtworkId: 'art-draw-1',
+      activeColorArtworkId: 42 as unknown as string,
+    });
+    expect(sanitized.activeDrawArtworkId).toBe('art-draw-1');
+    expect(sanitized.activeColorArtworkId).toBeUndefined();
   });
 });

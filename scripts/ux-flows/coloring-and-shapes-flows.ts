@@ -31,15 +31,13 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   }
   await page.waitForTimeout(80);
 
-  const box = await page.locator('#studio-canvas').boundingBox();
-  if (!box) throw new Error('Missing #studio-canvas boundingBox');
+  const box = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!box) throw new Error('Missing getSheetClientRect for coloring canvas');
 
   const regions = await page.evaluate(() => {
-    const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
     const dbg = window.__STUDIO_DEBUG__;
-    if (!canvas || !dbg) return null;
-    const cw = canvas.width;
-    const ch = canvas.height;
+    if (!dbg) return null;
+    const { width: cw, height: ch } = dbg.getDimensions();
     const cy = Math.round(ch * 0.34);
     const isPaperInterior = (x: number, y: number): boolean => {
       const px = dbg.readCanvasPixel(x, y);
@@ -75,10 +73,10 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     throw new Error(`Failed to locate two separated coloring regions: ${JSON.stringify(regions)}`);
   }
 
-  const axClient = box.x + (regions.ax / regions.cw) * box.width;
-  const ayClient = box.y + (regions.ay / regions.ch) * box.height;
-  const bxClient = box.x + (regions.bx / regions.cw) * box.width;
-  const byClient = box.y + (regions.by / regions.ch) * box.height;
+  const axClient = box.left + (regions.ax / regions.cw) * box.width;
+  const ayClient = box.top + (regions.ay / regions.ch) * box.height;
+  const bxClient = box.left + (regions.bx / regions.cw) * box.width;
+  const byClient = box.top + (regions.by / regions.ch) * box.height;
 
   const beforeB = await page.evaluate(
     ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],

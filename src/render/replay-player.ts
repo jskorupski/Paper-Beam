@@ -35,6 +35,7 @@ export interface ReplayArtworkMeta {
   width?: number;
   height?: number;
   paperId?: PaperId;
+  coloringSheetId?: string;
   layerCount?: number;
   customStickers?: readonly StickerAsset[];
   customPatterns?: readonly PatternAsset[];
@@ -124,6 +125,7 @@ export class ReplayPlayer {
   private displayHeight = 600;
   private initialPaperId: PaperId = 'warm_ivory';
   private activePaper: PaperId = 'warm_ivory';
+  private initialColoringPageId: string | null = null;
 
   private commands: StudioCommand[] = [];
   private cursor = 0;
@@ -314,7 +316,11 @@ export class ReplayPlayer {
     }
 
     for (const sticker of meta.customStickers ?? []) {
-      this.stickers.registerCustomAsset(sticker);
+      if (sticker.id.startsWith('custom-coloring-')) {
+        this.coloring.registerCustomAsset(sticker);
+      } else {
+        this.stickers.registerCustomAsset(sticker);
+      }
     }
     if (meta.customPatterns && meta.customPatterns.length > 0) {
       const patMap = new Map<string, PatternAsset>(meta.customPatterns.map((p) => [p.id, p]));
@@ -324,8 +330,17 @@ export class ReplayPlayer {
     }
 
     const hasSetPaper = replay.commands.some((cmd) => cmd.kind === 'set_paper');
+    const hasSetColoring = replay.commands.some((cmd) => cmd.kind === 'set_coloring');
     this.initialPaperId = hasSetPaper ? 'warm_ivory' : (meta.paperId ?? 'warm_ivory');
+    this.initialColoringPageId = hasSetColoring ? null : (meta.coloringSheetId ?? null);
     this.activePaper = this.initialPaperId;
+    if (this.initialColoringPageId) {
+      await this.coloring.loadPage(this.initialColoringPageId, this.registry);
+      if (seq !== this.openSeq) {
+        this.teardownSurfaces();
+        return;
+      }
+    }
     this.commands = [...replay.commands];
     this.cursor = 0;
     this.checkpoints = [];
@@ -473,7 +488,14 @@ export class ReplayPlayer {
         this.cursor = cp.commandCursor;
       } else {
         this.activePaper = this.initialPaperId;
-        this.coloring.clear(this.registry);
+        if (this.initialColoringPageId) {
+          if (this.coloring.getActivePageId() !== this.initialColoringPageId) {
+            await this.coloring.loadPage(this.initialColoringPageId, this.registry);
+            if (seq !== this.openSeq) return;
+          }
+        } else {
+          this.coloring.clear(this.registry);
+        }
         this.cursor = 0;
       }
     }

@@ -1,6 +1,5 @@
 import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
-import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
 import type {
   BrushToolId,
   ShapeKind,
@@ -10,6 +9,7 @@ import type {
   StudioTier,
   SymmetryMode,
 } from '../core/types';
+import { computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import { PointerController } from '../input/pointer-controller';
 import { installViewportGuard } from '../input/viewport-guard';
 import { CanvasStack } from '../render/canvas-stack';
@@ -22,7 +22,6 @@ import {
   bindDeskToolbarEvents,
   closeDeskPopovers,
   isPhoneViewport,
-  isPortraitPhoneViewport,
   type PaletteTabId,
   renderDeskSwatches,
   renderShapesPopoverGrid,
@@ -38,6 +37,7 @@ import {
 } from './desk-toolbar';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
+import { hasUserSheetMarks, NotebookController, resolveScreenMatchedSheetDims } from './notebook-controller';
 import type { ParentGateModal } from './parent-gate-modal';
 import type { PatternStudioModal } from './pattern-maker-ui';
 import type { StickerStudioModal } from './sticker-maker-ui';
@@ -84,10 +84,12 @@ export class StudioApp {
   readonly replayPlayer: ReplayPlayer;
   readonly parentGate: ParentGateModal;
   readonly session: ArtworkSessionManager;
+  readonly notebooks: NotebookController;
 
   private prefs: StudioPreferences;
   private shell: HTMLElement;
   private rack: HTMLElement;
+  private paperMat: HTMLElement;
   private currentMode: StudioMode = 'draw';
   private activePaletteTab: PaletteTabId = 'brights';
   private previousDrawingTool: BrushToolId = 'crayon';
@@ -109,6 +111,7 @@ export class StudioApp {
 
     this.shell = shell;
     this.rack = rack;
+    this.paperMat = stage.querySelector<HTMLElement>('.paper-mat') ?? stage;
     this.prefs = loadPreferences();
     if (this.prefs.activeTool !== 'eyedropper') {
       this.previousDrawingTool = this.prefs.activeTool;
@@ -116,12 +119,45 @@ export class StudioApp {
     this.sound = new SoundEngine(this.prefs.sfxEnabled);
     this.haptics = new HapticsController(this.sound, this.prefs.hapticsEnabled);
 
-    this.stack = new CanvasStack(canvas, isPortraitPhoneViewport());
+    this.stack = new CanvasStack(canvas, resolveScreenMatchedSheetDims());
     this.stack.setPaper(this.prefs.activePaper, false);
     this.stack.setStayInsideLines(this.prefs.stayInsideLines);
     this.stack.syncTier(this.prefs.tier);
     this.activeArtworkId = `art-${Date.now()}`;
     this.session = new ArtworkSessionManager(this.db, this.stack);
+    this.notebooks = new NotebookController({
+      db: this.db,
+      stack: this.stack,
+      session: this.session,
+      shell: this.shell,
+      getPrefs: () => this.prefs,
+      getMode: () => this.currentMode,
+      setMode: (mode) => {
+        this.currentMode = mode;
+      },
+      getActiveArtworkId: () => this.activeArtworkId,
+      setActiveArtworkId: (id) => {
+        this.activeArtworkId = id;
+      },
+      getStoredCommandCount: () => this.storedCommandCount,
+      setStoredCommandCount: (n) => {
+        this.storedCommandCount = n;
+      },
+      closeStickerDrawer: () => this.stickerStudio.close(),
+      closePopovers: () => this.closePopovers(),
+      syncAllUi: () => {
+        this.syncToolUi();
+        this.syncUndoRedoUi();
+        this.syncColoringUi();
+        this.tierController.sync(this.activePaletteTab);
+      },
+      playClearFeedback: () => {
+        this.sound.playClearWhoosh();
+        this.haptics.trigger('tap');
+      },
+      openColoringPicker: () => this.coloringPicker.open(),
+    });
+    this.notebooks.syncPointersFromPrefs();
 
     const modalsCtx: StudioModalsContext = {
       shell,
@@ -157,6 +193,9 @@ export class StudioApp {
         this.stack.setArtboardOrientation(o, this.prefs.tier);
         this.syncColoringUi();
       },
+      onArtworkDeleted: (id) => this.notebooks.handleArtworkDeleted(id),
+      getStartedColoringThumbnails: () => this.notebooks.getStartedColoringThumbnails(),
+      convertDrawingToColoringPage: () => this.notebooks.convertDrawingToColoringSheet(),
     };
     const modals = createStudioModals(modalsCtx);
     this.coloringPicker = modals.coloringPicker;
@@ -280,17 +319,30 @@ export class StudioApp {
         trigger.focus();
       }
     });
-    installViewportGuard(() => {
-      const portrait = isPortraitPhoneViewport();
-      const dims = portrait && !this.stack.getActiveColoringPageId() ? ARTBOARD_PORTRAIT : ARTBOARD_LANDSCAPE;
-      const current = this.stack.getDimensions();
-      const hasMarks = this.stack.history.getActiveCommands().some((c) => c.kind !== 'set_paper');
-      if (!hasMarks && (current.width !== dims.width || current.height !== dims.height)) {
-        this.stack.resizeArtboard(dims.width, dims.height, this.prefs.tier);
+    const syncDisplayAndEmptySheet = () => {
+      const matRect = this.paperMat.getBoundingClientRect();
+      if (matRect.width > 20 && matRect.height > 20) {
+        this.stack.syncDisplayViewportSize(matRect.width, matRect.height, window.devicePixelRatio || 1);
+        if (
+          !hasUserSheetMarks(this.stack) &&
+          !this.stack.getActiveColoringPageId() &&
+          !this.stickerStudio.isOpen()
+        ) {
+          const target = computeScreenMatchedArtboard(matRect.width, matRect.height);
+          const current = this.stack.getDimensions();
+          if (current.width !== target.width || current.height !== target.height) {
+            this.stack.resizeArtboard(target.width, target.height, this.prefs.tier);
+          }
+        }
       }
       onViewportChange();
-    });
-    onViewportChange();
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      const matObserver = new ResizeObserver(() => syncDisplayAndEmptySheet());
+      matObserver.observe(this.paperMat);
+    }
+    installViewportGuard(() => syncDisplayAndEmptySheet());
+    syncDisplayAndEmptySheet();
 
     void this.restoreLatestArtwork();
     bindAppDebugApi(modalsCtx, modals, {
@@ -353,34 +405,13 @@ export class StudioApp {
   }
 
   private async handleSelectColoringPage(pageId: string | null): Promise<void> {
-    this.stickerStudio.close();
-    const hasPaintHistory = this.stack.history
-      .getActiveCommands()
-      .some((c) => c.kind !== 'set_coloring' && c.kind !== 'set_paper');
-    const shouldRestorePortrait = pageId === null && isPortraitPhoneViewport() && !hasPaintHistory;
-    await this.stack.loadColoringPage(pageId, this.prefs.tier, true);
-    if (shouldRestorePortrait) {
-      this.stack.resizeArtboard(ARTBOARD_PORTRAIT.width, ARTBOARD_PORTRAIT.height, this.prefs.tier);
-    }
-    if (pageId && isPortraitPhoneViewport()) {
-      this.stack.setZoom(1.35, 0, 0);
-    } else {
-      this.stack.setZoom(1, 0, 0);
-    }
-    this.currentMode = pageId ? 'color' : 'draw';
-    this.shell.dataset.mode = this.currentMode;
-    this.prefs.stayInsideLines = true;
-    this.stack.setStayInsideLines(true);
-    savePreferences(this.prefs);
-    this.syncColoringUi();
-    this.syncUndoRedoUi();
-    const lastCmd = this.stack.history.getActiveCommands().at(-1);
-    if (lastCmd) void this.persistCommand(lastCmd);
+    await this.notebooks.selectColoringPage(pageId);
   }
 
   private async persistCommand(cmd: StudioCommand): Promise<void> {
     try {
       this.storedCommandCount = await this.session.persistCommand(this.activeArtworkId, cmd, this.prefs);
+      this.notebooks.markActiveNotebookPersisted();
       if (!this.persistenceRequested) {
         this.persistenceRequested = true;
         void this.db.requestPersistence();
@@ -391,55 +422,15 @@ export class StudioApp {
   }
 
   private async startFreshSheet(): Promise<void> {
-    this.stickerStudio.close();
-    await this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
-    this.activeArtworkId = `art-${Date.now()}`;
-    this.storedCommandCount = 0;
-    this.stack.resetBlankArtboard(this.prefs.tier);
-    this.stack.setArtboardOrientation(isPortraitPhoneViewport() ? 'portrait' : 'landscape', this.prefs.tier);
-    this.stack.setZoom(1, 0, 0);
-    this.currentMode = 'draw';
-    this.shell.dataset.mode = 'draw';
-    this.closePopovers();
-    this.syncToolUi();
-    this.syncUndoRedoUi();
-    this.syncColoringUi();
-    this.sound.playClearWhoosh();
-    this.haptics.trigger('tap');
+    await this.notebooks.startFreshSheet();
   }
 
   private async openArtworkById(id: string): Promise<void> {
-    this.stickerStudio.close();
-    this.session.cancelPendingSnapshot();
-    const [replay, meta] = await Promise.all([this.db.getReplay(id), this.db.getArtworkMeta(id)]);
-    this.activeArtworkId = id;
-    if (replay) {
-      if (meta?.width && meta?.height) {
-        this.stack.resizeArtboard(meta.width, meta.height, this.prefs.tier);
-      }
-      if (meta?.paperId) {
-        this.stack.setPaper(meta.paperId, false);
-      }
-      this.storedCommandCount = replay.commands.length;
-      await this.stack.replayFromCommands(replay.commands, this.prefs.tier);
-    } else {
-      this.storedCommandCount = 0;
-      this.stack.resetBlankArtboard(this.prefs.tier);
-      this.stack.setArtboardOrientation(
-        isPortraitPhoneViewport() ? 'portrait' : 'landscape',
-        this.prefs.tier
-      );
-    }
-    this.currentMode = this.stack.getActiveColoringPageId() ? 'color' : 'draw';
-    this.shell.dataset.mode = this.currentMode;
-    this.stack.setZoom(this.stack.getActiveColoringPageId() && isPortraitPhoneViewport() ? 1.35 : 1, 0, 0);
-    this.syncUndoRedoUi();
-    this.syncColoringUi();
-    this.tierController.sync(this.activePaletteTab);
+    await this.notebooks.openArtworkById(id);
   }
 
   private async launchReplayForArtwork(id: string, speed?: 1 | 2 | 4): Promise<void> {
-    await this.session.flushSnapshotNow(this.activeArtworkId, this.prefs);
+    await this.notebooks.flushIfDirty();
     this.stack.releaseTransientCaches();
     const payload = await this.session.loadReplayPayload(id);
     if (!payload) return;
@@ -457,6 +448,8 @@ export class StudioApp {
       ]);
       if (!replay || replay.commands.length === 0) return;
       this.activeArtworkId = latestId;
+      const hasSetColoring = replay.commands.some((c) => c.kind === 'set_coloring');
+      const initialColoringId = !hasSetColoring ? (meta?.coloringSheetId ?? null) : null;
       if (meta?.width && meta?.height) {
         this.stack.resizeArtboard(meta.width, meta.height, this.prefs.tier);
       }
@@ -464,11 +457,14 @@ export class StudioApp {
         this.stack.setPaper(meta.paperId, false);
       }
       this.storedCommandCount = replay.commands.length;
-      await this.stack.replayFromCommands(replay.commands, this.prefs.tier);
+      await this.stack.replayFromCommands(replay.commands, this.prefs.tier, initialColoringId);
       this.currentMode = this.stack.getActiveColoringPageId() ? 'color' : 'draw';
       this.shell.dataset.mode = this.currentMode;
+      this.notebooks.markActiveNotebookPersisted();
+      this.notebooks.syncPointersFromPrefs();
       this.syncUndoRedoUi();
       this.syncColoringUi();
+      this.tierController.sync(this.activePaletteTab);
     } catch {
       // Fresh canvas on storage unavailable
     } finally {
@@ -536,6 +532,7 @@ export class StudioApp {
       },
       setMode: (m) => {
         this.currentMode = m;
+        this.shell.dataset.mode = m;
       },
       setPaletteTab: (t) => {
         this.activePaletteTab = t;
@@ -554,6 +551,10 @@ export class StudioApp {
       handleSelectColoringPage: (p) => this.handleSelectColoringPage(p),
       handleStampShape: (k, sp) => this.handleStampShape(k, sp),
       startFreshSheet: () => this.startFreshSheet(),
+      switchToDrawMode: () => this.notebooks.switchToDrawNotebook(),
+      switchToColorModeOrPicker: () => this.notebooks.switchToColorNotebookOrPicker(),
+      convertDrawingToColoring: () => this.notebooks.convertDrawingToColoringSheet(),
+      flushIfDirty: () => this.notebooks.flushIfDirty(),
       persistCommand: (cmd) => this.persistCommand(cmd),
     });
     bindDeskToolbarEvents(

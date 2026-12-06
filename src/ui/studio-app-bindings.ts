@@ -6,7 +6,7 @@ import type { CanvasStack } from '../render/canvas-stack';
 import { savePreferences } from '../storage/prefs-store';
 import type { ArtworkSessionManager } from './artwork-session';
 import type { ColoringPickerModal } from './coloring-picker';
-import { type DeskToolbarActions, isPortraitPhoneViewport, type PaletteTabId } from './desk-toolbar';
+import type { DeskToolbarActions, PaletteTabId } from './desk-toolbar';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { PatternStudioModal } from './pattern-maker-ui';
@@ -49,6 +49,10 @@ export interface StudioAppActionHost {
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
   handleStampShape: (kind: ShapeKind, stampPath?: string) => void;
   startFreshSheet: () => Promise<void>;
+  switchToDrawMode: () => Promise<void>;
+  switchToColorModeOrPicker: () => Promise<void>;
+  convertDrawingToColoring: () => Promise<number>;
+  flushIfDirty: () => Promise<void>;
   persistCommand: (cmd: StudioCommand) => Promise<void>;
 }
 
@@ -104,11 +108,6 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.tierController.renderLayersPopover();
       h.togglePopover('layers-popover');
     },
-    onSelectOrientation: (orientation) => {
-      h.stack.setArtboardOrientation(orientation, h.getPrefs().tier);
-      h.syncColoringUi();
-      tapFeedback();
-    },
     onSelectTool: (toolId, alreadyActive) => {
       h.stickerStudio.close();
       const prefs = h.getPrefs();
@@ -131,18 +130,14 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       }
     },
     onOpenDrawMode: () => {
-      h.closePopovers();
-      h.stickerStudio.close();
-      if (h.stack.getActiveColoringPageId() !== null) {
-        void h.handleSelectColoringPage(null);
-      } else {
-        h.setMode('draw');
-        h.shell.dataset.mode = 'draw';
-        h.syncColoringUi();
-      }
+      void h.switchToDrawMode();
       tapFeedback();
     },
-    onOpenColoringPicker: () => {
+    onSwitchToColorMode: () => {
+      void h.switchToColorModeOrPicker();
+      tapFeedback();
+    },
+    onOpenColoringBookPicker: () => {
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();
@@ -208,6 +203,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
           h.stack.history.getActiveCommands(),
           h.getPrefs()
         );
+        h.setMode(h.stack.getActiveColoringPageId() ? 'color' : 'draw');
         h.sound.playUndoCue(false);
         h.haptics.trigger('undo');
         h.syncUndoRedoUi();
@@ -221,6 +217,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
           h.stack.history.getActiveCommands(),
           h.getPrefs()
         );
+        h.setMode(h.stack.getActiveColoringPageId() ? 'color' : 'draw');
         h.sound.playUndoCue(true);
         h.haptics.trigger('undo');
         h.syncUndoRedoUi();
@@ -257,20 +254,17 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       void h.startFreshSheet();
     },
     onConvertDrawingToColoring: () => {
-      const prefs = h.getPrefs();
-      const count = h.stack.convertDrawingToColoringPage();
-      prefs.stayInsideLines = true;
-      h.stack.setStayInsideLines(true);
-      if (count > 0) {
-        h.setMode('color');
-        h.shell.dataset.mode = 'color';
-      }
-      savePreferences(prefs);
-      h.closePopovers();
-      h.syncColoringUi();
-      h.syncUndoRedoUi();
-      h.sound.playBucketPop();
-      h.haptics.trigger('bucket');
+      void h.convertDrawingToColoring().then((count) => {
+        h.closePopovers();
+        h.syncColoringUi();
+        h.syncUndoRedoUi();
+        if (count > 0) {
+          h.sound.playBucketPop();
+          h.haptics.trigger('bucket');
+        } else {
+          h.sound.playUndoCue(false);
+        }
+      });
     },
     onConfirmClear: () => {
       const prefs = h.getPrefs();
@@ -287,8 +281,9 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.haptics.trigger('clear');
     },
     onTogglePhoneZoom: () => {
-      const defaultColorZoom = h.stack.getActiveColoringPageId() && isPortraitPhoneViewport() ? 1.35 : 2;
-      const nextZoom = h.stack.getZoom() > 1.05 ? 1 : defaultColorZoom;
+      const zoomed = h.stack.getZoom() > 1.05;
+      const fillZoom = h.stack.getFillZoom();
+      const nextZoom = zoomed ? 1 : fillZoom > 1.05 ? fillZoom : 2;
       h.stack.setZoom(nextZoom, 0, 0);
       h.syncColoringUi();
       tapFeedback();
@@ -296,7 +291,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onOpenGallery: () => {
       h.closePopovers();
       h.stickerStudio.close();
-      void h.session.flushSnapshotNow(h.getActiveArtworkId(), h.getPrefs()).then(() => h.galleryView.open());
+      void h.flushIfDirty().then(() => h.galleryView.open());
       tapFeedback();
     },
     onDeleteSelectedSticker: () => h.stickerInteraction.deleteSelected(),

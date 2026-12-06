@@ -97,6 +97,7 @@ export async function runSymmetryMandalaLive(ctx: {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+  await page.waitForTimeout(60);
 
   const initialBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
@@ -107,37 +108,39 @@ export async function runSymmetryMandalaLive(ctx: {
   const symBefore = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryMode());
   const guidePng = await page.screenshot({ type: 'png' });
 
-  const box = await page.locator('#studio-canvas').boundingBox();
-  if (!box) throw new Error('Missing #studio-canvas boundingBox');
+  const box = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!box) throw new Error('Missing getSheetClientRect');
 
   await selectSwatch(page, 'violet');
   await selectTool(page, 'marker');
 
   // Stroke strictly inside top-right area around center
-  const startX = box.x + box.width * 0.62;
-  const startY = box.y + box.height * 0.36;
-  const endX = box.x + box.width * 0.7;
-  const endY = box.y + box.height * 0.44;
+  const startX = box.left + box.width * 0.62;
+  const startY = box.top + box.height * 0.36;
+  const endX = box.left + box.width * 0.7;
+  const endY = box.top + box.height * 0.44;
   await dragStroke(page, startX, startY, endX, endY, 10);
   const mandalaPng = await page.screenshot({ type: 'png' });
 
   // Verify violet ink (#7B4BB7 -> B > G + 25) painted BOTH the touched top-right area AND its left-side reflection across cx
   const probe = await page.evaluate(() => {
-    const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const ctx = c?.getContext('2d');
     const dbg = window.__STUDIO_DEBUG__;
-    if (!canvas || !dbg) return null;
-    const cw = canvas.width;
-    const ch = canvas.height;
+    if (!c || !ctx || !dbg) return null;
+    const img = ctx.getImageData(0, 0, c.width, c.height).data;
+    const cw = c.width;
+    const ch = c.height;
     let rightInk = false;
     let leftMirrorInk = false;
-    for (let y = Math.round(ch * 0.32); y <= Math.round(ch * 0.48); y += 6) {
-      for (let x = Math.round(cw * 0.6); x <= Math.round(cw * 0.72); x += 6) {
-        const p = dbg.readCanvasPixel(x, y);
-        if (p[2] > p[1] + 25) rightInk = true;
+    for (let y = Math.round(ch * 0.32); y <= Math.round(ch * 0.48); y += 2) {
+      for (let x = Math.round(cw * 0.6); x <= Math.round(cw * 0.72); x += 2) {
+        const i = (y * cw + x) * 4;
+        if (img[i + 2] > img[i + 1] + 25) rightInk = true;
       }
-      for (let x = Math.round(cw * 0.28); x <= Math.round(cw * 0.4); x += 6) {
-        const p = dbg.readCanvasPixel(x, y);
-        if (p[2] > p[1] + 25) leftMirrorInk = true;
+      for (let x = Math.round(cw * 0.28); x <= Math.round(cw * 0.4); x += 2) {
+        const i = (y * cw + x) * 4;
+        if (img[i + 2] > img[i + 1] + 25) leftMirrorInk = true;
       }
     }
     return {

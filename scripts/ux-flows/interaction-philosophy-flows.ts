@@ -78,17 +78,17 @@ export async function runEraserCrossRegionAndPlayLayers(ctx: {
       break;
     }
   }
-  const colorBox = await page.locator('#studio-canvas').boundingBox();
-  if (!colorBox) throw new Error('Missing coloring #studio-canvas boundingBox');
+  const colorBox = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!colorBox) throw new Error('Missing coloring getSheetClientRect');
 
   await selectTool(page, 'marker');
   await selectSwatch(page, 'vermilion');
   await dragStroke(
     page,
-    colorBox.x + colorBox.width * 0.34,
-    colorBox.y + colorBox.height * 0.45,
-    colorBox.x + colorBox.width * 0.66,
-    colorBox.y + colorBox.height * 0.45,
+    colorBox.left + colorBox.width * 0.34,
+    colorBox.top + colorBox.height * 0.45,
+    colorBox.left + colorBox.width * 0.66,
+    colorBox.top + colorBox.height * 0.45,
     10
   );
   const paintedColorPng = await page.screenshot({ type: 'png' });
@@ -97,10 +97,10 @@ export async function runEraserCrossRegionAndPlayLayers(ctx: {
   await selectTool(page, 'eraser');
   await dragStroke(
     page,
-    colorBox.x + colorBox.width * 0.28,
-    colorBox.y + colorBox.height * 0.45,
-    colorBox.x + colorBox.width * 0.72,
-    colorBox.y + colorBox.height * 0.45,
+    colorBox.left + colorBox.width * 0.28,
+    colorBox.top + colorBox.height * 0.45,
+    colorBox.left + colorBox.width * 0.72,
+    colorBox.top + colorBox.height * 0.45,
     14
   );
   await page.waitForTimeout(60);
@@ -108,11 +108,9 @@ export async function runEraserCrossRegionAndPlayLayers(ctx: {
 
   const lineartIntactAndClean = await page.evaluate(() => {
     const dbg = window.__STUDIO_DEBUG__;
-    const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
-    if (!dbg || !canvas) return { changedFromPainted: false, darkLinePixels: 0, afterHash: '' };
+    if (!dbg) return { darkLinePixels: 0, afterHash: '' };
     const afterHash = dbg.getCanvasPixelHash();
-    const cw = canvas.width;
-    const ch = canvas.height;
+    const { width: cw, height: ch } = dbg.getDimensions();
     let darkLinePixels = 0;
     for (let y = Math.round(ch * 0.25); y <= Math.round(ch * 0.75); y += 8) {
       for (let x = Math.round(cw * 0.25); x <= Math.round(cw * 0.75); x += 8) {
@@ -149,7 +147,7 @@ export async function runEraserCrossRegionAndPlayLayers(ctx: {
   };
 }
 
-export async function runOrientationToggleLockFree(ctx: {
+export async function runTwoNotebooksAndCameraViewport(ctx: {
   browser: Browser;
   page: Page;
   preset: ViewportPreset;
@@ -157,61 +155,123 @@ export async function runOrientationToggleLockFree(ctx: {
 }): Promise<FlowResult> {
   const { browser, page, preset, outDir } = ctx;
 
-  const box1 = await page.locator('#studio-canvas').boundingBox();
-  if (!box1) throw new Error('Missing #studio-canvas boundingBox');
+  // 1. Verify zero legacy orientation UI & full-stage screen-matched blank Draw canvas
+  const noLegacyOrient = (await page.locator('#btn-orient-landscape, #btn-orient-portrait').count()) === 0;
+  const drawCoverage = await page.evaluate(() => {
+    const canvasRect = document.getElementById('studio-canvas')?.getBoundingClientRect();
+    const sheetRect = window.__STUDIO_DEBUG__?.getSheetClientRect?.();
+    if (!canvasRect || !sheetRect || canvasRect.width < 1 || canvasRect.height < 1) return 0;
+    return Math.min(sheetRect.width / canvasRect.width, sheetRect.height / canvasRect.height);
+  });
+
+  const drawBox = await page.locator('#studio-canvas').boundingBox();
+  if (!drawBox) throw new Error('Missing #studio-canvas boundingBox');
   await selectTool(page, 'marker');
   await selectSwatch(page, 'tangerine');
   await dragStroke(
     page,
-    box1.x + box1.width * 0.35,
-    box1.y + box1.height * 0.4,
-    box1.x + box1.width * 0.65,
-    box1.y + box1.height * 0.6,
+    drawBox.x + drawBox.width * 0.3,
+    drawBox.y + drawBox.height * 0.4,
+    drawBox.x + drawBox.width * 0.7,
+    drawBox.y + drawBox.height * 0.6,
     8
   );
-
-  const dimsInitial = await page.evaluate(
-    () => window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 0, height: 0 }
-  );
-  const initialPng = await page.screenshot({ type: 'png' });
-
-  // Toggle to Wide Landscape via Craft & Paper Box UI
-  await page.locator('#btn-paper-sheet').click();
-  await page.locator('#btn-orient-landscape').click();
-  await page.locator('#btn-close-paper-popover').click();
   await page.waitForTimeout(60);
-  const dimsWide = await page.evaluate(
-    () => window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 0, height: 0 }
-  );
-  const widePng = await page.screenshot({ type: 'png' });
+  const drawState = await page.evaluate(() => ({
+    artId: window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '',
+    hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
+    dims: window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 0, height: 0 },
+  }));
+  const drawPng = await page.screenshot({ type: 'png' });
 
-  // Toggle to Tall Portrait via Craft & Paper Box UI
-  await page.locator('#btn-paper-sheet').click();
-  await page.locator('#btn-orient-portrait').click();
-  await page.locator('#btn-close-paper-popover').click();
+  // 2. Switch to Color mode -> picker (no Blank Paper card), choose animals-puppy -> verify independent notebook & Zoom
+  await page.locator('#btn-mode-color').click();
+  await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
+  const hasBlankCard = (await page.locator('.coloring-card-btn.blank-card').count()) > 0;
+  await page.locator('[data-page-id="animals-puppy"]').click();
+  await page.locator('#btn-coloring-pages').waitFor({ state: 'visible' });
+
+  let zoomToggleOk = true;
+  if (await page.locator('#btn-phone-zoom').isVisible()) {
+    await page.locator('#btn-phone-zoom').click();
+    await page.waitForTimeout(60);
+    const zoomedIn = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
+    const labelAfter = await page.locator('#zoom-label').textContent();
+    zoomToggleOk = zoomedIn && labelAfter === 'Fit All';
+    await page.locator('#btn-phone-zoom').click();
+    await page.waitForTimeout(60);
+  }
+  const colorArtId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
+  const colorPng = await page.screenshot({ type: 'png' });
+
+  // 3. Flip back to Draw -> lossless Draw sheet restored! Then flip to Color -> skips picker directly!
+  await page.locator('#btn-mode-draw').click();
+  await page.waitForTimeout(80);
+  const drawAfterRoundtrip = await page.evaluate(() => ({
+    artId: window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '',
+    hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
+    dims: window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 0, height: 0 },
+  }));
+
+  await page.locator('#btn-mode-color').click();
+  await page.waitForTimeout(80);
+  const skippedPickerDirectly = !(await page.locator('#coloring-picker-dialog[open]').isVisible());
+  await page.locator('#btn-coloring-pages').click();
+  await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
+  const puppyMarkedActive =
+    (await page.locator('.coloring-card-btn.active[data-page-id="animals-puppy"]').count()) === 1;
+  await page.locator('#btn-close-coloring-picker').click();
+
+  // 4. Studio Ink Lines eye toggle in Layers popover
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+  await page.waitForTimeout(40);
+  if (await page.locator('#btn-layers').isVisible()) {
+    await page.locator('#btn-layers').click();
+  } else if (await page.locator('#btn-desk-menu').isVisible()) {
+    await page.locator('#btn-desk-menu').click();
+    await page.locator('#btn-desk-layers').click();
+  }
+  await page.locator('#btn-toggle-lineart').waitFor({ state: 'visible' });
+  await page.locator('#btn-toggle-lineart').click();
+  const inkHiddenPressed = await page.locator('#btn-toggle-lineart').getAttribute('aria-pressed');
+  await page.locator('#btn-toggle-lineart').click();
+  await page.evaluate(() => {
+    window.__STUDIO_DEBUG__?.closeModals();
+    window.__STUDIO_DEBUG__?.setTier('play');
+  });
+
+  // Return cleanly to Draw notebook
+  await page.locator('#btn-mode-draw').click();
   await page.waitForTimeout(60);
-  const dimsTall = await page.evaluate(
-    () => window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 0, height: 0 }
-  );
-  const tallPng = await page.screenshot({ type: 'png' });
+  const backDrawPng = await page.screenshot({ type: 'png' });
 
   const film = await saveActionFilmstrip(
     browser,
     [
-      { label: `Initial (${dimsInitial.width}x${dimsInitial.height})`, png: initialPng },
-      { label: `Wide (${dimsWide.width}x${dimsWide.height})`, png: widePng },
-      { label: `Tall (${dimsTall.width}x${dimsTall.height})`, png: tallPng },
+      { label: `Draw (${drawState.dims.width}x${drawState.dims.height})`, png: drawPng },
+      { label: `Color (${preset.name})`, png: colorPng },
+      { label: 'Lossless Draw Return', png: backDrawPng },
     ],
-    join(outDir, `filmstrip-orientation-${preset.name}.jpg`)
+    join(outDir, `filmstrip-notebooks-camera-${preset.name}.jpg`)
   );
 
-  const passed = dimsWide.width > dimsWide.height && dimsTall.height > dimsTall.width;
+  const passed =
+    noLegacyOrient &&
+    drawCoverage >= 0.98 &&
+    !hasBlankCard &&
+    zoomToggleOk &&
+    colorArtId !== drawState.artId &&
+    drawAfterRoundtrip.artId === drawState.artId &&
+    drawAfterRoundtrip.hash === drawState.hash &&
+    skippedPickerDirectly &&
+    puppyMarkedActive &&
+    inkHiddenPressed === 'false';
 
   return {
-    flow: 'orientation-toggle-lock-free',
+    flow: 'two-notebooks-and-camera-viewport',
     viewport: preset.name,
     passed,
-    details: `wide=${dimsWide.width}x${dimsWide.height}, tall=${dimsTall.width}x${dimsTall.height}`,
+    details: `coverage=${drawCoverage.toFixed(2)}, noBlank=${!hasBlankCard}, zoomOk=${zoomToggleOk}, drawLossless=${drawAfterRoundtrip.hash === drawState.hash}, skipPicker=${skippedPickerDirectly}, inkToggle=${inkHiddenPressed}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };
@@ -233,8 +293,9 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   const drawerAndPlacedPng = await page.screenshot({ type: 'png' });
   await page.locator('#btn-close-sticker-studio').click();
 
-  const canvasBox = await page.locator('#studio-canvas').boundingBox();
-  if (!canvasBox) throw new Error('Missing #studio-canvas boundingBox');
+  const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!sheetRect) throw new Error('Missing getSheetClientRect');
+  const canvasBox = { x: sheetRect.left, y: sheetRect.top, width: sheetRect.width, height: sheetRect.height };
   const dims = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 1600, height: 1200 }
   );
@@ -254,8 +315,14 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   const noBrushHijack = !(await page.locator('#btn-sticker-delete').isVisible());
 
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
-  const canvasBoxWithDrawer = await page.locator('#studio-canvas').boundingBox();
-  if (!canvasBoxWithDrawer) throw new Error('Missing canvasBoxWithDrawer');
+  const drawerSheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!drawerSheetRect) throw new Error('Missing drawerSheetRect');
+  const canvasBoxWithDrawer = {
+    x: drawerSheetRect.left,
+    y: drawerSheetRect.top,
+    width: drawerSheetRect.width,
+    height: drawerSheetRect.height,
+  };
   const centerWithDrawer = logicalToClient(canvasBoxWithDrawer, dims, dims.width * 0.5, dims.height * 0.5);
   await page.mouse.click(centerWithDrawer.x, centerWithDrawer.y);
   await page.waitForTimeout(40);
@@ -362,8 +429,14 @@ export async function runIaModePurityAndSinglePopover(ctx: {
   await page.locator('#btn-close-paper-popover').click();
 
   await page.locator('#btn-mode-color').click();
+  await page.waitForTimeout(60);
+  if (!(await page.locator('#coloring-picker-dialog[open]').isVisible())) {
+    await page.locator('#btn-coloring-pages').click();
+  }
   await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('#btn-close-coloring-picker').click();
+  await page.locator('#btn-mode-draw').click();
+  await page.waitForTimeout(60);
   const stickersAfterModeRoundtrip = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0
   );

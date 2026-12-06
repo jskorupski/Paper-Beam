@@ -77,6 +77,14 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
           .filter((c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))
           .slice(0, 6)
       : defaults.savedSwatches,
+    activeDrawArtworkId:
+      typeof obj.activeDrawArtworkId === 'string' && obj.activeDrawArtworkId.length > 0
+        ? obj.activeDrawArtworkId
+        : undefined,
+    activeColorArtworkId:
+      typeof obj.activeColorArtworkId === 'string' && obj.activeColorArtworkId.length > 0
+        ? obj.activeColorArtworkId
+        : undefined,
   };
 }
 

@@ -203,16 +203,14 @@ test.describe('Paperbeam Studio Core Flows', () => {
     await page.locator('[data-page-id="animals-puppy"]').click();
     await expect(page.locator('#btn-stay-inside[aria-pressed="true"]')).toBeVisible();
 
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox) return;
+    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(sheetRect).not.toBeNull();
+    if (!sheetRect) return;
 
     const regions = await page.evaluate(() => {
-      const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
       const dbg = window.__STUDIO_DEBUG__;
-      if (!canvas || !dbg) return null;
-      const cw = canvas.width;
-      const ch = canvas.height;
+      if (!dbg) return null;
+      const { width: cw, height: ch } = dbg.getDimensions();
       const cy = Math.round(ch * 0.34);
       const isPaperInterior = (x: number, y: number): boolean => {
         const px = dbg.readCanvasPixel(x, y);
@@ -250,10 +248,10 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(regions.regB).toBeGreaterThan(0);
     expect(regions.bx).toBeGreaterThanOrEqual(0);
 
-    const axClient = canvasBox.x + (regions.ax / regions.cw) * canvasBox.width;
-    const ayClient = canvasBox.y + (regions.ay / regions.ch) * canvasBox.height;
-    const bxClient = canvasBox.x + (regions.bx / regions.cw) * canvasBox.width;
-    const byClient = canvasBox.y + (regions.by / regions.ch) * canvasBox.height;
+    const axClient = sheetRect.left + (regions.ax / regions.cw) * sheetRect.width;
+    const ayClient = sheetRect.top + (regions.ay / regions.ch) * sheetRect.height;
+    const bxClient = sheetRect.left + (regions.bx / regions.cw) * sheetRect.width;
+    const byClient = sheetRect.top + (regions.by / regions.ch) * sheetRect.height;
 
     const beforeB = await page.evaluate(
       ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
@@ -323,30 +321,30 @@ test.describe('Paperbeam Studio Core Flows', () => {
     // 2. Live Symmetry in Create tier
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await expect(page.locator('#app-shell[data-tier="create"]')).toBeAttached();
+    await page.waitForTimeout(60);
+    const createBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
     await openBoxControl(page, '#btn-symmetry');
     await page.locator('[data-symmetry-mode="radial_6"]').click();
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox) return;
+    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(sheetRect).not.toBeNull();
+    if (!sheetRect) return;
 
     await selectSwatch(page, 'violet');
     await selectToolIfInactive(page, 'marker');
     await dragStroke(
       page,
-      canvasBox.x + canvasBox.width * 0.62,
-      canvasBox.y + canvasBox.height * 0.36,
-      canvasBox.x + canvasBox.width * 0.7,
-      canvasBox.y + canvasBox.height * 0.44,
+      sheetRect.left + sheetRect.width * 0.62,
+      sheetRect.top + sheetRect.height * 0.36,
+      sheetRect.left + sheetRect.width * 0.7,
+      sheetRect.top + sheetRect.height * 0.44,
       10
     );
 
     const symmetryProbe = await page.evaluate(() => {
-      const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
       const dbg = window.__STUDIO_DEBUG__;
-      if (!canvas || !dbg) return null;
-      const cw = canvas.width;
-      const ch = canvas.height;
+      if (!dbg) return null;
+      const { width: cw, height: ch } = dbg.getDimensions();
       let rightInk = false;
       let leftMirrorInk = false;
       for (let y = Math.round(ch * 0.32); y <= Math.round(ch * 0.48); y += 6) {
@@ -369,7 +367,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     await page.locator('#btn-undo').click();
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));
     const afterSymUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    expect(afterSymUndoHash).toBe(blankHash);
+    expect(afterSymUndoHash).toBe(createBlankHash);
 
     // 3. Sticker Maker: curated sticker + custom sparkle die-cut sticker in live drawer
     await openCreativeMode(page, '#btn-mode-stickers');
@@ -422,7 +420,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
       patBox.y + patBox.height * 0.72
     );
     await page.locator('#btn-pattern-commit').click();
-    await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
+    await page.mouse.click(sheetRect.left + sheetRect.width * 0.5, sheetRect.top + sheetRect.height * 0.5);
 
     const afterPatternHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(afterPatternHash).not.toBe(blankHash);

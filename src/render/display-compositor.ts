@@ -1,5 +1,6 @@
 import { getSymmetryGuideLines } from '../core/fold-math';
 import type { PaperId, SymmetryMode } from '../core/types';
+import { computeSheetCameraTransform } from '../core/viewport-canvas-math';
 import { getPaperTileCanvas } from './paper-textures';
 import type { StickerLayerManager } from './sticker-layer';
 import { type ActiveStrokeState, renderLiveStrokePreview } from './stroke-executor';
@@ -17,6 +18,9 @@ export interface DisplayCompositeInput {
   ctx: CanvasRenderingContext2D;
   logicalWidth: number;
   logicalHeight: number;
+  displayWidth?: number;
+  displayHeight?: number;
+  matBgColor?: string;
   outputWidth?: number;
   outputHeight?: number;
   activePaper: PaperId;
@@ -31,6 +35,7 @@ export interface DisplayCompositeInput {
   previewClipTileCanvas: HTMLCanvasElement | null;
   getPreviewScratch?: () => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null;
   lineArtCanvas: HTMLCanvasElement | null;
+  showLineArt?: boolean;
   stickers: StickerLayerManager;
   selectedStickerId: string | null;
   symmetryMode: SymmetryMode;
@@ -70,11 +75,57 @@ function getCachedPaperPattern(ctx: CanvasRenderingContext2D, paperId: PaperId):
  */
 export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActiveRipples: boolean } {
   const { ctx, logicalWidth, logicalHeight } = input;
-  const scaleX = (input.outputWidth ?? logicalWidth) / logicalWidth;
-  const scaleY = (input.outputHeight ?? logicalHeight) / logicalHeight;
+  const hasViewport =
+    typeof input.displayWidth === 'number' &&
+    typeof input.displayHeight === 'number' &&
+    input.displayWidth > 0 &&
+    input.displayHeight > 0;
+  const targetW = hasViewport ? (input.displayWidth as number) : (input.outputWidth ?? logicalWidth);
+  const targetH = hasViewport ? (input.displayHeight as number) : (input.outputHeight ?? logicalHeight);
+  const cam = hasViewport
+    ? computeSheetCameraTransform(
+        targetW,
+        targetH,
+        logicalWidth,
+        logicalHeight,
+        input.zoom,
+        input.panX,
+        input.panY
+      )
+    : null;
+  const scaleX = cam ? cam.scale : targetW / logicalWidth;
+  const scaleY = cam ? cam.scale : targetH / logicalHeight;
+  const tx = cam ? cam.sheetLeft : 0;
+  const ty = cam ? cam.sheetTop : 0;
+  const isInset =
+    Boolean(cam) &&
+    cam !== null &&
+    (cam.sheetLeft > 2 ||
+      cam.sheetTop > 2 ||
+      cam.sheetLeft + cam.sheetWidth < targetW - 2 ||
+      cam.sheetTop + cam.sheetHeight < targetH - 2);
+
   ctx.save();
-  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
-  if (scaleX !== 1 || scaleY !== 1) {
+  if (hasViewport && cam) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = input.matBgColor ?? '#EDE5D8';
+    ctx.fillRect(0, 0, targetW, targetH);
+    if (isInset) {
+      const radius = 12;
+      ctx.save();
+      ctx.fillStyle = 'rgba(45, 35, 27, 0.14)';
+      ctx.beginPath();
+      ctx.roundRect(cam.sheetLeft, cam.sheetTop + 3, cam.sheetWidth, cam.sheetHeight, radius);
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.roundRect(cam.sheetLeft, cam.sheetTop, cam.sheetWidth, cam.sheetHeight, radius);
+      ctx.clip();
+    }
+  }
+
+  ctx.setTransform(scaleX, 0, 0, scaleY, tx, ty);
+  if (Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001) {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
   }
@@ -83,7 +134,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
   ctx.fillStyle = pat ?? '#FCF9F2';
   ctx.fillRect(0, 0, logicalWidth, logicalHeight);
 
-  if (input.zoom !== 1 || input.panX !== 0 || input.panY !== 0) {
+  if (!hasViewport && (input.zoom !== 1 || input.panX !== 0 || input.panY !== 0)) {
     ctx.translate(logicalWidth * 0.5 + input.panX, logicalHeight * 0.5 + input.panY);
     ctx.scale(input.zoom, input.zoom);
     ctx.translate(-logicalWidth * 0.5, -logicalHeight * 0.5);
@@ -98,9 +149,9 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
       }
     }
 
+    const scaledCanvas = Math.abs(scaleX - 1) > 0.001 || input.zoom !== 1;
     const needsScratch =
-      layerStrokes.some((s) => s.tool === 'eraser') ||
-      (input.zoom !== 1 && layerStrokes.some((s) => s.isWet));
+      layerStrokes.some((s) => s.tool === 'eraser') || (scaledCanvas && layerStrokes.some((s) => s.isWet));
     const scratch = needsScratch ? input.getPreviewScratch?.() : null;
 
     if (scratch) {
@@ -141,7 +192,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
 
   const showOverlays = input.includeTransientOverlays !== false;
 
-  if (input.lineArtCanvas) {
+  if (input.lineArtCanvas && input.showLineArt !== false) {
     const inkScratch = input.activePaper === 'starry_midnight' ? input.getPreviewScratch?.() : null;
     if (inkScratch) {
       inkScratch.ctx.save();

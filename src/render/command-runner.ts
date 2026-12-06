@@ -27,6 +27,7 @@ export interface CommandRunnerHost {
   getLayerCtx(index: number): CanvasRenderingContext2D | undefined;
   getAllLayerCtxs(): readonly CanvasRenderingContext2D[];
   getInitialPaper?: () => PaperId;
+  getInitialColoringPageId?: () => string | null;
   setActivePaper(paperId: PaperId): void;
   clearSelectedSticker(): void;
 }
@@ -89,6 +90,7 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     const layerCtx = host.getLayerCtx(cmd.layerIndex);
     const tile = resolvePatternTileCanvas(cmd.patternId, host.customPatternTiles);
     if (layerCtx && tile) {
+      const respectLines = cmd.stayInsideLines ?? host.coloring.isStayInsideLinesEnabled();
       applyPatternBucketFill(
         layerCtx,
         width,
@@ -96,7 +98,7 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
         cmd.x,
         cmd.y,
         tile,
-        host.coloring.isStayInsideLinesEnabled() ? host.coloring.getRegionMap() : null
+        respectLines ? host.coloring.getRegionMap() : null
       );
     }
     return;
@@ -192,7 +194,7 @@ export function restoreCommandsWithCheckpoint(
       replayStart = checkpoint.commandCursor;
     }
     // Replay lightweight L3 scene-graph, paper, clear_layer(stickers), and coloring state prior to L1 bitmap checkpoint
-    let targetColoringPageId: string | null = null;
+    let targetColoringPageId: string | null = host.getInitialColoringPageId?.() ?? null;
     for (let i = 0; i < replayStart && i < targetCursor; i++) {
       const cmd = commands[i];
       if (cmd.kind === 'place_sticker' || cmd.kind === 'transform_sticker' || cmd.kind === 'remove_sticker') {
@@ -210,7 +212,14 @@ export function restoreCommandsWithCheckpoint(
       host.coloring.applyCachedPageSync(targetColoringPageId, host.registry);
     }
   } else {
-    host.coloring.clear(host.registry);
+    const initialColoring = host.getInitialColoringPageId?.() ?? null;
+    if (initialColoring) {
+      if (host.coloring.getActivePageId() !== initialColoring) {
+        host.coloring.applyCachedPageSync(initialColoring, host.registry);
+      }
+    } else {
+      host.coloring.clear(host.registry);
+    }
   }
 
   for (let i = replayStart; i < targetCursor; i++) {

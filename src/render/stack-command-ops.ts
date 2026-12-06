@@ -1,0 +1,245 @@
+import type { CommandHistory } from '../core/command-log';
+import type {
+  BrushToolId,
+  FillCommand,
+  FoldCutOp,
+  FoldMode,
+  PatternFillCommand,
+  QuantizedPoint,
+  RainbowSubMode,
+  ShapeCommand,
+  ShapeKind,
+  ShapeStyleMode,
+  StampCutoutCommand,
+  StudioCommand,
+  StudioTier,
+  SymmetryMode,
+} from '../core/types';
+import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import type { ColoringLayerController } from './coloring-layer-controller';
+import { clearActiveLayerOp, clearLayersAndStickersOp, resolvePatternTileCanvas } from './command-runner';
+import type { RippleEffect } from './display-compositor';
+import {
+  type captureLayerCheckpointData,
+  executeBucketFillOp,
+  executeFoldCutoutOp,
+  executeShapeOp,
+} from './layer-ops';
+import type { StickerLayerManager } from './sticker-layer';
+import {
+  type ActiveStrokeState,
+  advanceActiveStrokeSegments,
+  buildStrokeCommandFromActive,
+  commitActiveStrokeWetTiles,
+  createActiveStrokeState,
+} from './stroke-executor';
+import type { WetTilePool } from './wet-tile-pool';
+
+export interface StackCommandOpsHost {
+  registry: CanvasSurfaceRegistry;
+  wetPool: WetTilePool;
+  history: CommandHistory;
+  coloring: ColoringLayerController;
+  stickers: StickerLayerManager;
+  customPatternTiles: Map<string, HTMLCanvasElement>;
+  layers: HTMLCanvasElement[];
+  layerCtxs: CanvasRenderingContext2D[];
+  activeStrokes: Map<number, ActiveStrokeState>;
+  ripples: RippleEffect[];
+  activeLayerIndex: number;
+  activePatternId: string | null;
+  baseSeed: number;
+  logicalWidth: number;
+  logicalHeight: number;
+  symmetryMode: SymmetryMode;
+  currentTier: StudioTier;
+  captureCheckpoint: (layerIndex: number) => ReturnType<typeof captureLayerCheckpointData>;
+  executeCommand: (cmd: StudioCommand) => void;
+}
+
+export function stackBucketFillOp(
+  h: StackCommandOpsHost,
+  x: number,
+  y: number,
+  color: string,
+  tier: StudioTier,
+  glitter: boolean,
+  forcedPatternId?: string | null
+): FillCommand | PatternFillCommand | null {
+  return executeBucketFillOp({
+    x,
+    y,
+    color,
+    tier,
+    glitter,
+    patternId: forcedPatternId === undefined ? h.activePatternId : forcedPatternId,
+    activeLayerIndex: h.activeLayerIndex,
+    baseSeed: h.baseSeed,
+    logicalWidth: h.logicalWidth,
+    logicalHeight: h.logicalHeight,
+    layerCtx: h.layerCtxs[h.activeLayerIndex],
+    history: h.history,
+    coloring: h.coloring,
+    ripples: h.ripples,
+    resolvePatternTile: (id) => resolvePatternTileCanvas(id, h.customPatternTiles),
+    captureCheckpoint: () => h.captureCheckpoint(h.activeLayerIndex),
+  });
+}
+
+export function stackPlaceShapeOp(
+  h: StackCommandOpsHost,
+  shapeKind: ShapeKind,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  color: string,
+  styleMode: ShapeStyleMode,
+  strokeWidth: number,
+  tier: StudioTier,
+  stampPath?: string
+): ShapeCommand {
+  return executeShapeOp({
+    shapeKind,
+    cx,
+    cy,
+    rx,
+    ry,
+    color,
+    styleMode,
+    strokeWidth,
+    tier,
+    stampPath,
+    activeLayerIndex: h.activeLayerIndex,
+    history: h.history,
+    executeCommand: h.executeCommand,
+    captureCheckpoint: () => h.captureCheckpoint(h.activeLayerIndex),
+  });
+}
+
+export function stackStampCutoutOp(
+  h: StackCommandOpsHost,
+  foldMode: FoldMode,
+  paperColor: string,
+  cuts: readonly FoldCutOp[],
+  tier: StudioTier,
+  sizePx?: number
+): StampCutoutCommand {
+  return executeFoldCutoutOp({
+    foldMode,
+    paperColor,
+    cuts,
+    tier,
+    sizePx,
+    activeLayerIndex: h.activeLayerIndex,
+    logicalWidth: h.logicalWidth,
+    logicalHeight: h.logicalHeight,
+    history: h.history,
+    executeCommand: h.executeCommand,
+    captureCheckpoint: () => h.captureCheckpoint(h.activeLayerIndex),
+  });
+}
+
+export function stackBeginStrokeOp(
+  h: StackCommandOpsHost,
+  pointerId: number,
+  slotIndex: number,
+  tool: BrushToolId,
+  subMode: RainbowSubMode,
+  color: string,
+  sizePx: number,
+  opacity: number,
+  pt: QuantizedPoint
+): void {
+  const seed = (h.baseSeed ^ ((h.history.getCursor() + 1) * 7919) ^ (slotIndex * 104729)) >>> 0;
+  const patId = tool === 'pattern_brush' ? (h.activePatternId ?? 'pat-polka') : undefined;
+  const patTile = patId ? resolvePatternTileCanvas(patId, h.customPatternTiles) : null;
+  createActiveStrokeState({
+    pointerId,
+    slotIndex,
+    layerIndex: h.activeLayerIndex,
+    tool,
+    subMode,
+    color,
+    patternId: patId,
+    patternTile: patTile,
+    sizePx,
+    opacity,
+    seed,
+    symmetry: h.symmetryMode,
+    logicalWidth: h.logicalWidth,
+    logicalHeight: h.logicalHeight,
+    pt,
+    eraseAllLayers: tool === 'eraser' && h.currentTier === 'play',
+    activeStrokes: h.activeStrokes,
+    coloring: h.coloring,
+    registry: h.registry,
+    wetPool: h.wetPool,
+    layerCtx: h.layerCtxs[h.activeLayerIndex],
+  });
+}
+
+export function stackExtendStrokeOp(
+  h: StackCommandOpsHost,
+  pointerId: number,
+  newPoints: readonly QuantizedPoint[]
+): boolean {
+  const stroke = h.activeStrokes.get(pointerId);
+  if (!stroke || newPoints.length === 0) return false;
+  for (const pt of newPoints) stroke.points.push(pt);
+  advanceActiveStrokeSegments(
+    stroke,
+    false,
+    h.layerCtxs[stroke.layerIndex],
+    h.wetPool,
+    h.logicalWidth,
+    h.logicalHeight
+  );
+  return true;
+}
+
+export function stackEndStrokeOp(
+  h: StackCommandOpsHost,
+  pointerId: number,
+  tier: StudioTier
+): StudioCommand | null {
+  const stroke = h.activeStrokes.get(pointerId);
+  if (!stroke) return null;
+  advanceActiveStrokeSegments(
+    stroke,
+    true,
+    h.layerCtxs[stroke.layerIndex],
+    h.wetPool,
+    h.logicalWidth,
+    h.logicalHeight
+  );
+  h.activeStrokes.delete(pointerId);
+  commitActiveStrokeWetTiles({ stroke, pointerId, layerCtxs: h.layerCtxs, wetPool: h.wetPool });
+  const cmd = buildStrokeCommandFromActive(h.history.allocateCommandId(), stroke);
+  h.history.pushCommand(cmd, tier, () => h.captureCheckpoint(stroke.layerIndex));
+  return cmd;
+}
+
+export function stackClearActiveLayerOp(h: StackCommandOpsHost, tier: StudioTier): StudioCommand {
+  return clearActiveLayerOp({
+    layerCtx: h.layerCtxs[h.activeLayerIndex],
+    layerIndex: h.activeLayerIndex,
+    width: h.logicalWidth,
+    height: h.logicalHeight,
+    stickers: h.stickers,
+    history: h.history,
+    tier,
+  });
+}
+
+export function stackClearAllOp(h: StackCommandOpsHost, tier: StudioTier): StudioCommand[] {
+  return clearLayersAndStickersOp({
+    layerCtxs: h.layerCtxs,
+    layerCount: h.layers.length,
+    width: h.logicalWidth,
+    height: h.logicalHeight,
+    stickers: h.stickers,
+    history: h.history,
+    tier,
+  });
+}

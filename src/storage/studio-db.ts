@@ -52,7 +52,13 @@ export class StudioDatabase {
     artworkId: string,
     cmd: StudioCommand,
     seed: number,
-    metaSeed: { width: number; height: number; layerCount: number; paperId: PaperId }
+    metaSeed: {
+      width: number;
+      height: number;
+      layerCount: number;
+      paperId: PaperId;
+      coloringSheetId?: string;
+    }
   ): Promise<number> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
@@ -83,6 +89,7 @@ export class StudioDatabase {
             height: metaSeed.height,
             layerCount: metaSeed.layerCount,
             paperId: metaSeed.paperId,
+            coloringSheetId: metaSeed.coloringSheetId,
             referencedAssetIds: [],
             thumbnailBytes: emptyBuf,
             compositeBytes: emptyBuf,
@@ -93,6 +100,9 @@ export class StudioDatabase {
           existing.height = metaSeed.height;
           existing.layerCount = metaSeed.layerCount;
           existing.paperId = metaSeed.paperId;
+          if (metaSeed.coloringSheetId !== undefined) {
+            existing.coloringSheetId = metaSeed.coloringSheetId;
+          }
           artStore.put(existing);
         }
       };
@@ -106,7 +116,13 @@ export class StudioDatabase {
     artworkId: string,
     commands: readonly StudioCommand[],
     seed: number,
-    metaSeed: { width: number; height: number; layerCount: number; paperId: PaperId }
+    metaSeed: {
+      width: number;
+      height: number;
+      layerCount: number;
+      paperId: PaperId;
+      coloringSheetId?: string;
+    }
   ): Promise<number> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
@@ -124,6 +140,9 @@ export class StudioDatabase {
           existing.height = metaSeed.height;
           existing.layerCount = metaSeed.layerCount;
           existing.paperId = metaSeed.paperId;
+          if (metaSeed.coloringSheetId !== undefined) {
+            existing.coloringSheetId = metaSeed.coloringSheetId;
+          }
           artStore.put(existing);
         }
       };

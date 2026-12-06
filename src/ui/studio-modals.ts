@@ -68,6 +68,9 @@ export interface StudioModalsContext {
   startFreshSheet: () => void;
   restoreLatestArtwork: () => Promise<void>;
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
+  onArtworkDeleted?: (id: string) => void;
+  getStartedColoringThumbnails?: () => Promise<Map<string, ArrayBuffer>>;
+  convertDrawingToColoringPage?: () => Promise<number>;
 }
 
 export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle {
@@ -88,7 +91,8 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     onPlayReplay: ctx.launchReplayForArtwork,
     onNewSheet: async () => ctx.startFreshSheet(),
     onTapFeedback: tap,
-    onDeletedArtwork: () => {
+    onDeletedArtwork: (id) => {
+      ctx.onArtworkDeleted?.(id);
       ctx.sound.playClearWhoosh();
       ctx.haptics.trigger('undo');
     },
@@ -122,9 +126,14 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       count: ctx.stack.getLayerCount(),
       activeIndex: ctx.stack.getActiveLayerIndex(),
       visibility: [...ctx.stack.getLayerVisibility()],
+      hasColoringLineArt: ctx.stack.getActiveColoringPageId() !== null,
+      lineArtVisible: ctx.stack.isLineArtVisible(),
     }),
     onSelectLayer: (idx) => ctx.stack.setActiveLayer(idx),
     onToggleLayerVisibility: (idx) => ctx.stack.toggleLayerVisibility(idx),
+    onToggleLineArtVisibility: () => {
+      ctx.stack.setLineArtVisible(!ctx.stack.isLineArtVisible());
+    },
     onReorderLayer: (from, to) => ctx.stack.reorderLayer(from, to),
     closePopovers: ctx.closePopovers,
     onLayersChanged: ctx.syncFolioHeader,
@@ -169,7 +178,11 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     (page) => {
       void ctx.handleSelectColoringPage(page ? page.id : null);
     },
-    tap
+    tap,
+    {
+      getActivePageId: () => ctx.stack.getActiveColoringPageId(),
+      getStartedThumbnails: ctx.getStartedColoringThumbnails,
+    }
   );
 
   const foldStudio = new FoldStudioModal(ctx.shell, {
@@ -331,6 +344,7 @@ export function bindAppDebugApi(
     },
     getResolvedTheme: () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'),
     setOrientation: ctx.setOrientation,
+    getActiveArtworkId: extra.getActiveArtworkId,
     stack: ctx.stack,
     getStoredCommandCount: async () => {
       const replay = await ctx.db.getReplay(extra.getActiveArtworkId());
@@ -379,15 +393,10 @@ export function bindAppDebugApi(
       modals.tierController.sync(ctx.getPaletteTab());
     },
     convertDrawingToColoringPage: async () => {
-      const count = ctx.stack.convertDrawingToColoringPage();
-      ctx.getPrefs().stayInsideLines = true;
-      ctx.stack.setStayInsideLines(true);
-      if (count > 0) {
-        extra.setMode('color');
-        ctx.shell.dataset.mode = 'color';
+      if (ctx.convertDrawingToColoringPage) {
+        return ctx.convertDrawingToColoringPage();
       }
-      ctx.syncFolioHeader();
-      return count;
+      return 0;
     },
     getGalleryCount: async () => (await ctx.db.listArtworks()).length,
     openGallery: async () => {
@@ -422,7 +431,6 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
     'shapes-popover',
     'symmetry-popover',
     'layers-popover',
-    'desk-menu-popover',
     'brush-popover',
   ]) {
     const el = document.getElementById(id);
@@ -432,10 +440,12 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
     }
   }
   if (isPhoneViewport()) {
-    const tray = document.getElementById('color-tray-popover');
-    if (tray && !tray.hidden) {
-      closeDeskPopovers();
-      return true;
+    for (const id of ['desk-menu-popover', 'color-tray-popover']) {
+      const el = document.getElementById(id);
+      if (el && !el.hidden) {
+        closeDeskPopovers();
+        return true;
+      }
     }
   }
   return false;

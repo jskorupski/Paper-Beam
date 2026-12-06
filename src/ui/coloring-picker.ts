@@ -12,6 +12,11 @@ const THEME_ICONS: Record<ThemeId, string> = {
   everyday: '#icon-theme-everyday',
 };
 
+export interface ColoringPickerOptions {
+  getActivePageId?: () => string | null;
+  getStartedThumbnails?: () => Promise<Map<string, ArrayBuffer>>;
+}
+
 /**
  * Zero-text visual 6-Theme Coloring Book Picker (`#coloring-picker-dialog`).
  */
@@ -23,11 +28,15 @@ export class ColoringPickerModal {
   private activeTheme: ThemeId = 'animals';
   private onSelectPage: (page: ColoringPageDef | null) => void;
   private onTapFeedback: () => void;
+  private options: ColoringPickerOptions;
+  private startedThumbs = new Map<string, ArrayBuffer>();
+  private objectUrls: string[] = [];
 
   constructor(
     shell: HTMLElement,
     onSelectPage: (page: ColoringPageDef | null) => void,
-    onTapFeedback: () => void
+    onTapFeedback: () => void,
+    options: ColoringPickerOptions = {}
   ) {
     const dlg = document.getElementById('coloring-picker-dialog');
     const tabs = document.getElementById('coloring-theme-tabs');
@@ -38,6 +47,7 @@ export class ColoringPickerModal {
     this.dialog = dlg;
     this.tabsContainer = tabs;
     this.gridContainer = grid;
+    this.options = options;
     this.shell = shell;
     this.onSelectPage = onSelectPage;
     this.onTapFeedback = onTapFeedback;
@@ -54,15 +64,31 @@ export class ColoringPickerModal {
     this.renderGrid();
   }
 
+  private revokeThumbUrls(): void {
+    for (const url of this.objectUrls) {
+      URL.revokeObjectURL(url);
+    }
+    this.objectUrls = [];
+  }
+
   open(): void {
     this.renderThemeTabs();
     this.renderGrid();
     if (!this.dialog.open) {
       this.dialog.showModal();
     }
+    if (this.options.getStartedThumbnails) {
+      void this.options.getStartedThumbnails().then((thumbs) => {
+        this.startedThumbs = thumbs;
+        if (this.dialog.open) {
+          this.renderGrid();
+        }
+      });
+    }
   }
 
   close(): void {
+    this.revokeThumbUrls();
     if (this.dialog.open) {
       this.dialog.close();
     }
@@ -102,44 +128,40 @@ export class ColoringPickerModal {
   }
 
   private renderGrid(): void {
+    this.revokeThumbUrls();
     this.gridContainer.innerHTML = '';
-
-    // First card: Blank Fresh Paper
-    const blankBtn = document.createElement('button');
-    blankBtn.type = 'button';
-    blankBtn.className = 'coloring-card-btn blank-card';
-    blankBtn.dataset.touchRole = 'primary';
-    blankBtn.setAttribute('aria-label', 'Blank Paper Sheet');
-    const blankSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    blankSvg.setAttribute('viewBox', '0 0 48 48');
-    blankSvg.setAttribute('class', 'blank-card-svg');
-    blankSvg.setAttribute('aria-hidden', 'true');
-    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    use.setAttribute('href', '#icon-new-sheet');
-    blankSvg.appendChild(use);
-    blankBtn.appendChild(blankSvg);
-    bindTactileButtonTap(blankBtn, this.shell, () => {
-      this.onTapFeedback();
-      this.close();
-      this.onSelectPage(null);
-    });
-    this.gridContainer.appendChild(blankBtn);
+    const activePageId = this.options.getActivePageId?.() ?? null;
 
     const pages = getColoringPagesByTheme(this.activeTheme);
     for (const page of pages) {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'coloring-card-btn';
+      card.className = page.id === activePageId ? 'coloring-card-btn active' : 'coloring-card-btn';
       card.dataset.touchRole = 'primary';
       card.dataset.pageId = page.id;
       card.setAttribute('aria-label', `Coloring page: ${page.title}`);
 
-      const thumbSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      thumbSvg.setAttribute('viewBox', `0 0 ${ARTBOARD_LANDSCAPE.width} ${ARTBOARD_LANDSCAPE.height}`);
-      thumbSvg.setAttribute('class', 'coloring-thumb-svg');
-      thumbSvg.setAttribute('aria-hidden', 'true');
-      thumbSvg.innerHTML = page.svgBody;
-      card.appendChild(thumbSvg);
+      const startedBytes = this.startedThumbs.get(page.id);
+      if (startedBytes) {
+        const blobUrl = URL.createObjectURL(new Blob([startedBytes], { type: 'image/png' }));
+        this.objectUrls.push(blobUrl);
+        const img = document.createElement('img');
+        img.className = 'coloring-thumb-img';
+        img.src = blobUrl;
+        img.alt = '';
+        card.appendChild(img);
+        const startedDot = document.createElement('span');
+        startedDot.className = 'coloring-started-dot';
+        startedDot.setAttribute('aria-hidden', 'true');
+        card.appendChild(startedDot);
+      } else {
+        const thumbSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        thumbSvg.setAttribute('viewBox', `0 0 ${ARTBOARD_LANDSCAPE.width} ${ARTBOARD_LANDSCAPE.height}`);
+        thumbSvg.setAttribute('class', 'coloring-thumb-svg');
+        thumbSvg.setAttribute('aria-hidden', 'true');
+        thumbSvg.innerHTML = page.svgBody;
+        card.appendChild(thumbSvg);
+      }
 
       // Complexity dots (1, 2, or 3 dots — zero reading required)
       const dots = document.createElement('span');

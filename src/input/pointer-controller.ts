@@ -135,19 +135,15 @@ export class PointerController {
         this.stack.cancelStroke(act.pointerId);
       } else if (act.type === 'gesture_update') {
         const pan = this.stack.getPan();
-        const rect = this.canvas.getBoundingClientRect();
         const dims = this.stack.getDimensions();
-        const scaleX = dims.width / Math.max(1, rect.width);
-        const scaleY = dims.height / Math.max(1, rect.height);
+        const sheetRect = this.stack.getSheetClientRect();
+        const scaleX = dims.width / Math.max(1, sheetRect.width);
+        const scaleY = dims.height / Math.max(1, sheetRect.height);
         const nextZoom = Math.max(
           1,
           Math.min(4, params.pinchZoomEnabled ? this.stack.getZoom() * act.scaleFactor : this.stack.getZoom())
         );
-        const maxPanX = dims.width * (nextZoom - 1) * 0.5;
-        const maxPanY = dims.height * (nextZoom - 1) * 0.5;
-        const nextPanX = Math.max(-maxPanX, Math.min(maxPanX, pan.x + act.panDx * scaleX));
-        const nextPanY = Math.max(-maxPanY, Math.min(maxPanY, pan.y + act.panDy * scaleY));
-        this.stack.setZoom(nextZoom, nextPanX, nextPanY);
+        this.stack.setZoom(nextZoom, pan.x + act.panDx * scaleX, pan.y + act.panDy * scaleY);
       }
     }
     this.syncToolbarLock();

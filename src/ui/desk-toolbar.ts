@@ -25,10 +25,10 @@ export interface DeskToolbarActions {
   onToggleActiveBrushPopover: () => void;
   onToggleDeskMenu: () => void;
   onToggleLayersPopover: () => void;
-  onSelectOrientation: (orientation: 'portrait' | 'landscape') => void;
   onSelectTool: (toolId: BrushToolId, wasActive: boolean) => void;
   onOpenDrawMode: () => void;
-  onOpenColoringPicker: () => void;
+  onSwitchToColorMode: () => void;
+  onOpenColoringBookPicker: () => void;
   onOpenFoldStudio: () => void;
   onOpenStickerStudio: () => void;
   onOpenPatternStudio: () => void;
@@ -368,6 +368,11 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     stayLabel.textContent = prefs.stayInsideLines ? 'Inside: ON' : 'Inside: OFF';
   }
 
+  const pagesBtn = document.getElementById('btn-coloring-pages');
+  if (pagesBtn) {
+    setElementHidden(pagesBtn, !hasColoring);
+  }
+
   const zoomed = zoom > 1.05;
   const zoomBtn = document.getElementById('btn-phone-zoom');
   if (zoomBtn) {
@@ -377,20 +382,11 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   }
   const zoomLabel = document.getElementById('zoom-label');
   if (zoomLabel) {
-    zoomLabel.textContent = zoomed ? 'Fit All' : '2\u00d7 Zoom';
+    zoomLabel.textContent = zoomed ? 'Fit All' : 'Zoom';
   }
   const deskZoomLabel = document.getElementById('desk-zoom-label');
   if (deskZoomLabel) {
-    deskZoomLabel.textContent = zoomed ? `${Math.round(zoom * 10) / 10}\u00d7 Zoom` : '1\u00d7 Zoom';
-  }
-
-  const portraitBtn = document.getElementById('btn-orient-portrait');
-  const wideBtn = document.getElementById('btn-orient-landscape');
-  if (portraitBtn && wideBtn && state.isPortraitSheet !== undefined) {
-    portraitBtn.classList.toggle('active', state.isPortraitSheet);
-    portraitBtn.setAttribute('aria-pressed', state.isPortraitSheet ? 'true' : 'false');
-    wideBtn.classList.toggle('active', !state.isPortraitSheet);
-    wideBtn.setAttribute('aria-pressed', !state.isPortraitSheet ? 'true' : 'false');
+    deskZoomLabel.textContent = zoomed ? 'Fit All' : `${Math.round(zoom * 10) / 10}\u00d7 Zoom`;
   }
 
   const statusLabel = document.getElementById('folio-status-label');
@@ -620,7 +616,8 @@ export function bindDeskToolbarEvents(
   };
   const idBindings: ReadonlyArray<readonly [string, () => void]> = [
     ['btn-mode-draw', actions.onOpenDrawMode],
-    ['btn-mode-color', actions.onOpenColoringPicker],
+    ['btn-mode-color', actions.onSwitchToColorMode],
+    ['btn-coloring-pages', actions.onOpenColoringBookPicker],
     ['btn-mode-fold', actions.onOpenFoldStudio],
     ['btn-mode-stickers', actions.onOpenStickerStudio],
     ['btn-tablet-stickers', actions.onOpenStickerStudio],
@@ -648,8 +645,6 @@ export function bindDeskToolbarEvents(
     ['btn-redo', actions.onRedo],
     ['btn-mute', actions.onToggleMute],
     ['btn-paper-sheet', actions.onTogglePaperPopover],
-    ['btn-orient-portrait', () => actions.onSelectOrientation('portrait')],
-    ['btn-orient-landscape', () => actions.onSelectOrientation('landscape')],
     ['btn-new-sheet', actions.onNewSheet],
     ['btn-drawing-to-coloring', actions.onConvertDrawingToColoring],
     ['btn-phone-zoom', actions.onTogglePhoneZoom],

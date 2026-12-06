@@ -114,13 +114,12 @@ async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
   await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
   await page.waitForTimeout(80);
 
-  const box = await getCanvasBox(page);
+  const box = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!box) throw new Error('Missing getSheetClientRect for coloring canvas');
   const regions = await page.evaluate(() => {
-    const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
     const dbg = window.__STUDIO_DEBUG__;
-    if (!canvas || !dbg) return null;
-    const cw = canvas.width;
-    const ch = canvas.height;
+    if (!dbg) return null;
+    const { width: cw, height: ch } = dbg.getDimensions();
     const isPaperInterior = (x: number, y: number): boolean => {
       const px = dbg.readCanvasPixel(x, y);
       return px[0] > 200 && px[1] > 200 && px[2] > 200;
@@ -171,10 +170,10 @@ async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
     throw new Error(`Failed locating two separated coloring regions: ${JSON.stringify(regions)}`);
   }
 
-  const axClient = box.x + (regions.ax / regions.cw) * box.width;
-  const ayClient = box.y + (regions.ay / regions.ch) * box.height;
-  const bxClient = box.x + (regions.bx / regions.cw) * box.width;
-  const byClient = box.y + (regions.by / regions.ch) * box.height;
+  const axClient = box.left + (regions.ax / regions.cw) * box.width;
+  const ayClient = box.top + (regions.ay / regions.ch) * box.height;
+  const bxClient = box.left + (regions.bx / regions.cw) * box.width;
+  const byClient = box.top + (regions.by / regions.ch) * box.height;
 
   await selectTool(page, 'marker');
   await selectSwatch(page, 'vermilion');

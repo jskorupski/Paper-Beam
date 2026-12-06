@@ -513,12 +513,14 @@
     display: inline-flex;
   }
 
+  #btn-coloring-pages .cta-label,
   #btn-phone-zoom .cta-label,
   #btn-layers .cta-label,
   #btn-sticker-delete .cta-label {
     display: none;
   }
 
+  #btn-coloring-pages,
   #btn-phone-zoom,
   #btn-layers,
   #btn-sticker-delete {

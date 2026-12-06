@@ -15,7 +15,7 @@ import type {
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { convertPaintToColoringLines } from './coloring-converter';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import type { RippleEffect } from './display-compositor';
+import { compositeDisplayFrame, type DisplayCompositeInput, type RippleEffect } from './display-compositor';
 import { applyPatternBucketFill } from './pattern-renderer';
 
 /**
@@ -95,6 +95,41 @@ export function convertLayersToColoringPageOp(
   }
 }
 
+/**
+ * Extracts visible paint layers into monochrome coloring line-art RGBA bytes without mutating active state.
+ */
+export function extractColoringLineArtBytesOp(
+  layers: readonly HTMLCanvasElement[],
+  layerVisible: readonly boolean[],
+  layerCount: number,
+  width: number,
+  height: number,
+  registry: CanvasSurfaceRegistry
+): { rgbaBytes: ArrayBuffer; width: number; height: number; regionCount: number } {
+  const flatCanvas = document.createElement('canvas');
+  flatCanvas.width = width;
+  flatCanvas.height = height;
+  const flatCtx = flatCanvas.getContext('2d');
+  if (!flatCtx) return { rgbaBytes: new ArrayBuffer(0), width, height, regionCount: 0 };
+
+  try {
+    for (let i = 0; i < layerCount; i++) {
+      if (layerVisible[i] && layers[i]) {
+        flatCtx.drawImage(layers[i], 0, 0);
+      }
+    }
+    const { lineArtCanvas, regionCount } = convertPaintToColoringLines(flatCtx, width, height, registry);
+    const l2Ctx = lineArtCanvas.getContext('2d');
+    const imgData = l2Ctx ? l2Ctx.getImageData(0, 0, width, height) : null;
+    const rgbaBytes = imgData ? imgData.data.slice().buffer : new ArrayBuffer(0);
+    registry.releaseCanvas('l2-coloring-lines');
+    return { rgbaBytes, width, height, regionCount };
+  } finally {
+    flatCanvas.width = 0;
+    flatCanvas.height = 0;
+  }
+}
+
 async function canvasToPngArrayBuffer(canvas: HTMLCanvasElement): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -134,6 +169,50 @@ export async function captureArtworkSnapshotBuffers(
   } finally {
     thumbCanvas.width = 0;
     thumbCanvas.height = 0;
+  }
+}
+
+/**
+ * Renders a clean 1x unzoomed logical artboard (zero desk-mat bars, zero transient UI overlays)
+ * onto an offscreen canvas and generates thumbnail + full composite PNG ArrayBuffers.
+ */
+export async function captureCleanSnapshotBuffersOp(
+  input: Omit<
+    DisplayCompositeInput,
+    | 'ctx'
+    | 'displayWidth'
+    | 'displayHeight'
+    | 'matBgColor'
+    | 'zoom'
+    | 'panX'
+    | 'panY'
+    | 'includeTransientOverlays'
+    | 'showLineArt'
+  >
+): Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null> {
+  const cleanCanvas = document.createElement('canvas');
+  cleanCanvas.width = input.logicalWidth;
+  cleanCanvas.height = input.logicalHeight;
+  const ctx = cleanCanvas.getContext('2d', { alpha: false });
+  if (!ctx) {
+    cleanCanvas.width = 0;
+    cleanCanvas.height = 0;
+    return null;
+  }
+  try {
+    compositeDisplayFrame({
+      ...input,
+      ctx,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      showLineArt: true,
+      includeTransientOverlays: false,
+    });
+    return await captureArtworkSnapshotBuffers(cleanCanvas);
+  } finally {
+    cleanCanvas.width = 0;
+    cleanCanvas.height = 0;
   }
 }
 
@@ -194,6 +273,7 @@ export function executeBucketFillOp(params: {
   if (params.patternId) {
     const tile = params.resolvePatternTile(params.patternId);
     if (!tile) return null;
+    const respectLines = params.coloring.isStayInsideLinesEnabled();
     const changed = applyPatternBucketFill(
       params.layerCtx,
       params.logicalWidth,
@@ -201,7 +281,7 @@ export function executeBucketFillOp(params: {
       Math.round(params.x),
       Math.round(params.y),
       tile,
-      params.coloring.isStayInsideLinesEnabled() ? params.coloring.getRegionMap() : null
+      respectLines ? params.coloring.getRegionMap() : null
     );
     if (!changed) return null;
     const cmd: PatternFillCommand = {
@@ -211,6 +291,7 @@ export function executeBucketFillOp(params: {
       patternId: params.patternId,
       x: Math.round(params.x),
       y: Math.round(params.y),
+      stayInsideLines: respectLines,
     };
     params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
     params.ripples.push({
@@ -232,6 +313,7 @@ export function executeBucketFillOp(params: {
     y: Math.round(params.y),
     color: params.color,
     glitter: params.glitter,
+    stayInsideLines: params.coloring.isStayInsideLinesEnabled(),
     seed,
   };
   const changed = params.coloring.executeFillCommand(

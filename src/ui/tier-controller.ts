@@ -23,9 +23,16 @@ export interface TierControllerCallbacks {
   onSelectOpacity(alpha: number): void;
   onSelectColorHex(hex: string): void;
   onSaveCustomSwatch(hex: string): void;
-  getLayersInfo(): { count: number; activeIndex: number; visibility: boolean[] };
+  getLayersInfo(): {
+    count: number;
+    activeIndex: number;
+    visibility: boolean[];
+    hasColoringLineArt?: boolean;
+    lineArtVisible?: boolean;
+  };
   onSelectLayer(index: number): void;
   onToggleLayerVisibility(index: number): void;
+  onToggleLineArtVisibility?: () => void;
   onReorderLayer(from: number, to: number): void;
   closePopovers(): void;
   onLayersChanged?: () => void;
@@ -625,6 +632,31 @@ export class TierController {
 
     const list = document.createElement('div');
     list.className = 'layers-list';
+
+    if (prefs.tier === 'studio' && info.hasColoringLineArt) {
+      const inkVisible = info.lineArtVisible !== false;
+      const inkRow = document.createElement('div');
+      inkRow.className = 'layer-row layer-row-ink';
+      const inkPill = document.createElement('span');
+      inkPill.className = 'layer-ink-pill';
+      inkPill.textContent = 'Ink Lines';
+      const inkEye = document.createElement('button');
+      inkEye.type = 'button';
+      inkEye.id = 'btn-toggle-lineart';
+      inkEye.className = inkVisible ? 'clay-btn layer-eye-btn active' : 'clay-btn layer-eye-btn dim';
+      inkEye.dataset.touchRole = 'primary';
+      inkEye.setAttribute('aria-label', 'Toggle Coloring Lines Visibility');
+      inkEye.setAttribute('aria-pressed', inkVisible ? 'true' : 'false');
+      inkEye.appendChild(createSvgUse(inkVisible ? '#icon-eye-open' : '#icon-eye-off'));
+      bindTactileButtonTap(inkEye, this.shell, () => {
+        this.callbacks.onToggleLineArtVisibility?.();
+        this.callbacks.onLayersChanged?.();
+        this.callbacks.onTapFeedback();
+        this.renderLayersPopover();
+      });
+      inkRow.append(inkPill, inkEye);
+      list.appendChild(inkRow);
+    }
 
     for (let i = rowCount - 1; i >= 0; i--) {
       const isSelected = i === info.activeIndex;

@@ -2,9 +2,14 @@ import { getColoringPageById } from '../content/coloring';
 import { COLORING_WALL_DILATE_PX } from '../core/constants';
 import { freehandFloodFill } from '../core/flood-fill';
 import { hexToRgba } from '../core/prng';
-import { fillRegionWithWallDilation, type RegionIdMap, snapToNearestRegion } from '../core/region-mask';
+import {
+  buildRegionIdMap,
+  fillRegionWithWallDilation,
+  type RegionIdMap,
+  snapToNearestRegion,
+} from '../core/region-mask';
 import { compressRgba32, decompressRgba32 } from '../core/rle-codec';
-import type { FillCommand } from '../core/types';
+import type { FillCommand, StickerAsset } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { rasterizeColoringPage } from './coloring-rasterizer';
 
@@ -82,6 +87,7 @@ export class ColoringLayerController {
   private stayInsideLines = true;
   private regionMaskCache = new Map<number, RegionClipMask>();
   private pageCache = new Map<string, CachedColoringPage>();
+  private customAssets = new Map<string, StickerAsset>();
 
   getActivePageId(): string | null {
     return this.activePageId;
@@ -123,6 +129,10 @@ export class ColoringLayerController {
     this.activePageId = null;
   }
 
+  registerCustomAsset(asset: StickerAsset): void {
+    this.customAssets.set(asset.id, asset);
+  }
+
   async loadPage(
     pageId: string | null,
     registry: CanvasSurfaceRegistry
@@ -133,6 +143,27 @@ export class ColoringLayerController {
     }
 
     if (this.applyCachedPageSync(pageId, registry)) {
+      return { loadedPageId: this.activePageId };
+    }
+
+    const customAsset = this.customAssets.get(pageId);
+    if (customAsset) {
+      this.clear(registry);
+      this.activePageId = pageId;
+      const lineArtCanvas = registry.allocateCanvas(
+        'l2-coloring-lines',
+        customAsset.width,
+        customAsset.height
+      );
+      const ctx = lineArtCanvas.getContext('2d');
+      if (!ctx) throw new Error('Failed to acquire L2 context for custom coloring asset');
+      const imgData = ctx.createImageData(customAsset.width, customAsset.height);
+      imgData.data.set(new Uint8ClampedArray(customAsset.rgbaBytes));
+      ctx.putImageData(imgData, 0, 0);
+      const regionMap = buildRegionIdMap(imgData.data, customAsset.width, customAsset.height);
+      this.lineArtCanvas = lineArtCanvas;
+      this.regionMap = regionMap;
+      this.cachePageSnapshot(pageId, lineArtCanvas, regionMap);
       return { loadedPageId: this.activePageId };
     }
 
@@ -278,7 +309,8 @@ export class ColoringLayerController {
     const img = layerCtx.getImageData(0, 0, logicalWidth, logicalHeight);
     let changed = false;
 
-    if (this.regionMap && this.stayInsideLines) {
+    const respectLines = cmd.stayInsideLines ?? this.stayInsideLines;
+    if (this.regionMap && respectLines) {
       const rid = snapToNearestRegion(this.regionMap, cmd.x, cmd.y);
       if (rid > 0) {
         changed = fillRegionWithWallDilation(

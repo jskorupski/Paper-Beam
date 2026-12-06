@@ -699,7 +699,10 @@ export async function withHarnessSession<T>(
           document.getElementById('app-shell')?.dataset.restored === 'true'
       );
       await applySimulatedSafeArea(page, preset.safeArea);
-      await page.evaluate(() => document.fonts.ready);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+      });
       return { context, page };
     };
 
