@@ -1,0 +1,36 @@
+{
+  "name": "paperbeam",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Paperbeam — Offline-first, 100% private tactile drawing, smart coloring, folded-paper craft, sticker & pattern studio PWA for ages 5.5–9",
+  "type": "module",
+  "scripts": {
+    "dev": "./node_modules/.bin/vite --host 127.0.0.1 --port 4173",
+    "dev:lan": "./node_modules/.bin/vite --config vite.lan.config.ts",
+    "build": "tsc --noEmit && vite build",
+    "preview": "./node_modules/.bin/vite preview --host 127.0.0.1 --port 4173",
+    "preview:lan": "./node_modules/.bin/vite preview --config vite.lan.config.ts",
+    "lint": "./node_modules/.bin/biome check",
+    "lint:fix": "./node_modules/.bin/biome check --write",
+    "format": "./node_modules/.bin/biome format --write",
+    "test:unit": "vitest run tests/unit",
+    "verify:fast": "npm run lint && npm run test:unit && npm run build",
+    "probe:ui": "./node_modules/.bin/tsx scripts/ui-probe.ts",
+    "audit:ux": "./node_modules/.bin/tsx scripts/ux-interaction-audit.ts",
+    "audit:self": "./node_modules/.bin/tsx scripts/self-audit.ts",
+    "test:e2e": "playwright test",
+    "test:visual": "playwright test --config playwright.visual.config.ts",
+    "test:visual:update": "playwright test --config playwright.visual.config.ts --update-snapshots",
+    "verify:visual": "./node_modules/.bin/tsx scripts/visual-harness.ts",
+    "icons:generate": "./node_modules/.bin/tsx scripts/generate-icons.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@playwright/test": "^1.50.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "vitest": "^4.1.12"
+  }
+}

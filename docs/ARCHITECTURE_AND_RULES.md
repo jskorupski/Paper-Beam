@@ -1,0 +1,38 @@
+# Architecture, Constants & Invariant Index
+
+Authoritative reference for Paperbeam's engineering invariants, single-source-of-truth constants (`src/core/constants.ts`), and architectural guardrails.
+
+---
+
+## 1. Master Invariant Index
+
+| ID | Rule Summary | Enforced By |
+| :--- | :--- | :--- |
+| **`COPPA-ZERO-NET-01`** | Zero analytics, zero external scripts/fonts/CDNs, strict CSP (`default-src 'self'`), `0` external network requests in E2E/UX audit. | `architecture-and-guardrails.test.ts`, `ux-interaction-audit.ts`, `public/_headers` |
+| **`CHILD-ERGONOMICS-01`** | Zero-text kid controls with 100% distinct SVG silhouettes + `aria-label`; hitboxes `>= 56px` (`>= 12px` gap) tablet / `>= 48px` (`>= 8px` gap) phone. | `ui-probe.ts`, `ux-interaction-audit.ts` |
+| **`BEZEL-GUARD-01`** | `padding-inline: max(20px, env(safe-area-inset-*))` (`16px` min on `320px` iPhone SE) + `28px` edge `touchstart` defense strictly on `#canvas-stage`. | `ui-probe.ts`, `pointer-controller.ts` |
+| **`TIER-ISOLATION-01`** | `Play` / `Create` / `Studio` switching is 100% non-destructive; downgrading auto-binds `activeLayerId` to topmost visible layer; tier-gated DOM hidden cleanly. | `tier-controller.ts`, `ux-interaction-audit.ts` |
+| **`CANVAS-MEM-01`** | Peak backing store `<= 96 MB` incl. 2× display double-buffering; `CanvasSurfaceRegistry` zeroes temp canvases and `.close()`s evicted `ImageBitmap`s; `WetTilePool` cap 48 tiles (`12.58 MB`). | `canvas-surface-registry.ts`, unit stress test |
+| **`REPLAY-DET-01`** | Pointer inputs pre-quantized (`0.25px`); discrete `StudioCommand`s + `mulberry32` PRNG + synchronous RLE checkpoints replay bit-identical pixel hashes. | `command-log.ts`, `undo-and-movie-replay.test.ts` |
+| **`SAVE-COMPAT-01`** | Append-only IDB/backup schema; store `ArrayBuffer`/`Uint8Array` (never `Blob` in IDB); custom stickers/patterns immutable & ref-counted (`trayVisible`). | `studio-db.ts`, `backup-codec.ts`, unit tests |
+| **`PWA-UPDATE-01`** | `stripRedirectFlag()` in `sw.js`, `/version.json` network-only, `hasUserInteracted` cold-boot latch, never interrupts strokes or unsaved saves. | `sw.js`, `pwa-update-lifecycle.ts`, E2E |
+| **`AUDIO-HAPTICS-01`** | Default ON; synchronous `audioCtx.resume()` on first `pointerdown`; `-6 dBFS` limiter; 2 foley + 6 chime channels; Android LRA `vibrate` + iOS discrete sub-bass fallback. | `sound-engine.ts`, `audio-and-haptics-coverage.test.ts` |
+| **`SELF-AUDIT-01`** | Mandatory autonomous `npm run audit:self` gate after every feature/milestone (`0` reliance on human manual testing). | `AGENTS.md`, `scripts/self-audit.ts` |
+| **`LIVE-VISUAL-VERIFY-01`** | Agent must `read_file`-inspect `<= 1.4 MB` contact sheets / action filmstrips across tablets, phones & High Contrast and link them (`VISUAL-SUMMARY-01`). | `AGENTS.md`, `scripts/self-audit.ts` |
+| **`ARCH-ERGONOMICS-01`** | Every tracked file (except `package-lock.json`) `<= 800 lines` and `<= 45,000 bytes`; zero `biome-ignore` in `src/`; zero postfix `!`. | `architecture-and-guardrails.test.ts`, `biome.json` |
+| **`RULE-BUDGET-01`** | `AGENTS.md` / `GEMINI.md` `<= 23,500 bytes` (below Antigravity 24 KB truncation cap); 5 `docs/*.md` guides present. | `architecture-and-guardrails.test.ts` |
+| **`BUNDLE-BUDGET-01`** | Single atomic SW-precached bundle `<= 1,000 kB` minified (`warn >= 900 kB`); total SW precache `<= 1.5 MB`. | `vite.config.ts`, `architecture-and-guardrails.test.ts` |
+| **`BROWSER-PURE-SRC-01`** | Zero `node:*` imports or `process.*` references anywhere inside `src/`. | `architecture-and-guardrails.test.ts` |
+| **`REPO-PORTABILITY-01`** | Zero OS home paths, `.gemini/` paths, secrets, or Cloudflare account/zone IDs in tracked files. | `architecture-and-guardrails.test.ts` |
+| **`VIEWPORT-ZOOM-LOCK-01`** | Zero `touch-action: auto \| manipulation \| pinch-zoom` in CSS; `user-scalable=no` in `index.html`; `installNativeAppZoomLock`. | `architecture-and-guardrails.test.ts`, `viewport-guard.ts` |
+| **`DOC-TEST-SYNC-01`** | Docs, module tables, comments, and unit/E2E tests stay synced with every code change. | `AGENTS.md` |
+
+---
+
+## 2. Locked Source-of-Truth Constants (`src/core/constants.ts`)
+
+- **Artboard Resolutions:** `1600×1200` landscape, `1200×1600` portrait phone default, `1200×1200` square; Coloring SVGs `viewBox="0 0 1600 1200"`.
+- **Sub-Studios:** Pattern tile `256×256` (`256×512` Brick, `512×256` Half-Drop; max brush effective radius `102px`); Fold wedge `768×768` (min spine component `>= 12%`); Sticker working `512×512` → trimmed `<= 384×384` (`14px` close + `14px` EDF border, `64px` margin, `<= 2.0×` upscale, `>= 24` opaque px).
+- **Layers & Memory:** `1` (Play), `2` (Create), `3` (Studio) paint layers; `CanvasSurfaceRegistry` cap `96 MB`; `WetTilePool` `256×256` cap `48` tiles (`12.58 MB`); Undo depth `30` (Play) / `50` (Create & Studio), max `6` synchronous RLE checkpoints (`K = 10`).
+- **Coloring:** Barrier `alpha >= 96`, `8px` spiral snap, `2px` wall-only dilation (`regionMap === 0`); freehand white-composited fill + `1px` `alpha >= 48` gap close.
+- **Input & Safety:** Palm `major >= 48 || area >= 2200`; Pen cooldown `400ms`; Candidate buffer `32ms` (commits dot on `< 32ms` tap); Tier hold `800ms`; Gallery delete hold `1500ms` (`5000ms` Undo snackbar); Parent hold-gate `2000ms`.

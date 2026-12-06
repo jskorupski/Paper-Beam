@@ -1,0 +1,72 @@
+# AGENTS.md — Agentic Engineering Guide for Paperbeam
+
+Authoritative engineering entrypoint for autonomous coding agents and contributors working on **Paperbeam** (`paperbeam`), an offline-first, 100% private tactile creative studio PWA for children ages **5.5 to 9** across **modern iOS/iPadOS and Android phones & tablets** (plus desktop). Deep-dive domain specifications live in **on-demand reference docs** (`docs/*.md`, Section 2); keep this file `<= 23,500 bytes` (`RULE-BUDGET-01`).
+
+---
+
+## 1. Core Product, Child-UX & Engineering Invariants (NON-NEGOTIABLE)
+
+1. **100% Private, Zero-Analytics, Offline-First (`COPPA-ZERO-NET-01`, `PWA-UPDATE-01`)**:
+   - **NEVER** add analytics SDKs, telemetry beacons, cookies, ad networks, or external font/script CDNs. All fonts (`/fonts/*.woff2`), SVGs, and assets are strictly self-hosted.
+   - Enforce strict CSP in `public/_headers` & `index.html`: `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'` (plus `frame-ancestors 'self'` in headers). Use `element.style.setProperty(...)` for dynamic CSS vars; avoid inline `style=""` attributes.
+   - `public/sw.js` caches the atomic shell with SHA-256 versioning from `vite.config.ts`, uses `stripRedirectFlag()` (Android WebAPK fix), leaves `/version.json` network-only, and **never** reloads mid-stroke or after `hasUserInteracted` latches on cold boot.
+2. **Age-Scaling 3 Studio Tiers (`TIER-ISOLATION-01`) & Zero-Text Iconography (`CHILD-ERGONOMICS-01`)**:
+   - **Play (5–6)**: 6 primary tools (Crayon, Marker, Watercolor, Rainbow/Glitter 2-pip, Magic Bucket, Soft Eraser), 3 size pebbles, 10 CVD-safe crayons + Paper White (always visible!) + Rainbow Swirl, all 6 themes (36 pages) with Stay-Inside-Lines ON by default (1-tap toggle), Paper Fold-Cut (`2/4/6-fold` + 1-tap punches + Safety Scissors), 72 Theme Stickers + Live Sticker Maker, Gallery + Movie Replay (`1×/2×/4×`).
+   - **Create (6–7)**: Unlocks Chalk, Airbrush/Spray, Eyedropper, Pattern Brush, Shapes & Scene Stamps, Pattern Maker (`Grid`, `Brick`, `Kaleidoscope`), Live Symmetry (`Mirror X/Y`, `4/6-way`), `8-fold` + `4-panel` Accordion Fold, 4 size pebbles + Soft/Bold opacity, 18 crayons (3 tabs) + 4 Recent, 2 Paint Layers, Pinch-Zoom/Pan + Co-Draw toggle.
+   - **Studio (8–9)**: Unlocks Fine Liner Ink, Smudge/Blend (`r <= 48px`), continuous Size/Opacity sliders, Hue Ring + S/B Square + 6 Saved Swatches, 3 Reorderable Paint Layers, `8/12-way` Mandala/Pinwheel/Spiral symmetry, `6-panel` Accordion + Free-Cut, `Half-Drop` patterns, `"Turn My Drawing into a Coloring Page"`, optional 2-finger Undo / 3-finger Redo.
+   - Switching tiers is **100% non-destructive** (downgrading to Play auto-binds `activeLayerId` to the topmost visible layer). Tier Switcher requires a calm `0.8s` hold / visual preview card and is lockable in the Parent Gate (`2000ms` continuous press).
+   - Child-facing UI uses **100% distinct physical SVG silhouettes** with full `aria-label` semantics — no reading required. Primary touch targets: `>= 56×56px` (`>= 12px` gap) on tablets, `>= 48×48px` (`>= 8px` gap) on phones; `BEZEL-GUARD-01`: `>= 20px` (`16px` min on `320px` iPhone SE) left/right safe inset (`max(20px, env(safe-area-inset-*))`).
+3. **Canvas Memory Budget, Multi-Touch & Determinism (`CANVAS-MEM-01`, `REPLAY-DET-01`)**:
+   - Canonical logical space: `1600×1200` landscape, `1200×1600` portrait phone default, `1200×1200` square; Coloring SVGs `viewBox="0 0 1600 1200"`.
+   - `CanvasSurfaceRegistry` enforces `<= 96 MB` peak backing store (incl. 2× display double-buffering), tears down surfaces (`width = 0; height = 0`, `ImageBitmap.close()`), and uses `WetTilePool` (sparse `256×256` tiles, cap `48` = `12.58 MB`) so simultaneous multi-finger wet strokes, concurrent Stay-Inside-Lines regions, and `pointercancel` rollbacks stay isolated.
+   - Pre-quantize pointer coords (`0.25px` fixed-point) before live rendering; log discrete `StudioCommand`s (`mulberry32` PRNG) + synchronous pure-JS RLE Undo/Replay checkpoints (cap 6, `0 MB` IOSurface, zero async `toBlob` races).
+   - Store **`ArrayBuffer`/`Uint8Array` (never `Blob`)** in `DrawingStudioDB` (iOS WebKit safety); persist each `< 1 KB` command eagerly on `pointerup`. Custom stickers & patterns are **immutable & ref-counted** (`trayVisible: boolean`).
+4. **Autonomous Self-Auditing & Live Visual Verification (`SELF-AUDIT-01`, `LIVE-VISUAL-VERIFY-01`)**:
+   - **NEVER** declare a feature, fix, or milestone complete without running autonomous live-browser verification (`npm run audit:self`) AND visually inspecting generated `<= 1.4 MB` filmstrips/contact sheets via `read_file` across BOTH tablets and phones plus `--high-contrast`.
+   - Every new feature, brush, mode, modal, or gesture MUST add/update its real-gesture CDP interaction flow in `scripts/ux-interaction-audit.ts` (pixel diffs, latency `< 16ms`, Android 0ms post-stroke taps, Active-Stroke Toolbar Lock, audio/haptics spies, `0` external requests).
+5. **Local Process, Port, Git & Sandbox SOP (`SANDBOX-SOP-01`, `GIT-COMMIT-SOP-01`, `REPO-PORTABILITY-01`)**:
+   - Invoke `./node_modules/.bin/*` directly (`vite`, `tsx`, `playwright`, `biome`). Never leak Vite/Chrome processes.
+   - Ports: `4173` dev/preview · `4178` Playwright E2E & Visual Goldens (never concurrent) · `4179` `visual-harness.ts` · `4180` `ui-probe.ts` · `4181` `ux-interaction-audit.ts` · `8443` `vite.lan.config.ts`.
+   - `BypassSandbox: false`: `npm run verify:fast` (`lint` + `test:unit` + `build`), `./node_modules/.bin/tsc --noEmit`, read-only `git`.
+   - `BypassSandbox: true` (standalone prefix-matchable commands, no `&&`, `;`, `$()`, or leading `VAR=val` — use `--out-dir`): `./node_modules/.bin/tsx scripts/self-audit.ts ...`, `ui-probe.ts`, `ux-interaction-audit.ts`, `visual-harness.ts`, `playwright test`, `generate-icons.ts`, and mutating `git` (`git add -A`, `git commit -m "..."`). **NEVER run `git push` unless explicitly instructed.**
+   - Every tracked file (except `package-lock.json`) `<= 800 lines` and `<= 45,000 bytes` (`ARCH-ERGONOMICS-01`), zero `biome-ignore` in `src/`, zero postfix `!`, single bundle `<= 1,000 kB` (`BUNDLE-BUDGET-01`), zero OS home paths (`REPO-PORTABILITY-01`). Note: `rg` is unavailable in sandbox — use `grep -rn`.
+
+---
+
+## 2. On-Demand Deep-Dive Reference Docs (Read Before Editing a Domain!)
+
+| Reference File | Load Before Editing... | Key Specs Inside |
+| :--- | :--- | :--- |
+| **[`docs/ARCHITECTURE_AND_RULES.md`](docs/ARCHITECTURE_AND_RULES.md)** | Any architecture, constant, or guardrail | Master invariant ID index, constants table, file/bundle budgets, CSP rules |
+| **[`docs/CANVAS_AND_CREATIVE_ENGINE.md`](docs/CANVAS_AND_CREATIVE_ENGINE.md)** | `src/core/*`, `src/render/*`, `src/input/*`, `src/content/*` | Layer stack, `WetTilePool`, brushes, O(1) region-ID map, Stay-Inside-Lines, Fold-Cut, Die-Cut EDF, Pattern wrap, RLE Replay, multi-touch |
+| **[`docs/CHILD_UX_AND_STUDIO_TIERS.md`](docs/CHILD_UX_AND_STUDIO_TIERS.md)** | `src/ui/*`, `src/styles/*`, `src/audio/*` | Warm Tactile Art Desk tokens, 3 Studio Tiers matrix, 10-viewport responsive rules, destructive safety, A11y, Web Audio/Haptics |
+| **[`docs/STORAGE_PWA_AND_PRIVACY.md`](docs/STORAGE_PWA_AND_PRIVACY.md)** | `src/storage/*`, `public/*`, `vite*.config.ts`, `wrangler.jsonc` | `DrawingStudioDB` ArrayBuffer schema, ref-counted assets, iOS ITP defense, JSON backup, PNG/Print export, SW lifecycle, Cloudflare |
+| **[`docs/AGENT_VERIFICATION_PLAYBOOK.md`](docs/AGENT_VERIFICATION_PLAYBOOK.md)** | `scripts/*`, `tests/*`, or running audits | 5-layer verification stack, 14 UX audit flows, `ui-probe` / `self-audit` CLI, `.mts` scratch template, `:8443` LAN QA, repo gotchas |
+
+---
+
+## 3. Directory & Module Map (`src/*`, `scripts/*`, `tests/*`)
+
+| Path | Responsibility |
+| :--- | :--- |
+| `index.html`, `src/main.ts` | SPA shell, strict CSP, preloaded `.woff2` fonts, `StudioApp` bootstrap |
+| `src/core/` | Pure headless TS (zero DOM/Canvas): `constants`, `types`, `prng`, `spline`, `brush-math`, `rle-codec`, `command-log`, `color-palettes`, `flood-fill`, `region-mask`, `shapes`, `fold-math`, `die-cut`, `pattern-math` |
+| `src/content/` | Procedural SVG coloring themes (12 files, 36 pages), `coloring-registry`, `scene-stamps` (24), `starter-stickers` (72), `starter-patterns` (12) |
+| `src/render/` | `canvas-surface-registry`, `wet-tile-pool`, `paper-textures`, `brush-renderer`, `canvas-stack`, `fold-renderer`, `sticker-layer`, `pattern-renderer`, `coloring-converter`, `replay-player` |
+| `src/input/` | `touch-state-machine` (pure testable), `pointer-controller` (Android 0ms tap & Safari edge defense), `viewport-guard` |
+| `src/storage/` | `studio-db` (`DrawingStudioDB`), `prefs-store`, `backup-codec`, `export-media` |
+| `src/audio/` | `sound-engine` (`-6 dBFS` limiter, 2 foley + 6 chime voices), `brush-foley`, `haptics` |
+| `src/ui/` & `src/styles/` | Zero-framework UI views (`studio-app`, `desk-toolbar`, `tier-controller`, `coloring-picker`, `fold-studio-ui`, `sticker-maker-ui`, `pattern-maker-ui`, `gallery-view`, `parent-gate-modal`, `pwa-update-lifecycle`) + ordered CSS |
+| `scripts/` & `tests/` | `agent-harness.ts`, `ui-probe.ts`, `ux-interaction-audit.ts`, `self-audit.ts`, `visual-harness.ts`, `generate-icons.ts`, Vitest unit suites, Playwright E2E + SwiftShader visual goldens |
+
+---
+
+## 4. Mandatory Verification & Self-Audit Workflow
+
+1. **Preflight (`BypassSandbox: false`)**: Run `./node_modules/.bin/tsc --noEmit` (`~2s`), then `npm run verify:fast` (`biome check` + `vitest run tests/unit` + `tsc --noEmit && vite build`). Always verify `wc -l` `<= 800` after `biome check --write`.
+2. **Autonomous Self-Audit (`BypassSandbox: true`, port `4180`/`4181`/`4178`)**:
+   - Feature loop: `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>`
+   - Milestone exit gate: `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode milestone --out-dir <artifact-dir>`
+3. **Mandatory Visual Inspection (`LIVE-VISUAL-VERIFY-01` & `VISUAL-SUMMARY-01`)**:
+   - Run `read_file` on generated `<= 1.4 MB` contact sheets / action filmstrips across tablets (`ipad-landscape`, `android-tablet`) and phones (`iphone-pro`, `android-phone`, `iphone-se`, `iphone-landscape`) + `--high-contrast`. Include clickable `file://` links to verified previews in the final reply.
+4. **4-Auditor Milestone Sign-Off**: `ux-child-ergonomics`, `visual-craft`, `tech-perf-canvas`, and `qa-a11y-verification` until **`0 P0 / 0 P1 / 0 P2`**. Sync `README.md`, `AGENTS.md`, `docs/*.md`, and tests (`DOC-TEST-SYNC-01`).

@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="deskBg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FBF5EA"/>
+      <stop offset="0.55" stop-color="#F2E6D5"/>
+      <stop offset="1" stop-color="#E6D4BC"/>
+    </linearGradient>
+    <radialGradient id="sunBeam" cx="0.28" cy="0.24" r="0.72">
+      <stop offset="0" stop-color="#FFE49E" stop-opacity="0.85"/>
+      <stop offset="0.55" stop-color="#FFD166" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#FFD166" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sheetGrad" x1="120" y1="90" x2="400" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFDF9"/>
+      <stop offset="1" stop-color="#F8F1E4"/>
+    </linearGradient>
+    <linearGradient id="crayonBody" x1="250" y1="220" x2="410" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF6B4A"/>
+      <stop offset="1" stop-color="#D9452B"/>
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#5B4128" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <rect x="6" y="6" width="500" height="500" rx="112" fill="url(#deskBg)"/>
+  <rect x="6" y="6" width="500" height="500" rx="112" fill="url(#sunBeam)"/>
+  <rect x="10" y="10" width="492" height="492" rx="108" stroke="#DECBB3" stroke-width="4"/>
+
+  <!-- Sunlit paper sheet with folded corner -->
+  <g filter="url(#softShadow)">
+    <path d="M118 112 C118 94 132 80 150 80 H314 L394 160 V388 C394 406 380 420 362 420 H150 C132 420 118 406 118 388 Z" fill="url(#sheetGrad)" stroke="#E4D6C3" stroke-width="4"/>
+    <path d="M314 80 V136 C314 149 325 160 338 160 H394 Z" fill="#EFE3D0" stroke="#DFCDAF" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Rainbow arc stroke painted on sheet -->
+  <path d="M160 278 C186 202 274 198 308 262" stroke="#EE3233" stroke-width="16" stroke-linecap="round"/>
+  <path d="M174 294 C196 226 270 222 298 276" stroke="#FCD116" stroke-width="14" stroke-linecap="round"/>
+  <path d="M188 308 C206 250 264 248 288 290" stroke="#00A86B" stroke-width="13" stroke-linecap="round"/>
+  <path d="M202 322 C216 274 256 272 276 304" stroke="#00AEEF" stroke-width="12" stroke-linecap="round"/>
+
+  <!-- Sparkle stars -->
+  <path d="M178 164 L185 181 L202 188 L185 195 L178 212 L171 195 L154 188 L171 181 Z" fill="#FCD116" stroke="#E09F1F" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="242" cy="148" r="7" fill="#FF69B4"/>
+
+  <!-- Tactile tilted crayon -->
+  <g transform="translate(310 302) rotate(-36)">
+    <rect x="-28" y="-70" width="56" height="148" rx="14" fill="url(#crayonBody)" stroke="#A72F1B" stroke-width="4"/>
+    <path d="M-20 -70 L-7 -116 C-4 -124 4 -124 7 -116 L20 -70 Z" fill="#EE3233" stroke="#A72F1B" stroke-width="4" stroke-linejoin="round"/>
+    <rect x="-28" y="-36" width="56" height="22" fill="#FFF7EB" opacity="0.92"/>
+    <rect x="-28" y="34" width="56" height="18" fill="#FFF7EB" opacity="0.92"/>
+  </g>
+</svg>

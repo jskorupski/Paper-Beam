@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; worker-src 'self'; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Paperbeam — Sunlit Creative Art Desk</title>
+    <meta
+      name="description"
+      content="Offline-first, 100% private tactile drawing, smart coloring, paper cutouts, stickers, and patterns studio for kids ages 5 to 9."
+    />
+    <meta name="theme-color" content="#F8F4EC" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Paperbeam" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48 32x32 16x16" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/fonts/fraunces-latin-var.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/plus-jakarta-sans-latin-var.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/src/styles/main.css" />
+  </head>
+  <body>
+    <div id="app-shell" data-tier="play" data-mode="draw" data-stroke-active="false">
+      <svg class="sr-svg-sprite" aria-hidden="true" width="0" height="0">
+        <defs>
+          <symbol id="icon-gallery" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="14" height="14" rx="3" fill="currentColor" fill-opacity="0.18"/>
+            <path d="M7 20h11a3 3 0 0 0 3-3V7"/>
+            <circle cx="8" cy="9" r="1.5" fill="currentColor" stroke="none"/>
+            <path d="m5 15 3.5-3.5 3 2.5 2-2 2.5 3"/>
+          </symbol>
+          <symbol id="icon-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 14 4 9l5-5"/>
+            <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>
+          </symbol>
+          <symbol id="icon-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 14 5-5-5-5"/>
+            <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>
+          </symbol>
+          <symbol id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 5 6 9H3v6h3l5 4Z" fill="currentColor" fill-opacity="0.22"/>
+            <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+            <path d="M18.5 6a8.5 8.5 0 0 1 0 12"/>
+          </symbol>
+          <symbol id="icon-parent-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="5" y="11" width="14" height="9" rx="3" fill="currentColor" fill-opacity="0.16"/>
+            <path d="M8 11V8a4 4 0 0 1 8 0v3"/>
+            <circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+          </symbol>
+          <symbol id="icon-tool-crayon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 4 5 5-9.5 9.5L4 20l1.5-6.5Z" fill="currentColor" fill-opacity="0.2"/>
+            <path d="m13 6 5 5"/>
+            <path d="m7 12 5 5"/>
+          </symbol>
+          <symbol id="icon-tool-marker" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m16 3 5 5-10 10-5-5Z" fill="currentColor" fill-opacity="0.22"/>
+            <path d="m6 13-2.5 5.5 5.5-2.5"/>
+          </symbol>
+          <symbol id="icon-tool-brush" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18.5 3.5a2.1 2.1 0 0 1 3 3L12 16l-4 1 1-4Z" fill="currentColor" fill-opacity="0.22"/>
+            <path d="M8 17c-2.2 0-3.5 1.3-4 3.5 2.5.4 4.8-.3 5.5-2.2"/>
+          </symbol>
+          <symbol id="icon-tool-sparkle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 14.3 9.7 21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3Z" fill="currentColor" fill-opacity="0.26"/>
+            <circle cx="18.5" cy="5.5" r="1.4" fill="currentColor" stroke="none"/>
+          </symbol>
+          <symbol id="icon-tool-bucket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m12 4 7 7-7.5 7.5a2.1 2.1 0 0 1-3 0L4 14a2.1 2.1 0 0 1 0-3Z" fill="currentColor" fill-opacity="0.22"/>
+            <path d="M20 15.5c0 1.4-1 2.5-2 2.5s-2-1.1-2-2.5c0-1 2-3.5 2-3.5s2 2.5 2 3.5Z" fill="currentColor"/>
+          </symbol>
+          <symbol id="icon-tool-eraser" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m7 20 11-11a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0L3 12a2.4 2.4 0 0 0 0 3.4L7 20Z" fill="currentColor" fill-opacity="0.2"/>
+            <path d="M6 11l7 7"/>
+            <path d="M7 20h13"/>
+          </symbol>
+        </defs>
+      </svg>
+
+      <header id="top-calm-bar" class="top-calm-bar">
+        <div class="top-group-left">
+          <button type="button" id="btn-gallery" class="clay-btn" data-touch-role="primary" aria-label="Open Gallery">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-gallery"/></svg>
+          </button>
+          <button type="button" id="btn-tier" class="clay-btn clay-pill" data-touch-role="primary" aria-label="Studio Tier: Play">
+            <span class="tier-pips" aria-hidden="true">
+              <span class="tier-pip active"></span>
+              <span class="tier-pip"></span>
+              <span class="tier-pip"></span>
+            </span>
+          </button>
+        </div>
+
+        <nav class="mode-strip" aria-label="Creative Modes">
+          <button type="button" id="btn-mode-draw" class="clay-btn mode-pill active" data-touch-role="primary" aria-label="Freehand Drawing" aria-pressed="true">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-crayon"/></svg>
+          </button>
+        </nav>
+
+        <div class="top-group-right">
+          <button type="button" id="btn-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg>
+          </button>
+          <button type="button" id="btn-mute" class="clay-btn" data-touch-role="primary" aria-label="Toggle Sound" aria-pressed="true">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sound-on"/></svg>
+          </button>
+          <button type="button" id="btn-parent-gate" class="clay-btn clay-subtle" data-touch-role="primary" aria-label="Parent Area (Hold 2 seconds)">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-parent-lock"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main id="desk-workspace" class="desk-workspace">
+        <aside id="tool-rail" class="tool-rail" aria-label="Drawing Tools">
+          <button type="button" class="clay-btn tool-btn active" data-tool="crayon" data-touch-role="primary" aria-label="Crayon" aria-pressed="true">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-crayon"/></svg>
+          </button>
+          <button type="button" class="clay-btn tool-btn" data-tool="marker" data-touch-role="primary" aria-label="Marker" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-marker"/></svg>
+          </button>
+          <button type="button" class="clay-btn tool-btn" data-tool="watercolor" data-touch-role="primary" aria-label="Watercolor Brush" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-brush"/></svg>
+          </button>
+          <button type="button" class="clay-btn tool-btn" data-tool="rainbow_glitter" data-touch-role="primary" aria-label="Rainbow and Glitter" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
+          </button>
+          <button type="button" class="clay-btn tool-btn" data-tool="bucket" data-touch-role="primary" aria-label="Magic Bucket Fill" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-bucket"/></svg>
+          </button>
+          <button type="button" class="clay-btn tool-btn" data-tool="eraser" data-touch-role="primary" aria-label="Soft Eraser" aria-pressed="false">
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-tool-eraser"/></svg>
+          </button>
+        </aside>
+
+        <section id="canvas-stage" class="canvas-stage" aria-label="Art Paper">
+          <div class="paper-mat">
+            <canvas id="studio-canvas" width="1600" height="1200"></canvas>
+          </div>
+        </section>
+
+        <footer id="crayon-rack" class="crayon-rack" aria-label="Color Crayons"></footer>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

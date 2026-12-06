@@ -1,0 +1,147 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseViewportSpec, VIEWPORT_PRESETS } from '../../scripts/lib/agent-harness';
+import {
+  ARTBOARD_LANDSCAPE,
+  ARTBOARD_PORTRAIT,
+  MAX_BACKING_STORE_BYTES,
+  WET_TILE_POOL_CAP,
+  WET_TILE_SIZE,
+} from '../../src/core/constants';
+
+describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
+  const repoRoot = path.resolve(process.cwd());
+
+  it('ARCH-ERGONOMICS-01 & RULE-BUDGET-01: enforces <= 800 lines, <= 45 KB file caps, AGENTS.md <= 23.5 KB, and REPO-PORTABILITY-01', () => {
+    const trackedExtensions = new Set(['.ts', '.css', '.html', '.md', '.js', '.json', '.jsonc', '.svg']);
+    const ignoredDirs = new Set([
+      'node_modules',
+      'dist',
+      '.git',
+      '.certs',
+      'test-results',
+      'playwright-report',
+    ]);
+    const ignoredFiles = new Set(['package-lock.json']);
+
+    const collectFiles = (dir: string, acc: string[] = []): string[] => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (ignoredDirs.has(entry.name)) continue;
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          collectFiles(fullPath, acc);
+        } else if (!ignoredFiles.has(entry.name) && trackedExtensions.has(path.extname(entry.name))) {
+          acc.push(fullPath);
+        }
+      }
+      return acc;
+    };
+
+    const files = collectFiles(repoRoot);
+    expect(files.length).toBeGreaterThanOrEqual(15);
+
+    const violations: string[] = [];
+    const portabilityViolations: string[] = [];
+    const forbiddenPatterns: Array<{ label: string; regex: RegExp }> = [
+      { label: 'macOS user home path', regex: /\/Users\/[A-Za-z0-9][A-Za-z0-9._-]*/ },
+      { label: 'Linux user home path', regex: /\/home\/[A-Za-z0-9][A-Za-z0-9._-]*/ },
+      { label: 'Windows user home path', regex: /[A-Za-z]:\\Users\\[A-Za-z0-9][A-Za-z0-9._-]*/ },
+      { label: 'Agent local config path', regex: /\.gemini\/[A-Za-z0-9][A-Za-z0-9._-]*/ },
+      { label: 'PEM private key', regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
+      {
+        label: 'API token or secret key',
+        regex:
+          /\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/,
+      },
+    ];
+
+    for (const filePath of files) {
+      const rel = path.relative(repoRoot, filePath);
+      const buf = fs.readFileSync(filePath);
+      const text = buf.toString('utf8');
+      const lineCount = text.split('\n').length;
+      const byteCount = buf.byteLength;
+      const maxBytes = rel === 'AGENTS.md' || rel === 'GEMINI.md' ? 23_500 : 45_000;
+      if (lineCount > 800 || byteCount > maxBytes) {
+        violations.push(`${rel} (${lineCount} lines, ${byteCount} bytes, max ${maxBytes})`);
+      }
+      for (const { label, regex } of forbiddenPatterns) {
+        const match = text.match(regex);
+        if (match) {
+          portabilityViolations.push(`${rel}: ${label} (${match[0]})`);
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+    expect(portabilityViolations).toEqual([]);
+
+    for (const refDoc of [
+      'docs/ARCHITECTURE_AND_RULES.md',
+      'docs/CANVAS_AND_CREATIVE_ENGINE.md',
+      'docs/CHILD_UX_AND_STUDIO_TIERS.md',
+      'docs/STORAGE_PWA_AND_PRIVACY.md',
+      'docs/AGENT_VERIFICATION_PLAYBOOK.md',
+    ]) {
+      expect(fs.existsSync(path.join(repoRoot, refDoc))).toBe(true);
+    }
+
+    const wranglerJsonc = fs.readFileSync(path.join(repoRoot, 'wrangler.jsonc'), 'utf8');
+    expect(wranglerJsonc).not.toContain('account_id');
+    expect(wranglerJsonc).not.toContain('zone_id');
+  });
+
+  it('BROWSER-PURE-SRC-01 & COPPA-ZERO-NET-01: enforces zero Node imports in src/, zero analytics, self-hosted fonts, and strict CSP', () => {
+    const collectSrc = (dir: string, acc: string[] = []): string[] => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) collectSrc(full, acc);
+        else if (entry.name.endsWith('.ts')) acc.push(full);
+      }
+      return acc;
+    };
+
+    for (const srcFile of collectSrc(path.join(repoRoot, 'src'))) {
+      const body = fs.readFileSync(srcFile, 'utf8');
+      expect(body).not.toMatch(/from\s+['"]node:/);
+      expect(body).not.toContain('biome-ignore');
+      expect(body).not.toMatch(/https?:\/\/(www\.)?(googletagmanager|google-analytics|cloudflareinsights)/);
+    }
+
+    const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+    expect(indexHtml).toContain("default-src 'self'");
+    expect(indexHtml).toContain('user-scalable=no');
+    expect(indexHtml).not.toContain('fonts.googleapis.com');
+    expect(indexHtml).not.toMatch(/\sstyle="/);
+
+    const headers = fs.readFileSync(path.join(repoRoot, 'public', '_headers'), 'utf8');
+    expect(headers).toContain("frame-ancestors 'self'");
+    expect(headers).toContain('Referrer-Policy: no-referrer');
+
+    const swJs = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
+    expect(swJs).toContain('stripRedirectFlag');
+    expect(swJs).toContain('/fonts/fraunces-latin-var.woff2');
+    expect(swJs).toContain('/fonts/plus-jakarta-sans-latin-var.woff2');
+  });
+
+  it('VIEWPORT-ZOOM-LOCK-01 & CANVAS-MEM-01: validates CSS touch-action locks, memory caps, and 10-preset viewport parser', () => {
+    for (const cssFile of fs.readdirSync(path.join(repoRoot, 'src', 'styles'))) {
+      if (!cssFile.endsWith('.css')) continue;
+      const cssBody = fs.readFileSync(path.join(repoRoot, 'src', 'styles', cssFile), 'utf8');
+      expect(cssBody).not.toMatch(/touch-action:\s*(auto|manipulation)/);
+      expect(cssBody).not.toMatch(/touch-action:[^;]*pinch-zoom/);
+    }
+
+    expect(ARTBOARD_LANDSCAPE.width * ARTBOARD_LANDSCAPE.height * 4).toBe(7_680_000);
+    expect(ARTBOARD_PORTRAIT.width * ARTBOARD_PORTRAIT.height * 4).toBe(7_680_000);
+    expect(WET_TILE_POOL_CAP * WET_TILE_SIZE * WET_TILE_SIZE * 4).toBeLessThanOrEqual(13_000_000);
+    expect(MAX_BACKING_STORE_BYTES).toBe(96 * 1024 * 1024);
+
+    const matrix = parseViewportSpec('matrix');
+    expect(matrix).toHaveLength(10);
+    expect(VIEWPORT_PRESETS['android-phone'].width).toBe(360);
+    expect(VIEWPORT_PRESETS['ipad-landscape'].width).toBe(1024);
+  });
+});
