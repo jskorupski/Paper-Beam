@@ -17,6 +17,7 @@
     "test:unit": "vitest run tests/unit",
     "verify:fast": "npm run lint && npm run test:unit && npm run build",
     "probe:ui": "./node_modules/.bin/tsx scripts/ui-probe.ts",
+    "audit:artwork": "./node_modules/.bin/tsx scripts/artwork-audit.ts",
     "audit:ux": "./node_modules/.bin/tsx scripts/ux-interaction-audit.ts",
     "audit:self": "./node_modules/.bin/tsx scripts/self-audit.ts",
     "test:e2e": "playwright test",

@@ -1,5 +1,5 @@
 import { ARTBOARD_LANDSCAPE } from '../core/constants';
-import { buildRegionIdMap, type RegionIdMap } from '../core/region-mask';
+import { buildRegionIdMap, keyOutWhiteOcclusionFills, type RegionIdMap } from '../core/region-mask';
 import type { ColoringPageDef } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 
@@ -39,6 +39,8 @@ export async function rasterizeColoringPage(
   });
 
   const imgData = ctx.getImageData(0, 0, width, height);
+  keyOutWhiteOcclusionFills(imgData.data);
+  ctx.putImageData(imgData, 0, 0);
   const regionMap = buildRegionIdMap(imgData.data, width, height);
 
   return {

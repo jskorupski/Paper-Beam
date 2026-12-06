@@ -99,6 +99,15 @@ async function main(): Promise<void> {
     uxDir,
   ]);
 
+  if (opts.mode === 'milestone' || opts.mode === 'full') {
+    const artworkDir = join(opts.outDir, 'artwork');
+    await execStep('artwork-audit (ARTWORK-AUDIT-01)', './node_modules/.bin/tsx', [
+      'scripts/artwork-audit.ts',
+      '--out-dir',
+      artworkDir,
+    ]);
+  }
+
   const report = {
     mode: opts.mode,
     generatedAt: new Date().toISOString(),
@@ -113,6 +122,15 @@ async function main(): Promise<void> {
   const probeJson = JSON.parse(readFileSync(join(probeDir, 'probe-audit.json'), 'utf8')) as {
     screenshots: string[];
   };
+  const artworkDir = join(opts.outDir, 'artwork');
+  const artworkSheets: Array<{ name: string; path: string; bytes: number }> =
+    opts.mode === 'milestone' || opts.mode === 'full'
+      ? (
+          JSON.parse(readFileSync(join(artworkDir, 'artwork-audit-report.json'), 'utf8')) as {
+            sheets: Array<{ name: string; path: string; bytes: number }>;
+          }
+        ).sheets
+      : [];
 
   const mdLines = [
     `# Paperbeam Self-Audit Summary (${opts.mode})`,
@@ -125,6 +143,13 @@ async function main(): Promise<void> {
         `- [${basename(r.filmstripPath)}](file://${r.filmstripPath}) — ${r.flow} @ ${r.viewport} (${Math.round(r.filmstripBytes / 1024)} KB)`
     ),
     '',
+    ...(artworkSheets.length > 0
+      ? [
+          '## Artwork Audit Contact Sheets (`ARTWORK-AUDIT-01`, `<= 1.4 MB`)',
+          ...artworkSheets.map((s) => `- [${s.name}](file://${s.path}) (${Math.round(s.bytes / 1024)} KB)`),
+          '',
+        ]
+      : []),
     '## Viewport Probe Captures (`<= 1.4 MB`)',
     ...probeJson.screenshots.map((p) => `- [${basename(p)}](file://${p})`),
     '',

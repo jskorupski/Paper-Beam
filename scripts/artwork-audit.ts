@@ -1,0 +1,453 @@
+/**
+ * Paperbeam Automated & Visual Artwork Audit (`ARTWORK-AUDIT-01`, port 4182).
+ * Audits all 36 SVG Coloring Pages, 24 Scene Stamps, UI SVG symbols, Fold-Cut modes
+ * (plus Stickers & Patterns once M4 adds them) inside real headless Chromium, verifying:
+ * - Zero edge clipping, sufficient closed fillable regions, healthy ink coverage
+ * - Painter-order white occlusion keying (`lum >= 238 -> alpha = 0`)
+ * - Produces <= 1.4 MB labeled JPEG contact sheets for visual inspection via `read_file`.
+ */
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+import { ALL_COLORING_PAGES } from '../src/content/coloring';
+import { SCENE_STAMPS } from '../src/content/scene-stamps';
+import { ARTBOARD_LANDSCAPE, MAX_PAINT_LAYERS_BY_TIER } from '../src/core/constants';
+import { FOLD_MODES_BY_TIER } from '../src/core/fold-math';
+import type { FoldCutOp, FoldMode } from '../src/core/types';
+import {
+  launchAgentBrowser,
+  MAX_PREVIEW_BYTES,
+  startPreviewServer,
+  VIEWPORT_PRESETS,
+} from './lib/agent-harness';
+
+export interface ColoringAuditEntry {
+  id: string;
+  theme: string;
+  title: string;
+  inkFraction: number;
+  edgeClipFraction: number;
+  fillableRegions: number;
+  passed: boolean;
+  reason: string;
+  thumbDataUrl: string;
+}
+
+export interface TileSheetEntry {
+  label: string;
+  sublabel?: string;
+  dataUrl: string;
+  badgeOk: boolean;
+}
+
+function parseOutDir(argv: readonly string[]): string {
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--out-dir' && argv[i + 1]) {
+      return resolve(argv[i + 1]);
+    }
+  }
+  return resolve(process.cwd(), 'test-results', 'artwork-audit');
+}
+
+async function saveGridContactSheet(
+  page: import('playwright').Page,
+  entries: readonly TileSheetEntry[],
+  cols: number,
+  outPath: string,
+  title: string
+): Promise<{ path: string; bytes: number }> {
+  const cards = entries
+    .map((e) => {
+      const border = e.badgeOk ? '#D6C5AE' : '#D9452B';
+      return `<figure style="margin:0;background:#FFFDF9;border:2px solid ${border};border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;">
+        <img src="${e.dataUrl}" style="width:100%;aspect-ratio:4/3;object-fit:contain;background:#FCF9F2;border-radius:6px;"/>
+        <figcaption style="font:700 11px/1.2 system-ui,sans-serif;color:#2D241C;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${e.label}${e.sublabel ? ` (${e.sublabel})` : ''}</figcaption>
+      </figure>`;
+    })
+    .join('');
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.setContent(`<!doctype html><html><body style="margin:0;padding:12px;background:#F2EAE0;font-family:system-ui,sans-serif;">
+    <h1 style="margin:0 0 10px 0;font:800 16px system-ui,sans-serif;color:#2D241C;">${title}</h1>
+    <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:8px;">${cards}</div>
+  </body></html>`);
+
+  let quality = 86;
+  let buf = await page.screenshot({ type: 'jpeg', quality, fullPage: true });
+  while (buf.byteLength > MAX_PREVIEW_BYTES && quality > 45) {
+    quality -= 10;
+    buf = await page.screenshot({ type: 'jpeg', quality, fullPage: true });
+  }
+  writeFileSync(outPath, buf);
+  return { path: outPath, bytes: buf.byteLength };
+}
+
+async function main(): Promise<void> {
+  const outDir = parseOutDir(process.argv.slice(2));
+  mkdirSync(outDir, { recursive: true });
+
+  const server = await startPreviewServer({ port: 4182 });
+  const browser = await launchAgentBrowser();
+  const sheets: { name: string; path: string; bytes: number }[] = [];
+
+  try {
+    const context = await browser.newContext({
+      viewport: { width: VIEWPORT_PRESETS.desktop.width, height: VIEWPORT_PRESETS.desktop.height },
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    const externalRequests: string[] = [];
+    await page.route('**/*', (route) => {
+      const url = route.request().url();
+      if (url.startsWith(server.baseUrl) || url.startsWith('data:') || url.startsWith('blob:')) {
+        return route.continue();
+      }
+      externalRequests.push(url);
+      return route.abort('blockedbyclient');
+    });
+
+    await page.goto(server.baseUrl, { waitUntil: 'networkidle' });
+    await page.waitForFunction(
+      () =>
+        Boolean(window.__STUDIO_DEBUG__) && document.getElementById('app-shell')?.dataset.restored === 'true'
+    );
+
+    // 1. Audit all 36 Coloring Pages at 800x600 canonical 4:3
+    const coloringResults = await page.evaluate(
+      async ({ pages, viewBoxW, viewBoxH }) => {
+        const w = 800;
+        const h = 600;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Failed acquiring canvas 2d');
+
+        const thumbCanvas = document.createElement('canvas');
+        thumbCanvas.width = 360;
+        thumbCanvas.height = 270;
+        const tctx = thumbCanvas.getContext('2d');
+        if (!tctx) throw new Error('Failed acquiring thumb canvas 2d');
+
+        const results: ColoringAuditEntry[] = [];
+        const labels = new Int32Array(w * h);
+        const stack = new Int32Array(w * h);
+
+        for (const p of pages) {
+          const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBoxW} ${viewBoxH}" width="${w}" height="${h}">${p.svgBody}</svg>`;
+          const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+          await new Promise<void>((res, rej) => {
+            const img = new Image();
+            img.onload = () => {
+              ctx.clearRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              res();
+            };
+            img.onerror = () => rej(new Error(`SVG load fail: ${p.id}`));
+            img.src = dataUrl;
+          });
+
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          // Run identical keyOutWhiteOcclusionFills logic
+          for (let i = 0; i < d.length; i += 4) {
+            const a = d[i + 3];
+            if (a === 0) continue;
+            const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+            if (lum >= 238) {
+              d[i] = 0;
+              d[i + 1] = 0;
+              d[i + 2] = 0;
+              d[i + 3] = 0;
+            } else if (lum > 56) {
+              const cov = Math.max(0, Math.min(1, (242 - lum) / (242 - 37)));
+              d[i] = 43;
+              d[i + 1] = 36;
+              d[i + 2] = 29;
+              d[i + 3] = Math.round(a * cov);
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+
+          let inkPixels = 0;
+          let edgeClipPixels = 0;
+          const margin = 12;
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const idx = y * w + x;
+              const a = d[idx * 4 + 3];
+              if (a >= 96) {
+                inkPixels++;
+                if (x < margin || x >= w - margin || y < margin || y >= h - margin) {
+                  edgeClipPixels++;
+                }
+              }
+            }
+          }
+
+          labels.fill(0);
+          let regionCount = 0;
+          const total = w * h;
+          for (let i = 0; i < total; i++) {
+            if (labels[i] !== 0 || d[i * 4 + 3] >= 96) continue;
+            let sp = 0;
+            let area = 0;
+            labels[i] = 1;
+            stack[sp++] = i;
+            while (sp > 0) {
+              const cur = stack[--sp];
+              area++;
+              const cx = cur % w;
+              const cy = (cur / w) | 0;
+              if (cx > 0 && labels[cur - 1] === 0 && d[(cur - 1) * 4 + 3] < 96) {
+                labels[cur - 1] = 1;
+                stack[sp++] = cur - 1;
+              }
+              if (cx + 1 < w && labels[cur + 1] === 0 && d[(cur + 1) * 4 + 3] < 96) {
+                labels[cur + 1] = 1;
+                stack[sp++] = cur + 1;
+              }
+              if (cy > 0 && labels[cur - w] === 0 && d[(cur - w) * 4 + 3] < 96) {
+                labels[cur - w] = 1;
+                stack[sp++] = cur - w;
+              }
+              if (cy + 1 < h && labels[cur + w] === 0 && d[(cur + w) * 4 + 3] < 96) {
+                labels[cur + w] = 1;
+                stack[sp++] = cur + w;
+              }
+            }
+            if (area >= 48) regionCount++;
+          }
+
+          tctx.fillStyle = '#FCF9F2';
+          tctx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+          tctx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+
+          const inkFraction = inkPixels / total;
+          const edgeClipFraction = edgeClipPixels / Math.max(1, inkPixels);
+          const reasons: string[] = [];
+          if (inkFraction < 0.006 || inkFraction > 0.25) reasons.push(`ink=${inkFraction.toFixed(3)}`);
+          if (edgeClipFraction > 0.005) reasons.push(`clip=${(edgeClipFraction * 100).toFixed(1)}%`);
+          if (regionCount < 4) reasons.push(`regions=${regionCount}`);
+
+          results.push({
+            id: p.id,
+            theme: p.theme,
+            title: p.title,
+            inkFraction,
+            edgeClipFraction,
+            fillableRegions: regionCount,
+            passed: reasons.length === 0,
+            reason: reasons.length === 0 ? `${regionCount} reg` : reasons.join(', '),
+            thumbDataUrl: thumbCanvas.toDataURL('image/png'),
+          });
+        }
+        return results;
+      },
+      {
+        pages: ALL_COLORING_PAGES.map((p) => ({
+          id: p.id,
+          theme: p.theme,
+          title: p.title,
+          svgBody: p.svgBody,
+        })),
+        viewBoxW: ARTBOARD_LANDSCAPE.width,
+        viewBoxH: ARTBOARD_LANDSCAPE.height,
+      }
+    );
+
+    // 2. Audit all 24 Scene Stamps + UI SVG symbols + all 6 Fold-Cut Modes
+    const stampIconResults = await page.evaluate(
+      (stamps) => {
+        const stampEntries: TileSheetEntry[] = [];
+        const c = document.createElement('canvas');
+        c.width = 160;
+        c.height = 120;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Missing canvas ctx');
+
+        for (const s of stamps) {
+          ctx.fillStyle = '#FCF9F2';
+          ctx.fillRect(0, 0, 160, 120);
+          ctx.save();
+          ctx.translate(32, 12);
+          ctx.scale(0.96, 0.96);
+          const path = new Path2D(s.pathData);
+          ctx.fillStyle = '#E86A33';
+          ctx.strokeStyle = '#2B241D';
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          ctx.fill(path);
+          ctx.stroke(path);
+          ctx.restore();
+
+          const data = ctx.getImageData(0, 0, 160, 120).data;
+          let darkOrOrange = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i] < 245 || data[i + 1] < 240) darkOrOrange++;
+          }
+          stampEntries.push({
+            label: s.label,
+            sublabel: s.theme,
+            dataUrl: c.toDataURL('image/png'),
+            badgeOk: darkOrOrange > 120,
+          });
+        }
+
+        // Check every SVG symbol from index.html
+        const symbolIds = Array.from(document.querySelectorAll('.sr-svg-sprite symbol')).map((el) => el.id);
+        const iconIssues: string[] = [];
+        const iconEntries: TileSheetEntry[] = [];
+        for (const id of symbolIds) {
+          const sym = document.getElementById(id);
+          if (!sym || sym.innerHTML.trim().length < 8) {
+            iconIssues.push(`Empty symbol #${id}`);
+          }
+          const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96" color="#2D241C">${sym?.innerHTML ?? ''}</svg>`;
+          const fill = sym?.getAttribute('fill') ?? 'none';
+          const sw = sym?.getAttribute('stroke-width') ?? '2';
+          const wrapped = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="96" height="96" color="#2D241C" fill="${fill}" stroke="#2D241C" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${sym?.innerHTML ?? ''}</svg>`;
+          iconEntries.push({
+            label: id.replace(/^icon-/, ''),
+            dataUrl: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgStr.includes('stroke=') ? wrapped : wrapped)}`,
+            badgeOk: Boolean(sym && sym.innerHTML.trim().length >= 8),
+          });
+        }
+
+        return { stampEntries, iconEntries, iconIssues };
+      },
+      SCENE_STAMPS.map((s) => ({ id: s.id, theme: s.theme, label: s.label, pathData: s.pathData }))
+    );
+
+    // 3. Render all 6 Fold-Cut Modes via real Studio app `stampFoldCutout`
+    const foldEntries: TileSheetEntry[] = [];
+    const sampleCuts: FoldCutOp[] = [
+      { kind: 'punch', punch: 'heart', x: 430, y: 240, radius: 34 },
+      { kind: 'punch', punch: 'star', x: 480, y: 310, radius: 30 },
+    ];
+    for (const mode of FOLD_MODES_BY_TIER.studio) {
+      await page.evaluate(
+        ({ m, cuts }: { m: FoldMode; cuts: FoldCutOp[] }) => {
+          const dbg = window.__STUDIO_DEBUG__;
+          dbg?.setTier('studio');
+          dbg?.clearCanvasConfirmed();
+          dbg?.stampFoldCutout(m, '#00AEEF', cuts);
+        },
+        { m: mode, cuts: sampleCuts }
+      );
+      const thumbUrl = await page.evaluate(() => {
+        const src = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        if (!src) return '';
+        const t = document.createElement('canvas');
+        t.width = 240;
+        t.height = 180;
+        const ctx = t.getContext('2d');
+        ctx?.drawImage(src, 0, 0, t.width, t.height);
+        return t.toDataURL('image/png');
+      });
+      foldEntries.push({
+        label: mode,
+        sublabel: `L=${MAX_PAINT_LAYERS_BY_TIER.studio}`,
+        dataUrl: thumbUrl,
+        badgeOk: thumbUrl.length > 200,
+      });
+    }
+
+    // Save labeled <= 1.4 MB contact sheets on an offscreen sheet compositor page
+    const sheetPage = await browser.newPage();
+    try {
+      const group1 = coloringResults.slice(0, 18).map((r) => ({
+        label: r.title,
+        sublabel: r.reason,
+        dataUrl: r.thumbDataUrl,
+        badgeOk: r.passed,
+      }));
+      const group2 = coloringResults.slice(18, 36).map((r) => ({
+        label: r.title,
+        sublabel: r.reason,
+        dataUrl: r.thumbDataUrl,
+        badgeOk: r.passed,
+      }));
+
+      const s1 = await saveGridContactSheet(
+        sheetPage,
+        group1,
+        6,
+        join(outDir, 'artwork-coloring-1.jpg'),
+        'Paperbeam Artwork Audit — Coloring Pages (Animals, Fantasy, Nature)'
+      );
+      const s2 = await saveGridContactSheet(
+        sheetPage,
+        group2,
+        6,
+        join(outDir, 'artwork-coloring-2.jpg'),
+        'Paperbeam Artwork Audit — Coloring Pages (Space, Dinos & Ocean, Everyday)'
+      );
+      const s3 = await saveGridContactSheet(
+        sheetPage,
+        [...stampIconResults.stampEntries, ...foldEntries],
+        6,
+        join(outDir, 'artwork-stamps-and-folds.jpg'),
+        'Paperbeam Artwork Audit — 24 Scene Stamps & 6 Fold-Cut Modes'
+      );
+      const s4 = await saveGridContactSheet(
+        sheetPage,
+        stampIconResults.iconEntries,
+        8,
+        join(outDir, 'artwork-ui-icons.jpg'),
+        'Paperbeam Artwork Audit — Self-Hosted UI Icon Sprite'
+      );
+      sheets.push(
+        { name: basename(s1.path), ...s1 },
+        { name: basename(s2.path), ...s2 },
+        { name: basename(s3.path), ...s3 },
+        { name: basename(s4.path), ...s4 }
+      );
+    } finally {
+      await sheetPage.close();
+    }
+
+    const failedColoring = coloringResults.filter((r) => !r.passed);
+    const failedStamps = stampIconResults.stampEntries.filter((s) => !s.badgeOk);
+    const passed =
+      externalRequests.length === 0 &&
+      failedColoring.length === 0 &&
+      failedStamps.length === 0 &&
+      stampIconResults.iconIssues.length === 0 &&
+      foldEntries.every((f) => f.badgeOk);
+
+    const summaryReport = {
+      generatedAt: new Date().toISOString(),
+      passed,
+      coloringCount: coloringResults.length,
+      failedColoring: failedColoring.map((c) => ({ id: c.id, reason: c.reason })),
+      stampCount: stampIconResults.stampEntries.length,
+      failedStamps: failedStamps.map((s) => s.label),
+      iconCount: stampIconResults.iconEntries.length,
+      iconIssues: stampIconResults.iconIssues,
+      foldCount: foldEntries.length,
+      sheets,
+    };
+    writeFileSync(
+      join(outDir, 'artwork-audit-report.json'),
+      `${JSON.stringify(summaryReport, null, 2)}\n`,
+      'utf8'
+    );
+
+    process.stdout.write(
+      `[artwork-audit] coloring=${coloringResults.length - failedColoring.length}/${coloringResults.length}, stamps=${stampIconResults.stampEntries.length - failedStamps.length}/${stampIconResults.stampEntries.length}, icons=${stampIconResults.iconEntries.length}, folds=${foldEntries.length}, passed=${passed}\n`
+    );
+    if (!passed) {
+      throw new Error(`Artwork audit failed: ${JSON.stringify(summaryReport.failedColoring)}`);
+    }
+  } finally {
+    await browser.close();
+    server.stop();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

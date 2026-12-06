@@ -21,14 +21,15 @@ Authoritative engineering entrypoint for autonomous coding agents and contributo
    - `CanvasSurfaceRegistry` enforces `<= 96 MB` peak backing store (incl. 2× display double-buffering), tears down surfaces (`width = 0; height = 0`, `ImageBitmap.close()`), and uses `WetTilePool` (sparse `256×256` tiles, cap `48` = `12.58 MB`) so simultaneous multi-finger wet strokes, concurrent Stay-Inside-Lines regions, and `pointercancel` rollbacks stay isolated.
    - Pre-quantize pointer coords (`0.25px` fixed-point) before live rendering; log discrete `StudioCommand`s (`mulberry32` PRNG) + synchronous pure-JS RLE Undo/Replay checkpoints (cap 6, `0 MB` IOSurface, zero async `toBlob` races).
    - Store **`ArrayBuffer`/`Uint8Array` (never `Blob`)** in `DrawingStudioDB` (iOS WebKit safety); persist each `< 1 KB` command eagerly on `pointerup`. Custom stickers & patterns are **immutable & ref-counted** (`trayVisible: boolean`).
-4. **Autonomous Self-Auditing & Live Visual Verification (`SELF-AUDIT-01`, `LIVE-VISUAL-VERIFY-01`)**:
+4. **Autonomous Self-Auditing & Live Visual Verification (`SELF-AUDIT-01`, `LIVE-VISUAL-VERIFY-01`, `ARTWORK-AUDIT-01`)**:
    - **NEVER** declare a feature, fix, or milestone complete without running autonomous live-browser verification (`npm run audit:self`) AND visually inspecting generated `<= 1.4 MB` filmstrips/contact sheets via `read_file` across BOTH tablets and phones plus `--high-contrast`.
    - Every new feature, brush, mode, modal, or gesture MUST add/update its real-gesture CDP interaction flow in `scripts/ux-interaction-audit.ts` (pixel diffs, latency `< 16ms`, Android 0ms post-stroke taps, Active-Stroke Toolbar Lock, audio/haptics spies, `0` external requests).
+   - **Artwork Audit (`ARTWORK-AUDIT-01`)**: Run `npm run audit:artwork` (`scripts/artwork-audit.ts`, port `4182`; auto-run in `self-audit --mode milestone|full`) after vector/UI/craft changes. Verifies all 36 Coloring Pages (`<= 0.5%` edge clip, `>= 4` fillable regions, healthy ink fraction, white-fill occlusion keying), 24 Scene Stamps, UI `<symbol>` icons, and 6 Fold-Cut modes (plus M4 Stickers/Patterns once added), emitting `<= 1.4 MB` JPEG contact sheets that agents MUST inspect via `read_file` for visual flaws, X-ray wireframes, clipping, or age-appropriate quality.
 5. **Local Process, Port, Git & Sandbox SOP (`SANDBOX-SOP-01`, `GIT-COMMIT-SOP-01`, `REPO-PORTABILITY-01`)**:
    - Invoke `./node_modules/.bin/*` directly (`vite`, `tsx`, `playwright`, `biome`). Never leak Vite/Chrome processes.
-   - Ports: `4173` dev/preview · `4178` Playwright E2E & Visual Goldens (never concurrent) · `4179` `visual-harness.ts` · `4180` `ui-probe.ts` · `4181` `ux-interaction-audit.ts` · `8443` `vite.lan.config.ts`.
+   - Ports: `4173` dev/preview · `4178` Playwright E2E & Visual Goldens (never concurrent) · `4179` `visual-harness.ts` · `4180` `ui-probe.ts` · `4181` `ux-interaction-audit.ts` · `4182` `artwork-audit.ts` · `8443` `vite.lan.config.ts`.
    - `BypassSandbox: false`: `npm run verify:fast` (`lint` + `test:unit` + `build`), `./node_modules/.bin/tsc --noEmit`, read-only `git`.
-   - `BypassSandbox: true` (standalone prefix-matchable commands, no `&&`, `;`, `$()`, or leading `VAR=val` — use `--out-dir`): `./node_modules/.bin/tsx scripts/self-audit.ts ...`, `ui-probe.ts`, `ux-interaction-audit.ts`, `visual-harness.ts`, `playwright test`, `generate-icons.ts`, and mutating `git` (`git add -A`, `git commit -m "..."`). **NEVER run `git push` unless explicitly instructed.**
+   - `BypassSandbox: true` (standalone prefix-matchable commands, no `&&`, `;`, `$()`, or leading `VAR=val` — use `--out-dir`): `./node_modules/.bin/tsx scripts/self-audit.ts ...`, `ui-probe.ts`, `ux-interaction-audit.ts`, `artwork-audit.ts`, `visual-harness.ts`, `playwright test`, `generate-icons.ts`, and mutating `git` (`git add -A`, `git commit -m "..."`). **NEVER run `git push` unless explicitly instructed.**
    - Every tracked file (except `package-lock.json`) `<= 800 lines` and `<= 45,000 bytes` (`ARCH-ERGONOMICS-01`), zero `biome-ignore` in `src/`, zero postfix `!`, single bundle `<= 1,000 kB` (`BUNDLE-BUDGET-01`), zero OS home paths (`REPO-PORTABILITY-01`). Note: `rg` is unavailable in sandbox — use `grep -rn`.
 
 ---
@@ -57,16 +58,17 @@ Authoritative engineering entrypoint for autonomous coding agents and contributo
 | `src/storage/` | `studio-db` (`DrawingStudioDB`), `prefs-store`, `backup-codec`, `export-media` |
 | `src/audio/` | `sound-engine` (`-6 dBFS` limiter, 2 foley + 6 chime voices), `brush-foley`, `haptics` |
 | `src/ui/` & `src/styles/` | Zero-framework UI views (`studio-app`, `desk-toolbar`, `tier-controller`, `coloring-picker`, `fold-studio-ui`, `sticker-maker-ui`, `pattern-maker-ui`, `gallery-view`, `parent-gate-modal`, `pwa-update-lifecycle`) + ordered CSS |
-| `scripts/` & `tests/` | `agent-harness.ts`, `ui-probe.ts`, `ux-interaction-audit.ts`, `self-audit.ts`, `visual-harness.ts`, `generate-icons.ts`, Vitest unit suites, Playwright E2E + SwiftShader visual goldens |
+| `scripts/` & `tests/` | `agent-harness.ts`, `ui-probe.ts`, `ux-interaction-audit.ts`, `artwork-audit.ts`, `self-audit.ts`, `visual-harness.ts`, `generate-icons.ts`, Vitest unit suites, Playwright E2E + SwiftShader visual goldens |
 
 ---
 
 ## 4. Mandatory Verification & Self-Audit Workflow
 
 1. **Preflight (`BypassSandbox: false`)**: Run `./node_modules/.bin/tsc --noEmit` (`~2s`), then `npm run verify:fast` (`biome check` + `vitest run tests/unit` + `tsc --noEmit && vite build`). Always verify `wc -l` `<= 800` after `biome check --write`.
-2. **Autonomous Self-Audit (`BypassSandbox: true`, port `4180`/`4181`/`4178`)**:
+2. **Autonomous Self-Audit (`BypassSandbox: true`, ports `4178`–`4182`)**:
    - Feature loop: `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>`
-   - Milestone exit gate: `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode milestone --out-dir <artifact-dir>`
-3. **Mandatory Visual Inspection (`LIVE-VISUAL-VERIFY-01` & `VISUAL-SUMMARY-01`)**:
-   - Run `read_file` on generated `<= 1.4 MB` contact sheets / action filmstrips across tablets (`ipad-landscape`, `android-tablet`) and phones (`iphone-pro`, `android-phone`, `iphone-se`, `iphone-landscape`) + `--high-contrast`. Include clickable `file://` links to verified previews in the final reply.
+   - Artwork sheet check: `npm run audit:artwork` (`./node_modules/.bin/tsx scripts/artwork-audit.ts --out-dir <artifact-dir>`)
+   - Milestone exit gate (includes `artwork-audit.ts` in `milestone`/`full`): `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode milestone --out-dir <artifact-dir>`
+3. **Mandatory Visual Inspection (`LIVE-VISUAL-VERIFY-01`, `ARTWORK-AUDIT-01`, `VISUAL-SUMMARY-01`)**:
+   - Run `read_file` on generated `<= 1.4 MB` contact sheets (`artwork-*.jpg`), action filmstrips, and probe captures across tablets (`ipad-landscape`, `android-tablet`) and phones (`iphone-pro`, `android-phone`, `iphone-se`, `iphone-landscape`) + `--high-contrast`. Include clickable `file://` links to verified previews in the final reply.
 4. **4-Auditor Milestone Sign-Off**: `ux-child-ergonomics`, `visual-craft`, `tech-perf-canvas`, and `qa-a11y-verification` until **`0 P0 / 0 P1 / 0 P2`**. Sync `README.md`, `AGENTS.md`, `docs/*.md`, and tests (`DOC-TEST-SYNC-01`).

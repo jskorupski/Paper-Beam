@@ -11,6 +11,7 @@ import {
   buildRegionClipAlphaBuffer,
   buildRegionIdMap,
   fillRegionWithWallDilation,
+  keyOutWhiteOcclusionFills,
   snapToNearestRegion,
 } from '../../src/core/region-mask';
 import { getShapesForTier } from '../../src/core/shapes';
@@ -196,5 +197,36 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
 
     expect(ok).toBe(true);
     expect(elapsedMs).toBeLessThan(120);
+  });
+
+  it('keys out white/cream SVG occlusion fills into transparent paper with crisp un-premultiplied ink edges', () => {
+    const rgba = new Uint8ClampedArray([
+      43,
+      36,
+      29,
+      255, // crisp ink wall
+      252,
+      249,
+      242,
+      255, // cream occlusion fill -> becomes transparent
+      255,
+      255,
+      255,
+      255, // pure white occlusion fill -> becomes transparent
+      160,
+      152,
+      144,
+      255, // anti-aliased edge -> un-premultiplied dark ink
+    ]);
+    keyOutWhiteOcclusionFills(rgba);
+    expect(rgba[3]).toBe(255);
+    expect(rgba[0]).toBe(43);
+    expect(rgba[7]).toBe(0);
+    expect(rgba[11]).toBe(0);
+    expect(rgba[12]).toBe(43);
+    expect(rgba[13]).toBe(36);
+    expect(rgba[14]).toBe(29);
+    expect(rgba[15]).toBeGreaterThan(20);
+    expect(rgba[15]).toBeLessThan(200);
   });
 });

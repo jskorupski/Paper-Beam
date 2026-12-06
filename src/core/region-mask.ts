@@ -249,3 +249,28 @@ export function buildRegionClipAlphaBuffer(map: RegionIdMap, regionId: number): 
   }
   return out;
 }
+
+/**
+ * Removes opaque cream/white SVG occlusion fills (`#FCF9F2`, `#FFFFFF`) while un-premultiplying
+ * edge pixels against `#2B241D` ink so painter-order foreground shapes hide overlapped strokes cleanly
+ * with zero X-ray wireframes and zero white edge halos on dark paper.
+ */
+export function keyOutWhiteOcclusionFills(rgba: Uint8ClampedArray): void {
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = rgba[i + 3];
+    if (a === 0) continue;
+    const lum = (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
+    if (lum >= 238) {
+      rgba[i] = 0;
+      rgba[i + 1] = 0;
+      rgba[i + 2] = 0;
+      rgba[i + 3] = 0;
+    } else if (lum > 56) {
+      const coverage = Math.max(0, Math.min(1, (242 - lum) / (242 - 37)));
+      rgba[i] = 43;
+      rgba[i + 1] = 36;
+      rgba[i + 2] = 29;
+      rgba[i + 3] = Math.round(a * coverage);
+    }
+  }
+}

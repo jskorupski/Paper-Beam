@@ -13,11 +13,12 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | **1. Fast Preflight** | `npm run verify:fast` | `BypassSandbox: false` | None | `biome check` + `vitest run tests/unit` + `tsc --noEmit && vite build` |
 | **2. Multi-Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | `BypassSandbox: true` | `4180` | 10-viewport iOS/Android/Desktop geometry, hitboxes, `BEZEL-GUARD-01` |
 | **3. Live UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | `BypassSandbox: true` | `4181` | 14 real CDP touch/pen/hold/pinch/keyboard flows + `<= 1.4 MB` action filmstrips |
-| **4. Unified Self-Audit Gate** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | `BypassSandbox: true` | `4178–4181` | Autonomous `--mode quick \| milestone \| full` orchestrator (`exit 0` iff green) |
-| **5. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | `BypassSandbox: true` | `4178` | 18 SwiftShader-pinned deterministic goldens (never concurrent with E2E) |
-| **6. Cross-Platform E2E** | `./node_modules/.bin/playwright test` | `BypassSandbox: true` | `4178` | 6 deep functional specs + responsive smoke + `webkit-ipad` WebKit smoke |
-| **7. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts --compress` | `BypassSandbox: true` | `4179` | Full ~40-shot multi-theme/tier/viewport gallery (`<= 1.4 MB` JPEGs) |
-| **8. LAN HTTPS Device QA** | `./node_modules/.bin/vite --config vite.lan.config.ts` | `BypassSandbox: false` (`IsDaemon: true`) | `8443` | Real iPad, iPhone, Android tablet & phone over Wi-Fi (`LAN-SW-BYPASS-01`) |
+| **4. Artwork Contact Audit** | `npm run audit:artwork` (`scripts/artwork-audit.ts`) | `BypassSandbox: true` | `4182` | `ARTWORK-AUDIT-01`: 36 Coloring Pages, 24 Stamps, UI `<symbol>`s, 6 Folds (+ M4 Stickers/Patterns) |
+| **5. Unified Self-Audit Gate** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | `BypassSandbox: true` | `4178–4182` | Autonomous `--mode quick \| milestone \| full` orchestrator (`milestone`/`full` auto-runs `artwork-audit`) |
+| **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | `BypassSandbox: true` | `4178` | 18 SwiftShader-pinned deterministic goldens (never concurrent with E2E) |
+| **7. Cross-Platform E2E** | `./node_modules/.bin/playwright test` | `BypassSandbox: true` | `4178` | 6 deep functional specs + responsive smoke + `webkit-ipad` WebKit smoke |
+| **8. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts --compress` | `BypassSandbox: true` | `4179` | Full ~40-shot multi-theme/tier/viewport gallery (`<= 1.4 MB` JPEGs) |
+| **9. LAN HTTPS Device QA** | `./node_modules/.bin/vite --config vite.lan.config.ts` | `BypassSandbox: false` (`IsDaemon: true`) | `8443` | Real iPad, iPhone, Android tablet & phone over Wi-Fi (`LAN-SW-BYPASS-01`) |
 
 ---
 
@@ -53,11 +54,15 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 # Quick dev loop (~25s): ui-probe quick + touched UX flows
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>
 
-# Milestone gate: matrix probe (10 viewports) + all 14 UX flows + goldens + E2E
+# Milestone gate: matrix probe (10 viewports) + UX flows + artwork-audit (ARTWORK-AUDIT-01)
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode milestone --out-dir <artifact-dir>
+
+# Standalone artwork contact-sheet audit (port 4182; also auto-run in milestone/full)
+./node_modules/.bin/tsx scripts/artwork-audit.ts --out-dir <artifact-dir>
 ```
 
 - Every UX flow writes a compressed `before → during → after` JPEG filmstrip (`<= 1.4 MB`). Inspect via `read_file` before declaring done; if any standalone PNG exceeds `1.4 MB`, compress via the `remote-preview-images` script (`compress-preview-images.mjs <dir>`) before linking to the user.
+- **Artwork Audit (`ARTWORK-AUDIT-01`)**: `npm run audit:artwork` (`scripts/artwork-audit.ts`, port `4182`) runs automatically in `self-audit --mode milestone` and `--mode full`. It verifies all **36 Coloring Pages** (edge clip `<= 0.5%`, `>= 4` closed fillable regions, healthy ink fraction `0.006..0.25`, white-fill occlusion keying `lum >= 238 -> alpha = 0`), all **24 Scene Stamps**, all **UI SVG `<symbol>` icons**, and all **6 Fold-Cut modes** (plus M4 **Stickers & Patterns** once added), emitting `<= 1.4 MB` JPEG contact sheets (`artwork-coloring-1.jpg`, `artwork-coloring-2.jpg`, `artwork-stamps-and-folds.jpg`, `artwork-ui-icons.jpg`). Agents **MUST** inspect these contact sheets via `read_file` for visual flaws, X-ray wireframes, clipping, or age-appropriate quality for ages 5.5–9.
 - **Custom `.mts` scratch scripts** in `<scratch-dir>`: import `scripts/lib/agent-harness.ts` via `pathToFileURL(path.resolve(process.cwd(), 'scripts/lib/agent-harness.ts'))`.
 
 ---
