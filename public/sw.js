@@ -10,6 +10,7 @@ const IS_LAN_DEV = self.location.port === '8443';
 const APP_SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
+  '/early-install.js',
   '/favicon.ico',
   '/favicon-32x32.png',
   '/favicon-48x48.png',
@@ -23,6 +24,14 @@ const APP_SHELL_URLS = [
   '/fonts/fraunces-latin-var.woff2',
   '/fonts/plus-jakarta-sans-latin-var.woff2',
 ];
+
+const CRITICAL_SHELL_URLS = new Set([
+  '/',
+  '/manifest.webmanifest',
+  '/early-install.js',
+  '/fonts/fraunces-latin-var.woff2',
+  '/fonts/plus-jakarta-sans-latin-var.woff2',
+]);
 
 /**
  * Strips `redirected: true` before serving a cached navigation response so Chromium/Android WebAPK
@@ -51,30 +60,46 @@ self.addEventListener('install', (event) => {
 
       await Promise.all(
         APP_SHELL_URLS.map(async (url) => {
+          const isCritical = CRITICAL_SHELL_URLS.has(url);
           try {
             const res = await fetch(url, { cache: 'no-cache' });
-            if (res?.ok) {
-              const cleanRes = await stripRedirectFlag(res);
-              await cache.put(url, cleanRes);
+            if (!res?.ok) {
+              if (isCritical) {
+                throw new Error(
+                  `Critical app shell fetch failed (${url}: ${res ? res.status : 'no response'})`
+                );
+              }
+              return;
             }
-          } catch {
-            // Optional icons may not exist during early pre-icon scaffolding
+            const cleanRes = await stripRedirectFlag(res);
+            await cache.put(url, cleanRes);
+          } catch (err) {
+            if (isCritical) throw err;
           }
         })
       );
 
       const indexRes = await cache.match('/');
-      if (indexRes) {
-        try {
-          const html = await indexRes.clone().text();
-          const assetMatches = html.match(/\/assets\/[^"'\s>]+/g) || [];
-          const uniqueAssets = [...new Set(assetMatches)];
-          if (uniqueAssets.length > 0) {
-            await cache.addAll(uniqueAssets);
-          }
-        } catch {
-          // Ignore in unbundled dev mode
-        }
+      if (!indexRes) {
+        throw new Error('Critical app shell HTML missing from cache');
+      }
+      const html = await indexRes.clone().text();
+      const assetMatches = html.match(/\/assets\/[^"'\s>]+/g) || [];
+      const alreadyCached = new Set(APP_SHELL_URLS);
+      const uniqueAssets = [...new Set(assetMatches)].filter((url) => !alreadyCached.has(url));
+      if (uniqueAssets.length > 0) {
+        await Promise.all(
+          uniqueAssets.map(async (url) => {
+            const res = await fetch(url, { cache: 'no-cache' });
+            if (!res?.ok) {
+              throw new Error(
+                `Critical hashed asset fetch failed (${url}: ${res ? res.status : 'no response'})`
+              );
+            }
+            const cleanRes = await stripRedirectFlag(res);
+            await cache.put(url, cleanRes);
+          })
+        );
       }
 
       // Only skipWaiting automatically on initial install; never interrupt active child strokes!
@@ -117,6 +142,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (
     url.pathname === '/version.json' ||
+    url.pathname === '/sitemap.xml' ||
+    url.pathname === '/robots.txt' ||
     url.pathname.startsWith('/cdn-cgi/') ||
     url.pathname.startsWith('/src/') ||
     url.pathname.startsWith('/@') ||

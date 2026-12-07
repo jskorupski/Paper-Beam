@@ -140,7 +140,9 @@ export function attachStudioViewportObservers(params: {
   params.rack.addEventListener('scroll', params.onScrollOrResize, { passive: true });
   window.addEventListener('resize', scheduleViewportSync, { passive: true });
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') params.onEscape();
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+      params.onEscape();
+    }
   });
   if (typeof ResizeObserver !== 'undefined') {
     const matObserver = new ResizeObserver(() => scheduleViewportSync());

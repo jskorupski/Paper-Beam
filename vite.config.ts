@@ -17,10 +17,22 @@ function pwaAutoVersionPlugin(): Plugin {
       const swPath = resolve(distDir, 'sw.js');
       const versionJsonPath = resolve(distDir, 'version.json');
       const indexHtmlPath = resolve(distDir, 'index.html');
+      const sitemapPath = resolve(distDir, 'sitemap.xml');
+      const robotsPath = resolve(distDir, 'robots.txt');
       const assetsDir = resolve(distDir, 'assets');
       const pkgPath = resolve(process.cwd(), 'package.json');
 
       if (!existsSync(swPath) || !existsSync(indexHtmlPath)) return;
+
+      const defaultSiteUrl = 'https://paperbeam.skorupski.org';
+      const siteUrl = (process.env.VITE_SITE_URL || defaultSiteUrl).replace(/\/+$/, '');
+      if (siteUrl !== defaultSiteUrl) {
+        for (const p of [indexHtmlPath, sitemapPath, robotsPath]) {
+          if (!existsSync(p)) continue;
+          const body = readFileSync(p, 'utf8').replaceAll(defaultSiteUrl, siteUrl);
+          writeFileSync(p, body, 'utf8');
+        }
+      }
 
       const hash = createHash('sha256');
       hash.update(readFileSync(indexHtmlPath));
@@ -47,10 +59,26 @@ function pwaAutoVersionPlugin(): Plugin {
         }
       }
 
-      for (const iconFile of ['favicon.ico', 'icon.svg', 'icon-maskable.svg', 'og-image.png']) {
-        const iconPath = resolve(distDir, iconFile);
-        if (existsSync(iconPath)) {
-          hash.update(readFileSync(iconPath));
+      for (const staticAsset of [
+        'manifest.webmanifest',
+        'early-install.js',
+        'favicon.ico',
+        'favicon-32x32.png',
+        'favicon-48x48.png',
+        'icon.svg',
+        'icon-maskable.svg',
+        'icon-192.png',
+        'icon-512.png',
+        'icon-maskable-192.png',
+        'icon-maskable-512.png',
+        'apple-touch-icon.png',
+        'og-image.png',
+        'logo-light.png',
+        'logo-dark.png',
+      ]) {
+        const assetPath = resolve(distDir, staticAsset);
+        if (existsSync(assetPath)) {
+          hash.update(readFileSync(assetPath));
         }
       }
 

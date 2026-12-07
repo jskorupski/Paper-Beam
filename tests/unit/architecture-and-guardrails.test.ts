@@ -236,9 +236,84 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
       expect(btnMatch?.[0]).toContain('#icon-check');
     }
 
-    for (const id of ['btn-close-coloring-picker', 'btn-close-fold-studio', 'btn-close-pattern-studio']) {
+    for (const id of [
+      'btn-close-coloring-picker',
+      'btn-close-fold-studio',
+      'btn-close-pattern-studio',
+      'btn-close-install-help',
+    ]) {
       const btnMatch = indexHtml.match(new RegExp(`id="${id}"[\\s\\S]*?<\\/button>`));
       expect(btnMatch?.[0]).toContain('#icon-close');
+    }
+  });
+
+  it('SEO, Social Metadata, Manifest, License, Human README, and Zero Design-Option Metacommentary', () => {
+    const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+    expect(indexHtml).toContain('<link rel="canonical" href="https://paperbeam.skorupski.org/" />');
+    expect(indexHtml).toContain('property="og:title"');
+    expect(indexHtml).toContain('property="og:description"');
+    expect(indexHtml).toContain('property="og:image" content="https://paperbeam.skorupski.org/og-image.png"');
+    expect(indexHtml).toContain('property="og:image:width" content="1200"');
+    expect(indexHtml).toContain('property="og:image:height" content="630"');
+    expect(indexHtml).toContain('name="twitter:card" content="summary_large_image"');
+    expect(indexHtml).toContain(
+      'name="twitter:image" content="https://paperbeam.skorupski.org/og-image.png"'
+    );
+
+    const manifestRaw = fs.readFileSync(path.join(repoRoot, 'public', 'manifest.webmanifest'), 'utf8');
+    const manifest = JSON.parse(manifestRaw) as {
+      name: string;
+      short_name: string;
+      icons: Array<{ src: string; purpose?: string }>;
+    };
+    expect(manifest.short_name).toBe('Paperbeam');
+    expect(manifest.icons.some((i) => i.purpose === 'any')).toBe(true);
+    expect(manifest.icons.some((i) => i.purpose === 'maskable')).toBe(true);
+    for (const icon of manifest.icons) {
+      const iconPath = path.join(repoRoot, 'public', icon.src.replace(/^\//, ''));
+      expect(fs.existsSync(iconPath), `Missing manifest icon ${icon.src}`).toBe(true);
+    }
+
+    const sitemap = fs.readFileSync(path.join(repoRoot, 'public', 'sitemap.xml'), 'utf8');
+    expect(sitemap).toContain('<urlset');
+    expect(sitemap).toContain('<loc>https://paperbeam.skorupski.org/</loc>');
+
+    const robots = fs.readFileSync(path.join(repoRoot, 'public', 'robots.txt'), 'utf8');
+    expect(robots).toContain('Sitemap: https://paperbeam.skorupski.org/sitemap.xml');
+
+    const license = fs.readFileSync(path.join(repoRoot, 'LICENSE'), 'utf8');
+    expect(license).toContain('MIT License');
+
+    const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+    expect(readme).toContain('public/logo-dark.png');
+    expect(readme).toContain('public/logo-light.png');
+    expect(readme).toContain('MIT License');
+    expect(readme).toContain('Add to Home Screen');
+
+    const scanTargets: string[] = [
+      path.join(repoRoot, 'index.html'),
+      path.join(repoRoot, 'README.md'),
+      path.join(repoRoot, 'AGENTS.md'),
+      path.join(repoRoot, 'public', 'manifest.webmanifest'),
+    ];
+    for (const dirName of ['src', 'docs']) {
+      const walk = (d: string) => {
+        for (const entry of fs.readdirSync(d, { withFileTypes: true })) {
+          const full = path.join(d, entry.name);
+          if (entry.isDirectory()) walk(full);
+          else if (/\.(ts|css|md)$/.test(entry.name)) scanTargets.push(full);
+        }
+      };
+      walk(path.join(repoRoot, dirName));
+    }
+    for (const file of scanTargets) {
+      const content = fs.readFileSync(file, 'utf8');
+      expect(content, `Leftover metacommentary in ${path.relative(repoRoot, file)}`).not.toMatch(
+        /\batelier\b/i
+      );
+      expect(content, `Leftover option label in ${path.relative(repoRoot, file)}`).not.toMatch(
+        /\boption\s+[1234abcd]\b/i
+      );
     }
   });
 });

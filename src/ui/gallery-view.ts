@@ -6,6 +6,7 @@ import {
 import type { StoredArtworkMeta } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { StudioDatabase } from '../storage/studio-db';
+import { detectInstallPlatform, getPwaInstallController } from './pwa-install-controller';
 
 export const GALLERY_DELETE_HOLD_MS = CONST_GALLERY_DELETE_HOLD_MS;
 export const GALLERY_UNDO_TOAST_MS = GALLERY_DELETE_UNDO_MS;
@@ -27,14 +28,27 @@ export interface GalleryViewCallbacks {
 
 export function isNonStandaloneIos(): boolean {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
-  const ua = navigator.userAgent;
-  const isIOS =
-    /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  if (!isIOS) return false;
-  const mediaStandalone =
-    typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches;
-  const navStandalone = Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-  return !mediaStandalone && !navStandalone;
+  const ctrl = getPwaInstallController();
+  if (ctrl) {
+    return ctrl.getPlatform() === 'ios-safari';
+  }
+  const navStandalone =
+    'standalone' in navigator
+      ? Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+      : false;
+  return (
+    detectInstallPlatform(
+      {
+        userAgent: navigator.userAgent,
+        maxTouchPoints: navigator.maxTouchPoints ?? 0,
+        standalone: navStandalone,
+        referrer: typeof document !== 'undefined' ? document.referrer : '',
+        matchDisplayMode: (mode) =>
+          typeof window.matchMedia === 'function' && window.matchMedia(`(display-mode: ${mode})`).matches,
+      },
+      false
+    ) === 'ios-safari'
+  );
 }
 
 function createSvgIcon(href: string, className = 'btn-svg'): SVGSVGElement {

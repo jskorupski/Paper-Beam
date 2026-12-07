@@ -4,7 +4,7 @@ Deep-dive specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across
 
 ---
 
-## 1. Option 1 — Atelier Slim Bar & Craft Visual System
+## 1. Slim Desk Bar & Craft Visual System
 
 - **Surface & Palette Tokens:**
   - Desk Surface: `#F4ECE0` (birch oat linen, subtle grain).

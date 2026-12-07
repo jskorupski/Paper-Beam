@@ -307,6 +307,8 @@ export function closeAllStudioDialogs(modals: StudioModalsBundle, closePopovers:
   modals.parentGate.close();
   const dlg = document.getElementById('confirm-clear-dialog');
   if (dlg instanceof HTMLDialogElement && dlg.open) dlg.close();
+  const installDlg = document.getElementById('install-help-dialog');
+  if (installDlg instanceof HTMLDialogElement && installDlg.open) installDlg.close();
 }
 
 export function bindAppDebugApi(

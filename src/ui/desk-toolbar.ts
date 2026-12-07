@@ -14,6 +14,7 @@ import type {
   SymmetryMode,
 } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { getPwaInstallController } from './pwa-install-controller';
 
 export type PaletteTabId = 'brights' | 'softs' | 'mix';
 
@@ -52,6 +53,7 @@ export interface DeskToolbarActions {
   onQuickOpacityTap?: () => void;
   onOpenCurrentReplay?: () => void;
   onToggleLineArt?: () => void;
+  onInstallApp?: () => void;
   onClosePopovers: () => void;
   onTapFeedback: () => void;
 }
@@ -714,6 +716,8 @@ export function bindDeskToolbarEvents(
     ['btn-close-brush-popover', actions.onClosePopovers],
     ['btn-desk-menu', actions.onToggleDeskMenu],
     ['btn-close-desk-menu', actions.onClosePopovers],
+    ['btn-desk-install', () => actions.onInstallApp?.()],
+    ['btn-close-install-help', () => getPwaInstallController()?.closeInstallHelpDialog()],
     ['btn-desk-gallery', actions.onOpenGallery],
     ['btn-desk-zoom', actions.onTogglePhoneZoom],
     ['btn-desk-layers', actions.onToggleLayersPopover],

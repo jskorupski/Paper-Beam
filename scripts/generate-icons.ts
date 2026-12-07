@@ -3,7 +3,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from '@playwright/test';
 
-const ARTIFACT_SCRATCH_DIR = process.env.VISUAL_OUT_DIR ?? resolve(process.cwd(), 'test-results', 'visual');
+const outDirArgIdx = process.argv.indexOf('--out-dir');
+const ARTIFACT_SCRATCH_DIR =
+  (outDirArgIdx >= 0 && process.argv[outDirArgIdx + 1]) ||
+  process.env.VISUAL_OUT_DIR ||
+  resolve(process.cwd(), 'test-results', 'visual');
 
 /**
  * Packs multiple RGBA PNG buffers (16x16, 32x32, 48x48) into a standard multi-resolution `.ico` binary.
@@ -39,18 +43,35 @@ function buildMultiSizeIco(entries: ReadonlyArray<{ size: number; png: Uint8Arra
   return out;
 }
 
+function buildFontFaceCss(frauncesB64: string, jakartaB64: string): string {
+  return `
+    @font-face {
+      font-family: 'Fraunces';
+      src: url(data:font/woff2;base64,${frauncesB64}) format('woff2');
+      font-weight: 400 900;
+    }
+    @font-face {
+      font-family: 'Plus Jakarta Sans';
+      src: url(data:font/woff2;base64,${jakartaB64}) format('woff2');
+      font-weight: 400 800;
+    }
+  `;
+}
+
 async function main(): Promise<void> {
   const publicDir = resolve(process.cwd(), 'public');
   mkdirSync(ARTIFACT_SCRATCH_DIR, { recursive: true });
 
   const svgAny = readFileSync(resolve(publicDir, 'icon.svg'), 'utf8');
   const svgMaskable = readFileSync(resolve(publicDir, 'icon-maskable.svg'), 'utf8');
+  const svgAppleTouch = svgMaskable.replace('scale(0.73)', 'scale(0.86)');
   const frauncesB64 = readFileSync(resolve(publicDir, 'fonts', 'fraunces-latin-var.woff2')).toString(
     'base64'
   );
   const jakartaB64 = readFileSync(resolve(publicDir, 'fonts', 'plus-jakarta-sans-latin-var.woff2')).toString(
     'base64'
   );
+  const fontCss = buildFontFaceCss(frauncesB64, jakartaB64);
 
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
@@ -97,20 +118,6 @@ async function main(): Promise<void> {
     await renderSvgToPng(svgAny, 512, resolve(publicDir, 'icon-512.png'), true);
     await renderSvgToPng(svgMaskable, 192, resolve(publicDir, 'icon-maskable-192.png'), false);
     await renderSvgToPng(svgMaskable, 512, resolve(publicDir, 'icon-maskable-512.png'), false);
-
-    const svgAppleTouch = svgAny
-      .replace(
-        '<rect x="6" y="6" width="500" height="500" rx="112"',
-        '<rect x="0" y="0" width="512" height="512"'
-      )
-      .replace(
-        '<rect x="6" y="6" width="500" height="500" rx="112"',
-        '<rect x="0" y="0" width="512" height="512"'
-      )
-      .replace(
-        '<rect x="10" y="10" width="492" height="492" rx="108" stroke="#DECBB3" stroke-width="4"/>',
-        ''
-      );
     await renderSvgToPng(svgAppleTouch, 180, resolve(publicDir, 'apple-touch-icon.png'), false);
 
     const ico16 = await renderSvgToPngBuffer(svgAny, 16, true);
@@ -125,48 +132,160 @@ async function main(): Promise<void> {
       ])
     );
 
-    const ogPage = await browser.newPage({
-      viewport: { width: 1200, height: 630 },
-      deviceScaleFactor: 1,
-    });
+    const renderLogoLockup = async (variant: 'light' | 'dark', outPath: string): Promise<Uint8Array> => {
+      const titleColor = variant === 'light' ? '#2B2017' : '#FBF5EA';
+      const subColor = variant === 'light' ? '#6D5642' : '#DFCBB0';
+      const page = await browser.newPage({ viewport: { width: 840, height: 192 }, deviceScaleFactor: 1 });
+      await page.setContent(`<!doctype html>
+        <html>
+          <head>
+            <style>
+              ${fontCss}
+              * { margin: 0; padding: 0; box-sizing: border-box; }
+              html, body {
+                width: 840px; height: 192px; overflow: hidden; background: transparent;
+                display: flex; align-items: center; justify-content: center; gap: 30px;
+                font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+              }
+              .mark { width: 148px; height: 148px; flex-shrink: 0; filter: drop-shadow(0 8px 14px rgba(56, 36, 18, 0.18)); }
+              .mark svg { width: 100%; height: 100%; display: block; }
+              .text { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+              h1 { font-family: 'Fraunces', serif; font-size: 74px; font-weight: 800; line-height: 1; letter-spacing: -0.025em; color: ${titleColor}; }
+              p { font-size: 25px; font-weight: 700; color: ${subColor}; letter-spacing: 0.005em; }
+            </style>
+          </head>
+          <body>
+            <div class="mark">${svgAny}</div>
+            <div class="text">
+              <h1>Paperbeam</h1>
+              <p>Calm, Private Offline Art Desk for Kids Ages 5–9</p>
+            </div>
+          </body>
+        </html>`);
+      await page.evaluate(() => document.fonts.ready);
+      const buf = (await page.screenshot({ type: 'png', omitBackground: true })) as Uint8Array;
+      writeFileSync(outPath, buf);
+      await page.close();
+      process.stdout.write(`Generated ${outPath} (840x192)\n`);
+      return buf;
+    };
+
+    const logoLightPng = await renderLogoLockup('light', resolve(publicDir, 'logo-light.png'));
+    const logoDarkPng = await renderLogoLockup('dark', resolve(publicDir, 'logo-dark.png'));
+
+    const ogPage = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
     await ogPage.setContent(`<!doctype html>
       <html>
         <head>
           <style>
-            @font-face { font-family: 'Fraunces'; src: url(data:font/woff2;base64,${frauncesB64}) format('woff2'); font-weight: 400 800; }
-            @font-face { font-family: 'Plus Jakarta Sans'; src: url(data:font/woff2;base64,${jakartaB64}) format('woff2'); font-weight: 400 800; }
+            ${fontCss}
             * { margin: 0; padding: 0; box-sizing: border-box; }
             body {
-              width: 1200px; height: 630px; overflow: hidden;
-              display: flex; align-items: center; justify-content: center; gap: 64px;
-              background: radial-gradient(circle at 22% 24%, #FFF1C2 0%, #F5EBDD 58%, #E9D9C2 100%);
-              font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #31251B;
+              width: 1200px; height: 630px; overflow: hidden; position: relative;
+              display: flex; align-items: center; justify-content: center; gap: 68px;
+              background:
+                radial-gradient(circle at 18% 22%, rgba(255, 224, 138, 0.85) 0%, transparent 54%),
+                radial-gradient(circle at 86% 84%, rgba(223, 146, 95, 0.24) 0%, transparent 48%),
+                linear-gradient(145deg, #FBF4E7 0%, #F2E3CE 100%);
+              font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #2D2118;
             }
-            .icon-wrap { width: 320px; height: 320px; filter: drop-shadow(0 18px 28px rgba(72,49,26,0.16)); }
-            .copy { max-width: 560px; }
-            h1 { font-family: 'Fraunces', serif; font-size: 76px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 16px; }
-            p { font-size: 28px; line-height: 1.4; color: #5C4938; font-weight: 600; }
-            .pills { display: flex; gap: 12px; margin-top: 28px; }
-            .pill { padding: 10px 18px; border-radius: 999px; background: #FFFDF9; border: 2px solid #DECBB3; font-size: 20px; font-weight: 700; color: #4A392A; }
+            .frame {
+              position: relative; z-index: 1; display: flex; align-items: center; gap: 64px;
+              padding: 48px 56px; border-radius: 40px;
+              background: rgba(255, 253, 249, 0.72);
+              border: 3px solid #DFCBB0;
+              box-shadow: 0 24px 54px rgba(72, 46, 22, 0.14);
+            }
+            .icon-wrap { width: 300px; height: 300px; flex-shrink: 0; filter: drop-shadow(0 18px 28px rgba(72,49,26,0.2)); }
+            .icon-wrap svg { width: 100%; height: 100%; display: block; }
+            .copy { max-width: 580px; }
+            h1 { font-family: 'Fraunces', serif; font-size: 82px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.02; margin-bottom: 16px; color: #2A1E15; }
+            p { font-size: 27px; line-height: 1.42; color: #564232; font-weight: 600; }
+            .pills { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+            .pill { padding: 10px 18px; border-radius: 999px; background: #FFFDF8; border: 2px solid #D9C4A7; font-size: 19px; font-weight: 700; color: #4A392A; box-shadow: 0 3px 0 #E4D4BE; }
+            .domain { margin-top: 22px; font-size: 18px; font-weight: 700; color: #8A6A4A; letter-spacing: 0.02em; }
           </style>
         </head>
         <body>
-          <div class="icon-wrap">${svgAny}</div>
-          <div class="copy">
-            <h1>Paperbeam</h1>
-            <p>Sunlit creative art desk for drawing, smart coloring, paper cutouts, stickers &amp; patterns.</p>
-            <div class="pills">
-              <span class="pill">Ages 5–9</span>
-              <span class="pill">Offline PWA</span>
-              <span class="pill">100% Private</span>
+          <div class="frame">
+            <div class="icon-wrap">${svgAny}</div>
+            <div class="copy">
+              <h1>Paperbeam</h1>
+              <p>A calm, 100% private creative art desk for drawing, coloring, cutouts, stickers &amp; patterns.</p>
+              <div class="pills">
+                <span class="pill">Ages 5–9</span>
+                <span class="pill">Offline PWA</span>
+                <span class="pill">Zero Ads or Tracking</span>
+              </div>
+              <div class="domain">paperbeam.skorupski.org</div>
             </div>
           </div>
         </body>
       </html>`);
     await ogPage.evaluate(() => document.fonts.ready);
-    await ogPage.screenshot({ path: resolve(publicDir, 'og-image.png') });
+    const ogBuf = (await ogPage.screenshot({ path: resolve(publicDir, 'og-image.png') })) as Uint8Array;
     await ogPage.close();
     process.stdout.write('Generated public/og-image.png (1200x630) and public/favicon.ico\n');
+
+    // Emit compact visual verification contact sheet across OS masks, dark/light wallpapers, favicons, OG, and logos
+    const auditPage = await browser.newPage({ viewport: { width: 1240, height: 860 }, deviceScaleFactor: 1 });
+    const b64 = (u: Uint8Array) => `data:image/png;base64,${Buffer.from(u).toString('base64')}`;
+    const maskableB64 = b64(await renderSvgToPngBuffer(svgMaskable, 256, false));
+    const appleB64 = b64(readFileSync(resolve(publicDir, 'apple-touch-icon.png')));
+    const iconB64 = b64(readFileSync(resolve(publicDir, 'icon-512.png')));
+    await auditPage.setContent(`<!doctype html>
+      <html>
+        <head>
+          <style>
+            ${fontCss}
+            * { margin: 0; padding: 0; box-sizing: border-box; }
+            body { width: 1240px; height: 860px; padding: 22px; background: #F2ECE3; font-family: 'Plus Jakarta Sans', sans-serif; color: #2D2118; display: flex; flex-direction: column; gap: 14px; }
+            h2 { font-size: 16px; font-weight: 800; }
+            .row { display: grid; gap: 12px; }
+            .row-top { grid-template-columns: repeat(6, 1fr); }
+            .row-mid { grid-template-columns: 1fr 1fr; }
+            .card { background: #FFFDF9; border: 1.5px solid #D9CBB8; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+            .card.dark { background: #1B1714; color: #F5ECE0; border-color: #463A30; }
+            .lbl { font-size: 11px; font-weight: 700; opacity: 0.82; }
+            .preview { width: 116px; height: 116px; display: flex; align-items: center; justify-content: center; }
+            .preview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+            .m-circle { border-radius: 50%; overflow: hidden; }
+            .m-squircle { border-radius: 26%; overflow: hidden; }
+            .m-teardrop { border-radius: 50% 50% 50% 10%; overflow: hidden; }
+            .fav-strip { display: flex; align-items: center; gap: 14px; height: 116px; }
+            .fav-16 { width: 16px; height: 16px; }
+            .fav-32 { width: 32px; height: 32px; }
+            .fav-48 { width: 48px; height: 48px; }
+            .og-box img { width: 100%; border-radius: 10px; border: 1px solid #D9CBB8; }
+            .logos { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+            .logo-bg-light { background: #FFFFFF; padding: 12px; border-radius: 10px; border: 1px solid #E2D9CC; }
+            .logo-bg-dark { background: #0D1117; padding: 12px; border-radius: 10px; }
+            .logos img { width: 100%; max-height: 82px; object-fit: contain; display: block; }
+          </style>
+        </head>
+        <body>
+          <h2>Paperbeam Cross-Platform Icon, Adaptive Mask, Favicon, Logo &amp; OG Audit</h2>
+          <div class="row row-top">
+            <div class="card"><div class="preview"><img src="${iconB64}"/></div><div class="lbl">Light BG (any)</div></div>
+            <div class="card dark"><div class="preview"><img src="${iconB64}"/></div><div class="lbl">Dark BG (any)</div></div>
+            <div class="card"><div class="preview m-squircle"><img src="${appleB64}"/></div><div class="lbl">iOS 180px</div></div>
+            <div class="card dark"><div class="preview m-circle"><img src="${maskableB64}"/></div><div class="lbl">Android Circle</div></div>
+            <div class="card"><div class="preview m-teardrop"><img src="${maskableB64}"/></div><div class="lbl">Teardrop Mask</div></div>
+            <div class="card"><div class="fav-strip"><img class="fav-16" src="${b64(ico16)}"/><img class="fav-32" src="${b64(ico32)}"/><img class="fav-48" src="${b64(ico48)}"/></div><div class="lbl">16 / 32 / 48px</div></div>
+          </div>
+          <div class="row row-mid">
+            <div class="card og-box"><img src="${b64(ogBuf)}"/><div class="lbl">Open Graph / Twitter Card (1200x630)</div></div>
+            <div class="card"><div class="logos"><div class="logo-bg-light"><img src="${b64(logoLightPng)}"/></div><div class="logo-bg-dark"><img src="${b64(logoDarkPng)}"/></div></div><div class="lbl">README Logos (GitHub Light &amp; Dark Themes)</div></div>
+          </div>
+        </body>
+      </html>`);
+    await auditPage.evaluate(() => document.fonts.ready);
+    await auditPage.screenshot({
+      path: resolve(ARTIFACT_SCRATCH_DIR, 'icon-audit-sheet.jpg'),
+      type: 'jpeg',
+      quality: 86,
+    });
+    await auditPage.close();
   } finally {
     await browser.close();
   }

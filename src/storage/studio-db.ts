@@ -41,7 +41,7 @@ function emptyArrayBuffer(): ArrayBuffer {
 /**
  * Safari-safe IndexedDB v3 persistence layer (`DrawingStudioDB`, `SAVE-COMPAT-01`).
  * Persists `256x256` raster tiles (`artwork_tiles`) + document headers (`artworks`) for
- * `O(1)` cold boot & instant Draw<->Color switching, with lazy Option B Movie Replay
+ * `O(1)` cold boot & instant Draw<->Color switching, with lazy dab-by-dab Movie Replay
  * logs (`artwork_commands` capped at `REPLAY_MAX_OPS`) and compiled coloring cache.
  */
 export class StudioDatabase {

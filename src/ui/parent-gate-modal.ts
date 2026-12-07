@@ -4,6 +4,7 @@ import type { BackupRestoreResult, StudioPreferences, ThemePreference } from '..
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import type { StudioDatabase } from '../storage/studio-db';
+import { getPwaInstallController, populateParentInstallSection } from './pwa-install-controller';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
 import { getSystemTheme } from './theme-controller';
 
@@ -549,26 +550,52 @@ export class ParentGateModal {
     this.storageFillEl = storageFill;
 
     const tipCard = document.createElement('section');
+    tipCard.id = 'parent-install-card';
     tipCard.className = 'parent-tip-card';
-    tipCard.setAttribute('aria-label', 'Offline Privacy and iPhone or iPad Home Screen Tip');
+    tipCard.setAttribute('aria-label', 'Offline Privacy and App Install Status');
     tipCard.style.setProperty('border', '1.5px solid var(--walnut-outline)');
 
     const tipTitle = document.createElement('h3');
     tipTitle.className = 'parent-tip-title';
-    tipTitle.textContent = 'iPhone & iPad Safari: Add to Home Screen';
     tipTitle.style.setProperty('font-family', 'var(--font-display)');
     tipTitle.style.setProperty('font-size', '0.98rem');
     tipTitle.style.setProperty('margin', '0 0 4px');
 
     const tipBody = document.createElement('p');
     tipBody.className = 'parent-tip-body';
-    tipBody.textContent =
-      'Paperbeam is COPPA 100% offline & local with zero analytics or servers. On iOS Safari, tap Share then Add to Home Screen so Safari preserves saved artworks beyond 7-day tab cleanup.';
     tipBody.style.setProperty('font-size', '0.84rem');
     tipBody.style.setProperty('line-height', '1.4');
     tipBody.style.setProperty('margin', '0');
 
-    tipCard.append(tipTitle, tipBody);
+    const pwaInstall = getPwaInstallController();
+    const installBtn = this.createActionButton(
+      'btn-parent-install-app',
+      '#icon-install-app',
+      'Install Offline App',
+      async () => {
+        this.callbacks.onTapFeedback();
+        const outcome = await pwaInstall?.triggerNativeInstall();
+        if (outcome === 'accepted') {
+          this.setStatus('Installing Paperbeam for offline use...');
+        }
+      }
+    );
+    installBtn.classList.add('parent-install-btn');
+    const iconSvg = installBtn.querySelector('svg');
+    if (iconSvg) iconSvg.setAttribute('viewBox', '0 0 24 24');
+
+    const syncInstallCard = () => {
+      populateParentInstallSection({
+        titleEl: tipTitle,
+        bodyEl: tipBody,
+        installBtn,
+        platform: pwaInstall?.getPlatform() ?? 'browser-manual',
+      });
+    };
+    syncInstallCard();
+    pwaInstall?.onChange(() => syncInstallCard());
+
+    tipCard.append(tipTitle, tipBody, installBtn);
 
     const statusBanner = document.createElement('div');
     statusBanner.className = 'parent-status-banner';
@@ -594,6 +621,9 @@ export class ParentGateModal {
     updateBtn.hidden = !(pwaCtrl?.hasWaitingWorker() ?? false);
     pwaCtrl?.onWaitingChange((waiting) => {
       updateBtn.hidden = !waiting;
+      if (!waiting && statusBanner.textContent === 'Updating Paperbeam...') {
+        this.setStatus('Offline app update check finished — no pending update.');
+      }
     });
 
     const bodyWrap = document.createElement('div');

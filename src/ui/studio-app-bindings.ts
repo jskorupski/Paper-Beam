@@ -10,6 +10,7 @@ import type { DeskToolbarActions, PaletteTabId } from './desk-toolbar';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { PatternStudioModal } from './pattern-maker-ui';
+import { getPwaInstallController } from './pwa-install-controller';
 import type { StickerInteractionController } from './sticker-interaction';
 import type { StickerStudioModal } from './sticker-maker-ui';
 import type { SymmetryPopover } from './symmetry-popover';
@@ -334,6 +335,17 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
     },
     onDeleteSelectedSticker: () => h.stickerInteraction.deleteSelected(),
+    onInstallApp: () => {
+      h.closePopovers();
+      tapFeedback();
+      const install = getPwaInstallController();
+      if (!install) return;
+      if (install.canPromptNatively()) {
+        void install.triggerNativeInstall();
+      } else {
+        install.openInstallHelpDialog();
+      }
+    },
     onClosePopovers: () => {
       h.closePopovers();
       tapFeedback();

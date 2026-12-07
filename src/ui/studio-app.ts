@@ -42,6 +42,8 @@ import { hasUserSheetMarks, NotebookController, resolveScreenMatchedSheetDims } 
 import { PanRailController } from './pan-rail-controller';
 import type { ParentGateModal } from './parent-gate-modal';
 import type { PatternStudioModal } from './pattern-maker-ui';
+import { bindDeskInstallUi } from './pwa-install-controller';
+import { getPwaUpdateController } from './pwa-update-lifecycle';
 import type { StickerStudioModal } from './sticker-maker-ui';
 import { createStudioToolbarActions } from './studio-app-bindings';
 import {
@@ -377,6 +379,8 @@ export class StudioApp {
       onScrollOrResize: onViewportChange,
     });
     installViewportGuard(() => scheduleViewportSync());
+    getPwaUpdateController()?.registerFlushHook(() => this.notebooks.flushIfDirty());
+    bindDeskInstallUi();
     syncDisplayAndEmptySheet();
 
     void this.restoreLatestArtwork();

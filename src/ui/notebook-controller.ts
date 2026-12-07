@@ -41,7 +41,7 @@ export interface NotebookHost {
 }
 
 /**
- * Coordinates Option D ("Two Open Notebooks on the Desk"):
+ * Coordinates the independent Draw and Color notebooks on the desk:
  * maintains separate Draw (`activeDrawArtworkId`) and Color (`activeColorArtworkId`) sheets
  * with O(1) warm-cache & `256x256` tile switching (zero blocking `toBlob` or command replays).
  */

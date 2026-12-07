@@ -1,5 +1,5 @@
 /**
- * Multicolor Atelier Storybook `<symbol>` sprites (`viewBox="0 0 48 48"`) for top bar,
+ * Multicolor craft `<symbol>` sprites (`viewBox="0 0 48 48"`) for top bar,
  * Studio Tiers, primary/extra drawing tools, studio mode tabs, and Studio Box actions.
  * Uses unique gradient IDs (`pb-grad-*`) to prevent DOM sprite collisions.
  */

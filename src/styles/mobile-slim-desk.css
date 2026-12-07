@@ -1,6 +1,6 @@
-/* Option 1 — Atelier Slim Bar, Live Stickers Drawer & Guided Paper Cutout */
+/* Slim Desk Bar, Live Stickers Drawer & Guided Paper Cutout */
 
-/* --- Shared Option 1 Controls (Tablets + Phones) --- */
+/* --- Shared Slim Desk Controls (Tablets + Phones) --- */
 .mode-switch-pill {
   display: inline-flex;
   align-items: center;
@@ -451,7 +451,8 @@
     bottom: auto;
     width: min(312px, calc(100vw - 20px));
     max-height: calc(100dvh - 70px);
-    overflow: visible;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--touch-gap);
@@ -714,6 +715,8 @@
   .desk-menu-popover {
     top: calc(max(4px, var(--safe-top)) + 52px);
     max-height: calc(100dvh - 60px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .tool-rail {

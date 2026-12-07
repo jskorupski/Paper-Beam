@@ -38,9 +38,9 @@ Paperbeam uses hardware-accelerated **Canvas 2D** (Metal on iOS/iPadOS Safari, S
 4. **Live Sticker Maker & Pattern Maker (`die-cut.ts`, `pattern-math.ts`):**
    - Sticker Maker (`512×512`): Equal-radius `14px` close + 2-pass Felzenszwalb exact squared-EDF (`< 3ms`) with `14px` `#FFFDF9` vinyl contour inside `64px`-padded `384×384` bounds (`<= 2.0×` upscale cap, `>= 24` opaque px), Matte / Sparkle Rim / Holo finishes. Tool-aware hit-testing isolates Brushes from Stickers.
    - Pattern Maker (`256×256`): Grid, Brick (`256×512`), Half-Drop (`512×256`), Kaleidoscope; max effective radius `<= 102px`; shares `dabSeed = rng.nextU32()` across wrapped edge stamps.
-5. **1–4 ms CoW Touched-Tile Session Undo & Option B Lazy Movie Replay (`tile-undo.ts`, `tile-store.ts`, `rle-codec.ts`, `command-log.ts`, `replay-player.ts`, `replay-stroke-animator.ts`):**
+5. **1–4 ms CoW Touched-Tile Session Undo & Lazy Dab-by-Dab Movie Replay (`tile-undo.ts`, `tile-store.ts`, `rle-codec.ts`, `command-log.ts`, `replay-player.ts`, `replay-stroke-animator.ts`):**
    - `TileUndoManager` captures Copy-on-Write touched `128×128` `PBR2` RLE patches (`UNDO_DEPTH_BY_TIER`: `25` Play / `40` Create & Studio, `24 MB` cap), Layer-reorder swaps, and L0–L3 scene deltas with zero command-replay stalls on Undo/Redo and clears active ripples cleanly.
-   - Option B Movie Replay decouples command replay from boot and Draw↔Color switching: `StudioCommand` logs (`REPLAY_MAX_OPS = 600`, auto-bakes oldest `300` past cap) load lazily into a `0×0` deferred `#replay-canvas` (`replay-ui-builder.ts`) with dynamic `18s` stroke pacing and `{ willReadFrequently: true }` staging checkpoints (`K = 10` / `20`, `max = 6`), using `ColoringCacheStore` to avoid SVG rebuilds.
+   - Lazy Movie Replay decouples command replay from boot and Draw↔Color switching: `StudioCommand` logs (`REPLAY_MAX_OPS = 600`, auto-bakes oldest `300` past cap) load lazily into a `0×0` deferred `#replay-canvas` (`replay-ui-builder.ts`) with dynamic `18s` stroke pacing and `{ willReadFrequently: true }` staging checkpoints (`K = 10` / `20`, `max = 6`), using `ColoringCacheStore` to avoid SVG rebuilds.
 ---
 
 ## 3. Cross-Platform Pointer & Gesture State Machine (`src/input/`)

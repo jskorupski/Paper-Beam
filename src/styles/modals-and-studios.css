@@ -632,3 +632,98 @@
   border-style: dashed;
   cursor: crosshair;
 }
+
+/* --- Parent Install & iOS Add-to-Home-Screen Guide --- */
+.parent-install-btn {
+  margin-top: 4px;
+  align-self: flex-start;
+}
+
+.install-help-card {
+  width: min(440px, calc(100vw - 24px));
+  max-width: 100%;
+  max-height: calc(var(--app-height, 100dvh) - 24px);
+  padding: 18px;
+  border-radius: 24px;
+  border: 2.5px solid var(--walnut-outline);
+  background: var(--ceramic-cream);
+  box-shadow:
+    0 6px 0 var(--clay-bevel),
+    0 22px 48px rgba(45, 35, 27, 0.25);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.install-help-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.install-help-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--birch-light);
+  border: 1.5px solid var(--walnut-outline);
+  color: var(--espresso-ink);
+}
+
+.install-step-badge {
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--terracotta);
+  color: #fffaf3;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.install-step-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.install-step-copy span {
+  color: var(--espresso-muted);
+}
+
+.inline-share-svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+}
+
+.install-help-alt-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--ceramic-soft);
+  border: 1.5px solid var(--walnut-outline);
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--espresso-ink);
+}
+
+.clay-btn[hidden],
+.parent-action-btn[hidden],
+.install-help-steps[hidden],
+#btn-desk-install[hidden],
+#btn-parent-install-app[hidden],
+#btn-parent-pwa-update[hidden] {
+  display: none;
+}

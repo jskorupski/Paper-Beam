@@ -111,4 +111,66 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     expect(restoredCommands).toBeGreaterThanOrEqual(1);
     expect(externalRequests).toEqual([]);
   });
+
+  test('serves SEO, manifest, social share, and icon assets cleanly and drives zero-clutter install prompt lifecycle', async ({
+    page,
+  }) => {
+    for (const assetPath of [
+      '/manifest.webmanifest',
+      '/sitemap.xml',
+      '/robots.txt',
+      '/og-image.png',
+      '/apple-touch-icon.png',
+      '/icon-maskable-512.png',
+      '/favicon.ico',
+    ]) {
+      const resp = await page.request.get(assetPath);
+      expect(resp.status(), `Asset ${assetPath} should return 200`).toBe(200);
+    }
+
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/');
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+
+    // Desktop non-installed browser without native install prompt keeps install button hidden
+    await expect(page.locator('#btn-desk-install')).toBeHidden();
+
+    // Dispatch synthetic beforeinstallprompt -> #btn-desk-install & Parent Settings button appear
+    await page.evaluate(() => {
+      const ev = new Event('beforeinstallprompt', { cancelable: true }) as Event & {
+        prompt: () => Promise<void>;
+        userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+        __promptCount?: number;
+      };
+      (window as unknown as { __installPromptCount?: number }).__installPromptCount = 0;
+      ev.prompt = async () => {
+        (window as unknown as { __installPromptCount?: number }).__installPromptCount =
+          ((window as unknown as { __installPromptCount?: number }).__installPromptCount ?? 0) + 1;
+      };
+      ev.userChoice = Promise.resolve({ outcome: 'accepted', platform: 'web' });
+      window.dispatchEvent(ev);
+    });
+
+    await expect(page.locator('#btn-desk-install')).toBeVisible();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+    await expect(page.locator('#btn-parent-install-app')).toBeVisible();
+    await page.locator('#btn-close-parent-gate').click();
+
+    await page.locator('#btn-desk-install').click();
+    const promptCount = await page.evaluate(
+      () => (window as unknown as { __installPromptCount?: number }).__installPromptCount ?? 0
+    );
+    expect(promptCount).toBe(1);
+
+    // After appinstalled, both buttons hide and Parent Settings reflects installed state
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('appinstalled'));
+    });
+    await expect(page.locator('#btn-desk-install')).toBeHidden();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+    await expect(page.locator('#btn-parent-install-app')).toBeHidden();
+    await expect(page.locator('#parent-install-card')).toContainText('Offline App Installed');
+  });
 });

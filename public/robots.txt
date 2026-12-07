@@ -1,2 +1,4 @@
 User-agent: *
 Allow: /
+
+Sitemap: https://paperbeam.skorupski.org/sitemap.xml

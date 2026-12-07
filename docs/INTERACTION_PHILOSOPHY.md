@@ -4,7 +4,7 @@ Authoritative interaction contract for **Paperbeam**, synthesized from industry 
 
 ---
 
-## 1. Option 1 — Atelier Slim Bar Information Architecture
+## 1. Slim Desk Bar Information Architecture
 
 ### `IA-MODE-PURITY-01` & `NOTEBOOK-MODES-01`: "Two Open Notebooks on the Desk" (`[Draw | Color]`)
 - The top bar holds a **2-way segmented pill (`[Draw | Color]`)**, **never** 5 binder tabs competing for primary navigation.

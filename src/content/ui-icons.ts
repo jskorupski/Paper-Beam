@@ -213,6 +213,15 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <circle cx="12" cy="12" r="2.2"/>
     <circle cx="18.5" cy="12" r="2.2"/>
   </symbol>
+  <symbol id="icon-install-app" viewBox="0 0 24 24" fill="none">
+    <rect x="4" y="3" width="16" height="18" rx="3.5" fill="var(--birch-light, #FAF4EB)" stroke="var(--icon-line, #2D231B)" stroke-width="2"/>
+    <path d="M12 7v7.5M8.8 11.8 12 15l3.2-3.2" stroke="var(--terracotta, #D95D39)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M9.5 18h5" stroke="var(--icon-line, #2D231B)" stroke-width="2" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-ios-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 15V3.5M8.2 7.2 12 3.5l3.8 3.7"/>
+    <path d="M8.5 10.5H6a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6.5a2 2 0 0 0-2-2h-2.5"/>
+  </symbol>
 `;
 
 const UI_SHARED_GRADIENTS = `
