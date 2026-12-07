@@ -5,119 +5,95 @@
   </picture>
 
   <p>
-    <strong>Zero ads &middot; Zero accounts &middot; Zero analytics &middot; Works anywhere, even in Airplane Mode</strong>
+    Where simple strokes, folds, and cutouts turn into tactile art on iPad, iPhone, Android, and desktop.
   </p>
 
   <p>
-    An open-source creative studio built for kids ages 5 to 9 across iPad, iPhone, Android tablets &amp; phones, and desktop browsers &mdash; with tactile art tools, 36 illustrated coloring pages, folded-paper cutouts, custom stickers, and Movie Replay.
+    <strong>Offline-first PWA &middot; Zero ads or tracking &middot; Designed for ages 5&ndash;9</strong>
   </p>
 </div>
 
 ---
 
-## Why Paperbeam?
-
-Most creative apps for kids trade calm focus for subscription walls, noisy pop-ups, or background tracking. **Paperbeam** is built like a warm tabletop studio on paper card stock: kids pick up a tool, feel realistic wax crayon or soft chalk drag across textured paper, cut out folded snowflakes, stamp hand-drawn stickers, and replay how their drawing came to life.
-
-Everything runs directly inside your browser using **100% on-device storage** (`IndexedDB`) with zero external servers or telemetry.
+Paperbeam feels like a calm art tabletop on paper cardstock: zero accounts, subscription walls, or noisy pop-ups. Kids pick up textured crayons or watercolor brushes, cut folded snowflakes, stamp custom stickers, and watch their artwork replay stroke by stroke — all stored locally on-device.
 
 ---
 
-## Key Features
+## Features
 
-- **Natural Brushes & Paper Stocks:** Wax Crayon, Smooth Marker, Watercolor, Rainbow & Glitter Magic, Dusty Chalk, Paint Spray, Magic Flood-Fill Bucket, Fine Liner Ink, Blend/Smudge, and Soft Eraser on textured **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper stocks.
-- **36 Illustrated Coloring Pages + Smart Assist:** Six themed collections (*Animals & Pets*, *Magical Fantasy*, *Nature & Seasons*, *Space & Robots*, *Dinos, Vehicles & Ocean*, and *Everyday & Stories*) with optional **Stay-Inside-Lines** masking. Older kids can also turn any freehand drawing into its own ink coloring sheet.
-- **Tactile Paper Craft Studios:**
-  - **Paper Cutout Studio:** Fold virtual paper (`2-`, `4-`, `6-`, `8-fold`, `4-panel` & `6-panel` Accordion folds), snip with safety scissors or punch shapes with live preview, unfold, and peel/move the die-cut paper across layers.
-  - **Custom Sticker Maker:** Pick from 72 starter stickers or draw your own die-cut sticker, resize/rotate with visual handles, and stamp freely.
-  - **Pattern Brush & Maker:** Paint with seamless Grid, Brick, Half-Drop, or Kaleidoscope tile patterns.
-- **Live Symmetry & Multi-Layer Desk:** Horizontal, Vertical, `4-`, `6-`, `8-`, and `12-way` Kaleidoscope symmetry, Pinwheel, and Spiral guides, plus up to 3 reorderable paint layers and 5-finger simultaneous multi-touch painting with palm rejection.
-- **Three Gentle Growth Stages:**
-  - **Play (Ages 5&ndash;6):** Curated brushes, bold colors, mirror symmetry, shapes, stickers, cutouts, and Stay-Inside-Lines.
-  - **Create (Ages 6&ndash;7):** Adds Eyedropper, Pattern Maker, 2 Paint Layers, more paper folds, Pinch-Zoom/Pan, and soft/bold opacity.
-  - **Studio (Ages 8&ndash;9):** Unlocks Fine Liner Ink, Blend/Smudge, continuous sliders, color mixer + saved swatches, 3 layers, and drawing-to-coloring conversion.
-- **Gallery & Movie Replay:** Every artwork saves automatically on your device with `1×`, `2×`, and `4×` stroke-by-stroke Movie Replay, printable sheets, and crisp PNG export.
-- **Parent Settings (2-Second Hold Gate):** Press and hold the top-right **Lock** button for 2 seconds to lock stages, switch Left-Handed / High Contrast / Reduced Motion / Light-Dark theme, toggle sound and haptics, check local storage usage, apply offline updates, or export/restore portable `.json` studio backups.
+- **Tactile Brushes & Paper:** Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, Spray, Magic Flood-Fill Bucket, Fine Liner, Smudge, and Soft Eraser on **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper.
+- **36 Smart Coloring Pages:** Six illustrated collections with optional **Stay-Inside-Lines** masking, plus drawing-to-coloring conversion for older kids.
+- **Paper Craft Studios:** Folded **Paper Cutout Studio** (`2–8` folds & Accordion), **Sticker Maker** (`72` starters + draw-your-own die-cut shapes), and seamless **Pattern Maker**.
+- **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides alongside up to 3 layers and 5-finger simultaneous painting with palm rejection.
+- **Gallery & Movie Replay:** Automatic on-device saves with `1×/2×/4×` stroke playback, PNG export, and printable sheets.
+- **Parent Settings:** Hold the top-right **Lock** button for 2 seconds to lock age stages, switch themes/accessibility modes, apply offline updates, or export/restore `.json` studio backups.
+
+### Three Growth Stages
+
+| Stage | Ages | Focus |
+| :--- | :---: | :--- |
+| **Play** | 5–6 | Curated brushes, bold colors, mirror symmetry, shapes, stickers, paper cutouts, and Stay-Inside-Lines |
+| **Create** | 6–7 | Adds Eyedropper, Pattern Maker, 2 paint layers, deeper folds, pinch-zoom/pan, and soft/bold opacity |
+| **Studio** | 8–9 | Unlocks Fine Liner ink, Smudge/Blend, custom color mixer + swatches, 3 layers, and drawing-to-coloring |
 
 ---
 
 ## Install & Offline Updates
 
-Paperbeam is a cross-platform **Progressive Web App (PWA)** designed to keep the canvas uncluttered while making offline installation one tap away:
+| Platform | How to Install |
+| :--- | :--- |
+| **Android, Chrome & Edge** | Tap **Install** in the top bar (tablets/desktop), **Desk** menu (phones), or **Parent Settings → Offline App**. |
+| **iPhone & iPad (Safari)** | Tap **Install** to view the 3-step **Add to Home Screen** guide (**Safari → Share → Add to Home Screen**). Also protects saves from Safari&rsquo;s 7-day tab cleanup. |
+| **macOS Safari** | Choose **File → Add to Dock**. |
 
-- **Android, Chrome & Edge (Phone, Tablet, Desktop):** When your browser supports native installation, an **Install** button appears cleanly in the top-right utility bar on tablets/desktops (or inside the **Desk** menu on phones), as well as inside **Parent Settings → Offline App**. Tap it to install Paperbeam full-screen with its adaptive home screen icon.
-- **iPhone & iPad (Safari):** iOS does not expose a native install banner, so **Install** inside the utility bar / **Desk** menu opens a visual 3-step **Add to Home Screen** guide (also shown inside **Parent Settings**). Open the site in **Safari → Share → Add to Home Screen** so Paperbeam runs full-screen offline and preserves saved artwork past Safari&rsquo;s 7-day tab cleanup window.
-- **macOS Safari:** Choose **File → Add to Dock** in Safari (also summarized in **Parent Settings** when visiting on macOS Safari).
-- **Automatic Offline Updates:** Whenever a new release is pushed to your domain, Paperbeam checks in the background on load, when coming back online, periodically while open, and when returning to an idle tab. It **never reloads mid-stroke** or while a dialog is open &mdash; pending updates flush local artwork state first, apply automatically on idle return, or can be applied immediately via **Apply Offline App Update** in **Parent Settings**.
-
----
-
-## Privacy & Child Safety
-
-- **Zero-Network COPPA Design:** Zero analytics SDKs, zero cookies, zero tracking beacons, zero external fonts/CDNs, and strict Content Security Policy (`default-src 'self'`).
-- **Accessible by Default:** Screen-reader landmarks (`aria-pressed`, `aria-label`, live announcements), High Contrast palette mode, Reduced Motion support, colorblind-safe palettes, and Left-Handed desk mirroring.
+Updates published to a live domain are checked silently in the background on launch, reconnect, and tab return — Paperbeam **never reloads mid-stroke** or while a modal is open, flushing local work before applying updates cleanly on idle resume or via **Parent Settings**.
 
 ---
 
-## Developer Quick Start
+## Under the Hood
 
-### Prerequisites
+- **Rendering Engine:** Framework-free TypeScript + Canvas2D layered stack with sparse `128×128` wet tile pooling, copy-on-write tile undo, and deterministic PRNG command logs for bit-exact Movie Replay.
+- **On-Device Storage:** Local `IndexedDB` storing compressed `ArrayBuffer` tiles (`PBR2` / `deflate-raw`), delta stroke commands, and async JPEG thumbnails (never `Blob`), with zero backend servers.
+- **Offline & Privacy Architecture:** Strictly self-hosted `.woff2` fonts and SVG sprites, `default-src 'self'` Content Security Policy, SHA-256 versioned service worker, and zero telemetry/cookies (COPPA-aligned).
+- **Accessibility:** Full screen-reader landmarks (`aria-pressed`, `aria-label`, live announcements), High Contrast outlines, Reduced Motion mode, colorblind-safe swatches, and Left-Handed workspace mirroring.
 
-- **Node.js 20+** and **npm**
-- **Playwright Chromium** (`./node_modules/.bin/playwright install chromium`) for browser E2E/self-audit tests
-- **Google Chrome** (used by `npm run icons:generate` via Playwright `channel: 'chrome'` when regenerating PNG assets)
+---
 
-### Commands
+## Development & Deployment
+
+**Prerequisites:** Node.js 20+ and npm (plus Playwright Chromium via `./node_modules/.bin/playwright install chromium` for browser tests, and Google Chrome if running `npm run icons:generate`).
 
 ```bash
-# 1. Install dependencies
-npm install
-
-# 2. Start local dev server (http://127.0.0.1:4173)
-npm run dev
-
-# 3. Start HTTPS LAN dev server for physical iPad/Android device testing (:8443)
-npm run dev:lan
-
-# 4. Fast lint + unit tests + typecheck + production build
-npm run verify:fast
-
-# 5. Autonomous browser & interaction self-audit
-./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick
-
-# 6. Playwright E2E suite & visual golden regression checks
-./node_modules/.bin/playwright test
-./node_modules/.bin/playwright test -c playwright.visual.config.ts
-
-# 7. Regenerate app icons, adaptive masks, README logos & social preview card
-npm run icons:generate
+npm install               # Install dependencies
+npm run dev               # Local dev server (http://127.0.0.1:4173)
+npm run dev:lan           # HTTPS LAN server for iPad/phone QA (:8443)
+npm run verify:fast       # Biome lint + Vitest unit suite + tsc + Vite build
+npm run test:e2e          # Cross-platform Playwright E2E suite
+npm run audit:self        # Autonomous multi-viewport UI & gesture audit
+npm run icons:generate    # Regenerate PWA icons, logos & OG card
 ```
 
-### Deployment
+### Static Hosting & Custom Domain
 
-Paperbeam builds static assets into `dist/` and ships with Cloudflare Workers Static Assets configuration (`wrangler.jsonc`) and security/cache headers (`public/_headers`):
+Builds output to `dist/` with Cloudflare Workers Static Assets config ([wrangler.jsonc](wrangler.jsonc)) and strict cache/CSP headers ([public/_headers](public/_headers)):
 
 ```bash
-# Default placeholder build (dist/index.html, dist/sitemap.xml & dist/robots.txt)
-npm run build
-
-# Stamp your own canonical domain into dist/index.html, dist/sitemap.xml & dist/robots.txt
+# Stamp your canonical URL into dist/index.html, dist/sitemap.xml & dist/robots.txt
 # (also supported via `.env.local` — see `.env.example`)
 VITE_SITE_URL=https://your-domain.example npm run build
+
+# Optional: include your domain on the generated Open Graph card
+VITE_SITE_URL=https://your-domain.example npm run icons:generate
 ```
 
-When publishing under a custom domain and regenerating social cards, pass `--site-url` (or `VITE_SITE_URL`) before committing `public/og-image.png`: `VITE_SITE_URL=https://your-domain.example npm run icons:generate`. Keep `public/_headers` active so `/`, `/index.html`, `/sw.js`, `/manifest.webmanifest`, and `/version.json` stay `no-cache, no-store, must-revalidate` while hashed `/assets/*` bundles stay cached (`immutable`).
+### Project Layout
 
-### Repository Layout
-
-- `index.html`, `public/early-install.js`, `src/main.ts` — App shell, strict CSP, SEO/social metadata, and bootstrap
-- `src/core/` — Framework-free math, brush geometry, flood-fill, fold symmetry, palettes, and replay codecs
-- `src/content/` — Self-hosted UI icon sprites, 36 SVG coloring pages, 24 stamps, 72 starter stickers, and 12 patterns
-- `src/render/` — Layered `CanvasStack`, tile pooling, paper textures, fold/sticker/pattern renderers, and replay playback
-- `src/input/` — Multi-touch state machine, pointer handling, and viewport pinch/zoom guards
-- `src/storage/` — IndexedDB `ArrayBuffer` tile storage, preferences, JSON backup, PNG export, and print helpers
-- `src/ui/` & `src/styles/` — Accessible desk controls, dialogs, PWA install coordinator, update lifecycle, and responsive stylesheets
-- `scripts/` & `tests/` — Vitest unit suites, Playwright E2E/visual suites, icon pipeline, and live browser audit tools
+- `index.html`, `public/early-install.js`, `src/main.ts` — App shell, strict CSP, metadata, and bootstrap
+- `src/core/` — Pure math, brush geometry, flood-fill, fold symmetry, palettes, and codecs
+- `src/content/` — Self-hosted icons, 36 SVG coloring pages, stamps, 72 stickers, and 12 patterns
+- `src/render/` — `CanvasStack`, tile pooling, paper textures, fold/sticker/pattern renderers, and replay
+- `src/input/` & `src/storage/` — Multi-touch palm rejection, pointer pipeline, `IndexedDB`, and JSON/PNG export
+- `src/ui/`, `src/styles/`, `scripts/`, `tests/` — Desk UI views, PWA install/update lifecycle, CSS, and audits
 
 ---
 
