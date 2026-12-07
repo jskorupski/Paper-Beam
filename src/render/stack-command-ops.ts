@@ -66,6 +66,7 @@ export interface StackCommandOpsHost {
   logicalHeight: number;
   symmetryMode: SymmetryMode;
   currentTier: StudioTier;
+  layerHasPixels?: boolean[];
   readonly captureCheckpoint?: (layerIndex: number) => ReturnType<typeof captureLayerCheckpointData>;
   executeCommand: (cmd: StudioCommand) => void;
 }
@@ -91,6 +92,8 @@ export function stackBucketFillOp(
     logicalWidth: h.logicalWidth,
     logicalHeight: h.logicalHeight,
     layerCtx: h.layerCtxs[h.activeLayerIndex],
+    registry: h.registry,
+    layerIsBlank: h.layerHasPixels ? !h.layerHasPixels[h.activeLayerIndex] : undefined,
     history: h.history,
     coloring: h.coloring,
     ripples: h.ripples,
@@ -220,7 +223,8 @@ export function stackExtendStrokeOp(
 export function stackEndStrokeOp(
   h: StackCommandOpsHost,
   pointerId: number,
-  tier: StudioTier
+  tier: StudioTier,
+  beforeWetCommit?: (stroke: ActiveStrokeState) => void
 ): StudioCommand | null {
   const stroke = h.activeStrokes.get(pointerId);
   if (!stroke) return null;
@@ -233,6 +237,7 @@ export function stackEndStrokeOp(
     h.logicalHeight
   );
   h.activeStrokes.delete(pointerId);
+  beforeWetCommit?.(stroke);
   commitActiveStrokeWetTiles({ stroke, pointerId, layerCtxs: h.layerCtxs, wetPool: h.wetPool });
   const cmd = buildStrokeCommandFromActive(h.history.allocateCommandId(), stroke);
   h.history.pushCommand(

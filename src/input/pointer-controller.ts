@@ -545,6 +545,46 @@ export class PointerController {
   }
 }
 
+interface GhostClickGuard {
+  untilMs: number;
+  x: number;
+  y: number;
+}
+
+const shellGhostClickGuards = new WeakMap<HTMLElement, GhostClickGuard>();
+const installedShellGhostGuards = new WeakSet<HTMLElement>();
+
+function ensureShellGhostClickGuard(shell: HTMLElement): void {
+  if (installedShellGhostGuards.has(shell)) return;
+  installedShellGhostGuards.add(shell);
+  shell.addEventListener(
+    'click',
+    (e) => {
+      if (e.detail === 0) return;
+      const guard = shellGhostClickGuards.get(shell);
+      if (!guard) return;
+      if (performance.now() >= guard.untilMs) {
+        shellGhostClickGuards.delete(shell);
+        return;
+      }
+      if (Math.hypot(e.clientX - guard.x, e.clientY - guard.y) <= 40) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true
+  );
+  shell.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'mouse') {
+        shellGhostClickGuards.delete(shell);
+      }
+    },
+    true
+  );
+}
+
 /**
  * Installs Android Chrome 0ms post-stroke tap activation (`OUTCOME-SKIP-01`) and
  * Active-Stroke Toolbar Lock across primary UI buttons.
@@ -554,6 +594,7 @@ export function bindTactileButtonTap(
   shell: HTMLElement,
   handler: () => void
 ): void {
+  ensureShellGhostClickGuard(shell);
   let suppressNextClickUntilMs = 0;
   let activePointerId: number | null = null;
   let downX = 0;
@@ -585,7 +626,9 @@ export function bindTactileButtonTap(
         e.clientY >= rect.top - 4 &&
         e.clientY <= rect.bottom + 4
       ) {
-        suppressNextClickUntilMs = e.timeStamp + 500;
+        const untilMs = performance.now() + 450;
+        suppressNextClickUntilMs = untilMs;
+        shellGhostClickGuards.set(shell, { untilMs, x: e.clientX, y: e.clientY });
         handler();
       }
     }
@@ -597,7 +640,7 @@ export function bindTactileButtonTap(
 
   button.addEventListener('click', (e) => {
     if (shell.dataset.strokeActive === 'true') return;
-    if (e.timeStamp < suppressNextClickUntilMs) {
+    if (e.detail !== 0 && performance.now() < suppressNextClickUntilMs) {
       suppressNextClickUntilMs = 0;
       return;
     }

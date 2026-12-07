@@ -85,6 +85,18 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
       typeof obj.activeColorArtworkId === 'string' && obj.activeColorArtworkId.length > 0
         ? obj.activeColorArtworkId
         : undefined,
+    lastActiveArtworkId:
+      typeof obj.lastActiveArtworkId === 'string' && obj.lastActiveArtworkId.length > 0
+        ? obj.lastActiveArtworkId
+        : undefined,
+    lastActiveWidth:
+      typeof obj.lastActiveWidth === 'number' && obj.lastActiveWidth > 0 ? obj.lastActiveWidth : undefined,
+    lastActiveHeight:
+      typeof obj.lastActiveHeight === 'number' && obj.lastActiveHeight > 0 ? obj.lastActiveHeight : undefined,
+    lastActiveColoringSheetId:
+      typeof obj.lastActiveColoringSheetId === 'string' && obj.lastActiveColoringSheetId.length > 0
+        ? obj.lastActiveColoringSheetId
+        : undefined,
   };
 }
 

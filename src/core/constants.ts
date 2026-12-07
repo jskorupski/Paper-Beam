@@ -7,7 +7,7 @@ export const APP_ID = 'paperbeam-creative-studio';
 export const APP_NAME = 'Paperbeam';
 export const PREFS_STORAGE_KEY = 'paperbeam.prefs.v1';
 export const IDB_NAME = 'DrawingStudioDB';
-export const IDB_VERSION = 2;
+export const IDB_VERSION = 3;
 
 /** Canonical device-independent artboard resolutions */
 export const ARTBOARD_LANDSCAPE = { width: 1600, height: 1200 } as const;
@@ -39,14 +39,15 @@ export const WET_TILE_POOL_CAP = 192; // 192 * 128*128*4 = 12.58 MB
 
 /** Undo / Redo & Replay checkpoints */
 export const UNDO_DEPTH_BY_TIER = {
-  play: 30,
-  create: 50,
-  studio: 50,
+  play: 25,
+  create: 40,
+  studio: 40,
 } as const;
+export const UNDO_MAX_BYTES = 24 * 1024 * 1024;
 export const UNDO_CHECKPOINT_STRIDE = 10;
 export const MAX_CHECKPOINTS = 6;
-export const REPLAY_MAX_OPS = 2500;
-export const REPLAY_BAKE_COUNT = 1500;
+export const REPLAY_MAX_OPS = 600;
+export const REPLAY_BAKE_COUNT = 300;
 
 /** Smart Coloring parameters */
 export const COLORING_BARRIER_ALPHA = 96;

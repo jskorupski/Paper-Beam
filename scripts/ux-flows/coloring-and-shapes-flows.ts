@@ -99,6 +99,80 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   const regionBUnchanged =
     afterStroke.b[0] === beforeB[0] && afterStroke.b[1] === beforeB[1] && afterStroke.b[2] === beforeB[2];
 
+  // Verify Magic (rainbow_glitter) activates reliably via real touch/tap in Color mode without shifting to Fill,
+  // displays Rainbow/Glitter toggles, paints immediately without closing-click swallow, and respects Stay-Inside
+  const tapControl = async (loc: ReturnType<Page['locator']>) => {
+    const hasTouch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+    if (hasTouch) await loc.tap();
+    else await loc.click();
+  };
+  const railMagic = page.locator('#tool-rail .tool-btn[data-tool="rainbow_glitter"]').first();
+  if (await railMagic.isVisible()) {
+    await tapControl(railMagic);
+  } else {
+    await tapControl(page.locator('#btn-active-brush'));
+    const gridMagic = page.locator('#brush-picker-grid .tool-btn[data-tool="rainbow_glitter"]');
+    await gridMagic.waitFor({ state: 'visible' });
+    await tapControl(gridMagic);
+  }
+  await page.waitForTimeout(50);
+  const magicUiOk = await page.evaluate(() => {
+    const activeTool =
+      document.querySelector('#tool-rail .tool-btn.active')?.getAttribute('data-tool') ??
+      document.querySelector('#brush-picker-grid .tool-btn.active')?.getAttribute('data-tool');
+    const subRow = document.getElementById('rainbow-sub-toggle');
+    return {
+      activeTool,
+      subVisible: Boolean(subRow && !subRow.hidden),
+      glitterVisible: Boolean(document.querySelector('[data-rainbow-sub="glitter"]')),
+    };
+  });
+  const isPointOnCanvas = await page.evaluate(
+    ({ x, y }) => {
+      const top = document.elementFromPoint(x, y);
+      return (
+        top?.id === 'studio-canvas' || Boolean(top?.closest('#canvas-stage') && !top.closest('.desk-popover'))
+      );
+    },
+    { x: axClient, y: ayClient }
+  );
+  if (!isPointOnCanvas) {
+    await tapControl(page.locator('[data-rainbow-sub="glitter"]'));
+    await page.waitForTimeout(30);
+  }
+  const beforeMagicHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  await dragStroke(page, axClient, ayClient, bxClient, byClient, 8);
+  await page.waitForTimeout(40);
+  const afterMagic = await page.evaluate(
+    ({ x, y }) => ({
+      hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
+      popHidden: document.getElementById('brush-popover')?.hidden ?? true,
+      b: window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+    }),
+    { x: regions.bx, y: regions.by }
+  );
+  const magicActivatedOk =
+    magicUiOk.activeTool === 'rainbow_glitter' &&
+    magicUiOk.subVisible &&
+    magicUiOk.glitterVisible &&
+    afterMagic.hash !== beforeMagicHash &&
+    afterMagic.popHidden &&
+    afterMagic.b[0] === beforeB[0] &&
+    afterMagic.b[1] === beforeB[1] &&
+    afterMagic.b[2] === beforeB[2];
+
+  // Verify Rainbow Swirl swatch keeps active highlight on tap
+  const swirlLoc = page.locator('[data-swatch-id="rainbow-swirl"]').first();
+  if (!(await swirlLoc.isVisible())) {
+    const pot = page.locator('#btn-color-pot');
+    if (await pot.isVisible()) await tapControl(pot);
+  }
+  await swirlLoc.waitFor({ state: 'visible' });
+  await tapControl(swirlLoc);
+  await page.waitForTimeout(40);
+  const swirlActive =
+    (await page.locator('[data-swatch-id="rainbow-swirl"]').first().getAttribute('aria-pressed')) === 'true';
+
   await selectTool(page, 'bucket');
   await selectSwatch(page, 'cobalt');
   await page.mouse.click(bxClient, byClient);
@@ -146,6 +220,8 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     topBarNoOverflow &&
     regionAPainted &&
     regionBUnchanged &&
+    magicActivatedOk &&
+    swirlActive &&
     regionBBucketFilled &&
     noOpRepeatClean &&
     regionBRefilled &&
@@ -155,7 +231,7 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     flow: 'smart-coloring-stay-inside-and-bucket',
     viewport: preset.name,
     passed,
-    details: `topBarOK=${topBarNoOverflow}, aPainted=${regionAPainted}, bClean=${regionBUnchanged}, bBucket=${regionBBucketFilled}, noOpClean=${noOpRepeatClean}, bRefill=${regionBRefilled}, toggleOff=${stayInsideOff}`,
+    details: `topBarOK=${topBarNoOverflow}, aPainted=${regionAPainted}, bClean=${regionBUnchanged}, magicOK=${magicActivatedOk}(${magicUiOk.activeTool}), swirl=${swirlActive}, bBucket=${regionBBucketFilled}, noOpClean=${noOpRepeatClean}, bRefill=${regionBRefilled}, toggleOff=${stayInsideOff}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

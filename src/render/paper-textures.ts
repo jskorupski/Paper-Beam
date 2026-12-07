@@ -1,9 +1,9 @@
 import { PAPER_STOCKS } from '../core/color-palettes';
-import { createPrng } from '../core/prng';
+import { createPrng, hexToRgba } from '../core/prng';
 import type { PaperId } from '../core/types';
 
 const TEX_SIZE = 256;
-const MAX_TINTED_TOOTH_TILES = 8;
+const MAX_TINTED_TOOTH_TILES = 16;
 
 let cachedHeightmap: Uint8Array | null = null;
 const cachedPaperCanvases = new Map<PaperId, HTMLCanvasElement>();
@@ -266,10 +266,8 @@ export function getPaperTileCanvas(paperId: PaperId): HTMLCanvasElement {
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas;
 
-  ctx.fillStyle = stock.baseHex;
-  ctx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
-
-  const img = ctx.getImageData(0, 0, TEX_SIZE, TEX_SIZE);
+  const [br, bg, bb] = hexToRgba(stock.baseHex);
+  const img = ctx.createImageData(TEX_SIZE, TEX_SIZE);
   const data = img.data;
   const heightmap = getPaperHeightmap();
   const contrastBoost = paperId === 'cold_press' ? 0.92 : paperId === 'kraft_tan' ? 0.78 : 0.62;
@@ -278,9 +276,10 @@ export function getPaperTileCanvas(paperId: PaperId): HTMLCanvasElement {
     const h = heightmap[i] - 128;
     const delta = Math.round(h * stock.grainAlpha * contrastBoost);
     const p = i * 4;
-    data[p] = Math.max(0, Math.min(255, data[p] + delta));
-    data[p + 1] = Math.max(0, Math.min(255, data[p + 1] + delta));
-    data[p + 2] = Math.max(0, Math.min(255, data[p + 2] + delta));
+    data[p] = Math.max(0, Math.min(255, br + delta));
+    data[p + 1] = Math.max(0, Math.min(255, bg + delta));
+    data[p + 2] = Math.max(0, Math.min(255, bb + delta));
+    data[p + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
 

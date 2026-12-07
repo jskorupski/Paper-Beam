@@ -42,6 +42,7 @@ export interface CommandRunnerHost {
   ) => void;
   resetLayerStyles?: () => void;
   clearSelectedSticker(): void;
+  isLayerBlank?: (layerIndex: number) => boolean;
 }
 
 const PATTERN_TILE_CACHE_CAP = 16;
@@ -136,15 +137,15 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     const tile = resolvePatternTileCanvas(cmd.patternId, host.customPatternTiles);
     if (layerCtx && tile) {
       const respectLines = cmd.stayInsideLines ?? host.coloring.isStayInsideLinesEnabled();
-      applyPatternBucketFill(
-        layerCtx,
-        width,
-        height,
-        cmd.x,
-        cmd.y,
-        tile,
-        respectLines ? host.coloring.getRegionMap() : null
-      );
+      const regionMap = respectLines ? host.coloring.getRegionMap() : null;
+      const clipMask =
+        respectLines && regionMap
+          ? host.coloring.getLockedStrokeRegion(cmd.x, cmd.y, host.registry).clipMask
+          : null;
+      applyPatternBucketFill(layerCtx, width, height, cmd.x, cmd.y, tile, regionMap, undefined, {
+        layerIsBlank: host.isLayerBlank?.(cmd.layerIndex),
+        clipMask,
+      });
     }
     return;
   }
@@ -307,7 +308,8 @@ export function ensureResizedPaintLayers(
   count: number,
   logicalWidth: number,
   logicalHeight: number,
-  registry: CanvasSurfaceRegistry
+  registry: CanvasSurfaceRegistry,
+  preservePixels = true
 ): void {
   for (let i = 0; i < count; i++) {
     const existing = layers[i];
@@ -316,7 +318,14 @@ export function ensureResizedPaintLayers(
       const oldH = existing?.height ?? 0;
       const oldCtx = layerCtxs[i];
       let preserved: HTMLCanvasElement | null = null;
-      if (existing && oldW > 0 && oldH > 0 && oldCtx && hasPaintedPixels(oldCtx, oldW, oldH)) {
+      if (
+        preservePixels &&
+        existing &&
+        oldW > 0 &&
+        oldH > 0 &&
+        oldCtx &&
+        hasPaintedPixels(oldCtx, oldW, oldH)
+      ) {
         preserved = document.createElement('canvas');
         preserved.width = oldW;
         preserved.height = oldH;

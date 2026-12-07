@@ -127,7 +127,12 @@ export class StudioApp {
     this.sound = new SoundEngine(this.prefs.sfxEnabled);
     this.haptics = new HapticsController(this.sound, this.prefs.hapticsEnabled);
 
-    this.stack = new CanvasStack(canvas, resolveScreenMatchedSheetDims());
+    const initialDims =
+      this.prefs.lastActiveWidth && this.prefs.lastActiveHeight
+        ? { width: this.prefs.lastActiveWidth, height: this.prefs.lastActiveHeight }
+        : resolveScreenMatchedSheetDims();
+    this.stack = new CanvasStack(canvas, initialDims);
+    this.stack.setColoringCacheStore(this.db);
     this.stack.setPaper(this.prefs.activePaper, false);
     this.stack.setStayInsideLines(this.prefs.stayInsideLines);
     this.stack.syncTier(this.prefs.tier);
@@ -186,6 +191,7 @@ export class StudioApp {
       setSymmetryMode: (mode) => this.setSymmetryMode(mode),
       handleSelectColoringPage: (pageId) => this.handleSelectColoringPage(pageId),
       persistCommand: (cmd) => this.persistCommand(cmd),
+      persistUndoRedo: () => this.persistUndoRedo(),
       syncUndoRedoUi: () => this.syncUndoRedoUi(),
       syncToolUi: () => this.syncToolUi(),
       syncMuteUi: () => this.syncMuteUi(),
@@ -261,9 +267,7 @@ export class StudioApp {
         this.sound.playBrushFoley(tool, velocity);
       },
       onBucketFill: (x, y) => {
-        const glitter =
-          this.prefs.activeTool === 'rainbow_glitter' && this.prefs.rainbowSubMode === 'glitter';
-        const cmd = this.stack.applyBucketFill(x, y, this.prefs.activeColor, this.prefs.tier, glitter);
+        const cmd = this.stack.applyBucketFill(x, y, this.prefs.activeColor, this.prefs.tier, false);
         if (cmd) {
           this.sound.playBucketPop();
           this.haptics.trigger('bucket');
@@ -343,6 +347,7 @@ export class StudioApp {
         stack: this.stack,
         tier: this.prefs.tier,
         canResizeBlankSheet:
+          (this.shell.dataset.restored === 'true' || !this.prefs.lastActiveArtworkId) &&
           !hasUserSheetMarks(this.stack) &&
           !this.stack.getActiveColoringPageId() &&
           !this.stickerStudio.isOpen(),
@@ -412,6 +417,11 @@ export class StudioApp {
       savePreferencesDebounced(this.prefs);
       return;
     }
+    if (this.prefs.activeTool === 'rainbow_glitter' && this.prefs.rainbowSubMode === 'rainbow') {
+      const prev = this.previousDrawingTool;
+      this.prefs.activeTool =
+        prev === 'eraser' || prev === 'eyedropper' || prev === 'rainbow_glitter' ? 'crayon' : prev;
+    }
     this.recentColors = [
       hex,
       ...this.recentColors.filter((c) => c.toUpperCase() !== hex.toUpperCase()),
@@ -420,9 +430,15 @@ export class StudioApp {
     this.syncToolUi();
     if (this.activePaletteTab === 'brights' && this.rack.children.length > 0) {
       const targetHex = hex.toUpperCase();
-      const allowColorActive = this.prefs.activeTool !== 'rainbow_glitter';
+      const allowColorActive =
+        this.prefs.activeTool !== 'rainbow_glitter' || this.prefs.rainbowSubMode === 'glitter';
+      const rainbowSwirlActive =
+        this.prefs.activeTool === 'rainbow_glitter' && this.prefs.rainbowSubMode === 'rainbow';
       for (const btn of this.rack.querySelectorAll<HTMLButtonElement>('.swatch-btn')) {
-        const active = allowColorActive && btn.dataset.swatchHex === targetHex;
+        const active =
+          btn.dataset.swatchId === 'rainbow-swirl'
+            ? rainbowSwirlActive
+            : allowColorActive && btn.dataset.swatchHex === targetHex;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       }
@@ -459,6 +475,15 @@ export class StudioApp {
         this.persistenceRequested = true;
         void this.db.requestPersistence();
       }
+    } catch {
+      // Non-fatal in private browsing without IDB
+    }
+  }
+
+  private async persistUndoRedo(): Promise<void> {
+    try {
+      this.storedCommandCount = await this.session.persistUndoRedoOrReorder(this.activeArtworkId, this.prefs);
+      this.notebooks.markActiveNotebookPersisted();
     } catch {
       // Non-fatal in private browsing without IDB
     }
@@ -540,43 +565,13 @@ export class StudioApp {
 
   private async restoreLatestArtwork(): Promise<void> {
     try {
-      await this.session.hydrateCustomAssets();
-      void this.session.enforceStorageQuotaGuard();
-      const latestId = await this.db.getLatestArtworkId();
-      if (!latestId) return;
-      const [replay, meta] = await Promise.all([
-        this.db.getReplay(latestId),
-        this.db.getArtworkMeta(latestId),
-      ]);
-      if (!replay || replay.commands.length === 0) return;
-      await this.session.hydrateAssetsForCommands(
-        replay.commands,
-        meta?.coloringSheetId,
-        meta?.referencedAssetIds
-      );
-      this.activeArtworkId = latestId;
-      const hasSetColoring = replay.commands.some((c) => c.kind === 'set_coloring');
-      const initialColoringId = !hasSetColoring ? (meta?.coloringSheetId ?? null) : null;
-      if (meta?.width && meta?.height) {
-        this.stack.resizeArtboard(meta.width, meta.height, this.prefs.tier);
-      }
-      if (meta?.paperId) {
-        this.stack.setPaper(meta.paperId, false);
-      }
-      this.storedCommandCount = replay.commands.length;
-      await this.stack.replayFromCommands(replay.commands, this.prefs.tier, initialColoringId);
-      this.currentMode = this.stack.getActiveColoringPageId() ? 'color' : 'draw';
-      this.shell.dataset.mode = this.currentMode;
-      this.notebooks.markActiveNotebookPersisted();
-      this.notebooks.syncPointersFromPrefs();
-      this.applySmartInitialCamera();
-      this.syncUndoRedoUi();
-      this.syncColoringUi();
-      this.tierController.sync(this.activePaletteTab);
+      await this.notebooks.restoreLatestOnBoot();
     } catch {
       // Fresh canvas on storage unavailable
     } finally {
       this.shell.dataset.restored = 'true';
+      window.setTimeout(() => void this.session.ensureCustomAssetsHydrated(), 1500);
+      window.setTimeout(() => void this.session.enforceStorageQuotaGuard(), 5000);
     }
   }
 
@@ -667,6 +662,7 @@ export class StudioApp {
       openCurrentReplay: () => this.openCurrentReplay(),
       flushIfDirty: () => this.notebooks.flushIfDirty(),
       persistCommand: (cmd) => this.persistCommand(cmd),
+      persistUndoRedo: () => this.persistUndoRedo(),
       clearAutoFillPending: () => {
         this.autoFillPending = false;
       },
@@ -714,7 +710,7 @@ export class StudioApp {
       layerCount: this.stack.getLayerCount(),
       zoom: this.stack.getZoom(),
       coverRatio: this.computeCoverRatio(),
-      canReplay: hasUserSheetMarks(this.stack),
+      canReplay: hasUserSheetMarks(this.stack) || this.storedCommandCount > 0,
       lineArtVisible: this.stack.isLineArtVisible(),
       isPortraitSheet: dims.height >= dims.width,
       hasSelectedSticker: this.stickerInteraction.getSelectedStickerId() !== null,
@@ -733,7 +729,7 @@ export class StudioApp {
   }
 
   private syncUndoRedoUi(): void {
-    syncUndoRedoButtons(this.stack.history.canUndo(), this.stack.history.canRedo());
+    syncUndoRedoButtons(this.stack.canUndo(), this.stack.canRedo());
   }
 
   private syncMuteUi(): void {
@@ -741,10 +737,10 @@ export class StudioApp {
   }
 
   private openPopover(id: string): void {
-    this.closePopovers();
+    closeDeskPopovers(id);
     const el = document.getElementById(id);
     if (el) {
-      el.hidden = false;
+      if (el.hidden) el.hidden = false;
       if (id === 'layers-popover') this.tierController.renderLayersPopover();
     }
     syncDeskPopoverTriggers();

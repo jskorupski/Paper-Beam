@@ -54,6 +54,7 @@ export interface StudioModalsContext {
   setSymmetryMode: (mode: SymmetryMode) => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
   persistCommand: (cmd: StudioCommand) => Promise<void>;
+  persistUndoRedo: () => Promise<void>;
   syncUndoRedoUi: () => void;
   syncToolUi: () => void;
   syncMuteUi: () => void;
@@ -83,6 +84,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   };
 
   const replayPlayer = new ReplayPlayer(ctx.shell, { onTapFeedback: tap });
+  replayPlayer.setColoringCacheStore(ctx.db);
 
   const galleryView = new GalleryView(ctx.shell, {
     db: ctx.db,
@@ -144,7 +146,9 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     onToggleLineArtVisibility: () => {
       ctx.stack.setLineArtVisible(!ctx.stack.isLineArtVisible());
     },
-    onReorderLayer: (from, to) => ctx.stack.reorderLayer(from, to),
+    onReorderLayer: (from, to) => {
+      if (ctx.stack.reorderLayer(from, to)) void ctx.persistUndoRedo();
+    },
     closePopovers: ctx.closePopovers,
     onLayersChanged: ctx.syncFolioHeader,
     onTapFeedback: tap,
@@ -360,6 +364,9 @@ export function bindAppDebugApi(
       const replay = await ctx.db.getReplay(extra.getActiveArtworkId());
       return replay ? replay.commands.length : extra.getStoredCommandCount();
     },
+    persistUndoRedo: ctx.persistUndoRedo,
+    persistCommand: ctx.persistCommand,
+    getTierForClear: () => ctx.getPrefs().tier,
     syncUndoRedoUi: ctx.syncUndoRedoUi,
     syncFolioHeader: ctx.syncFolioHeader,
     handleSelectColoringPage: ctx.handleSelectColoringPage,
@@ -436,13 +443,7 @@ export function bindAppDebugApi(
 }
 
 export function dismissOpenDeskPopoverIfAny(): boolean {
-  for (const id of [
-    'paper-popover',
-    'shapes-popover',
-    'symmetry-popover',
-    'layers-popover',
-    'brush-popover',
-  ]) {
+  for (const id of ['paper-popover', 'shapes-popover', 'symmetry-popover', 'layers-popover']) {
     const el = document.getElementById(id);
     if (el && !el.hidden) {
       closeDeskPopovers();

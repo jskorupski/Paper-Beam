@@ -1,4 +1,5 @@
 import { FREEHAND_GAP_CLOSE_ALPHA } from './constants';
+import { ensureFloodScratch } from './flood-scratch';
 import { createPrng } from './prng';
 
 /**
@@ -16,21 +17,6 @@ export function whiteCompositeRgb(rgba: Uint8ClampedArray, pixelIndex: number): 
     (rgba[p + 1] * a + 255 * inv) >> 8,
     (rgba[p + 2] * a + 255 * inv) >> 8,
   ];
-}
-
-let scratchVisited: Uint8Array | null = null;
-let scratchStack: Int32Array | null = null;
-
-function ensureFloodScratch(total: number): { visited: Uint8Array; stack: Int32Array } {
-  if (!scratchVisited || scratchVisited.length < total) {
-    scratchVisited = new Uint8Array(total);
-  } else {
-    scratchVisited.fill(0, 0, total);
-  }
-  if (!scratchStack || scratchStack.length < total) {
-    scratchStack = new Int32Array(total);
-  }
-  return { visited: scratchVisited, stack: scratchStack };
 }
 
 export interface DirtyFillBounds {
@@ -70,7 +56,7 @@ export function freehandFloodFill(
   }
 
   const total = width * height;
-  const { visited, stack } = ensureFloodScratch(total);
+  const { visited, queue: stack } = ensureFloodScratch(total);
   let sp = 0;
   const maxDist = tolerance * 2;
   const checkGap = startAlpha < FREEHAND_GAP_CLOSE_ALPHA;

@@ -224,15 +224,18 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
     };
 
     try {
-      let resolveAppend!: (val: number) => void;
+      let resolveAppend!: () => void;
       const savedSnapshots: string[] = [];
       let resolveCapture!: (val: { thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null) => void;
 
       const mockDb = {
-        appendReplayCommand: () =>
-          new Promise<number>((resolve) => {
+        commitArtworkDelta: () =>
+          new Promise<void>((resolve) => {
             resolveAppend = resolve;
           }),
+        saveArtworkThumbnail: async (id: string) => {
+          savedSnapshots.push(id);
+        },
         saveArtworkSnapshot: async (id: string) => {
           savedSnapshots.push(id);
         },
@@ -244,6 +247,16 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
         getActivePaper: () => 'warm_ivory' as const,
         getActiveStrokeCount: () => 0,
         getActivePatternId: () => null,
+        getLayerCount: () => 1,
+        getActiveLayerIndex: () => 0,
+        getLayerMetaSnapshots: () => [{ visible: true, opacity: 1, blendMode: 'normal' as const }],
+        isLineArtVisible: () => true,
+        getLayerCanvases: () => [],
+        consumeLastMutationDelta: () => ({
+          dirtyPersistTiles: [],
+          replaceAllTiles: false,
+          commandCursorDelta: 1,
+        }),
         stickers: { getInstances: () => [] },
         captureSnapshotBuffers: () =>
           new Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null>((resolve) => {
@@ -259,8 +272,8 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
       const persistPromise = session.persistCommand('art-1', dummyCmd, prefs);
       const flushPromise = session.flushSnapshotNow('art-1', prefs);
 
-      // 2. Background append resolves BEFORE captureSnapshotBuffers finishes
-      resolveAppend(1);
+      // 2. Background delta commit resolves BEFORE captureSnapshotBuffers finishes
+      resolveAppend();
       await persistPromise;
       resolveCapture({
         thumbnailBytes: new Uint8Array([1, 2, 3]).buffer,
@@ -288,7 +301,7 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
     }
   });
 
-  it('bounds pre-tinted Crayon tooth cache to <= 8 world-space tiles and zeroes evicted canvases (GPU-FBO-01)', () => {
+  it('bounds pre-tinted Crayon tooth cache to <= 16 world-space tiles and zeroes evicted canvases (GPU-FBO-01)', () => {
     const prevDoc = globalThis.document;
     const createdCanvases: Array<{ width: number; height: number; getContext: () => unknown }> = [];
     globalThis.document = {
@@ -321,14 +334,14 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
       const targetCtx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
       const baseIndexBeforeColors = createdCanvases.length;
 
-      // Populate 8 distinct colors (slot 0..7)
-      for (let i = 0; i < 8; i++) {
-        expect(getTintedCrayonToothPattern(targetCtx, 10 + i * 25, 40, 80)).not.toBeNull();
+      // Populate 16 distinct colors (slot 0..15)
+      for (let i = 0; i < 16; i++) {
+        expect(getTintedCrayonToothPattern(targetCtx, 10 + i * 15, 40, 80)).not.toBeNull();
       }
       // Re-touch color 0 so color 1 becomes the LRU victim, then add 2 more distinct colors
       expect(getTintedCrayonToothPattern(targetCtx, 10, 40, 80)).not.toBeNull();
-      expect(getTintedCrayonToothPattern(targetCtx, 230, 40, 80)).not.toBeNull();
-      expect(getTintedCrayonToothPattern(targetCtx, 250, 40, 80)).not.toBeNull();
+      expect(getTintedCrayonToothPattern(targetCtx, 10, 200, 80)).not.toBeNull();
+      expect(getTintedCrayonToothPattern(targetCtx, 10, 240, 80)).not.toBeNull();
 
       const tintedTiles = createdCanvases.slice(baseIndexBeforeColors).filter((c, idx) => {
         // Skip the lazy shared 256x256 base crayon mask canvas created on first call
@@ -338,7 +351,7 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
       const activeNonZero = tintedTiles.filter((c) => c.width === 256 && c.height === 256);
 
       expect(zeroedEvictions.length).toBeGreaterThanOrEqual(2);
-      expect(activeNonZero.length).toBeLessThanOrEqual(8);
+      expect(activeNonZero.length).toBeLessThanOrEqual(16);
     } finally {
       globalThis.document = prevDoc;
     }

@@ -1,22 +1,12 @@
 import { COLORING_WALL_DILATE_PX, FREEHAND_GAP_CLOSE_ALPHA } from '../core/constants';
 import { whiteCompositeRgb } from '../core/flood-fill';
+import { ensureFloodScratch } from '../core/flood-scratch';
 import { type RegionIdMap, snapToNearestRegion } from '../core/region-mask';
 import type { PatternTilingMode } from '../core/types';
-
-const MAX_PATTERN_FLOOD_SCRATCH = 1600 * 1200;
-let patVisited: Uint8Array | null = null;
-let patStack: Int32Array | null = null;
-
-function getPatternFloodScratch(total: number): { visited: Uint8Array; stack: Int32Array } {
-  const cap = Math.max(total, MAX_PATTERN_FLOOD_SCRATCH);
-  if (!patVisited || patVisited.length < total) patVisited = new Uint8Array(cap);
-  else patVisited.fill(0, 0, total);
-  if (!patStack || patStack.length < total) patStack = new Int32Array(cap);
-  return { visited: patVisited, stack: patStack };
-}
+import type { RegionClipMask } from './coloring-layer-controller';
 
 function hasNeighborRegion(
-  ids: Uint16Array,
+  ids: Uint8Array | Uint16Array,
   width: number,
   height: number,
   x: number,
@@ -104,7 +94,7 @@ export function fillFreehandRegionWithPatternRgba(
   const [tr, tg, tb] = whiteCompositeRgb(rgba, startIdx);
 
   const total = width * height;
-  const { visited, stack } = getPatternFloodScratch(total);
+  const { visited, queue: stack } = ensureFloodScratch(total);
   let sp = 0;
   const maxDist = tolerance * 2;
   const checkGap = startAlpha < FREEHAND_GAP_CLOSE_ALPHA;
@@ -212,23 +202,27 @@ export function fillFreehandRegionWithPatternRgba(
   return filledCount > 0;
 }
 
-function extractPatternRgba(
+const patternRgbaCache = new WeakMap<
+  HTMLCanvasElement,
+  Map<
+    PatternTilingMode,
+    { data: Uint8ClampedArray; width: number; height: number; repeatCanvas: HTMLCanvasElement }
+  >
+>();
+
+function buildExpandedPatternCanvas(
   patternTile: HTMLCanvasElement,
   tiling: PatternTilingMode
-): { data: Uint8ClampedArray; width: number; height: number } | null {
+): HTMLCanvasElement {
   const tw = patternTile.width;
   const th = patternTile.height;
   const patW = tiling === 'half_drop' ? tw * 2 : tw;
   const patH = tiling === 'brick' ? th * 2 : th;
-  const staging = document.createElement('canvas');
-  staging.width = patW;
-  staging.height = patH;
-  const sCtx = staging.getContext('2d', { willReadFrequently: true });
-  if (!sCtx) {
-    staging.width = 0;
-    staging.height = 0;
-    return null;
-  }
+  const canvas = document.createElement('canvas');
+  canvas.width = patW;
+  canvas.height = patH;
+  const sCtx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!sCtx) return canvas;
   sCtx.drawImage(patternTile, 0, 0);
   if (tiling === 'brick') {
     sCtx.drawImage(patternTile, -tw * 0.5, th);
@@ -237,15 +231,38 @@ function extractPatternRgba(
     sCtx.drawImage(patternTile, tw, -th * 0.5);
     sCtx.drawImage(patternTile, tw, th * 0.5);
   }
-  const data = new Uint8ClampedArray(sCtx.getImageData(0, 0, patW, patH).data);
-  staging.width = 0;
-  staging.height = 0;
-  return { data, width: patW, height: patH };
+  return canvas;
+}
+
+function extractPatternRgba(
+  patternTile: HTMLCanvasElement,
+  tiling: PatternTilingMode
+): { data: Uint8ClampedArray; width: number; height: number; repeatCanvas: HTMLCanvasElement } | null {
+  let byTiling = patternRgbaCache.get(patternTile);
+  const existing = byTiling?.get(tiling);
+  if (existing) return existing;
+
+  const canvas = buildExpandedPatternCanvas(patternTile, tiling);
+  const sCtx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!sCtx) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
+  }
+  const data = new Uint8ClampedArray(sCtx.getImageData(0, 0, canvas.width, canvas.height).data);
+  const entry = { data, width: canvas.width, height: canvas.height, repeatCanvas: canvas };
+  if (!byTiling) {
+    byTiling = new Map();
+    patternRgbaCache.set(patternTile, byTiling);
+  }
+  byTiling.set(tiling, entry);
+  return entry;
 }
 
 /**
  * Fills either a coloring region (`2px` wall-only dilation masked against `patternTile`)
- * or a freehand flood-filled region onto `layerCtx` via `{ willReadFrequently: true }` staging.
+ * or a freehand flood-filled region onto `layerCtx`, using pure GPU fast paths for coloring
+ * clip masks and blank freehand layers (`0 getImageData` stalls).
  */
 export function applyPatternBucketFill(
   layerCtx: CanvasRenderingContext2D,
@@ -255,13 +272,70 @@ export function applyPatternBucketFill(
   y: number,
   patternTile: HTMLCanvasElement,
   regionMap: RegionIdMap | null,
-  tiling?: PatternTilingMode
+  tiling?: PatternTilingMode,
+  options?: { layerIsBlank?: boolean; clipMask?: RegionClipMask | null }
 ): boolean {
   if (patternTile.width <= 0 || patternTile.height <= 0) return false;
   const effectiveTiling =
     tiling ?? (patternTile.dataset.patternTiling as PatternTilingMode | undefined) ?? 'grid';
   const pat = extractPatternRgba(patternTile, effectiveTiling);
   if (!pat) return false;
+
+  // Fast GPU path 1: freehand fill on blank canvas (e.g. background wallpaper fill)
+  if (!regionMap && options?.layerIsBlank) {
+    const pattern = layerCtx.createPattern(pat.repeatCanvas, 'repeat');
+    if (pattern) {
+      layerCtx.save();
+      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+      layerCtx.globalCompositeOperation = 'source-over';
+      layerCtx.globalAlpha = 1;
+      layerCtx.fillStyle = pattern;
+      layerCtx.fillRect(0, 0, logicalWidth, logicalHeight);
+      layerCtx.restore();
+      return true;
+    }
+  }
+
+  // Fast GPU path 2: coloring region with cached clipMask (`0` getImageData, `rw x rh` only)
+  if (regionMap && options?.clipMask) {
+    const mask = options.clipMask;
+    const staging = document.createElement('canvas');
+    staging.width = mask.width;
+    staging.height = mask.height;
+    const sCtx = staging.getContext('2d');
+    if (sCtx) {
+      try {
+        sCtx.drawImage(mask.canvas, 0, 0);
+        const pattern = sCtx.createPattern(pat.repeatCanvas, 'repeat');
+        if (pattern) {
+          sCtx.globalCompositeOperation = 'source-in';
+          sCtx.translate(-mask.offsetX, -mask.offsetY);
+          sCtx.fillStyle = pattern;
+          sCtx.fillRect(mask.offsetX, mask.offsetY, mask.width, mask.height);
+          layerCtx.save();
+          layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+          layerCtx.globalCompositeOperation = 'source-over';
+          layerCtx.globalAlpha = 1;
+          layerCtx.drawImage(
+            staging,
+            0,
+            0,
+            mask.width,
+            mask.height,
+            mask.offsetX,
+            mask.offsetY,
+            mask.width,
+            mask.height
+          );
+          layerCtx.restore();
+          return true;
+        }
+      } finally {
+        staging.width = 0;
+        staging.height = 0;
+      }
+    }
+  }
 
   const staging = document.createElement('canvas');
   staging.width = logicalWidth;

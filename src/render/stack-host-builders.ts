@@ -30,6 +30,7 @@ export interface StackInternalState {
   layerVisible: boolean[];
   layerOpacity: number[];
   layerBlendMode: LayerBlendMode[];
+  layerHasPixels: boolean[];
   activeLayerIndex: number;
   initialPaper: PaperId;
   activePaper: PaperId;
@@ -91,6 +92,7 @@ export function buildOpsHostFromState(s: StackInternalState): StackCommandOpsHos
     logicalHeight: s.logicalHeight,
     symmetryMode: s.symmetryMode,
     currentTier: s.currentTier,
+    layerHasPixels: s.layerHasPixels,
     executeCommand: s.executeCommand,
   };
 }
@@ -112,6 +114,7 @@ export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHo
       applyLayerStyleToArrays(s.layerVisible, s.layerOpacity, s.layerBlendMode, idx, style),
     resetLayerStyles: () => resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode),
     clearSelectedSticker: s.clearSelectedSticker,
+    isLayerBlank: (idx) => !s.layerHasPixels[idx],
   };
 }
 
@@ -147,9 +150,10 @@ export function performStackResizeArtboard(
   height: number,
   tier: StudioTier,
   maxLayersByTier: Readonly<Record<StudioTier, number>>,
-  ensureLayers: (count: number) => void
+  ensureLayers: (count: number, preservePixels?: boolean) => void,
+  preservePixels = true
 ): void {
-  ensureLayers(Math.max(s.layers.length, maxLayersByTier[tier]));
+  ensureLayers(Math.max(s.layers.length, maxLayersByTier[tier]), preservePixels);
   s.stickers.clampInstancesToBounds(width, height);
   if (s.displayViewport.width <= 0 || s.displayViewport.height <= 0) {
     s.displayCanvas.width = width;
@@ -160,6 +164,7 @@ export function performStackResizeArtboard(
 
 export function performStackResetBlank(s: StackInternalState): void {
   resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode);
+  for (let i = 0; i < s.layerHasPixels.length; i++) s.layerHasPixels[i] = false;
   s.activeStrokes.clear();
   s.wetPool.disposeAll();
   s.coloring.clear(s.registry);

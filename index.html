@@ -282,7 +282,7 @@
             <div id="sticker-gallery-grid" class="sticker-gallery-grid explicit-scroll" data-allow-scroll="y" aria-label="Theme Stickers"></div>
           </div>
           <section id="sticker-own-pane" class="sticker-maker-panel explicit-scroll" data-allow-scroll="y" aria-label="Draw Your Own Sticker" hidden>
-            <canvas id="sticker-draw-canvas" width="320" height="320" aria-label="Custom Sticker Canvas"></canvas>
+            <canvas id="sticker-draw-canvas" width="0" height="0" aria-label="Custom Sticker Canvas"></canvas>
             <div class="sticker-own-controls">
               <div id="sticker-color-row" class="fold-paper-row" aria-label="Sticker Ink Colors"></div>
               <div class="sticker-own-actions">
@@ -335,17 +335,17 @@
           </div>
           <div class="brush-scroll-body explicit-scroll" data-allow-scroll="y">
             <div id="brush-picker-grid" class="box-brushes-grid" aria-label="Choose Brush"></div>
-            <div class="popover-row">
-              <button type="button" class="clay-btn size-pebble" data-size-preset="s" data-touch-role="primary" aria-label="Small brush size"><span class="pebble-dot pebble-s"></span><span class="cta-label">S</span></button>
-              <button type="button" class="clay-btn size-pebble active" data-size-preset="m" data-touch-role="primary" aria-label="Medium brush size"><span class="pebble-dot pebble-m"></span><span class="cta-label">M</span></button>
-              <button type="button" class="clay-btn size-pebble" data-size-preset="l" data-touch-role="primary" aria-label="Large brush size"><span class="pebble-dot pebble-l"></span><span class="cta-label">L</span></button>
-            </div>
             <div id="rainbow-sub-toggle" class="popover-row" hidden>
               <button type="button" class="clay-btn active" data-rainbow-sub="rainbow" data-touch-role="primary" aria-label="Rainbow Ribbon"><span class="rainbow-swatch"></span><span class="cta-label">Rainbow</span></button>
               <button type="button" class="clay-btn" data-rainbow-sub="glitter" data-touch-role="primary" aria-label="Glitter Sparkle">
                 <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
                 <span class="cta-label">Glitter</span>
               </button>
+            </div>
+            <div class="popover-row">
+              <button type="button" class="clay-btn size-pebble" data-size-preset="s" data-touch-role="primary" aria-label="Small brush size"><span class="pebble-dot pebble-s"></span><span class="cta-label">S</span></button>
+              <button type="button" class="clay-btn size-pebble active" data-size-preset="m" data-touch-role="primary" aria-label="Medium brush size"><span class="pebble-dot pebble-m"></span><span class="cta-label">M</span></button>
+              <button type="button" class="clay-btn size-pebble" data-size-preset="l" data-touch-role="primary" aria-label="Large brush size"><span class="pebble-dot pebble-l"></span><span class="cta-label">L</span></button>
             </div>
             <div id="tier-brush-controls" class="tier-brush-controls"></div>
           </div>
@@ -458,11 +458,11 @@
             <div class="fold-previews-row">
               <div class="fold-canvas-mat fold-preview-col">
                 <span class="fold-step-badge">Tap or Snip Here</span>
-                <canvas id="fold-preview-canvas" width="420" height="420" aria-label="Folded Paper Sheet"></canvas>
+                <canvas id="fold-preview-canvas" width="0" height="0" aria-label="Folded Paper Sheet"></canvas>
               </div>
               <div class="fold-canvas-mat fold-live-col">
                 <span class="fold-step-badge">Live Preview</span>
-                <canvas id="fold-live-unfolded-canvas" width="220" height="220" aria-label="Live Unfolded Cutout Preview"></canvas>
+                <canvas id="fold-live-unfolded-canvas" width="0" height="0" aria-label="Live Unfolded Cutout Preview"></canvas>
               </div>
             </div>
             <div class="fold-controls-col">
@@ -509,8 +509,8 @@
           </div>
           <div class="pattern-studio-body explicit-scroll" data-allow-scroll="y">
             <div class="pattern-canvases-row">
-              <canvas id="pattern-draw-canvas" width="256" height="256" aria-label="Pattern Tile Canvas"></canvas>
-              <canvas id="pattern-tiled-preview" width="256" height="256" aria-label="Tiled Pattern Preview"></canvas>
+              <canvas id="pattern-draw-canvas" width="0" height="0" aria-label="Pattern Tile Canvas"></canvas>
+              <canvas id="pattern-tiled-preview" width="0" height="0" aria-label="Tiled Pattern Preview"></canvas>
             </div>
             <div id="pattern-tiling-row" class="fold-punch-row" aria-label="Pattern Repeat Style"></div>
             <div id="pattern-color-row" class="fold-paper-row" aria-label="Pattern Colors"></div>

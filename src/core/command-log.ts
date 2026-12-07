@@ -147,6 +147,11 @@ export class CommandHistory {
     this.nextId = maxId + 1;
   }
 
+  shiftCursor(delta: number): void {
+    const next = Math.max(0, Math.min(this.commands.length, this.cursor + delta));
+    this.cursor = next;
+  }
+
   reset(): void {
     this.commands = [];
     this.cursor = 0;

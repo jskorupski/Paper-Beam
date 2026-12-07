@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CANDIDATE_BUFFER_MS, PEN_PALM_COOLDOWN_MS } from '../../src/core/constants';
+import { bindTactileButtonTap } from '../../src/input/pointer-controller';
 import { TouchStateMachine } from '../../src/input/touch-state-machine';
 
 describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', () => {
@@ -570,5 +571,56 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
         viewportHeight: 768,
       })
     ).toBe(true);
+  });
+
+  it('suppresses synthetic ghost-clicks on shifted sibling buttons after non-mouse pointerup activation', () => {
+    const shell = Object.assign(new EventTarget(), { dataset: {} as Record<string, string> });
+    const makeBtn = () =>
+      Object.assign(new EventTarget(), {
+        getBoundingClientRect: () => ({ left: 0, right: 120, top: 0, bottom: 120 }),
+      }) as unknown as HTMLButtonElement;
+
+    const btnA = makeBtn();
+    const btnB = makeBtn();
+    let countA = 0;
+    let countB = 0;
+    bindTactileButtonTap(btnA, shell as unknown as HTMLElement, () => {
+      countA += 1;
+    });
+    bindTactileButtonTap(btnB, shell as unknown as HTMLElement, () => {
+      countB += 1;
+    });
+
+    const mkEvt = (type: string, extra: Record<string, unknown>) =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), extra);
+
+    // Touch down/up on btnA activates btnA once
+    btnA.dispatchEvent(
+      mkEvt('pointerdown', { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 40 })
+    );
+    btnA.dispatchEvent(mkEvt('pointerup', { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 40 }));
+    expect(countA).toBe(1);
+
+    // Ghost click landing on shifted btnB at same spot MUST be blocked on shell capture
+    const ghostClick = mkEvt('click', { detail: 1, clientX: 42, clientY: 38 });
+    shell.dispatchEvent(ghostClick);
+    if (!ghostClick.defaultPrevented) {
+      btnB.dispatchEvent(ghostClick);
+    }
+    expect(ghostClick.defaultPrevented).toBe(true);
+    expect(countB).toBe(0);
+
+    // Keyboard activation (detail === 0) on btnB MUST still fire cleanly even within ghost window
+    const kbdClick = mkEvt('click', { detail: 0, clientX: 0, clientY: 0 });
+    shell.dispatchEvent(kbdClick);
+    btnB.dispatchEvent(kbdClick);
+    expect(countB).toBe(1);
+
+    // Mouse pointerdown clears touch ghost guard so hybrid mouse clicks work immediately
+    shell.dispatchEvent(mkEvt('pointerdown', { pointerType: 'mouse', clientX: 40, clientY: 40 }));
+    const mouseClick = mkEvt('click', { detail: 1, clientX: 40, clientY: 40 });
+    shell.dispatchEvent(mouseClick);
+    btnB.dispatchEvent(mouseClick);
+    expect(countB).toBe(2);
   });
 });

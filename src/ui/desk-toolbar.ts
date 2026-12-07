@@ -192,10 +192,11 @@ export function syncDeskPopoverTriggers(): void {
   }
 }
 
-export function closeDeskPopovers(): void {
+export function closeDeskPopovers(exceptId?: string): void {
   const phone = isPhoneViewport();
   let changed = false;
   for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
+    if (exceptId && pop.id === exceptId) continue;
     const keepVisible = (pop.id === 'color-tray-popover' || pop.id === 'desk-menu-popover') && !phone;
     const nextHidden = !keepVisible;
     if (pop.hidden !== nextHidden) {
@@ -281,6 +282,11 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boo
     const active = el.dataset.rainbowSub === prefs.rainbowSubMode;
     el.classList.toggle('active', active);
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  for (const btn of document.querySelectorAll<HTMLElement>('.tool-btn[data-tool="rainbow_glitter"]')) {
+    const pips = btn.querySelectorAll<HTMLElement>('.pips-2-mini .pip');
+    if (pips[0]) toggleClassIfChanged(pips[0], 'off', prefs.rainbowSubMode !== 'rainbow');
+    if (pips[1]) toggleClassIfChanged(pips[1], 'off', prefs.rainbowSubMode !== 'glitter');
   }
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-paper-stock]')) {
     const active = el.dataset.paperStock === prefs.activePaper;
@@ -553,13 +559,7 @@ export function renderDeskSwatches(
         ? 'brights'
         : opts.paletteTab;
 
-  const setActiveSwatchInRack = (activeBtn: HTMLButtonElement) => {
-    for (const el of rack.querySelectorAll('.swatch-btn')) {
-      const active = el === activeBtn;
-      el.classList.toggle('active', active);
-      el.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
-  };
+  const allowSolidActive = prefs.activeTool !== 'rainbow_glitter' || prefs.rainbowSubMode === 'glitter';
 
   if (effectiveTab === 'softs') {
     const softList = SWATCH_PALETTE.filter((s) => s.tab === 'pastel' || s.tab === 'nature');
@@ -567,26 +567,21 @@ export function renderDeskSwatches(
     if (whiteSwatch) softHexSet.add(whiteSwatch.hex.toUpperCase());
 
     for (const sw of softList) {
-      const isActive =
-        prefs.activeTool !== 'rainbow_glitter' && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
-      const btn = appendSwatchButton(rack, shell, sw, isActive, () => {
+      const isActive = allowSolidActive && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      appendSwatchButton(rack, shell, sw, isActive, () => {
         opts.onSelectColor(sw.hex);
-        setActiveSwatchInRack(btn);
       });
     }
     if (whiteSwatch) {
       const isWhiteActive =
-        prefs.activeTool !== 'rainbow_glitter' &&
-        whiteSwatch.hex.toUpperCase() === prefs.activeColor.toUpperCase();
-      const whiteBtn = appendSwatchButton(rack, shell, whiteSwatch, isWhiteActive, () => {
+        allowSolidActive && whiteSwatch.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      appendSwatchButton(rack, shell, whiteSwatch, isWhiteActive, () => {
         opts.onSelectColor(whiteSwatch.hex);
-        setActiveSwatchInRack(whiteBtn);
       });
     }
     const recentExtra = opts.recentColors.filter((hex) => !softHexSet.has(hex.toUpperCase())).slice(0, 3);
     recentExtra.forEach((hex, idx) => {
-      const isActive =
-        prefs.activeTool !== 'rainbow_glitter' && hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const isActive = allowSolidActive && hex.toUpperCase() === prefs.activeColor.toUpperCase();
       const recSw: SwatchDef = {
         id: `recent-${idx}`,
         hex,
@@ -594,25 +589,22 @@ export function renderDeskSwatches(
         shapeHint: 'circle',
         tab: 'pastel',
       };
-      const btn = appendSwatchButton(rack, shell, recSw, isActive, () => {
+      appendSwatchButton(rack, shell, recSw, isActive, () => {
         opts.onSelectColor(hex);
-        setActiveSwatchInRack(btn);
       });
     });
   } else {
     const coreSwatches = SWATCH_PALETTE.filter((s) => s.tab === 'play');
     for (const sw of coreSwatches) {
-      const isActive =
-        prefs.activeTool !== 'rainbow_glitter' && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
-      const btn = appendSwatchButton(rack, shell, sw, isActive, () => {
+      const isActive = allowSolidActive && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      appendSwatchButton(rack, shell, sw, isActive, () => {
         opts.onSelectColor(sw.hex);
-        setActiveSwatchInRack(btn);
       });
     }
-    // 12th slot: Rainbow Swirl trigger for rainbow_glitter tool
+    // 12th slot: Rainbow Swirl trigger for rainbow_glitter (Rainbow Ribbon)
     const rainbowBtn = document.createElement('button');
     rainbowBtn.type = 'button';
-    const isRainbow = prefs.activeTool === 'rainbow_glitter';
+    const isRainbow = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
     rainbowBtn.className = isRainbow ? 'swatch-btn active' : 'swatch-btn';
     rainbowBtn.dataset.touchRole = 'primary';
     rainbowBtn.dataset.swatchId = 'rainbow-swirl';
@@ -624,7 +616,6 @@ export function renderDeskSwatches(
     );
     bindTactileButtonTap(rainbowBtn, shell, () => {
       opts.onSelectRainbowSwirl();
-      setActiveSwatchInRack(rainbowBtn);
     });
     rack.appendChild(rainbowBtn);
   }

@@ -1,3 +1,5 @@
+import type { RegionBounds } from './region-mask';
+
 export type StudioTier = 'play' | 'create' | 'studio';
 
 export type LayerBlendMode = 'normal' | 'multiply' | 'screen';
@@ -343,6 +345,10 @@ export interface StudioPreferences {
   savedSwatches: string[];
   activeDrawArtworkId?: string;
   activeColorArtworkId?: string;
+  lastActiveArtworkId?: string;
+  lastActiveWidth?: number;
+  lastActiveHeight?: number;
+  lastActiveColoringSheetId?: string;
 }
 
 export interface BackupSerializedArtwork
@@ -378,6 +384,33 @@ export interface BackupRestoreResult {
   patterns: number;
 }
 
+export interface LayerMetaSnapshot {
+  visible: boolean;
+  opacity: number;
+  blendMode: LayerBlendMode;
+}
+
+export interface StoredTileRecord {
+  artworkId: string;
+  layer: number;
+  tx: number;
+  ty: number;
+  w: number;
+  h: number;
+  codec: 1 | 2;
+  bytes: ArrayBuffer;
+}
+
+export interface CompiledColoringCacheRow {
+  pageKey: string;
+  width: number;
+  height: number;
+  alphaRleBytes: ArrayBuffer;
+  regionIsU16: boolean;
+  regionIdsRleBytes: ArrayBuffer;
+  regions: RegionBounds[];
+}
+
 export interface StoredArtworkMeta {
   id: string;
   createdAt: number;
@@ -391,6 +424,13 @@ export interface StoredArtworkMeta {
   referencedAssetIds: string[];
   thumbnailBytes: ArrayBuffer;
   compositeBytes: ArrayBuffer;
+  activeLayerIndex?: number;
+  layers?: LayerMetaSnapshot[];
+  lineArtVisible?: boolean;
+  stickers?: StickerInstance[];
+  commandCursor?: number;
+  revision?: number;
+  thumbnailRevision?: number;
 }
 
 export interface StoredArtworkReplay {

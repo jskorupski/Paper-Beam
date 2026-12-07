@@ -4,12 +4,16 @@ import { freehandFloodFill } from '../core/flood-fill';
 import { hexToRgba } from '../core/prng';
 import {
   buildRegionIdMap,
+  decodeColoringInkAlpha,
+  decodeRegionIdsRle,
+  encodeColoringInkAlpha,
+  encodeRegionIdsRle,
   fillRegionWithWallDilation,
   type RegionIdMap,
   snapToNearestRegion,
 } from '../core/region-mask';
-import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
-import type { FillCommand, StickerAsset } from '../core/types';
+import { decompressRgba32Into } from '../core/rle-codec';
+import type { CompiledColoringCacheRow, FillCommand, StickerAsset } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { rasterizeColoringPage } from './coloring-rasterizer';
 
@@ -22,16 +26,30 @@ export interface RegionClipMask {
   bytes?: number;
 }
 
+export interface ColoringCacheStore {
+  getCompiledColoringPage(pageKey: string): Promise<CompiledColoringCacheRow | null>;
+  putCompiledColoringPage(row: CompiledColoringCacheRow): Promise<void>;
+}
+
 interface CachedColoringPage {
-  rleInkBytes: Uint8Array;
+  alphaRleBytes: Uint8Array;
   width: number;
   height: number;
   regionMap: RegionIdMap;
 }
 
-const REGION_MASK_LRU_CAP = 5;
-const MAX_REGION_MASK_BYTES = 12 * 1024 * 1024;
+const REGION_MASK_LRU_CAP = 12;
+const MAX_REGION_MASK_BYTES = 16 * 1024 * 1024;
 const COLORING_PAGE_CACHE_CAP = 4;
+
+function hashSvgBody(svgBody: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < svgBody.length; i++) {
+    h ^= svgBody.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16);
+}
 
 function populateTightRegionClipAlpha(
   out: Uint8ClampedArray,
@@ -87,6 +105,11 @@ export class ColoringLayerController {
   private regionMaskCache = new Map<number, RegionClipMask>();
   private pageCache = new Map<string, CachedColoringPage>();
   private customAssets = new Map<string, StickerAsset>();
+  private cacheStore: ColoringCacheStore | null = null;
+
+  setCacheStore(store: ColoringCacheStore | null): void {
+    this.cacheStore = store;
+  }
 
   getActivePageId(): string | null {
     return this.activePageId;
@@ -178,7 +201,7 @@ export class ColoringLayerController {
       const regionMap = buildRegionIdMap(imgData.data, customAsset.width, customAsset.height);
       this.lineArtCanvas = lineArtCanvas;
       this.regionMap = regionMap;
-      this.cachePageSnapshot(pageId, lineArtCanvas, regionMap, new Uint32Array(imgData.data.buffer));
+      this.cachePageSnapshot(pageId, lineArtCanvas, regionMap, imgData.data);
       return { loadedPageId: this.activePageId };
     }
 
@@ -186,21 +209,95 @@ export class ColoringLayerController {
     this.activePageId = pageId;
     const page = getColoringPageById(pageId);
     if (!page) throw new Error(`Unknown coloring page "${pageId}"`);
+
+    const pageKey = `${page.id}:${hashSvgBody(page.svgBody)}`;
+    if (this.cacheStore) {
+      try {
+        const stored = await this.cacheStore.getCompiledColoringPage(pageKey);
+        if (stored && stored.width > 0 && stored.height > 0) {
+          this.restoreFromCompiledRow(pageId, stored, registry);
+          return { loadedPageId: this.activePageId };
+        }
+      } catch {
+        // Fallback cleanly to SVG rasterization
+      }
+    }
+
     const rasterized = await rasterizeColoringPage(page, registry);
     this.lineArtCanvas = rasterized.lineArtCanvas;
     this.regionMap = rasterized.regionMap;
-    this.cachePageSnapshot(pageId, rasterized.lineArtCanvas, rasterized.regionMap, rasterized.rgbaBytes);
+    const rawView = new Uint8ClampedArray(
+      rasterized.rgbaBytes.buffer,
+      rasterized.rgbaBytes.byteOffset,
+      rasterized.rgbaBytes.byteLength
+    );
+    const alphaRle = this.cachePageSnapshot(pageId, rasterized.lineArtCanvas, rasterized.regionMap, rawView);
+    if (this.cacheStore && alphaRle) {
+      const regRle = encodeRegionIdsRle(rasterized.regionMap.ids);
+      const alphaCopy = new Uint8Array(alphaRle.byteLength);
+      alphaCopy.set(alphaRle);
+      const regCopy = new Uint8Array(regRle.bytes.byteLength);
+      regCopy.set(regRle.bytes);
+      void this.cacheStore
+        .putCompiledColoringPage({
+          pageKey,
+          width: rasterized.regionMap.width,
+          height: rasterized.regionMap.height,
+          alphaRleBytes: alphaCopy.buffer,
+          regionIsU16: regRle.isU16,
+          regionIdsRleBytes: regCopy.buffer,
+          regions: rasterized.regionMap.regions,
+        })
+        .catch(() => undefined);
+    }
     return { loadedPageId: this.activePageId };
+  }
+
+  restoreFromCompiledRow(
+    pageId: string,
+    row: CompiledColoringCacheRow,
+    registry: CanvasSurfaceRegistry
+  ): void {
+    this.clear(registry);
+    this.activePageId = pageId;
+    const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', row.width, row.height);
+    const ctx = lineArtCanvas.getContext('2d');
+    const alphaRle = new Uint8Array(row.alphaRleBytes);
+    if (ctx) {
+      const imgData = ctx.createImageData(row.width, row.height);
+      decodeColoringInkAlpha(alphaRle, imgData.data);
+      ctx.putImageData(imgData, 0, 0);
+    }
+    const regionMap: RegionIdMap = {
+      width: row.width,
+      height: row.height,
+      ids: decodeRegionIdsRle(row.regionIsU16, new Uint8Array(row.regionIdsRleBytes), row.width * row.height),
+      regions: row.regions,
+    };
+    this.lineArtCanvas = lineArtCanvas;
+    this.regionMap = regionMap;
+    if (this.pageCache.has(pageId)) this.pageCache.delete(pageId);
+    while (this.pageCache.size >= COLORING_PAGE_CACHE_CAP) {
+      const oldest = this.pageCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.pageCache.delete(oldest);
+    }
+    this.pageCache.set(pageId, {
+      alphaRleBytes: alphaRle,
+      width: row.width,
+      height: row.height,
+      regionMap,
+    });
   }
 
   private cachePageSnapshot(
     pageId: string,
     lineArtCanvas: HTMLCanvasElement,
     regionMap: RegionIdMap,
-    rgba32?: Uint32Array
-  ): void {
-    let source32 = rgba32;
-    if (!source32) {
+    rgba?: Uint8ClampedArray
+  ): Uint8Array | null {
+    let sourceRgba = rgba;
+    if (!sourceRgba) {
       const tmp = document.createElement('canvas');
       tmp.width = regionMap.width;
       tmp.height = regionMap.height;
@@ -208,15 +305,15 @@ export class ColoringLayerController {
       if (!tCtx) {
         tmp.width = 0;
         tmp.height = 0;
-        return;
+        return null;
       }
       tCtx.drawImage(lineArtCanvas, 0, 0);
       const img = tCtx.getImageData(0, 0, regionMap.width, regionMap.height);
       tmp.width = 0;
       tmp.height = 0;
-      source32 = new Uint32Array(img.data.buffer);
+      sourceRgba = img.data;
     }
-    const rleInkBytes = compressRgba32(source32);
+    const alphaRleBytes = encodeColoringInkAlpha(sourceRgba);
     if (this.pageCache.has(pageId)) {
       this.pageCache.delete(pageId);
     }
@@ -226,11 +323,12 @@ export class ColoringLayerController {
       this.pageCache.delete(oldest);
     }
     this.pageCache.set(pageId, {
-      rleInkBytes,
+      alphaRleBytes,
       width: regionMap.width,
       height: regionMap.height,
       regionMap,
     });
+    return alphaRleBytes;
   }
 
   applyCachedPageSync(pageId: string | null, registry: CanvasSurfaceRegistry): boolean {
@@ -248,7 +346,7 @@ export class ColoringLayerController {
     const ctx = lineArtCanvas.getContext('2d');
     if (ctx) {
       const imgData = ctx.createImageData(cached.width, cached.height);
-      decompressRgba32Into(cached.rleInkBytes, new Uint32Array(imgData.data.buffer));
+      decodeColoringInkAlpha(cached.alphaRleBytes, imgData.data);
       ctx.putImageData(imgData, 0, 0);
     }
     this.lineArtCanvas = lineArtCanvas;
@@ -268,6 +366,11 @@ export class ColoringLayerController {
     this.lineArtCanvas = lineArtCanvas;
     this.regionMap = regionMap;
     this.cachePageSnapshot(pageId, lineArtCanvas, regionMap);
+  }
+
+  willLockRegionAt(x: number, y: number): boolean {
+    if (!this.stayInsideLines || !this.regionMap) return false;
+    return snapToNearestRegion(this.regionMap, x, y) > 0;
   }
 
   getLockedStrokeRegion(
@@ -350,8 +453,8 @@ export class ColoringLayerController {
     if (!layerCtx) return false;
     const fillRgba = hexToRgba(cmd.color);
     const staging = document.createElement('canvas');
-    staging.width = logicalWidth;
-    staging.height = logicalHeight;
+    staging.width = 1;
+    staging.height = 1;
     const sCtx = staging.getContext('2d', { willReadFrequently: true });
     if (!sCtx) {
       staging.width = 0;
@@ -433,6 +536,8 @@ export class ColoringLayerController {
         return changed;
       }
 
+      staging.width = logicalWidth;
+      staging.height = logicalHeight;
       sCtx.clearRect(0, 0, logicalWidth, logicalHeight);
       sCtx.drawImage(layerCtx.canvas, 0, 0);
       const img = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);

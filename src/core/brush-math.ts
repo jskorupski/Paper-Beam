@@ -76,7 +76,7 @@ export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   pattern_brush: {
     id: 'pattern_brush',
     spacingFactor: 0.18,
-    isWetComposite: false,
+    isWetComposite: true,
     supportsTiltRub: false,
     defaultAlpha: 0.96,
   },

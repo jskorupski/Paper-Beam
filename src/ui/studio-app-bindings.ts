@@ -58,6 +58,7 @@ export interface StudioAppActionHost {
   openCurrentReplay: () => Promise<void>;
   flushIfDirty: () => Promise<void>;
   persistCommand: (cmd: StudioCommand) => Promise<void>;
+  persistUndoRedo: () => Promise<void>;
   clearAutoFillPending: () => void;
 }
 
@@ -117,8 +118,10 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.stickerStudio.close();
       const prefs = h.getPrefs();
       if (toolId === 'eyedropper' && prefs.activeTool !== 'eyedropper') {
-        h.setPreviousDrawingTool(prefs.activeTool);
-      } else if (toolId !== 'eyedropper') {
+        if (prefs.activeTool !== 'eraser' && prefs.activeTool !== 'rainbow_glitter') {
+          h.setPreviousDrawingTool(prefs.activeTool);
+        }
+      } else if (toolId !== 'eyedropper' && toolId !== 'eraser' && toolId !== 'rainbow_glitter') {
         h.setPreviousDrawingTool(toolId);
       }
       prefs.activeTool = toolId;
@@ -130,6 +133,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         h.togglePopover('brush-popover');
       } else if (toolId === 'rainbow_glitter') {
         h.openPopover('brush-popover');
+        document.getElementById('rainbow-sub-toggle')?.scrollIntoView({ block: 'nearest' });
       } else {
         h.closePopovers();
       }
@@ -158,13 +162,19 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.closePopovers();
       tapFeedback();
       if (h.stickerStudio.isOpen()) h.stickerStudio.close();
-      else h.stickerStudio.open(h.getPrefs().tier);
+      else {
+        void h.session.ensureCustomAssetsHydrated().then(() => {
+          h.stickerStudio.open(h.getPrefs().tier);
+        });
+      }
     },
     onOpenPatternStudio: () => {
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();
-      h.patternStudio.open(h.getPrefs().tier);
+      void h.session.ensureCustomAssetsHydrated().then(() => {
+        h.patternStudio.open(h.getPrefs().tier);
+      });
     },
     onToggleSymmetryPopover: () => {
       h.stickerStudio.close();
@@ -198,16 +208,13 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       prefs.rainbowSubMode = sub;
       savePreferences(prefs);
       h.syncPopoverUi();
+      h.renderSwatches();
       h.closePopovers();
       tapFeedback();
     },
     onUndo: () => {
       if (h.stack.undo()) {
-        void h.session.syncReplayCommands(
-          h.getActiveArtworkId(),
-          h.stack.history.getActiveCommands(),
-          h.getPrefs()
-        );
+        void h.persistUndoRedo();
         h.setMode(h.stack.getActiveColoringPageId() ? 'color' : 'draw');
         h.sound.playUndoCue(false);
         h.haptics.trigger('undo');
@@ -217,11 +224,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onRedo: () => {
       if (h.stack.redo()) {
-        void h.session.syncReplayCommands(
-          h.getActiveArtworkId(),
-          h.stack.history.getActiveCommands(),
-          h.getPrefs()
-        );
+        void h.persistUndoRedo();
         h.setMode(h.stack.getActiveColoringPageId() ? 'color' : 'draw');
         h.sound.playUndoCue(true);
         h.haptics.trigger('undo');
@@ -274,8 +277,8 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onConfirmClear: () => {
       const prefs = h.getPrefs();
       if (prefs.tier === 'play') {
-        h.stack.clearAllLayersAndStickers(prefs.tier);
-        void h.session.syncReplayCommands(h.getActiveArtworkId(), h.stack.history.getActiveCommands(), prefs);
+        const cmds = h.stack.clearAllLayersAndStickers(prefs.tier);
+        if (cmds[0]) void h.persistCommand(cmds[0]);
       } else {
         const cmd = h.stack.clearActiveLayer(prefs.tier);
         void h.persistCommand(cmd);

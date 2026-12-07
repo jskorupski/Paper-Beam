@@ -1,4 +1,5 @@
 import type { CommandHistory } from '../core/command-log';
+import { releaseFloodScratch } from '../core/flood-scratch';
 import type { RegionIdMap } from '../core/region-mask';
 import { compressRgba32 } from '../core/rle-codec';
 import type {
@@ -15,11 +16,31 @@ import type {
   StudioCommand,
   StudioTier,
 } from '../core/types';
+import { disposeAdvancedBrushCaches } from './advanced-brushes';
+import { disposeReusableDabScratch } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { convertPaintToColoringLines } from './coloring-converter';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import { compositeDisplayFrame, type DisplayCompositeInput, type RippleEffect } from './display-compositor';
+import {
+  compositeDisplayFrame,
+  type DisplayCompositeInput,
+  disposeStarryInkTintCache,
+  type RippleEffect,
+} from './display-compositor';
+import { disposePaperTextureCaches } from './paper-textures';
 import { applyPatternBucketFill } from './pattern-renderer';
+import { disposeTileStoreScratch } from './tile-store';
+import { disposeTileUndoScratch } from './tile-undo';
+
+export function disposeAllTransientRenderCaches(): void {
+  disposeStarryInkTintCache();
+  disposeAdvancedBrushCaches();
+  disposePaperTextureCaches();
+  disposeReusableDabScratch();
+  disposeTileStoreScratch();
+  disposeTileUndoScratch();
+  releaseFloodScratch();
+}
 
 /**
  * Swaps two paint layer surfaces/contexts/visibility/style flags cleanly and returns updated `activeLayerIndex`.
@@ -242,15 +263,19 @@ export function extractColoringLineArtBytesOp(
   }
 }
 
-async function canvasToPngArrayBuffer(canvas: HTMLCanvasElement): Promise<ArrayBuffer> {
+async function canvasToThumbnailArrayBuffer(canvas: HTMLCanvasElement): Promise<ArrayBuffer> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('toBlob returned null'));
-        return;
-      }
-      void blob.arrayBuffer().then(resolve, reject);
-    }, 'image/png');
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error('toBlob returned null'));
+          return;
+        }
+        void blob.arrayBuffer().then(resolve, reject);
+      },
+      'image/jpeg',
+      0.78
+    );
   });
 }
 
@@ -274,8 +299,8 @@ export async function captureArtworkSnapshotBuffers(
   try {
     tCtx.drawImage(displayCanvas, 0, 0, tw, th);
     const [thumbnailBytes, compositeBytes] = await Promise.all([
-      canvasToPngArrayBuffer(thumbCanvas),
-      canvasToPngArrayBuffer(displayCanvas),
+      canvasToThumbnailArrayBuffer(thumbCanvas),
+      Promise.resolve(new ArrayBuffer(0)),
     ]);
     return { thumbnailBytes, compositeBytes };
   } finally {
@@ -326,7 +351,7 @@ export async function captureCleanSnapshotBuffersOp(
       showLineArt: true,
       includeTransientOverlays: false,
     });
-    const thumbnailBytes = await canvasToPngArrayBuffer(thumbCanvas);
+    const thumbnailBytes = await canvasToThumbnailArrayBuffer(thumbCanvas);
     return { thumbnailBytes, compositeBytes: new ArrayBuffer(0) };
   } finally {
     thumbCanvas.width = 0;
@@ -471,6 +496,8 @@ export function executeBucketFillOp(params: {
   logicalWidth: number;
   logicalHeight: number;
   layerCtx: CanvasRenderingContext2D | undefined;
+  registry: CanvasSurfaceRegistry;
+  layerIsBlank?: boolean;
   history: CommandHistory;
   coloring: ColoringLayerController;
   ripples: RippleEffect[];
@@ -482,6 +509,11 @@ export function executeBucketFillOp(params: {
     const tile = params.resolvePatternTile(params.patternId);
     if (!tile) return null;
     const respectLines = params.coloring.isStayInsideLinesEnabled();
+    const regionMap = respectLines ? params.coloring.getRegionMap() : null;
+    const clipMask =
+      respectLines && regionMap
+        ? params.coloring.getLockedStrokeRegion(params.x, params.y, params.registry).clipMask
+        : null;
     const changed = applyPatternBucketFill(
       params.layerCtx,
       params.logicalWidth,
@@ -489,7 +521,9 @@ export function executeBucketFillOp(params: {
       Math.round(params.x),
       Math.round(params.y),
       tile,
-      respectLines ? params.coloring.getRegionMap() : null
+      regionMap,
+      undefined,
+      { layerIsBlank: params.layerIsBlank, clipMask }
     );
     if (!changed) return null;
     const cmd: PatternFillCommand = {

@@ -23,48 +23,57 @@ import {
   type ViewportCameraHost,
 } from './camera-viewport-ops';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
-import { ColoringLayerController } from './coloring-layer-controller';
+import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
 import {
-  deleteStickerOp,
   ensureResizedPaintLayers,
   executeStudioCommand,
   resolveActiveLayerForTier,
   resolvePatternTileCanvas,
 } from './command-runner';
-import { disposeStarryInkTintCache, type RippleEffect } from './display-compositor';
+import type { RippleEffect } from './display-compositor';
 import {
   captureCleanSnapshotBuffersOp,
+  disposeAllTransientRenderCaches,
   ensureScratchSurface,
   executeSetLayerStyleOp,
   extractColoringLineArtBytesOp,
-  reorderLayerOp,
 } from './layer-ops';
-import {
-  stackBeginStrokeOp,
-  stackBucketFillOp,
-  stackClearActiveLayerOp,
-  stackClearAllOp,
-  stackEndStrokeOp,
-  stackExtendStrokeOp,
-  stackLoadColoringPageOp,
-  stackPlaceShapeOp,
-  stackPlaceStickerOp,
-  stackReplaySequenceOp,
-  stackStampCutoutOp,
-  stackTransformStickerOp,
-  stackUndoOp,
-} from './stack-command-ops';
-import { DeferredCheckpointScheduler, DirtyRectTracker } from './stack-dirty-rect';
+import { stackLoadColoringPageOp, stackReplaySequenceOp } from './stack-command-ops';
+import { DirtyRectTracker } from './stack-dirty-rect';
 import {
   buildCompositeBaseFromState,
   buildOpsHostFromState,
   buildRunnerHostFromState,
-  performStackResetBlank,
   performStackResizeArtboard,
   type StackInternalState,
 } from './stack-host-builders';
+import type { ActiveStrokeUndoSession, StackTileMutationDelta } from './stack-tile-ops';
+import {
+  buildStackMutationCtxOp,
+  markCommandLayerHasPixels,
+  recordSceneOnlyUndoWithCtx,
+  type StackMutationCtx,
+  stackBeginStrokeWithUndo,
+  stackBucketFillWithUndo,
+  stackClearActiveWithUndo,
+  stackClearAllWithUndo,
+  stackDeleteStickerWithUndo,
+  stackEndStrokeWithUndo,
+  stackExtendStrokeWithUndo,
+  stackPerformRedoWithFallback,
+  stackPerformResetBlankWithCtx,
+  stackPerformUndoWithFallback,
+  stackPlaceShapeWithUndo,
+  stackPlaceStickerWithUndo,
+  stackReorderLayerWithUndo,
+  stackRestoreTileBundleWithCtx,
+  stackStampCutoutWithUndo,
+  stackTransformStickerWithUndo,
+} from './stack-undo-wrappers';
 import { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
+import { captureAllPersistTiles } from './tile-store';
+import { TileUndoManager, type UndoSceneSnapshot } from './tile-undo';
 import { WetTilePool } from './wet-tile-pool';
 
 /**
@@ -85,6 +94,7 @@ export class CanvasStack {
   private layerVisible: boolean[] = [true, true, true];
   private layerOpacity: number[] = [1, 1, 1];
   private layerBlendMode: T.LayerBlendMode[] = ['normal', 'normal', 'normal'];
+  private layerHasPixels: boolean[] = [false, false, false];
   onCameraChange?: () => void;
   private activeLayerIndex = 0;
   private initialPaper: T.PaperId = 'warm_ivory';
@@ -105,6 +115,7 @@ export class CanvasStack {
   readonly coloring = new ColoringLayerController();
   readonly stickers = new StickerLayerManager();
   readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
+  readonly tileUndo = new TileUndoManager();
   private symmetryMode: T.SymmetryMode = 'none';
   private currentTier: T.StudioTier = 'play';
   private selectedStickerId: string | null = null;
@@ -116,7 +127,12 @@ export class CanvasStack {
   private ripples: RippleEffect[] = [];
   private cachedCanvasRect: CachedCanvasRect | null = null;
   private readonly dirtyTracker = new DirtyRectTracker();
-  private readonly cpSched = new DeferredCheckpointScheduler();
+  private readonly activeStrokeUndo = new Map<number, ActiveStrokeUndoSession>();
+  private lastMutationDelta: StackTileMutationDelta = {
+    dirtyPersistTiles: [],
+    replaceAllTiles: false,
+    commandCursorDelta: 0,
+  };
 
   constructor(
     displayCanvas: HTMLCanvasElement,
@@ -168,6 +184,38 @@ export class CanvasStack {
   invalidateCachedRect = () => {
     this.cachedCanvasRect = null;
   };
+  setColoringCacheStore = (store: ColoringCacheStore | null) => this.coloring.setCacheStore(store);
+  canUndo = () => this.tileUndo.canUndo() || this.history.canUndo();
+  canRedo = () => this.tileUndo.canRedo() || this.history.canRedo();
+  getUndoDepth = () => this.tileUndo.getUndoDepth() || this.history.getCursor();
+  getRedoDepth = () => this.tileUndo.getRedoDepth() || this.history.getRedoDepth();
+  hasVisualMarks = () =>
+    this.layerHasPixels.some(Boolean) ||
+    this.stickers.getInstances().length > 0 ||
+    this.history.getActiveCommands().some((c) => c.kind !== 'set_paper' && c.kind !== 'set_coloring');
+  getLayerMetaSnapshots = (): T.LayerMetaSnapshot[] =>
+    this.layers.map((_, i) => ({
+      visible: this.layerVisible[i] ?? true,
+      opacity: this.layerOpacity[i] ?? 1,
+      blendMode: this.layerBlendMode[i] ?? 'normal',
+    }));
+  consumeLastMutationDelta = (): StackTileMutationDelta => {
+    const out = this.lastMutationDelta;
+    this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 0 };
+    return out;
+  };
+  captureAllPersistTiles = (artworkId: string) =>
+    captureAllPersistTiles(
+      this.layers,
+      artworkId,
+      this.logicalWidth,
+      this.logicalHeight,
+      this.layerHasPixels
+    );
+  captureSceneSnapshot = (): UndoSceneSnapshot => this.getMutationCtx().captureSceneSnapshot();
+  private recordSceneOnlyUndo(beforeScene: UndoSceneSnapshot, commandCursorDelta = 1): void {
+    recordSceneOnlyUndoWithCtx(this.getMutationCtx(), beforeScene, commandCursorDelta);
+  }
 
   getTotalBackingStoreBytes(): number {
     return (
@@ -216,20 +264,11 @@ export class CanvasStack {
     cy: number,
     options?: { scale?: number; rotationRad?: number; tier?: T.StudioTier; recordCommand?: boolean }
   ): T.StudioCommand | null {
-    const cmd = stackTransformStickerOp(this.getOpsHost(), this.selectedStickerId, cx, cy, options);
-    this.dirtyTracker.markFullDirty();
-    if (options?.recordCommand === false) this.markDirty();
-    else if (cmd) this.renderImmediate();
-    return cmd;
+    return stackTransformStickerWithUndo(this.getMutationCtx(), this.selectedStickerId, cx, cy, options);
   }
 
   deleteSelectedSticker(tier: T.StudioTier): T.StudioCommand | null {
-    const cmd = deleteStickerOp(this.stickers, this.history, this.selectedStickerId, tier);
-    this.selectedStickerId = null;
-    this.dirtyTracker.markFullDirty();
-    if (cmd) this.renderImmediate();
-    else this.markDirty();
-    return cmd;
+    return stackDeleteStickerWithUndo(this.getMutationCtx(), this.history, this.selectedStickerId, tier);
   }
 
   registerCustomSticker(asset: T.StickerAsset): void {
@@ -237,24 +276,17 @@ export class CanvasStack {
   }
 
   placeSticker(
-    assetId: string,
-    tier: T.StudioTier,
-    cx?: number,
-    cy?: number,
-    finish: T.StickerFinish = 'matte',
-    scale = 1
+    ...args: [string, T.StudioTier, number?, number?, T.StickerFinish?, number?]
   ): T.PlaceStickerCommand {
-    const cmd = stackPlaceStickerOp(this.getOpsHost(), assetId, tier, cx, cy, finish, scale);
-    this.selectedStickerId = cmd.instance.instanceId;
-    this.dirtyTracker.markFullDirty();
-    this.renderImmediate();
-    return cmd;
+    return stackPlaceStickerWithUndo(this.getMutationCtx(), ...args);
   }
 
   setPaper(paperId: T.PaperId, recordCommand = true): void {
+    const beforeScene = recordCommand ? this.captureSceneSnapshot() : null;
     this.activePaper = paperId;
     if (recordCommand) {
       this.history.pushCommand({ kind: 'set_paper', id: this.history.allocateCommandId(), paperId }, 'play');
+      if (beforeScene) this.recordSceneOnlyUndo(beforeScene, 1);
     } else {
       this.initialPaper = paperId;
     }
@@ -302,6 +334,7 @@ export class CanvasStack {
       layerVisible: this.layerVisible,
       layerOpacity: this.layerOpacity,
       layerBlendMode: this.layerBlendMode,
+      layerHasPixels: this.layerHasPixels,
       activeLayerIndex: this.activeLayerIndex,
       initialPaper: this.initialPaper,
       activePaper: this.activePaper,
@@ -337,26 +370,6 @@ export class CanvasStack {
   private getOpsHost = () => buildOpsHostFromState(this.getInternalState());
   private getRunnerHost = () => buildRunnerHostFromState(this.getInternalState());
   private buildCompositeBase = () => buildCompositeBaseFromState(this.getInternalState());
-  private markLayerPixelDirty(idx: number): void {
-    this.cpSched.markPixelDirty(
-      idx,
-      this.history,
-      this.activeStrokes,
-      this.layerCtxs,
-      this.logicalWidth,
-      this.logicalHeight
-    );
-  }
-  private scheduleLayerCheckpoint(idx: number): void {
-    this.cpSched.schedule(
-      idx,
-      this.history,
-      this.activeStrokes,
-      this.layerCtxs,
-      this.logicalWidth,
-      this.logicalHeight
-    );
-  }
 
   setZoom(zoom: number, panX = 0, panY = 0): void {
     const clampedZoom = Math.max(1, Math.min(4, zoom));
@@ -385,17 +398,24 @@ export class CanvasStack {
     }
   }
 
-  resizeArtboard(width: number, height: number, tier: T.StudioTier): void {
+  resizeArtboard(width: number, height: number, tier: T.StudioTier, preservePixels = true): void {
     if (this.activeStrokes.size > 0) return;
-    this.cpSched.cancel();
     this.cachedCanvasRect = null;
     this.logicalWidth = width;
     this.logicalHeight = height;
     this.releasePreviewScratch();
-    performStackResizeArtboard(this.getInternalState(), width, height, tier, MAX_PAINT_LAYERS_BY_TIER, (c) =>
-      this.ensureLayerCount(c)
+    performStackResizeArtboard(
+      this.getInternalState(),
+      width,
+      height,
+      tier,
+      MAX_PAINT_LAYERS_BY_TIER,
+      (c, keep = preservePixels) => this.ensureLayerCount(c, keep),
+      preservePixels
     );
-    this.cpSched.markAllLayers(this.layers.length, true);
+    if (!preservePixels) {
+      for (let i = 0; i < this.layerHasPixels.length; i++) this.layerHasPixels[i] = false;
+    }
     this.dirtyTracker.markFullDirty();
     this.renderImmediate();
   }
@@ -405,7 +425,7 @@ export class CanvasStack {
     this.stickers.clearCache();
     this.wetPool.disposeAll();
     this.releasePreviewScratch();
-    disposeStarryInkTintCache();
+    disposeAllTransientRenderCaches();
   }
 
   private releasePreviewScratch(): void {
@@ -453,6 +473,7 @@ export class CanvasStack {
     style: { opacity?: number; blendMode?: T.LayerBlendMode; visible?: boolean },
     recordCommand = true
   ): T.SetLayerStyleCommand | null {
+    const beforeScene = recordCommand ? this.captureSceneSnapshot() : null;
     const cmd = executeSetLayerStyleOp({
       layerIndex: index,
       style,
@@ -464,6 +485,7 @@ export class CanvasStack {
       history: this.history,
     });
     if (index >= 0 && index < this.layers.length) {
+      if (cmd && beforeScene) this.recordSceneOnlyUndo(beforeScene, 1);
       this.dirtyTracker.markFullDirty();
       this.renderImmediate();
     }
@@ -475,24 +497,8 @@ export class CanvasStack {
     this.setLayerStyle(index, { visible: !this.layerVisible[index] }, true);
   }
 
-  reorderLayer(fromIndex: number, toIndex: number): void {
-    this.activeLayerIndex = reorderLayerOp(
-      this.layers,
-      this.layerCtxs,
-      this.layerVisible,
-      this.activeLayerIndex,
-      fromIndex,
-      toIndex,
-      this.layers.length,
-      this.layerOpacity,
-      this.layerBlendMode
-    );
-    this.cpSched.dirtyLayers.add(fromIndex);
-    this.cpSched.dirtyLayers.add(toIndex);
-    this.cpSched.paintedLayers.add(fromIndex);
-    this.cpSched.paintedLayers.add(toIndex);
-    this.dirtyTracker.markFullDirty();
-    this.renderImmediate();
+  reorderLayer(fromIndex: number, toIndex: number): boolean {
+    return stackReorderLayerWithUndo(this.getMutationCtx(), fromIndex, toIndex);
   }
 
   setLineArtVisible(visible: boolean): void {
@@ -539,18 +545,20 @@ export class CanvasStack {
     await this.loadColoringPage(pageId, tier, false);
   }
 
-  private ensureLayerCount(count: number): void {
+  private ensureLayerCount(count: number, preservePixels = true): void {
     ensureResizedPaintLayers(
       this.layers,
       this.layerCtxs,
       count,
       this.logicalWidth,
       this.logicalHeight,
-      this.registry
+      this.registry,
+      preservePixels
     );
   }
 
   async loadColoringPage(pageId: string | null, tier: T.StudioTier, recordCommand = true): Promise<void> {
+    const beforeScene = recordCommand ? this.captureSceneSnapshot() : null;
     await stackLoadColoringPageOp(
       this.getOpsHost(),
       pageId,
@@ -561,6 +569,7 @@ export class CanvasStack {
         this.lineArtVisible = v;
       }
     );
+    if (recordCommand && beforeScene) this.recordSceneOnlyUndo(beforeScene, 1);
     this.dirtyTracker.markFullDirty();
     this.renderImmediate();
   }
@@ -568,6 +577,39 @@ export class CanvasStack {
   clientToLogical(clientX: number, clientY: number): { x: number; y: number } {
     return clientToLogicalWithCameraOp(this.getCamHost(), clientX, clientY);
   }
+
+  private getMutationCtx = (): StackMutationCtx =>
+    buildStackMutationCtxOp(this.getInternalState(), {
+      tileUndo: this.tileUndo,
+      activeStrokeUndo: this.activeStrokeUndo,
+      dirtyTracker: this.dirtyTracker,
+      setActiveLayerIndex: (idx) => {
+        this.activeLayerIndex = idx;
+      },
+      setInitialPaper: (p) => {
+        this.initialPaper = p;
+      },
+      setInitialColoringPageId: (p) => {
+        this.initialColoringPageId = p;
+      },
+      setLineArtVisible: (v) => {
+        this.lineArtVisible = v;
+      },
+      resizeArtboard: (w, h, t, p) => this.resizeArtboard(w, h, t, p),
+      syncTier: (t) => this.syncTier(t),
+      setSelectedStickerId: (id) => {
+        this.selectedStickerId = id;
+      },
+      setDelta: (delta) => {
+        this.lastMutationDelta = delta;
+      },
+      finishPixelMutation: (idx) => this.finishPixelMutation(idx),
+      markDirty: () => this.markDirty(),
+      renderFull: () => {
+        this.dirtyTracker.markFullDirty();
+        this.renderImmediate();
+      },
+    });
 
   applyBucketFill(
     x: number,
@@ -577,9 +619,7 @@ export class CanvasStack {
     glitter = false,
     forcedPatternId?: string | null
   ): T.FillCommand | T.PatternFillCommand | null {
-    const cmd = stackBucketFillOp(this.getOpsHost(), x, y, color, tier, glitter, forcedPatternId);
-    if (cmd) this.finishPixelMutation(cmd.layerIndex);
-    return cmd;
+    return stackBucketFillWithUndo(this.getMutationCtx(), x, y, color, tier, glitter, forcedPatternId);
   }
 
   placeShape(
@@ -596,75 +636,39 @@ export class CanvasStack {
       string?,
     ]
   ): T.ShapeCommand {
-    const cmd = stackPlaceShapeOp(this.getOpsHost(), ...args);
-    this.finishPixelMutation(cmd.layerIndex);
-    return cmd;
+    return stackPlaceShapeWithUndo(this.getMutationCtx(), args);
   }
 
   stampFoldCutout(
     ...args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]
   ): T.StampCutoutCommand {
-    const cmd = stackStampCutoutOp(this.getOpsHost(), ...args);
-    this.finishPixelMutation(cmd.layerIndex);
-    return cmd;
+    return stackStampCutoutWithUndo(this.getMutationCtx(), args);
   }
 
   private finishPixelMutation(layerIndex: number): void {
+    if (layerIndex >= 0 && layerIndex < this.layerHasPixels.length) {
+      this.layerHasPixels[layerIndex] = true;
+    }
     this.dirtyTracker.markFullDirty();
     this.renderImmediate();
-    this.markLayerPixelDirty(layerIndex);
   }
 
   beginStroke(
-    pointerId: number,
-    slotIndex: number,
-    tool: T.BrushToolId,
-    subMode: T.RainbowSubMode,
-    color: string,
-    sizePx: number,
-    opacity: number,
-    pt: T.QuantizedPoint
+    ...args: [number, number, T.BrushToolId, T.RainbowSubMode, string, number, number, T.QuantizedPoint]
   ): void {
-    this.cpSched.cancel();
-    stackBeginStrokeOp(this.getOpsHost(), pointerId, slotIndex, tool, subMode, color, sizePx, opacity, pt);
-    this.dirtyTracker.onStrokeBegin(
-      this.activeStrokes.get(pointerId),
-      this.activeStrokes.size,
-      this.symmetryMode,
-      this.ripples.length,
-      sizePx,
-      pt,
-      this.logicalWidth,
-      this.logicalHeight
-    );
-    this.markDirty();
+    stackBeginStrokeWithUndo(this.getMutationCtx(), ...args);
   }
 
   extendStroke(pointerId: number, newPoints: readonly T.QuantizedPoint[]): void {
-    const stroke = this.activeStrokes.get(pointerId);
-    const prevLast = stroke && stroke.points.length > 0 ? stroke.points[stroke.points.length - 1] : null;
-    if (!stackExtendStrokeOp(this.getOpsHost(), pointerId, newPoints)) return;
-    this.dirtyTracker.onStrokeExtend(
-      stroke,
-      prevLast,
-      newPoints,
-      this.activeStrokes.size,
-      this.symmetryMode,
-      this.ripples.length,
-      this.logicalWidth,
-      this.logicalHeight
-    );
-    this.markDirty();
+    stackExtendStrokeWithUndo(this.getMutationCtx(), pointerId, newPoints);
   }
 
   endStroke(pointerId: number, tier: T.StudioTier): T.StudioCommand | null {
-    const cmd = stackEndStrokeOp(this.getOpsHost(), pointerId, tier);
-    this.dirtyTracker.clearTailAndMarkFull();
-    if (cmd) this.finishPixelMutation(cmd.kind === 'stroke' ? cmd.layerIndex : this.activeLayerIndex);
-    return cmd;
+    return stackEndStrokeWithUndo(this.getMutationCtx(), pointerId, tier);
   }
 
   cancelStroke(pointerId: number): void {
+    this.activeStrokeUndo.delete(pointerId);
     const stroke = this.activeStrokes.get(pointerId);
     if (!stroke) return;
     this.activeStrokes.delete(pointerId);
@@ -674,61 +678,35 @@ export class CanvasStack {
   }
 
   clearActiveLayer(tier: T.StudioTier): T.StudioCommand {
-    this.cpSched.cancel();
-    const cmd = stackClearActiveLayerOp(this.getOpsHost(), tier);
-    this.selectedStickerId = null;
-    this.dirtyTracker.markFullDirty();
-    this.renderImmediate();
-    this.markLayerPixelDirty(this.activeLayerIndex);
-    return cmd;
+    return stackClearActiveWithUndo(this.getMutationCtx(), tier);
   }
 
   clearAllLayersAndStickers(tier: T.StudioTier): T.StudioCommand[] {
-    this.cpSched.cancel();
-    const cmds = stackClearAllOp(this.getOpsHost(), tier);
-    this.selectedStickerId = null;
-    this.cpSched.paintedLayers.clear();
-    this.cpSched.markAllLayers(this.layers.length, true);
-    this.dirtyTracker.markFullDirty();
-    this.renderImmediate();
-    this.scheduleLayerCheckpoint(0);
-    return cmds;
+    return stackClearAllWithUndo(this.getMutationCtx(), tier);
   }
 
   undo(): boolean {
-    this.cpSched.cancel();
-    if (!stackUndoOp(this.getRunnerHost(), this.history)) return false;
-    this.cpSched.dirtyLayers.clear();
-    this.cpSched.markAllLayers(this.layers.length, false);
-    this.dirtyTracker.markFullDirty();
-    this.renderImmediate();
-    return true;
+    return stackPerformUndoWithFallback(this.getMutationCtx(), this.getRunnerHost(), this.history);
   }
 
   redo(): boolean {
-    this.cpSched.cancel();
-    const step = this.history.stepRedo();
-    if (!step) return false;
-    this.executeCommand(step.command);
-    this.dirtyTracker.markFullDirty();
-    this.renderImmediate();
-    this.scheduleLayerCheckpoint(this.activeLayerIndex);
-    return true;
+    return stackPerformRedoWithFallback(this.getMutationCtx(), this.getRunnerHost(), this.history, (cmd) =>
+      this.executeCommand(cmd)
+    );
   }
 
   resetBlankArtboard(tier: T.StudioTier): void {
-    this.cpSched.reset();
-    this.history.reset();
-    this.initialColoringPageId = null;
-    this.lineArtVisible = true;
-    this.selectedStickerId = null;
-    this.dirtyTracker.clearTailAndMarkFull();
-    this.activeLayerIndex = 0;
     this.symmetryMode = 'none';
     this.activePatternId = null;
-    performStackResetBlank(this.getInternalState());
-    this.syncTier(tier);
-    this.renderImmediate();
+    stackPerformResetBlankWithCtx(this.getMutationCtx(), this.getInternalState(), tier);
+  }
+
+  restoreFromTileBundle(
+    meta: T.StoredArtworkMeta,
+    tiles: readonly T.StoredTileRecord[],
+    tier: T.StudioTier
+  ): Promise<void> {
+    return stackRestoreTileBundleWithCtx(this.getMutationCtx(), meta, tiles, tier);
   }
 
   async replayFromCommands(
@@ -752,10 +730,7 @@ export class CanvasStack {
 
   executeCommand(cmd: T.StudioCommand): void {
     executeStudioCommand(this.getRunnerHost(), cmd);
-    if ('layerIndex' in cmd && typeof cmd.layerIndex === 'number') {
-      this.cpSched.dirtyLayers.add(cmd.layerIndex);
-      this.cpSched.paintedLayers.add(cmd.layerIndex);
-    }
+    markCommandLayerHasPixels(this.layerHasPixels, cmd);
   }
 
   markDirty(): void {

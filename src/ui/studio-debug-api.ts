@@ -27,6 +27,9 @@ export interface DebugApiAdapter {
   getActiveArtworkId: () => string;
   stack: CanvasStack;
   getStoredCommandCount: () => Promise<number>;
+  persistUndoRedo?: () => Promise<void>;
+  persistCommand?: (cmd: import('../core/types').StudioCommand) => Promise<void>;
+  getTierForClear?: () => StudioTier;
   syncUndoRedoUi: () => void;
   syncFolioHeader?: () => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
@@ -72,22 +75,30 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     setSeed: (seed) => adapter.stack.setSeed(seed),
     getCanvasPixelHash: () => adapter.stack.getPixelHash(),
     readCanvasPixel: (x, y) => adapter.stack.readPixel(x, y),
-    getUndoDepth: () => adapter.stack.history.getCursor(),
-    getRedoDepth: () => adapter.stack.history.getRedoDepth(),
+    getUndoDepth: () => adapter.stack.getUndoDepth(),
+    getRedoDepth: () => adapter.stack.getRedoDepth(),
     getBackingStoreBytes: () => adapter.stack.getTotalBackingStoreBytes(),
     getWetTileCount: () => adapter.stack.wetPool.getAllocatedTileCount(),
     getActiveStrokeCount: () => adapter.stack.getActiveStrokeCount(),
     getStoredCommandCount: adapter.getStoredCommandCount,
     triggerUndo: () => {
-      adapter.stack.undo();
-      adapter.syncUndoRedoUi();
+      if (adapter.stack.undo()) {
+        void adapter.persistUndoRedo?.();
+        adapter.syncUndoRedoUi();
+        adapter.syncFolioHeader?.();
+      }
     },
     triggerRedo: () => {
-      adapter.stack.redo();
-      adapter.syncUndoRedoUi();
+      if (adapter.stack.redo()) {
+        void adapter.persistUndoRedo?.();
+        adapter.syncUndoRedoUi();
+        adapter.syncFolioHeader?.();
+      }
     },
     clearCanvasConfirmed: () => {
-      adapter.stack.clearActiveLayer(adapter.getTier());
+      const tier = adapter.getTierForClear?.() ?? adapter.getTier();
+      const cmd = adapter.stack.clearActiveLayer(tier);
+      void adapter.persistCommand?.(cmd);
       adapter.syncUndoRedoUi();
     },
     loadColoringPage: adapter.handleSelectColoringPage,
@@ -115,7 +126,9 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
       adapter.syncFolioHeader?.();
     },
     reorderLayer: (from, to) => {
-      adapter.stack.reorderLayer(from, to);
+      if (adapter.stack.reorderLayer(from, to)) {
+        void adapter.persistUndoRedo?.();
+      }
       adapter.syncFolioHeader?.();
     },
     convertDrawingToColoringPage: adapter.convertDrawingToColoringPage,

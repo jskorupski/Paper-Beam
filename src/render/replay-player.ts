@@ -8,16 +8,14 @@ import type {
   StoredArtworkReplay,
   StudioCommand,
 } from '../core/types';
-import { bindTactileButtonTap } from '../input/pointer-controller';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
-import { ColoringLayerController } from './coloring-layer-controller';
+import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
 import { executeStudioCommand, resolvePatternTileCanvas } from './command-runner';
 import { compositeDisplayFrame, type LogicalDirtyBounds, type RippleEffect } from './display-compositor';
 import { applyLayerStyleToArrays, ensureScratchSurface, resetLayerStylesOp } from './layer-ops';
 import {
   captureReplayCheckpointData,
   computeReplayDurationMs,
-  createReplaySvgIcon,
   getReplayMaxLayerIndex,
   MAX_RLE_CHECKPOINTS,
   REPLAY_BASE_STEP_MS,
@@ -26,6 +24,7 @@ import {
   type ReplayCheckpointData,
   ReplayStrokeAnimator,
 } from './replay-stroke-animator';
+import { buildReplayDialogUi } from './replay-ui-builder';
 import { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
 import { WetTilePool } from './wet-tile-pool';
@@ -148,7 +147,18 @@ export class ReplayPlayer {
     this.dialog = dlg;
     this.card = card;
 
-    const ui = this.buildUi();
+    const ui = buildReplayDialogUi({
+      card: this.card,
+      shell: this.shell,
+      onTapFeedback: () => this.callbacks.onTapFeedback(),
+      onTogglePlayPause: () => this.togglePlayPause(),
+      onSelectSpeed: (sp) => this.setSpeed(sp),
+      onClose: () => this.close(),
+      onScrub: (target) => {
+        this.pause();
+        void this.seekToCommand(target);
+      },
+    });
     this.replayCanvas = ui.canvas;
     const ctx = this.replayCanvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Failed to acquire 2D context on #replay-canvas');
@@ -164,107 +174,8 @@ export class ReplayPlayer {
     });
   }
 
-  private makeBtn(className: string, label: string, onTap: () => void, id?: string): HTMLButtonElement {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    if (id) btn.id = id;
-    btn.className = className;
-    btn.dataset.touchRole = 'primary';
-    btn.setAttribute('aria-label', label);
-    bindTactileButtonTap(btn, this.shell, () => {
-      this.callbacks.onTapFeedback();
-      onTap();
-    });
-    return btn;
-  }
-
-  private buildUi(): {
-    canvas: HTMLCanvasElement;
-    playPauseBtn: HTMLButtonElement;
-    scrubberEl: HTMLInputElement;
-    speedBtns: HTMLButtonElement[];
-  } {
-    this.card.innerHTML = '';
-    const header = document.createElement('div');
-    header.className = 'picker-header replay-header';
-
-    const leftControls = document.createElement('div');
-    leftControls.className = 'top-group-left replay-controls';
-
-    const playPauseBtn = this.makeBtn(
-      'clay-btn replay-playpause-btn',
-      'Play Movie Replay',
-      () => this.togglePlayPause(),
-      'btn-replay-playpause'
-    );
-    playPauseBtn.setAttribute('aria-pressed', 'false');
-    playPauseBtn.appendChild(createReplaySvgIcon('#icon-play'));
-    leftControls.appendChild(playPauseBtn);
-
-    const speedGroup = document.createElement('div');
-    speedGroup.className = 'replay-speed-group';
-    speedGroup.setAttribute('role', 'group');
-    speedGroup.setAttribute('aria-label', 'Replay Speed');
-
-    const speedBtns: HTMLButtonElement[] = [];
-    for (const sp of [1, 2, 4] as const) {
-      const btn = this.makeBtn(
-        sp === 1 ? 'clay-btn replay-speed-btn active' : 'clay-btn replay-speed-btn',
-        `${sp}x Speed`,
-        () => this.setSpeed(sp)
-      );
-      btn.dataset.replaySpeed = String(sp);
-      btn.setAttribute('aria-pressed', sp === 1 ? 'true' : 'false');
-      btn.textContent = `${sp}×`;
-      speedGroup.appendChild(btn);
-      speedBtns.push(btn);
-    }
-    leftControls.appendChild(speedGroup);
-    header.appendChild(leftControls);
-
-    const closeBtn = this.makeBtn(
-      'clay-btn modal-close-btn',
-      'Close Movie Replay',
-      () => this.close(),
-      'btn-close-replay'
-    );
-    closeBtn.appendChild(createReplaySvgIcon('#icon-close'));
-    header.appendChild(closeBtn);
-    this.card.appendChild(header);
-
-    const stage = document.createElement('div');
-    stage.className = 'replay-canvas-stage';
-    const canvas = Object.assign(document.createElement('canvas'), {
-      id: 'replay-canvas',
-      className: 'replay-canvas',
-      width: 800,
-      height: 600,
-    });
-    canvas.setAttribute('aria-label', 'Artwork Movie Canvas');
-    stage.appendChild(canvas);
-    this.card.appendChild(stage);
-
-    const scrubberRow = document.createElement('div');
-    scrubberRow.className = 'replay-scrubber-row';
-    const scrubberEl = Object.assign(document.createElement('input'), {
-      id: 'replay-scrubber',
-      className: 'replay-scrubber',
-      type: 'range',
-      min: '0',
-      max: '0',
-      value: '0',
-      step: '1',
-    });
-    scrubberEl.setAttribute('aria-label', 'Movie Timeline');
-    scrubberEl.addEventListener('input', () => {
-      const target = Number(scrubberEl.value);
-      this.pause();
-      if (Number.isFinite(target)) void this.seekToCommand(target);
-    });
-    scrubberRow.appendChild(scrubberEl);
-    this.card.appendChild(scrubberRow);
-
-    return { canvas, playPauseBtn, scrubberEl, speedBtns };
+  setColoringCacheStore(store: ColoringCacheStore | null): void {
+    this.coloring.setCacheStore(store);
   }
 
   async open(
@@ -684,6 +595,7 @@ export class ReplayPlayer {
             this.cursor += 1;
             this.maybeCaptureCheckpoint(this.cursor);
             this.stepAccumMs += res.overflowMs;
+            if (this.stepAccumMs > 0 && performance.now() - frameStartMs <= 12) continue;
           }
           break;
         }
@@ -792,6 +704,8 @@ export class ReplayPlayer {
     this.previewClipTileCtx = null;
     this.previewScratchCanvas = null;
     this.previewScratchCtx = null;
+    this.replayCanvas.width = 0;
+    this.replayCanvas.height = 0;
     this.ripples.length = 0;
   }
 }

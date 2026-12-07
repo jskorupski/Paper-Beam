@@ -1,5 +1,7 @@
 import { COLORING_BARRIER_ALPHA, COLORING_SPIRAL_SNAP_PX, COLORING_WALL_DILATE_PX } from './constants';
+import { ensureFloodScratch } from './flood-scratch';
 import { createPrng } from './prng';
+import { compressBytesRle, compressU16Rle, decompressBytesRleInto, decompressU16RleInto } from './rle-codec';
 
 export interface RegionBounds {
   id: number;
@@ -14,23 +16,24 @@ export interface RegionIdMap {
   width: number;
   height: number;
   /** `0` = ink barrier wall; `1..N` = closed fillable regions */
-  ids: Uint16Array;
+  ids: Uint8Array | Uint16Array;
   regions: RegionBounds[];
 }
 
 /**
  * Labels every closed non-ink component in a rasterized coloring sheet (`alpha >= 96` is barrier `0`).
- * Runs in ~6–11ms on 1600x1200 using a zero-GC Int32Array scanline stack.
+ * Runs in ~6–11ms on 1600x1200 using a zero-GC shared Int32Array scanline stack, downsampling to
+ * `Uint8Array` (`1.92 MB`) whenever `regionCount <= 254`.
  */
 export function buildRegionIdMap(rgba: Uint8ClampedArray, width: number, height: number): RegionIdMap {
   const total = width * height;
-  const ids = new Uint16Array(total);
-  const stack = new Int32Array(total);
+  const workIds = new Uint16Array(total);
+  const { queue: stack } = ensureFloodScratch(total);
   const regions: RegionBounds[] = [];
   let currentId = 0;
 
   for (let startIdx = 0; startIdx < total; startIdx++) {
-    if (ids[startIdx] !== 0) continue;
+    if (workIds[startIdx] !== 0) continue;
     if (rgba[startIdx * 4 + 3] >= COLORING_BARRIER_ALPHA) continue;
 
     if (currentId >= 65534) break;
@@ -43,7 +46,7 @@ export function buildRegionIdMap(rgba: Uint8ClampedArray, width: number, height:
 
     let sp = 0;
     stack[sp++] = startIdx;
-    ids[startIdx] = currentId;
+    workIds[startIdx] = currentId;
 
     while (sp > 0) {
       const idx = stack[--sp];
@@ -53,19 +56,19 @@ export function buildRegionIdMap(rgba: Uint8ClampedArray, width: number, height:
       // Walk left to span start
       let lx = x;
       let lIdx = idx;
-      while (lx > 0 && ids[lIdx - 1] === 0 && rgba[(lIdx - 1) * 4 + 3] < COLORING_BARRIER_ALPHA) {
+      while (lx > 0 && workIds[lIdx - 1] === 0 && rgba[(lIdx - 1) * 4 + 3] < COLORING_BARRIER_ALPHA) {
         lx -= 1;
         lIdx -= 1;
-        ids[lIdx] = currentId;
+        workIds[lIdx] = currentId;
       }
 
       // Walk right to span end
       let rx = x;
       let rIdx = idx;
-      while (rx + 1 < width && ids[rIdx + 1] === 0 && rgba[(rIdx + 1) * 4 + 3] < COLORING_BARRIER_ALPHA) {
+      while (rx + 1 < width && workIds[rIdx + 1] === 0 && rgba[(rIdx + 1) * 4 + 3] < COLORING_BARRIER_ALPHA) {
         rx += 1;
         rIdx += 1;
-        ids[rIdx] = currentId;
+        workIds[rIdx] = currentId;
       }
 
       if (lx < minX) minX = lx;
@@ -74,16 +77,17 @@ export function buildRegionIdMap(rgba: Uint8ClampedArray, width: number, height:
       if (y > maxY) maxY = y;
       area += rx - lx + 1;
 
-      // Push above & below span seeds
-      for (const ny of [y - 1, y + 1]) {
+      // Push above & below span seeds (zero per-span array alloc)
+      for (let dir = -1; dir <= 1; dir += 2) {
+        const ny = y + dir;
         if (ny < 0 || ny >= height) continue;
         const rowBase = ny * width;
         let inSpan = false;
         for (let sx = lx; sx <= rx; sx++) {
           const nIdx = rowBase + sx;
-          if (ids[nIdx] === 0 && rgba[nIdx * 4 + 3] < COLORING_BARRIER_ALPHA) {
+          if (workIds[nIdx] === 0 && rgba[nIdx * 4 + 3] < COLORING_BARRIER_ALPHA) {
             if (!inSpan) {
-              ids[nIdx] = currentId;
+              workIds[nIdx] = currentId;
               stack[sp++] = nIdx;
               inSpan = true;
             }
@@ -95,6 +99,15 @@ export function buildRegionIdMap(rgba: Uint8ClampedArray, width: number, height:
     }
 
     regions.push({ id: currentId, minX, minY, maxX, maxY, area });
+  }
+
+  let ids: Uint8Array | Uint16Array = workIds;
+  if (currentId <= 254) {
+    const compact = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+      compact[i] = workIds[i];
+    }
+    ids = compact;
   }
 
   return { width, height, ids, regions };
@@ -273,4 +286,44 @@ export function keyOutWhiteOcclusionFills(rgba: Uint8ClampedArray): void {
       rgba[i + 3] = Math.round(a * coverage);
     }
   }
+}
+
+export function encodeColoringInkAlpha(rgba: Uint8ClampedArray): Uint8Array {
+  const count = rgba.length >>> 2;
+  const alphas = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    alphas[i] = rgba[i * 4 + 3];
+  }
+  return compressBytesRle(alphas);
+}
+
+export function decodeColoringInkAlpha(encoded: Uint8Array, outRgba: Uint8ClampedArray): void {
+  const count = outRgba.length >>> 2;
+  const alphas = decompressBytesRleInto(encoded, new Uint8Array(count));
+  for (let i = 0; i < count; i++) {
+    const a = alphas[i];
+    if (a === 0) continue;
+    const p = i * 4;
+    outRgba[p] = 43;
+    outRgba[p + 1] = 36;
+    outRgba[p + 2] = 29;
+    outRgba[p + 3] = a;
+  }
+}
+
+export function encodeRegionIdsRle(ids: Uint8Array | Uint16Array): { isU16: boolean; bytes: Uint8Array } {
+  if (ids instanceof Uint16Array) {
+    return { isU16: true, bytes: compressU16Rle(ids) };
+  }
+  return { isU16: false, bytes: compressBytesRle(ids) };
+}
+
+export function decodeRegionIdsRle(
+  isU16: boolean,
+  encoded: Uint8Array,
+  length: number
+): Uint8Array | Uint16Array {
+  return isU16
+    ? decompressU16RleInto(encoded, new Uint16Array(length))
+    : decompressBytesRleInto(encoded, new Uint8Array(length));
 }

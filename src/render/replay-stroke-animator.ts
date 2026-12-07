@@ -78,17 +78,33 @@ export function captureReplayCheckpointData(params: {
   layerBlendMode: readonly LayerBlendMode[];
 }): ReplayCheckpointData {
   const layerCheckpoints: RleLayerCheckpoint[] = [];
-  for (let i = 0; i < params.layerCtxs.length; i++) {
-    const ctx = params.layerCtxs[i];
-    if (!ctx) continue;
-    const img = ctx.getImageData(0, 0, params.logicalWidth, params.logicalHeight);
-    layerCheckpoints.push({
-      commandCursor: params.commandCursor,
-      layerIndex: i,
-      width: params.logicalWidth,
-      height: params.logicalHeight,
-      rleBytes: compressRgba32(new Uint32Array(img.data.buffer)),
-    });
+  const staging = document.createElement('canvas');
+  staging.width = params.logicalWidth;
+  staging.height = params.logicalHeight;
+  const sCtx = staging.getContext('2d', { willReadFrequently: true });
+  try {
+    for (let i = 0; i < params.layerCtxs.length; i++) {
+      const ctx = params.layerCtxs[i];
+      if (!ctx) continue;
+      let img: ImageData;
+      if (sCtx) {
+        sCtx.clearRect(0, 0, params.logicalWidth, params.logicalHeight);
+        sCtx.drawImage(ctx.canvas, 0, 0);
+        img = sCtx.getImageData(0, 0, params.logicalWidth, params.logicalHeight);
+      } else {
+        img = ctx.getImageData(0, 0, params.logicalWidth, params.logicalHeight);
+      }
+      layerCheckpoints.push({
+        commandCursor: params.commandCursor,
+        layerIndex: i,
+        width: params.logicalWidth,
+        height: params.logicalHeight,
+        rleBytes: compressRgba32(new Uint32Array(img.data.buffer)),
+      });
+    }
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
   }
   return {
     commandCursor: params.commandCursor,
@@ -163,9 +179,12 @@ export class ReplayStrokeAnimator {
     this.prevCopies = new Map();
     this.nextDabIdx = 0;
     this.elapsedMs = 0;
-    const scaleFactor = Math.min(1, 24 / Math.max(1, totalCommands));
-    const rawDuration = Math.max(100, Math.min(640, dabs.length * 8) * scaleFactor);
-    this.durationMs = Math.max(28, rawDuration / Math.max(1, speed));
+    const budgetPerCmd = computeReplayDurationMs(totalCommands, 1) / Math.max(1, totalCommands);
+    const rawDuration = Math.min(
+      640,
+      Math.max(16, Math.min(budgetPerCmd * 1.4, Math.max(40, dabs.length * 6)))
+    );
+    this.durationMs = Math.max(8, rawDuration / Math.max(1, speed));
 
     const symCenter = cmd.symmetryCenter ?? {
       x: Math.round(deps.logicalWidth * 0.5),

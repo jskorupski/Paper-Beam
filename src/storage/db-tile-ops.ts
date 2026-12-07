@@ -1,0 +1,220 @@
+import { REPLAY_MAX_OPS } from '../core/constants';
+import type {
+  LayerMetaSnapshot,
+  PaperId,
+  StickerInstance,
+  StoredArtworkMeta,
+  StoredTileRecord,
+  StudioCommand,
+} from '../core/types';
+import type { TileCoord } from '../render/tile-store';
+import { encodeStoredCommand, type StoredCommandEnvelope } from './db-command-codec';
+
+export interface ArtworkFastBundle {
+  meta: StoredArtworkMeta;
+  tiles: StoredTileRecord[];
+}
+
+export interface CommitArtworkDeltaParams {
+  artworkId: string;
+  revision: number;
+  commandCursor: number;
+  width: number;
+  height: number;
+  layerCount: number;
+  paperId: PaperId;
+  coloringSheetId?: string;
+  activeLayerIndex: number;
+  layers: LayerMetaSnapshot[];
+  lineArtVisible: boolean;
+  stickers: StickerInstance[];
+  referencedAssetIds: string[];
+  upserts: StoredTileRecord[];
+  deletes: TileCoord[];
+  replaceAllTiles?: boolean;
+  truncateFromSeq?: number;
+  appendCmd?: { seq: number; seed: number; cmd: StudioCommand };
+}
+
+export interface CommitUndoDeltaParams {
+  artworkId: string;
+  revision: number;
+  commandCursor: number;
+  width: number;
+  height: number;
+  layerCount: number;
+  paperId: PaperId;
+  coloringSheetId?: string;
+  activeLayerIndex: number;
+  layers: LayerMetaSnapshot[];
+  lineArtVisible: boolean;
+  stickers: StickerInstance[];
+  referencedAssetIds: string[];
+  upserts: StoredTileRecord[];
+  deletes: TileCoord[];
+  replaceAllTiles?: boolean;
+}
+
+export function artworkTileRange(artworkId: string): IDBKeyRange {
+  return IDBKeyRange.bound(
+    [artworkId, 0, 0, 0],
+    [artworkId, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
+  );
+}
+
+export function artworkCommandRange(artworkId: string, startSeq = 0): IDBKeyRange {
+  return IDBKeyRange.bound([artworkId, startSeq], [artworkId, Number.MAX_SAFE_INTEGER]);
+}
+
+function emptyArrayBuffer(): ArrayBuffer {
+  return new ArrayBuffer(0);
+}
+
+function applyDeltaMetaOnStore(
+  artStore: IDBObjectStore,
+  p: CommitArtworkDeltaParams | CommitUndoDeltaParams
+): void {
+  const req = artStore.get(p.artworkId);
+  req.onsuccess = () => {
+    const existing = req.result as StoredArtworkMeta | undefined;
+    const now = Date.now();
+    const emptyBuf = emptyArrayBuffer();
+    const next: StoredArtworkMeta = {
+      id: p.artworkId,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+      width: p.width,
+      height: p.height,
+      layerCount: p.layerCount,
+      paperId: p.paperId,
+      coloringSheetId: p.coloringSheetId,
+      deletedAt: undefined,
+      referencedAssetIds: [...p.referencedAssetIds],
+      thumbnailBytes: emptyBuf,
+      compositeBytes: emptyBuf,
+      activeLayerIndex: p.activeLayerIndex,
+      layers: p.layers.map((l) => ({ ...l })),
+      lineArtVisible: p.lineArtVisible,
+      stickers: p.stickers.map((s) => ({ ...s })),
+      commandCursor: p.commandCursor,
+      revision: p.revision,
+      thumbnailRevision: existing?.thumbnailRevision ?? 0,
+    };
+    artStore.put(next);
+  };
+}
+
+function applyTileChangesOnStore(
+  tileStore: IDBObjectStore,
+  artworkId: string,
+  upserts: readonly StoredTileRecord[],
+  deletes: readonly TileCoord[],
+  replaceAllTiles?: boolean
+): void {
+  if (replaceAllTiles) {
+    tileStore.delete(artworkTileRange(artworkId));
+  } else {
+    for (const d of deletes) {
+      tileStore.delete([artworkId, d.layer, d.tx, d.ty]);
+    }
+  }
+  for (const tile of upserts) {
+    tileStore.put(tile);
+  }
+}
+
+export function runGetArtworkFastBundleOp(
+  db: IDBDatabase,
+  artworkId: string
+): Promise<ArtworkFastBundle | null> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['artworks', 'artwork_tiles'], 'readonly');
+    const aReq = tx.objectStore('artworks').get(artworkId);
+    const tReq = tx.objectStore('artwork_tiles').getAll(artworkTileRange(artworkId));
+    tx.oncomplete = () => {
+      const meta = aReq.result as StoredArtworkMeta | undefined;
+      if (!meta || meta.deletedAt) {
+        resolve(null);
+        return;
+      }
+      const tiles = (tReq.result as StoredTileRecord[] | undefined) ?? [];
+      resolve({
+        meta: { ...meta, compositeBytes: emptyArrayBuffer() },
+        tiles,
+      });
+    };
+    tx.onerror = () => reject(tx.error ?? new Error('getArtworkFastBundle failed'));
+  });
+}
+
+export function runCommitArtworkDeltaOp(
+  db: IDBDatabase,
+  p: CommitArtworkDeltaParams,
+  nextSeqByArtwork: Map<string, number>
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['artworks', 'artwork_tiles', 'artwork_commands'], 'readwrite');
+    const artStore = tx.objectStore('artworks');
+    const tileStore = tx.objectStore('artwork_tiles');
+    const cmdStore = tx.objectStore('artwork_commands');
+
+    applyDeltaMetaOnStore(artStore, p);
+    applyTileChangesOnStore(tileStore, p.artworkId, p.upserts, p.deletes, p.replaceAllTiles);
+
+    if (typeof p.truncateFromSeq === 'number' && p.truncateFromSeq >= 0) {
+      cmdStore.delete(artworkCommandRange(p.artworkId, p.truncateFromSeq));
+      nextSeqByArtwork.set(p.artworkId, p.truncateFromSeq);
+    }
+    if (p.appendCmd && p.appendCmd.seq < REPLAY_MAX_OPS) {
+      cmdStore.put({
+        artworkId: p.artworkId,
+        seq: p.appendCmd.seq,
+        seed: p.appendCmd.seed,
+        cmd: encodeStoredCommand(p.appendCmd.cmd),
+      } satisfies StoredCommandEnvelope);
+      nextSeqByArtwork.set(p.artworkId, p.appendCmd.seq + 1);
+    } else if (!p.appendCmd) {
+      nextSeqByArtwork.set(p.artworkId, p.commandCursor);
+    }
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('commitArtworkDelta failed'));
+  });
+}
+
+export function runCommitUndoDeltaOp(db: IDBDatabase, p: CommitUndoDeltaParams): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(['artworks', 'artwork_tiles'], 'readwrite');
+    applyDeltaMetaOnStore(tx.objectStore('artworks'), p);
+    applyTileChangesOnStore(
+      tx.objectStore('artwork_tiles'),
+      p.artworkId,
+      p.upserts,
+      p.deletes,
+      p.replaceAllTiles
+    );
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('commitUndoDelta failed'));
+  });
+}
+
+export function runFindArtworkByColoringSheetIdOp(
+  db: IDBDatabase,
+  pageId: string
+): Promise<StoredArtworkMeta | null> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('artworks', 'readonly');
+    const idx = tx.objectStore('artworks').index('coloringSheetId');
+    const req = idx.getAll(pageId);
+    req.onsuccess = () => {
+      const rows = ((req.result as StoredArtworkMeta[] | undefined) ?? []).filter((r) => !r.deletedAt);
+      if (rows.length === 0) {
+        resolve(null);
+        return;
+      }
+      rows.sort((a, b) => b.updatedAt - a.updatedAt);
+      resolve({ ...rows[0], compositeBytes: emptyArrayBuffer() });
+    };
+    req.onerror = () => reject(req.error ?? new Error('findArtworkByColoringSheetId failed'));
+  });
+}

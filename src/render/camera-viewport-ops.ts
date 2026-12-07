@@ -220,14 +220,12 @@ export function renderCleanExportToCanvasOp(
 
 export function sampleDisplayColorOp(
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
-  scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null,
+  _scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null,
   x: number,
   y: number,
   width: number,
   height: number
 ): string | null {
-  if (!scratch) return null;
-  renderCleanExportToCanvasOp(baseInput, scratch);
   const px = Math.max(0, Math.min(width - 1, Math.round(x)));
   const py = Math.max(0, Math.min(height - 1, Math.round(y)));
   const probe = document.createElement('canvas');
@@ -236,7 +234,19 @@ export function sampleDisplayColorOp(
   try {
     const pCtx = probe.getContext('2d', { willReadFrequently: true });
     if (!pCtx) return null;
-    pCtx.drawImage(scratch.canvas, px, py, 1, 1, 0, 0, 1, 1);
+    pCtx.save();
+    pCtx.translate(-px, -py);
+    compositeDisplayFrame({
+      ...baseInput,
+      ctx: pCtx,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      showLineArt: true,
+      includeTransientOverlays: false,
+      dirtyLogicalRect: { minX: px, minY: py, maxX: px, maxY: py },
+    });
+    pCtx.restore();
     return sampleCanvasHexColor(pCtx, 0, 0, 1, 1);
   } finally {
     probe.width = 0;
