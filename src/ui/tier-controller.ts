@@ -1,6 +1,7 @@
 import { MAX_PAINT_LAYERS_BY_TIER, TIER_SWITCH_HOLD_MS } from '../core/constants';
-import type { StudioPreferences, StudioTier } from '../core/types';
+import type { LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { flushPendingPreferences } from '../storage/prefs-store';
 import {
   hexToHsv,
   isPhoneViewport,
@@ -10,6 +11,7 @@ import {
   svgNode,
   syncDeskPopoverTriggers,
 } from './desk-toolbar';
+import { renderLayersPopoverView } from './layers-popover-view';
 import { renderStudioColorMixer } from './studio-modals';
 
 export const TIER_HOLD_MS = TIER_SWITCH_HOLD_MS;
@@ -20,17 +22,22 @@ export interface TierControllerCallbacks {
   onSwitchTier(tier: StudioTier): void;
   onSelectBrushSizePx(px: number): void;
   onSelectOpacity(alpha: number): void;
-  onSelectColorHex(hex: string): void;
+  onSelectColorHex(hex: string, continuous?: boolean): void;
   onSaveCustomSwatch(hex: string): void;
   getLayersInfo(): {
     count: number;
     activeIndex: number;
     visibility: boolean[];
+    opacities?: readonly number[];
+    blendModes?: readonly LayerBlendMode[];
+    canvases?: readonly HTMLCanvasElement[];
+    paperId?: PaperId;
     hasColoringLineArt?: boolean;
     lineArtVisible?: boolean;
   };
   onSelectLayer(index: number): void;
   onToggleLayerVisibility(index: number): void;
+  onSetLayerStyle?: (index: number, style: { opacity?: number; blendMode?: LayerBlendMode }) => void;
   onToggleLineArtVisibility?: () => void;
   onReorderLayer(from: number, to: number): void;
   closePopovers(): void;
@@ -311,8 +318,8 @@ export class TierController {
       const wasHidden = this.layersPopoverEl.hidden;
       this.callbacks.closePopovers();
       if (wasHidden) {
-        this.renderLayersPopover();
         setElementHidden(this.layersPopoverEl, false);
+        this.renderLayersPopover();
       }
       syncDeskPopoverTriggers();
       this.callbacks.onTapFeedback();
@@ -377,6 +384,21 @@ export class TierController {
       mobileBtn.dataset.locked = prefs.tierLocked ? 'true' : 'false';
       mobileBtn.classList.toggle('is-locked', prefs.tierLocked);
       mobileBtn.querySelectorAll('.tier-pip').forEach((pip, idx) => {
+        pip.classList.toggle('active', idx < activeCount);
+      });
+    }
+
+    const deskMenuBtn = document.getElementById('btn-desk-menu');
+    if (deskMenuBtn) {
+      deskMenuBtn.setAttribute(
+        'aria-label',
+        `Studio Desk Menu (${tierName}${prefs.tierLocked ? ', Locked' : ''})`
+      );
+      const deskIconUse = document.querySelector('#desk-menu-tier-icon > use');
+      if (deskIconUse) deskIconUse.setAttribute('href', TIER_ICON_IDS[prefs.tier]);
+      const deskLabelEl = document.getElementById('desk-menu-tier-label');
+      if (deskLabelEl) deskLabelEl.textContent = tierName;
+      deskMenuBtn.querySelectorAll('.tier-pip').forEach((pip, idx) => {
         pip.classList.toggle('active', idx < activeCount);
       });
     }
@@ -550,6 +572,7 @@ export class TierController {
       sizeDot.style.setProperty('--slider-dot-px', `${Math.max(8, Math.min(28, Math.round(px * 0.3)))}px`);
       this.callbacks.onSelectBrushSizePx(px);
     });
+    sizeInput.addEventListener('change', () => flushPendingPreferences());
     sizeRow.append(sizeDot, sizeInput);
     slidersCol.append(sizeRow);
 
@@ -572,6 +595,7 @@ export class TierController {
         opDot.style.setProperty('--slider-dot-alpha', alpha.toFixed(2));
         this.callbacks.onSelectOpacity(alpha);
       });
+      opInput.addEventListener('change', () => flushPendingPreferences());
       opRow.append(opDot, opInput);
       slidersCol.append(opRow);
     }
@@ -594,7 +618,7 @@ export class TierController {
       setActiveHue: (hue) => {
         this.activeHue = hue;
       },
-      onSelectColorHex: (hex) => this.callbacks.onSelectColorHex(hex),
+      onSelectColorHex: (hex, continuous) => this.callbacks.onSelectColorHex(hex, continuous),
       onSaveCustomSwatch: (hex) => this.callbacks.onSaveCustomSwatch(hex),
       closePopovers: () => this.callbacks.closePopovers(),
       onTapFeedback: () => this.callbacks.onTapFeedback(),
@@ -603,132 +627,18 @@ export class TierController {
   }
 
   renderLayersPopover(): void {
-    const pop = this.layersPopoverEl;
-    if (!pop) return;
-    const prefs = this.callbacks.getPrefs();
-    if (prefs.tier === 'play') {
-      pop.innerHTML = '';
-      setElementHidden(pop, true);
-      return;
-    }
-
-    const info = this.callbacks.getLayersInfo();
-    const rowCount = prefs.tier === 'create' ? 2 : 3;
-    pop.innerHTML = '';
-
-    const head = document.createElement('div');
-    head.className = 'tray-head';
-    const title = document.createElement('span');
-    title.className = 'tray-title';
-    title.textContent = 'Layers';
-    const doneBtn = document.createElement('button');
-    doneBtn.type = 'button';
-    doneBtn.id = 'btn-close-layers-popover';
-    doneBtn.className = 'clay-btn done-pill-btn';
-    doneBtn.dataset.touchRole = 'primary';
-    doneBtn.setAttribute('aria-label', 'Close Layers');
-    doneBtn.appendChild(createSvgUse('#icon-check'));
-    bindTactileButtonTap(doneBtn, this.shell, () => {
-      this.callbacks.closePopovers();
-      this.callbacks.onTapFeedback();
+    renderLayersPopoverView(this.layersPopoverEl, this.shell, {
+      getPrefs: () => this.callbacks.getPrefs(),
+      getLayersInfo: () => this.callbacks.getLayersInfo(),
+      onSelectLayer: (idx) => this.callbacks.onSelectLayer(idx),
+      onToggleLayerVisibility: (idx) => this.callbacks.onToggleLayerVisibility(idx),
+      onSetLayerStyle: (idx, style) => this.callbacks.onSetLayerStyle?.(idx, style),
+      onToggleLineArtVisibility: () => this.callbacks.onToggleLineArtVisibility?.(),
+      onReorderLayer: (from, to) => this.callbacks.onReorderLayer(from, to),
+      closePopovers: () => this.callbacks.closePopovers(),
+      onLayersChanged: () => this.callbacks.onLayersChanged?.(),
+      onTapFeedback: () => this.callbacks.onTapFeedback(),
+      onRerender: () => this.renderLayersPopover(),
     });
-    head.append(title, doneBtn);
-    pop.appendChild(head);
-
-    const list = document.createElement('div');
-    list.className = 'layers-list';
-
-    if (prefs.tier === 'studio' && info.hasColoringLineArt) {
-      const inkVisible = info.lineArtVisible !== false;
-      const inkRow = document.createElement('div');
-      inkRow.className = 'layer-row layer-row-ink';
-      const inkPill = document.createElement('span');
-      inkPill.className = 'layer-ink-pill';
-      inkPill.textContent = 'Ink Lines';
-      const inkEye = document.createElement('button');
-      inkEye.type = 'button';
-      inkEye.id = 'btn-toggle-lineart';
-      inkEye.className = inkVisible ? 'clay-btn layer-eye-btn active' : 'clay-btn layer-eye-btn dim';
-      inkEye.dataset.touchRole = 'primary';
-      inkEye.setAttribute('aria-label', 'Toggle Coloring Lines Visibility');
-      inkEye.setAttribute('aria-pressed', inkVisible ? 'true' : 'false');
-      inkEye.appendChild(createSvgUse(inkVisible ? '#icon-eye-open' : '#icon-eye-off'));
-      bindTactileButtonTap(inkEye, this.shell, () => {
-        this.callbacks.onToggleLineArtVisibility?.();
-        this.callbacks.onLayersChanged?.();
-        this.callbacks.onTapFeedback();
-        this.renderLayersPopover();
-      });
-      inkRow.append(inkPill, inkEye);
-      list.appendChild(inkRow);
-    }
-
-    for (let i = rowCount - 1; i >= 0; i--) {
-      const isSelected = i === info.activeIndex;
-      const isVisible = info.visibility[i] ?? true;
-
-      const row = document.createElement('div');
-      row.className = isSelected ? 'layer-row active' : 'layer-row';
-      row.dataset.layerIndex = String(i);
-
-      const selectBtn = document.createElement('button');
-      selectBtn.type = 'button';
-      selectBtn.className = isSelected ? 'clay-btn layer-select-btn active' : 'clay-btn layer-select-btn';
-      selectBtn.dataset.touchRole = 'primary';
-      selectBtn.setAttribute('aria-label', `Layer ${i + 1}`);
-      selectBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-      selectBtn.appendChild(createSvgUse('#icon-layers'));
-
-      const badge = document.createElement('span');
-      badge.className = 'layer-num-badge';
-      badge.textContent = String(i + 1);
-      selectBtn.appendChild(badge);
-
-      bindTactileButtonTap(selectBtn, this.shell, () => {
-        this.callbacks.onSelectLayer(i);
-        this.callbacks.onLayersChanged?.();
-        this.callbacks.onTapFeedback();
-        this.renderLayersPopover();
-      });
-
-      const eyeBtn = document.createElement('button');
-      eyeBtn.type = 'button';
-      eyeBtn.className = isVisible ? 'clay-btn layer-eye-btn active' : 'clay-btn layer-eye-btn dim';
-      eyeBtn.dataset.touchRole = 'primary';
-      eyeBtn.setAttribute('aria-label', `Toggle Layer ${i + 1} Visibility`);
-      eyeBtn.setAttribute('aria-pressed', isVisible ? 'true' : 'false');
-      eyeBtn.appendChild(createSvgUse(isVisible ? '#icon-eye-open' : '#icon-eye-off'));
-      bindTactileButtonTap(eyeBtn, this.shell, () => {
-        this.callbacks.onToggleLayerVisibility(i);
-        this.callbacks.onLayersChanged?.();
-        this.callbacks.onTapFeedback();
-        this.renderLayersPopover();
-      });
-
-      row.append(selectBtn, eyeBtn);
-      for (const move of [
-        { dir: 'up' as const, to: i + 1, blocked: i + 1 >= rowCount, label: 'Up' },
-        { dir: 'down' as const, to: i - 1, blocked: i <= 0, label: 'Down' },
-      ]) {
-        const moveBtn = document.createElement('button');
-        moveBtn.type = 'button';
-        moveBtn.className = move.blocked ? 'clay-btn layer-move-btn is-disabled' : 'clay-btn layer-move-btn';
-        moveBtn.dataset.touchRole = 'primary';
-        moveBtn.disabled = move.blocked;
-        moveBtn.setAttribute('aria-label', `Move Layer ${i + 1} ${move.label}`);
-        moveBtn.appendChild(createSvgUse(move.dir === 'up' ? '#icon-chevron-up' : '#icon-chevron-down'));
-        bindTactileButtonTap(moveBtn, this.shell, () => {
-          if (move.blocked) return;
-          this.callbacks.onReorderLayer(i, move.to);
-          this.callbacks.onLayersChanged?.();
-          this.callbacks.onTapFeedback();
-          this.renderLayersPopover();
-        });
-        row.appendChild(moveBtn);
-      }
-      list.appendChild(row);
-    }
-
-    pop.appendChild(list);
   }
 }

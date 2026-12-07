@@ -12,7 +12,13 @@ import { dragStroke, type FlowResult, selectRainbowSub, selectSwatch, selectTool
 async function checkMarkerAntiFlicker(
   page: Page,
   paperId: 'warm_ivory' | 'starry_midnight'
-): Promise<{ paper: string; maxDelta: number; paperDelta: number }> {
+): Promise<{
+  paper: string;
+  maxDelta: number;
+  paperDelta: number;
+  liveRgb: number[];
+  committedRgb: number[];
+}> {
   await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
   await page.locator('#btn-paper-sheet').click();
   await page.locator(`[data-paper-stock="${paperId}"]`).click();
@@ -83,7 +89,7 @@ async function checkMarkerAntiFlicker(
     Math.abs(committedRgb[1] - sampleInfo.paperRgb[1]),
     Math.abs(committedRgb[2] - sampleInfo.paperRgb[2])
   );
-  return { paper: paperId, maxDelta, paperDelta };
+  return { paper: paperId, maxDelta, paperDelta, liveRgb, committedRgb };
 }
 
 export async function runFreehandAndLatency(ctx: {
@@ -99,6 +105,7 @@ export async function runFreehandAndLatency(ctx: {
   const box = await page.locator('#studio-canvas').boundingBox();
   if (!box) throw new Error('Missing #studio-canvas boundingBox');
 
+  const tStrokeStart = Date.now();
   await dragStroke(
     page,
     box.x + box.width * 0.2,
@@ -106,6 +113,7 @@ export async function runFreehandAndLatency(ctx: {
     box.x + box.width * 0.72,
     box.y + box.height * 0.34
   );
+  const strokeMs = Date.now() - tStrokeStart;
 
   await selectTool(page, 'marker');
   await selectSwatch(page, 'cobalt');
@@ -176,7 +184,7 @@ export async function runFreehandAndLatency(ctx: {
     flow: 'freehand-brushes-and-latency',
     viewport: preset.name,
     passed,
-    details: `undo=${metrics.undoDepth}, memMB=${Math.round(metrics.bytes / 1048576)}, tiles=${metrics.tiles}, geom=${geom.passed}, flickerIvory=${flickerIvory.maxDelta}, flickerNight=${flickerMidnight.maxDelta}`,
+    details: `undo=${metrics.undoDepth}, strokeMs=${strokeMs}, memMB=${Math.round(metrics.bytes / 1048576)}, tiles=${metrics.tiles}, geom=${geom.passed}, flickerIvory=${flickerIvory.maxDelta}, flickerNight=${flickerMidnight.maxDelta}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

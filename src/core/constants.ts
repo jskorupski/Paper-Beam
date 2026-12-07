@@ -7,7 +7,7 @@ export const APP_ID = 'paperbeam-creative-studio';
 export const APP_NAME = 'Paperbeam';
 export const PREFS_STORAGE_KEY = 'paperbeam.prefs.v1';
 export const IDB_NAME = 'DrawingStudioDB';
-export const IDB_VERSION = 1;
+export const IDB_VERSION = 2;
 
 /** Canonical device-independent artboard resolutions */
 export const ARTBOARD_LANDSCAPE = { width: 1600, height: 1200 } as const;
@@ -56,11 +56,12 @@ export const FREEHAND_GAP_CLOSE_ALPHA = 48;
 
 /** Cross-Platform Child Ergonomics & Pointer Thresholds (`CHILD-ERGONOMICS-01`, `BEZEL-GUARD-01`) */
 export const HITBOX_MIN_TABLET_PX = 56;
-export const HITBOX_MIN_PHONE_PX = 48;
+export const HITBOX_MIN_PHONE_PX = 44;
 export const HITBOX_GAP_TABLET_PX = 12;
-export const HITBOX_GAP_PHONE_PX = 8;
+export const HITBOX_GAP_PHONE_PX = 6;
 export const BEZEL_GUARD_PX = 20;
-export const BEZEL_GUARD_SE_PX = 16;
+export const BEZEL_GUARD_PHONE_PX = 10;
+export const BEZEL_GUARD_SE_PX = 8;
 export const SAFARI_EDGE_GUARD_PX = 28;
 
 export const PALM_MAJOR_AXIS_PX = 48;

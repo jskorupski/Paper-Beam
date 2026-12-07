@@ -1,5 +1,6 @@
 import { extractTrimmedStickerBounds, fitStickerDimensions, STICKER_MAX_DIM } from '../core/die-cut';
 import { FOLD_WEDGE_SIZE } from '../core/fold-math';
+import { compressRgba32 } from '../core/rle-codec';
 import type { FoldCutOp, FoldMode, StickerAsset } from '../core/types';
 import { buildUnfoldedCutoutCanvas } from './fold-renderer';
 
@@ -37,7 +38,7 @@ export function buildCutoutStickerAsset(
   const outCanvas = document.createElement('canvas');
   outCanvas.width = fitted.canvasWidth;
   outCanvas.height = fitted.canvasHeight;
-  const outCtx = outCanvas.getContext('2d');
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
   if (!outCtx) {
     built.canvas.width = 0;
     built.canvas.height = 0;
@@ -61,8 +62,7 @@ export function buildCutoutStickerAsset(
   );
 
   const outImg = outCtx.getImageData(0, 0, fitted.canvasWidth, fitted.canvasHeight);
-  const copy = new Uint8Array(outImg.data.length);
-  copy.set(outImg.data);
+  const compressed = new Uint8Array(compressRgba32(new Uint32Array(outImg.data.buffer)));
 
   built.canvas.width = 0;
   built.canvas.height = 0;
@@ -76,6 +76,6 @@ export function buildCutoutStickerAsset(
     width: fitted.canvasWidth,
     height: fitted.canvasHeight,
     finish: 'matte',
-    rgbaBytes: copy.buffer,
+    rgbaBytes: compressed.buffer,
   };
 }

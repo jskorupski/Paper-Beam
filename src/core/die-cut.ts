@@ -95,6 +95,12 @@ function edt1d(
   }
 }
 
+let edtRowIn: Float32Array | null = null;
+let edtRowOut: Float32Array | null = null;
+let edtDistSq: Float32Array | null = null;
+let edtV: Int32Array | null = null;
+let edtZ: Float32Array | null = null;
+
 /**
  * Computes exact O(W*H) 2-pass Felzenszwalb & Huttenlocher squared Euclidean Distance Field.
  * Any pixel with `alphaMask[i] > 0` is treated as foreground (`distSq = 0`).
@@ -102,20 +108,33 @@ function edt1d(
 export function computeExactSquaredDistanceField(
   alphaMask: Uint8Array | Uint8ClampedArray,
   width: number,
-  height: number
+  height: number,
+  outBuffer?: Float32Array
 ): Float32Array {
   const len = width * height;
-  const rowInput = new Float32Array(len);
-  const rowOutput = new Float32Array(len);
-  const distSq = new Float32Array(len);
+  if (!edtRowIn || edtRowIn.length < len) edtRowIn = new Float32Array(len);
+  if (!edtRowOut || edtRowOut.length < len) edtRowOut = new Float32Array(len);
+  const rowInput = edtRowIn;
+  const rowOutput = edtRowOut;
+  if (!outBuffer && (!edtDistSq || edtDistSq.length < len)) {
+    edtDistSq = new Float32Array(len);
+  }
+  const distSq =
+    outBuffer && outBuffer.length >= len
+      ? outBuffer
+      : !outBuffer && edtDistSq
+        ? edtDistSq
+        : new Float32Array(len);
 
   for (let i = 0; i < len; i++) {
     rowInput[i] = (alphaMask[i] ?? 0) > 0 ? 0 : EDT_INF;
   }
 
   const maxDim = Math.max(width, height);
-  const v = new Int32Array(maxDim);
-  const z = new Float32Array(maxDim + 1);
+  if (!edtV || edtV.length < maxDim) edtV = new Int32Array(maxDim);
+  if (!edtZ || edtZ.length < maxDim + 1) edtZ = new Float32Array(maxDim + 1);
+  const v = edtV;
+  const z = edtZ;
 
   for (let y = 0; y < height; y++) {
     const rowOff = y * width;
@@ -126,7 +145,7 @@ export function computeExactSquaredDistanceField(
     edt1d(rowOutput, x, width, height, distSq, x, v, z);
   }
 
-  return distSq;
+  return outBuffer ? distSq : distSq.slice(0, len);
 }
 
 /**
@@ -247,21 +266,22 @@ export function applyDieCutBorderToRgba(
   const borderPx = Math.max(1, options.borderPx ?? DIE_CUT_BORDER_PX);
   const seed = (options.seed ?? 1337) >>> 0;
 
+  if (!edtDistSq || edtDistSq.length < len) edtDistSq = new Float32Array(len);
   // Morphological closing (equal-radius dilate + erode) seals small interior gaps in child drawings
-  const dilateSq = computeExactSquaredDistanceField(fgMask, width, height);
+  const dilateSq = computeExactSquaredDistanceField(fgMask, width, height, edtDistSq);
   const borderSq = borderPx * borderPx;
+  const workMask = fgMask.slice();
   const invDilated = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
     invDilated[i] = (dilateSq[i] ?? EDT_INF) <= borderSq ? 0 : 1;
   }
 
-  const erodeSq = computeExactSquaredDistanceField(invDilated, width, height);
-  const closedMask = new Uint8Array(len);
+  const erodeSq = computeExactSquaredDistanceField(invDilated, width, height, edtDistSq);
   for (let i = 0; i < len; i++) {
-    closedMask[i] = (fgMask[i] ?? 0) === 1 || (erodeSq[i] ?? 0) > borderSq ? 1 : 0;
+    invDilated[i] = (workMask[i] ?? 0) === 1 || (erodeSq[i] ?? 0) > borderSq ? 1 : 0;
   }
 
-  const distSq = computeExactSquaredDistanceField(closedMask, width, height);
+  const distSq = computeExactSquaredDistanceField(invDilated, width, height, edtDistSq);
   const outRgba = new Uint8ClampedArray(len * 4);
   const maxRadius = borderPx + 1.5;
   const maxRadiusSq = maxRadius * maxRadius;

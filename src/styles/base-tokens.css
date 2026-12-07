@@ -367,12 +367,12 @@
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-/* Map <meta name="color-scheme"> manual overrides back into CSS color-scheme */
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+/* Map explicit theme preferences cleanly without expensive :has() root matching */
+:root[data-theme-pref="dark"] {
   color-scheme: dark;
 }
 
-:root:has(> head > meta[name="color-scheme"][content="light"]) {
+:root[data-theme-pref="light"] {
   color-scheme: light;
 }
 

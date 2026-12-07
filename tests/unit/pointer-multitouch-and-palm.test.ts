@@ -491,7 +491,70 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       expect(panMove[0].scaleFactor).toBe(1);
       expect(panMove[0].panDx).toBeGreaterThan(0);
       expect(panMove[0].panDy).toBeGreaterThan(0);
+      expect(Number.isFinite(panMove[0].midX)).toBe(true);
+      expect(Number.isFinite(panMove[0].midY)).toBe(true);
     }
+
+    // Widened 300ms / 36px 2-finger grace still escalates cleanly to pinch gesture
+    const delayedSm = new TouchStateMachine();
+    delayedSm.handleDown(
+      {
+        pointerId: 30,
+        pointerType: 'touch',
+        clientX: 180,
+        clientY: 220,
+        width: 14,
+        height: 14,
+        timestampMs: 0,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    delayedSm.handleDown(
+      {
+        pointerId: 31,
+        pointerType: 'touch',
+        clientX: 280,
+        clientY: 220,
+        width: 14,
+        height: 14,
+        timestampMs: 260,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    const spread = delayedSm.handleMove(
+      {
+        pointerId: 31,
+        pointerType: 'touch',
+        clientX: 320,
+        clientY: 220,
+        width: 14,
+        height: 14,
+        timestampMs: 280,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    expect(spread[0]?.type).toBe('none');
+    const spreadNext = delayedSm.handleMove(
+      {
+        pointerId: 30,
+        pointerType: 'touch',
+        clientX: 165,
+        clientY: 220,
+        width: 14,
+        height: 14,
+        timestampMs: 295,
+        viewportWidth: 390,
+        viewportHeight: 844,
+      },
+      panCfg
+    );
+    expect(spreadNext[0]?.type).toBe('gesture_update');
 
     // isPalmInput exposes palm geometry and pen cooldown cleanly
     expect(

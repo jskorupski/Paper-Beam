@@ -38,7 +38,9 @@ function createMockCtx(pixelRgba: [number, number, number, number]): {
     stroke: () => undefined,
     clip: () => undefined,
     fillRect: () => undefined,
-    drawImage: () => undefined,
+    drawImage: (_src: unknown, _sx: number, _sy: number, sw?: number) => {
+      if (typeof sw === 'number') sampledWidths.push(sw);
+    },
     createPattern: () => null,
     createRadialGradient: () => gradient,
     getImageData: (_x: number, _y: number, w: number, h: number) => {
@@ -119,16 +121,40 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
 
     // Even with an oversized 240px brush, smudge patch width never exceeds 2 * MAX_SMUDGE_RADIUS_PX (96px)
     const smudgeMock = createMockCtx([39, 93, 173, 255]);
-    renderAdvancedBrushDab(smudgeMock.ctx, dab, {
-      tool: 'smudge',
-      color: '#275DAD',
-      sizePx: 240,
-      opacity: 0.8,
-      strokeSeed: 1337,
-      dabIndex: 3,
-      prevX: 108,
-      prevY: 112,
-    });
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 96,
+        height: 96,
+        getContext: () => ({
+          save: () => undefined,
+          restore: () => undefined,
+          setTransform: () => undefined,
+          clearRect: () => undefined,
+          translate: () => undefined,
+          rotate: () => undefined,
+          beginPath: () => undefined,
+          ellipse: () => undefined,
+          fill: () => undefined,
+          drawImage: () => undefined,
+          createRadialGradient: () => ({ addColorStop: () => undefined }),
+        }),
+      }),
+    } as unknown as Document;
+    try {
+      renderAdvancedBrushDab(smudgeMock.ctx, dab, {
+        tool: 'smudge',
+        color: '#275DAD',
+        sizePx: 240,
+        opacity: 0.8,
+        strokeSeed: 1337,
+        dabIndex: 3,
+        prevX: 108,
+        prevY: 112,
+      });
+    } finally {
+      globalThis.document = prevDoc;
+    }
     expect(smudgeMock.sampledWidths.length).toBe(1);
     expect(smudgeMock.sampledWidths[0]).toBeLessThanOrEqual(MAX_SMUDGE_RADIUS_PX * 2);
   });

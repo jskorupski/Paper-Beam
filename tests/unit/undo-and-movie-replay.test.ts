@@ -3,6 +3,11 @@ import { CommandHistory } from '../../src/core/command-log';
 import { MAX_CHECKPOINTS, UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
 import type { StrokeCommand } from '../../src/core/types';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
+import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import { ReplayStrokeAnimator } from '../../src/render/replay-stroke-animator';
+import type { ActiveStrokeState } from '../../src/render/stroke-executor';
+import { WetTilePool } from '../../src/render/wet-tile-pool';
 
 function makeStroke(id: number): StrokeCommand {
   return {
@@ -68,5 +73,96 @@ describe('Synchronous RLE Codec, Bounded Undo Checkpoints & Replay History', () 
     const beforeClear = history.stepUndo();
     expect(beforeClear?.targetCursor).toBe(history.getCursor());
     expect(history.getActiveCommands().at(-1)?.kind).toBe('stroke');
+  });
+
+  it('animates individual replay strokes progressively via ReplayStrokeAnimator and cleans up on dispose', () => {
+    const animator = new ReplayStrokeAnimator();
+    const activeStrokes = new Map<number, ActiveStrokeState>();
+    const reg = new CanvasSurfaceRegistry();
+    const wetPool = new WetTilePool();
+    const coloring = new ColoringLayerController();
+    const customPatternTiles = new Map<string, HTMLCanvasElement>();
+    const fillCalls: number[] = [];
+    const mockCtx = {
+      canvas: { width: 400, height: 300 },
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000',
+      save: () => undefined,
+      restore: () => undefined,
+      translate: () => undefined,
+      rotate: () => undefined,
+      beginPath: () => undefined,
+      arc: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      drawImage: () => undefined,
+      fill: () => {
+        fillCalls.push(1);
+      },
+      createRadialGradient: () => ({ addColorStop: () => undefined }),
+      createPattern: () => null,
+    } as unknown as CanvasRenderingContext2D;
+
+    const longStroke: StrokeCommand = {
+      ...makeStroke(42),
+      tool: 'marker',
+      points: [
+        { x: 40, y: 80, p: 0.5, t: 0, a: 0, dt: 0 },
+        { x: 180, y: 120, p: 0.5, t: 0, a: 0, dt: 40 },
+        { x: 320, y: 140, p: 0.5, t: 0, a: 0, dt: 80 },
+      ],
+    };
+    const deps = {
+      registry: reg,
+      wetPool,
+      coloring,
+      customPatternTiles,
+      activeStrokes,
+      layerCtxs: [mockCtx],
+      logicalWidth: 400,
+      logicalHeight: 300,
+    };
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 128,
+        height: 128,
+        getContext: () => ({
+          save: () => undefined,
+          restore: () => undefined,
+          clearRect: () => undefined,
+          drawImage: () => undefined,
+          fill: () => {
+            fillCalls.push(1);
+          },
+          beginPath: () => undefined,
+          roundRect: () => undefined,
+          translate: () => undefined,
+          rotate: () => undefined,
+          rect: () => undefined,
+        }),
+      }),
+    } as unknown as Document;
+
+    try {
+      animator.begin(longStroke, deps, 1, 1);
+      expect(animator.isActive()).toBe(true);
+      expect(activeStrokes.size).toBe(1);
+      const mid = animator.advance(40);
+      expect(mid.done).toBe(false);
+      expect(wetPool.getBackingStoreBytes()).toBeGreaterThan(0);
+
+      const end = animator.advance(1000);
+      expect(end.done).toBe(true);
+      expect(animator.isActive()).toBe(false);
+      expect(activeStrokes.size).toBe(0);
+      expect(wetPool.getStrokeTiles(-9001)).toHaveLength(0);
+      wetPool.disposeAll();
+      expect(wetPool.getBackingStoreBytes()).toBe(0);
+    } finally {
+      animator.dispose();
+      globalThis.document = prevDoc;
+    }
   });
 });

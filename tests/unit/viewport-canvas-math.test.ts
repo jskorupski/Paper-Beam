@@ -3,11 +3,14 @@ import {
   ARTBOARD_TARGET_PIXELS,
   computeCoverFillZoom,
   computeDisplayBackingSize,
+  computePanOverflowAxes,
   computeScreenMatchedArtboard,
   computeSheetCameraTransform,
   DISPLAY_MAX_PIXELS,
   displayToLogicalPoint,
   logicalToDisplayPoint,
+  panFromRailNorm,
+  resolvePanRailLayout,
 } from '../../src/core/viewport-canvas-math';
 
 describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPORT-01)', () => {
@@ -40,11 +43,19 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
   });
 
   it('roundtrips logical <-> display coordinates accurately and bounds pan cleanly inside the viewport', () => {
-    const coverZoom = computeCoverFillZoom(390, 680, 1600, 1200);
-    expect(coverZoom).toBeGreaterThan(1.3);
+    const coverZoom = computeCoverFillZoom(390, 660, 1600, 1200);
+    expect(coverZoom).toBeGreaterThan(2);
+    expect(coverZoom).toBeLessThanOrEqual(3.2);
 
     const matchedZoom = computeCoverFillZoom(800, 600, 1600, 1200);
     expect(matchedZoom).toBe(2);
+
+    const ov = computePanOverflowAxes(390, 660, 1600, 1200, coverZoom, 0, 0);
+    expect(ov.canPanX).toBe(true);
+    expect(ov.canPanY).toBe(false);
+    expect(ov.normX).toBeCloseTo(0.5, 4);
+    expect(panFromRailNorm(ov.maxPanX, 0)).toBeCloseTo(ov.maxPanX, 4);
+    expect(panFromRailNorm(ov.maxPanX, 1)).toBeCloseTo(-ov.maxPanX, 4);
 
     for (const zoom of [1, 1.5, coverZoom]) {
       const cam = computeSheetCameraTransform(390, 680, 1600, 1200, zoom, 9999, -9999);
@@ -59,6 +70,90 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
       } else {
         expect(cam.sheetLeft).toBeLessThanOrEqual(1);
         expect(cam.sheetLeft + cam.sheetWidth).toBeGreaterThanOrEqual(389);
+      }
+    }
+  });
+
+  it('keeps cross-axis pan overflow at 0 with railSlotPx and maintains fixed-point zero oscillation across zoom/pan sweeps', () => {
+    const coverWithSlot = computeCoverFillZoom(390, 660, 1600, 1200, 26);
+    const settled = resolvePanRailLayout({
+      gridWidth: 390,
+      gridHeight: 660,
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+      zoom: coverWithSlot,
+      panX: 0,
+      panY: 0,
+      railSlotPx: 26,
+      prevShowH: false,
+      prevShowV: false,
+    });
+    expect(settled.showH).toBe(true);
+    expect(settled.showV).toBe(false);
+    expect(settled.maxPanY).toBe(0);
+
+    const viewports = [
+      { w: 412, h: 783 },
+      { w: 390, h: 715 },
+      { w: 320, h: 568 },
+      { w: 844, h: 390 },
+    ];
+    for (const vp of viewports) {
+      let prevShowH = false;
+      let prevShowV = false;
+      let flipH = 0;
+      let flipV = 0;
+      for (let z = 100; z <= 400; z += 2) {
+        const res = resolvePanRailLayout({
+          gridWidth: vp.w,
+          gridHeight: vp.h,
+          logicalWidth: 1600,
+          logicalHeight: 1200,
+          zoom: z / 100,
+          panX: 0,
+          panY: 0,
+          railSlotPx: 26,
+          prevShowH,
+          prevShowV,
+        });
+        if (prevShowH && !res.showH) flipH++;
+        if (prevShowV && !res.showV) flipV++;
+        prevShowH = res.showH;
+        prevShowV = res.showV;
+      }
+      expect(flipH).toBe(0);
+      expect(flipV).toBe(0);
+
+      // Horizontal scrub at cover-fill zoom must never toggle showV
+      const zCover = computeCoverFillZoom(vp.w, vp.h, 1600, 1200, 26);
+      const base = resolvePanRailLayout({
+        gridWidth: vp.w,
+        gridHeight: vp.h,
+        logicalWidth: 1600,
+        logicalHeight: 1200,
+        zoom: zCover,
+        panX: 0,
+        panY: 0,
+        railSlotPx: 26,
+        prevShowH: false,
+        prevShowV: false,
+      });
+      for (let step = 0; step <= 10; step++) {
+        const norm = step / 10;
+        const scrubbed = resolvePanRailLayout({
+          gridWidth: vp.w,
+          gridHeight: vp.h,
+          logicalWidth: 1600,
+          logicalHeight: 1200,
+          zoom: zCover,
+          panX: panFromRailNorm(base.maxPanX, norm),
+          panY: 0,
+          railSlotPx: 26,
+          prevShowH: base.showH,
+          prevShowV: base.showV,
+        });
+        expect(scrubbed.showH).toBe(base.showH);
+        expect(scrubbed.showV).toBe(base.showV);
       }
     }
   });

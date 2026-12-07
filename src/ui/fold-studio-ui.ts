@@ -65,6 +65,8 @@ export class FoldStudioModal {
   private activeSnip: Point2D[] = [];
   private activePointerId: number | null = null;
   private touchScissorReticlePt: Point2D | null = null;
+  private cachedLiveCanvas: HTMLCanvasElement | null = null;
+  private cachedLiveKey = '';
 
   private onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => void;
   private onTapFeedback: () => void;
@@ -213,6 +215,12 @@ export class FoldStudioModal {
       this.liveUnfoldedCanvas.width = 0;
       this.liveUnfoldedCanvas.height = 0;
     }
+    if (this.cachedLiveCanvas) {
+      this.cachedLiveCanvas.width = 0;
+      this.cachedLiveCanvas.height = 0;
+      this.cachedLiveCanvas = null;
+    }
+    this.cachedLiveKey = '';
     if (this.dialog.open) {
       this.dialog.close();
     }
@@ -421,17 +429,30 @@ export class FoldStudioModal {
     const ctx = this.previewCanvas.getContext('2d');
     if (!ctx) return;
 
-    const liveBuilt = buildUnfoldedCutoutCanvas(this.foldMode, this.paperColor, this.ops, 220);
-    this.lastKeptRatio = liveBuilt.keptPixels / Math.max(1, 220 * 220 * 0.45);
-    if (this.liveUnfoldedCanvas && this.liveUnfoldedCanvas.width > 0) {
+    const cacheKey = `${this.foldMode}|${this.paperColor}|${this.ops.length}`;
+    if (!this.cachedLiveCanvas || this.cachedLiveKey !== cacheKey) {
+      if (this.cachedLiveCanvas) {
+        this.cachedLiveCanvas.width = 0;
+        this.cachedLiveCanvas.height = 0;
+      }
+      const liveBuilt = buildUnfoldedCutoutCanvas(this.foldMode, this.paperColor, this.ops, 220);
+      this.lastKeptRatio = liveBuilt.keptPixels / Math.max(1, 220 * 220 * 0.45);
+      this.cachedLiveCanvas = liveBuilt.canvas;
+      this.cachedLiveKey = cacheKey;
+    }
+    if (this.liveUnfoldedCanvas && this.liveUnfoldedCanvas.width > 0 && this.cachedLiveCanvas) {
       const lctx = this.liveUnfoldedCanvas.getContext('2d');
       if (lctx) {
         lctx.clearRect(0, 0, this.liveUnfoldedCanvas.width, this.liveUnfoldedCanvas.height);
-        lctx.drawImage(liveBuilt.canvas, 0, 0, this.liveUnfoldedCanvas.width, this.liveUnfoldedCanvas.height);
+        lctx.drawImage(
+          this.cachedLiveCanvas,
+          0,
+          0,
+          this.liveUnfoldedCanvas.width,
+          this.liveUnfoldedCanvas.height
+        );
       }
     }
-    liveBuilt.canvas.width = 0;
-    liveBuilt.canvas.height = 0;
 
     if (this.isUnfolded) {
       const built = buildUnfoldedCutoutCanvas(this.foldMode, this.paperColor, this.ops, 420);

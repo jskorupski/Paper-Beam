@@ -62,6 +62,10 @@ body.high-contrast {
   overflow: hidden;
 }
 
+.sticker-drawer {
+  contain: layout style;
+}
+
 .brush-scroll-body,
 .parent-gate-body {
   display: flex;

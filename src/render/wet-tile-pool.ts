@@ -76,6 +76,8 @@ export function maskTileCtxWithClip(
   return true;
 }
 
+const WARM_FREE_TILE_RESERVE = 32;
+
 /**
  * Sparse `128x128` tile-backed per-stroke scratch pool (`CANVAS-MEM-01`, soft cap 192 tiles = 12.58 MB).
  * Allows bounded temporary overflow under the 96 MB registry ceiling mid-stroke and trims back on release.
@@ -90,7 +92,6 @@ export class WetTilePool {
   private borrowTile(): PoolTile | null {
     const recycled = this.freeTiles.pop();
     if (recycled) {
-      recycled.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
       return recycled;
     }
     const tileBytes = WET_TILE_SIZE * WET_TILE_SIZE * 4;
@@ -110,7 +111,10 @@ export class WetTilePool {
   }
 
   private trimExcessFreeTiles(): void {
-    while (this.allocatedCount > WET_TILE_POOL_CAP && this.freeTiles.length > 0) {
+    while (
+      this.freeTiles.length > WARM_FREE_TILE_RESERVE ||
+      (this.allocatedCount > WET_TILE_POOL_CAP && this.freeTiles.length > 0)
+    ) {
       const excess = this.freeTiles.pop();
       if (!excess) break;
       excess.canvas.width = 0;
@@ -171,6 +175,14 @@ export class WetTilePool {
     return map ? [...map.values()] : [];
   }
 
+  getStrokeTileMap(pointerId: number): ReadonlyMap<string, StrokeTileEntry> | undefined {
+    return this.sessions.get(pointerId);
+  }
+
+  getStrokeTile(pointerId: number, tx: number, ty: number): StrokeTileEntry | undefined {
+    return this.sessions.get(pointerId)?.get(`${tx}:${ty}`);
+  }
+
   getAllActiveTiles(): Array<{ pointerId: number; entry: StrokeTileEntry }> {
     const out: Array<{ pointerId: number; entry: StrokeTileEntry }> = [];
     for (const [pointerId, map] of this.sessions.entries()) {
@@ -197,11 +209,17 @@ export class WetTilePool {
     targetCtx.globalAlpha = alpha;
     for (const entry of map.values()) {
       if (clipMask && !maskTileCtxWithClip(entry.tile.ctx, entry.tx, entry.ty, clipMask)) {
-        if (!retainTiles) this.freeTiles.push(entry.tile);
+        if (!retainTiles) {
+          entry.tile.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+          this.freeTiles.push(entry.tile);
+        }
         continue;
       }
       targetCtx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
-      if (!retainTiles) this.freeTiles.push(entry.tile);
+      if (!retainTiles) {
+        entry.tile.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+        this.freeTiles.push(entry.tile);
+      }
     }
     targetCtx.restore();
     if (!retainTiles) {

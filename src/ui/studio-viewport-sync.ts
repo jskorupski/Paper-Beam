@@ -1,0 +1,148 @@
+import type { HapticsController } from '../audio/haptics';
+import type { SoundEngine } from '../audio/sound-engine';
+import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
+import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
+import type { CanvasStack } from '../render/canvas-stack';
+import { isPhoneViewport, syncActiveColorVar } from './desk-toolbar';
+import type { ParentGateModal } from './parent-gate-modal';
+import { applyThemePreference } from './theme-controller';
+
+const PLAY_TOOLS = new Set<BrushToolId>([
+  'crayon',
+  'marker',
+  'watercolor',
+  'rainbow_glitter',
+  'bucket',
+  'eraser',
+]);
+const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'chalk', 'spray', 'eyedropper', 'pattern_brush']);
+
+export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushToolId {
+  if (tier === 'play' && !PLAY_TOOLS.has(tool)) return 'crayon';
+  if (tier === 'create' && !CREATE_TOOLS.has(tool)) return 'crayon';
+  return tool;
+}
+
+export function applyStudioBodyPrefs(params: {
+  shell: HTMLElement;
+  prefs: StudioPreferences;
+  mode: StudioMode;
+  sound: SoundEngine;
+  haptics: HapticsController;
+  parentGate: ParentGateModal;
+}): void {
+  const { shell, prefs, mode, sound, haptics, parentGate } = params;
+  shell.dataset.tier = prefs.tier;
+  shell.dataset.mode = mode;
+  syncActiveColorVar(shell, prefs.activeColor);
+  applyThemePreference(prefs.themePreference);
+  document.body.classList.toggle('high-contrast', prefs.highContrast);
+  document.body.classList.toggle('reduced-motion', prefs.reducedMotion);
+  document.body.classList.toggle('color-shape-helpers', prefs.colorShapeHelpers);
+  document.body.classList.toggle('left-handed', prefs.leftHanded);
+  sound.setEnabled(prefs.sfxEnabled);
+  haptics.setEnabled(prefs.hapticsEnabled);
+  parentGate.syncFromPrefs();
+}
+
+export interface CachedGridMetrics {
+  innerWidth: number;
+  innerHeight: number;
+  coverRatio: number;
+}
+
+export function measureViewportGridMetrics(viewportGrid: HTMLElement, stack: CanvasStack): CachedGridMetrics {
+  const gr = viewportGrid.getBoundingClientRect();
+  const cs = getComputedStyle(viewportGrid);
+  const padX = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
+  const padY = (Number.parseFloat(cs.paddingTop) || 0) + (Number.parseFloat(cs.paddingBottom) || 0);
+  const innerWidth = Math.max(0, gr.width - padX);
+  const innerHeight = Math.max(0, gr.height - padY);
+  const dims = stack.getDimensions();
+  if (innerWidth <= 20 || innerHeight <= 20 || dims.width <= 0 || dims.height <= 0) {
+    return { innerWidth, innerHeight, coverRatio: 1 };
+  }
+  const fit = Math.min(innerWidth / dims.width, innerHeight / dims.height);
+  const cover = Math.max(innerWidth / dims.width, innerHeight / dims.height);
+  return { innerWidth, innerHeight, coverRatio: fit > 0 ? cover / fit : 1 };
+}
+
+export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stack: CanvasStack): number {
+  const dims = stack.getDimensions();
+  const slot = isPhoneViewport() ? 26 : 32;
+  if (metrics.innerWidth <= 20 || metrics.innerHeight <= 20 || dims.width <= 0 || dims.height <= 0) {
+    return stack.getFillZoom(slot);
+  }
+  return computeCoverFillZoom(metrics.innerWidth, metrics.innerHeight, dims.width, dims.height, slot);
+}
+
+export function syncPaperMatAndEmptyArtboard(params: {
+  paperMat: HTMLElement;
+  viewportGrid: HTMLElement;
+  stack: CanvasStack;
+  tier: StudioTier;
+  canResizeBlankSheet: boolean;
+  autoFillPending: boolean;
+}): { metrics: CachedGridMetrics; consumedAutoFill: boolean } {
+  const matRect = params.paperMat.getBoundingClientRect();
+  if (matRect.width > 20 && matRect.height > 20) {
+    params.stack.syncDisplayViewportSize(matRect.width, matRect.height, window.devicePixelRatio || 1);
+    if (params.canResizeBlankSheet) {
+      const target = computeScreenMatchedArtboard(matRect.width, matRect.height);
+      const current = params.stack.getDimensions();
+      if (current.width !== target.width || current.height !== target.height) {
+        params.stack.resizeArtboard(target.width, target.height, params.tier);
+      }
+    }
+    const metrics = measureViewportGridMetrics(params.viewportGrid, params.stack);
+    let consumedAutoFill = false;
+    if (params.autoFillPending) {
+      consumedAutoFill = true;
+      if (metrics.coverRatio > 1.18) {
+        const targetFill = resolveCoverFillZoomFromMetrics(metrics, params.stack);
+        if (Math.abs(targetFill - params.stack.getZoom()) > 0.02) {
+          params.stack.setZoom(targetFill, 0, 0);
+        }
+      }
+    }
+    params.stack.invalidateCachedRect();
+    return { metrics, consumedAutoFill };
+  }
+  return {
+    metrics: measureViewportGridMetrics(params.viewportGrid, params.stack),
+    consumedAutoFill: false,
+  };
+}
+
+export function attachStudioViewportObservers(params: {
+  paperMat: HTMLElement;
+  rack: HTMLElement;
+  stack: CanvasStack;
+  syncDisplay: () => void;
+  onEscape: () => void;
+  onScrollOrResize: () => void;
+}): () => void {
+  let resizeRaf = 0;
+  const scheduleViewportSync = () => {
+    params.stack.invalidateCachedRect();
+    if (resizeRaf !== 0) return;
+    resizeRaf = requestAnimationFrame(() => {
+      resizeRaf = 0;
+      params.syncDisplay();
+    });
+  };
+
+  document
+    .getElementById('tool-rail')
+    ?.addEventListener('scroll', params.onScrollOrResize, { passive: true });
+  params.rack.addEventListener('scroll', params.onScrollOrResize, { passive: true });
+  window.addEventListener('resize', scheduleViewportSync, { passive: true });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') params.onEscape();
+  });
+  if (typeof ResizeObserver !== 'undefined') {
+    const matObserver = new ResizeObserver(() => scheduleViewportSync());
+    matObserver.observe(params.paperMat);
+  }
+  return scheduleViewportSync;
+}

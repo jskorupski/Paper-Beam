@@ -1,5 +1,7 @@
 export type StudioTier = 'play' | 'create' | 'studio';
 
+export type LayerBlendMode = 'normal' | 'multiply' | 'screen';
+
 export type ThemePreference = 'system' | 'light' | 'dark';
 
 export type ResolvedTheme = 'light' | 'dark';
@@ -280,6 +282,15 @@ export interface SetPaperCommand {
   paperId: PaperId;
 }
 
+export interface SetLayerStyleCommand {
+  kind: 'set_layer_style';
+  id: number;
+  layerIndex: number;
+  opacity?: number;
+  blendMode?: LayerBlendMode;
+  visible?: boolean;
+}
+
 export type StudioCommand =
   | StrokeCommand
   | FillCommand
@@ -291,7 +302,8 @@ export type StudioCommand =
   | PatternFillCommand
   | SetColoringCommand
   | ClearLayerCommand
-  | SetPaperCommand;
+  | SetPaperCommand
+  | SetLayerStyleCommand;
 
 export interface RleLayerCheckpoint {
   commandCursor: number;

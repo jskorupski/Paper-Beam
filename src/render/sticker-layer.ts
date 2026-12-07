@@ -1,15 +1,74 @@
 import { getCuratedStickerById } from '../content/starter-stickers';
 import { applyDieCutBorderToRgba, DIE_CUT_BORDER_PX } from '../core/die-cut';
+import { decompressRgba32Into } from '../core/rle-codec';
 import type { StickerAsset, StickerFinish, StickerInstance } from '../core/types';
 
 export const STICKER_CACHE_MAX_LRU = 16;
 export const CURATED_STICKER_RASTER_PX = 224;
+
+const STICKER_SHADOW_PAD_PX = 14;
 
 interface CachedStickerCanvas {
   key: string;
   canvas: HTMLCanvasElement;
   width: number;
   height: number;
+  shadowPad: number;
+  alphaBytes?: Uint8Array;
+}
+
+function bakeStickerShadowCanvas(
+  srcCanvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  pad = STICKER_SHADOW_PAD_PX
+): HTMLCanvasElement {
+  const out = document.createElement('canvas');
+  out.width = width + pad * 2;
+  out.height = height + pad * 2;
+  const octx = out.getContext('2d');
+  if (!octx) {
+    out.width = 0;
+    out.height = 0;
+    return srcCanvas;
+  }
+  octx.shadowColor = 'rgba(43, 36, 29, 0.18)';
+  octx.shadowBlur = 10;
+  octx.shadowOffsetX = 0;
+  octx.shadowOffsetY = 3;
+  octx.drawImage(srcCanvas, pad, pad);
+  srcCanvas.width = 0;
+  srcCanvas.height = 0;
+  return out;
+}
+
+function extractAlphaChannel(rgba: ArrayLike<number>): Uint8Array {
+  const pxCount = Math.floor(rgba.length / 4);
+  const out = new Uint8Array(pxCount);
+  for (let i = 0; i < pxCount; i++) {
+    out[i] = rgba[i * 4 + 3] ?? 0;
+  }
+  return out;
+}
+
+const OPAQUE_PROBE_OFFSETS = [-8, -4, 0, 4, 8] as const;
+
+function isLocalPointOpaque(cached: CachedStickerCanvas, lx: number, ly: number): boolean {
+  const alpha = cached.alphaBytes;
+  if (!alpha) return true;
+  const cx = Math.round(lx + cached.width * 0.5);
+  const cy = Math.round(ly + cached.height * 0.5);
+  for (const dy of OPAQUE_PROBE_OFFSETS) {
+    const py = cy + dy;
+    if (py < 0 || py >= cached.height) continue;
+    const row = py * cached.width;
+    for (const dx of OPAQUE_PROBE_OFFSETS) {
+      const px = cx + dx;
+      if (px < 0 || px >= cached.width) continue;
+      if ((alpha[row + px] ?? 0) >= 32) return true;
+    }
+  }
+  return false;
 }
 
 export interface AddStickerInstanceInput {
@@ -165,30 +224,38 @@ export class StickerLayerManager {
     return { width: 192, height: 192 };
   }
 
-  hitTest(x: number, y: number): StickerInstance | null {
+  hitTest(x: number, y: number, options?: { opaqueOnly?: boolean }): StickerInstance | null {
     for (let i = this.instances.length - 1; i >= 0; i--) {
       const inst = this.instances[i];
       if (!inst) continue;
-      const mode = this.hitTestInstanceInternal(inst, x, y, false);
+      const mode = this.hitTestInstanceInternal(inst, x, y, false, 1, Boolean(options?.opaqueOnly));
       if (mode) return inst;
     }
     return null;
   }
 
-  hitTestHandle(instanceId: string, x: number, y: number): 'move' | 'scale' | 'rotate' | null {
+  hitTestHandle(
+    instanceId: string,
+    x: number,
+    y: number,
+    displayScale = 1
+  ): 'move' | 'scale' | 'rotate' | null {
     const inst = this.getInstanceById(instanceId);
     if (!inst) return null;
-    return this.hitTestInstanceInternal(inst, x, y, true);
+    return this.hitTestInstanceInternal(inst, x, y, true, displayScale, false);
   }
 
   private hitTestInstanceInternal(
     inst: StickerInstance,
     x: number,
     y: number,
-    includeHandles: boolean
+    includeHandles: boolean,
+    displayScale = 1,
+    opaqueOnly = false
   ): 'move' | 'scale' | 'rotate' | null {
     const dims = this.getAssetDimensions(inst.assetId);
     const scale = Math.max(0.25, inst.scale);
+    const effScale = Math.max(0.15, scale * Math.max(0.15, displayScale));
     const dx = x - inst.cx;
     const dy = y - inst.cy;
     const cos = Math.cos(-inst.rotationRad);
@@ -199,8 +266,10 @@ export class StickerLayerManager {
     const hh = dims.height * 0.5;
 
     if (includeHandles) {
-      const handleR = Math.max(22, 28 / scale);
-      if (Math.hypot(lx, ly - (-hh - 26)) <= handleR + 4) {
+      const handleR = Math.max(28, 24 / effScale);
+      const drawR = Math.max(7, Math.min(18, 7 / Math.max(0.25, effScale)));
+      const stemOffset = displayScale === 1 ? 26 : Math.max(26, drawR * 2.8);
+      if (Math.hypot(lx, ly - (-hh - stemOffset)) <= handleR + 4) {
         return 'rotate';
       }
       const corners: [number, number][] = [
@@ -214,6 +283,15 @@ export class StickerLayerManager {
           return 'scale';
         }
       }
+    }
+
+    if (opaqueOnly) {
+      if (Math.abs(lx) > hw || Math.abs(ly) > hh) return null;
+      const cached = this.getOrRasterizeCanvas(inst.assetId, inst.finish);
+      if (cached?.alphaBytes) {
+        return isLocalPointOpaque(cached, lx, ly) ? 'move' : null;
+      }
+      return Math.abs(lx) <= dims.width * 0.44 && Math.abs(ly) <= dims.height * 0.44 ? 'move' : null;
     }
 
     const minHalf = 28 / scale;
@@ -234,7 +312,11 @@ export class StickerLayerManager {
     }
   }
 
-  renderToContext(ctx: CanvasRenderingContext2D, selectedInstanceId: string | null = null): void {
+  renderToContext(
+    ctx: CanvasRenderingContext2D,
+    selectedInstanceId: string | null = null,
+    displayScale = 1
+  ): void {
     for (const inst of this.instances) {
       const cached = this.getOrRasterizeCanvas(inst.assetId, inst.finish);
       if (!cached) continue;
@@ -244,15 +326,14 @@ export class StickerLayerManager {
       ctx.rotate(inst.rotationRad);
       ctx.scale(inst.scale, inst.scale);
 
-      ctx.shadowColor = 'rgba(43, 36, 29, 0.18)';
-      ctx.shadowBlur = 10;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 3;
-
-      ctx.drawImage(cached.canvas, -cached.width / 2, -cached.height / 2);
+      ctx.drawImage(
+        cached.canvas,
+        -cached.width / 2 - cached.shadowPad,
+        -cached.height / 2 - cached.shadowPad
+      );
 
       if (selectedInstanceId !== null && inst.instanceId === selectedInstanceId) {
-        this.drawSelectionOverlay(ctx, cached.width, cached.height);
+        this.drawSelectionOverlay(ctx, cached.width, cached.height, inst.scale, displayScale);
       }
 
       ctx.restore();
@@ -261,6 +342,14 @@ export class StickerLayerManager {
 
   getCacheSize(): number {
     return this.lruCache.size;
+  }
+
+  getBackingStoreBytes(): number {
+    let total = 0;
+    for (const entry of this.lruCache.values()) {
+      total += entry.canvas.width * entry.canvas.height * 4;
+    }
+    return total;
   }
 
   clearCache(): void {
@@ -276,15 +365,26 @@ export class StickerLayerManager {
     this.clearInstances();
   }
 
-  private drawSelectionOverlay(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+  private drawSelectionOverlay(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    instScale = 1,
+    displayScale = 1
+  ): void {
     const hw = width / 2;
     const hh = height / 2;
+    const eff = Math.max(0.25, instScale * Math.max(0.15, displayScale));
+    const drawR = Math.max(7, Math.min(18, 7 / eff));
+    const stemOffset = displayScale === 1 ? 26 : Math.max(26, drawR * 2.8);
+    const lineW = Math.max(2.5, Math.min(5, 2.5 / Math.max(0.35, eff)));
+
     ctx.shadowColor = 'transparent';
     ctx.shadowBlur = 0;
     ctx.shadowOffsetY = 0;
 
     ctx.strokeStyle = '#FF7A1A';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = lineW;
     ctx.setLineDash([8, 6]);
     ctx.strokeRect(-hw, -hh, width, height);
     ctx.setLineDash([]);
@@ -292,9 +392,9 @@ export class StickerLayerManager {
     // Rotate lollipop handle at top center
     ctx.beginPath();
     ctx.moveTo(0, -hh);
-    ctx.lineTo(0, -hh - 26);
+    ctx.lineTo(0, -hh - stemOffset);
     ctx.strokeStyle = '#FF7A1A';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = lineW;
     ctx.stroke();
 
     const handles: [number, number][] = [
@@ -302,14 +402,14 @@ export class StickerLayerManager {
       [hw, -hh],
       [hw, hh],
       [-hw, hh],
-      [0, -hh - 26],
+      [0, -hh - stemOffset],
     ];
     for (const [hx, hy] of handles) {
       ctx.beginPath();
-      ctx.arc(hx, hy, 8, 0, Math.PI * 2);
+      ctx.arc(hx, hy, drawR, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFDF9';
       ctx.fill();
-      ctx.lineWidth = 3;
+      ctx.lineWidth = lineW;
       ctx.strokeStyle = '#FF7A1A';
       ctx.stroke();
     }
@@ -339,15 +439,22 @@ export class StickerLayerManager {
       this.lruCache.delete(entry.key);
     }
 
-    while (this.lruCache.size >= STICKER_CACHE_MAX_LRU) {
-      const oldestKey = this.lruCache.keys().next().value;
-      if (oldestKey === undefined) break;
-      const oldest = this.lruCache.get(oldestKey);
-      if (oldest) {
-        oldest.canvas.width = 0;
-        oldest.canvas.height = 0;
+    if (this.lruCache.size >= STICKER_CACHE_MAX_LRU) {
+      const activeKeys = new Set<string>();
+      for (const inst of this.instances) {
+        activeKeys.add(`${inst.assetId}::${inst.finish}`);
       }
-      this.lruCache.delete(oldestKey);
+      const cap = Math.min(32, Math.max(STICKER_CACHE_MAX_LRU, activeKeys.size + 2));
+      for (const oldestKey of [...this.lruCache.keys()]) {
+        if (this.lruCache.size < cap) break;
+        if (activeKeys.has(oldestKey) && this.lruCache.size < 32) continue;
+        const oldest = this.lruCache.get(oldestKey);
+        if (oldest) {
+          oldest.canvas.width = 0;
+          oldest.canvas.height = 0;
+        }
+        this.lruCache.delete(oldestKey);
+      }
     }
 
     this.lruCache.set(entry.key, entry);
@@ -357,8 +464,10 @@ export class StickerLayerManager {
     const key = `${assetId}::${finish}`;
     const hit = this.lruCache.get(key);
     if (hit) {
-      this.lruCache.delete(key);
-      this.lruCache.set(key, hit);
+      if (this.lruCache.size >= STICKER_CACHE_MAX_LRU) {
+        this.lruCache.delete(key);
+        this.lruCache.set(key, hit);
+      }
       return hit;
     }
 
@@ -368,24 +477,39 @@ export class StickerLayerManager {
 
     const custom = this.customAssets.get(assetId);
     if (custom) {
-      const canvas = document.createElement('canvas');
-      canvas.width = custom.width;
-      canvas.height = custom.height;
-      const cctx = canvas.getContext('2d');
+      const rawCanvas = document.createElement('canvas');
+      rawCanvas.width = custom.width;
+      rawCanvas.height = custom.height;
+      const cctx = rawCanvas.getContext('2d');
       if (!cctx) {
-        canvas.width = 0;
-        canvas.height = 0;
+        rawCanvas.width = 0;
+        rawCanvas.height = 0;
         return null;
       }
       const imgData = cctx.createImageData(custom.width, custom.height);
-      imgData.data.set(new Uint8ClampedArray(custom.rgbaBytes));
+      const rawBytes = new Uint8Array(custom.rgbaBytes);
+      const isCompressed =
+        rawBytes.byteLength >= 8 &&
+        rawBytes[0] === 0x50 &&
+        rawBytes[1] === 0x42 &&
+        rawBytes[2] === 0x52 &&
+        (rawBytes[3] === 0x31 || rawBytes[3] === 0x32);
+      if (isCompressed) {
+        decompressRgba32Into(rawBytes, new Uint32Array(imgData.data.buffer));
+      } else {
+        imgData.data.set(new Uint8ClampedArray(custom.rgbaBytes));
+      }
       cctx.putImageData(imgData, 0, 0);
+      const alphaBytes = extractAlphaChannel(imgData.data);
+      const baked = bakeStickerShadowCanvas(rawCanvas, custom.width, custom.height);
 
       const entry: CachedStickerCanvas = {
         key,
-        canvas,
+        canvas: baked,
         width: custom.width,
         height: custom.height,
+        shadowPad: baked === rawCanvas ? 0 : STICKER_SHADOW_PAD_PX,
+        alphaBytes,
       };
       this.insertCacheEntry(entry);
       return entry;
@@ -398,7 +522,7 @@ export class StickerLayerManager {
     const workCanvas = document.createElement('canvas');
     workCanvas.width = size;
     workCanvas.height = size;
-    const wctx = workCanvas.getContext('2d');
+    const wctx = workCanvas.getContext('2d', { willReadFrequently: true });
     if (!wctx) {
       workCanvas.width = 0;
       workCanvas.height = 0;
@@ -445,24 +569,27 @@ export class StickerLayerManager {
     });
     if (!dieCut) return null;
 
-    const outCanvas = document.createElement('canvas');
-    outCanvas.width = dieCut.width;
-    outCanvas.height = dieCut.height;
-    const octx = outCanvas.getContext('2d');
+    const rawOutCanvas = document.createElement('canvas');
+    rawOutCanvas.width = dieCut.width;
+    rawOutCanvas.height = dieCut.height;
+    const octx = rawOutCanvas.getContext('2d');
     if (!octx) {
-      outCanvas.width = 0;
-      outCanvas.height = 0;
+      rawOutCanvas.width = 0;
+      rawOutCanvas.height = 0;
       return null;
     }
     const outImg = octx.createImageData(dieCut.width, dieCut.height);
     outImg.data.set(dieCut.rgba);
     octx.putImageData(outImg, 0, 0);
+    const baked = bakeStickerShadowCanvas(rawOutCanvas, dieCut.width, dieCut.height);
 
     const entry: CachedStickerCanvas = {
       key,
-      canvas: outCanvas,
+      canvas: baked,
       width: dieCut.width,
       height: dieCut.height,
+      shadowPad: baked === rawOutCanvas ? 0 : STICKER_SHADOW_PAD_PX,
+      alphaBytes: extractAlphaChannel(dieCut.rgba),
     };
     this.insertCacheEntry(entry);
     return entry;

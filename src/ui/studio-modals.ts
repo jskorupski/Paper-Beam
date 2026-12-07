@@ -5,7 +5,7 @@ import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
 import { buildCutoutStickerAsset } from '../render/cutout-craft';
 import { ReplayPlayer } from '../render/replay-player';
-import { savePreferences } from '../storage/prefs-store';
+import { flushPendingPreferences, savePreferences, savePreferencesDebounced } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
 import type { ArtworkSessionManager } from './artwork-session';
 import { ColoringPickerModal } from './coloring-picker';
@@ -49,7 +49,7 @@ export interface StudioModalsContext {
   getPrefs: () => StudioPreferences;
   setPrefs: (next: StudioPreferences) => void;
   getPaletteTab: () => PaletteTabId;
-  selectActiveColor: (hex: string) => void;
+  selectActiveColor: (hex: string, continuous?: boolean) => void;
   setTier: (tier: StudioTier) => void;
   setSymmetryMode: (mode: SymmetryMode) => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
@@ -105,16 +105,14 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     onSelectBrushSizePx: (px) => {
       const p = ctx.getPrefs();
       p.brushSizePx = px;
-      savePreferences(p);
-      ctx.syncPopoverUi();
+      savePreferencesDebounced(p);
     },
     onSelectOpacity: (alpha) => {
       const p = ctx.getPrefs();
       p.brushOpacity = alpha;
-      savePreferences(p);
-      tierController.sync();
+      savePreferencesDebounced(p);
     },
-    onSelectColorHex: (hex) => ctx.selectActiveColor(hex),
+    onSelectColorHex: (hex, continuous) => ctx.selectActiveColor(hex, continuous),
     onSaveCustomSwatch: (hex) => {
       const p = ctx.getPrefs();
       p.savedSwatches = [hex, ...p.savedSwatches.filter((c) => c !== hex)].slice(0, 6);
@@ -125,11 +123,24 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       count: ctx.stack.getLayerCount(),
       activeIndex: ctx.stack.getActiveLayerIndex(),
       visibility: [...ctx.stack.getLayerVisibility()],
+      opacities: ctx.stack.getLayerOpacities(),
+      blendModes: ctx.stack.getLayerBlendModes(),
+      canvases: ctx.stack.getLayerCanvases(),
+      paperId: ctx.getPrefs().activePaper,
       hasColoringLineArt: ctx.stack.getActiveColoringPageId() !== null,
       lineArtVisible: ctx.stack.isLineArtVisible(),
     }),
     onSelectLayer: (idx) => ctx.stack.setActiveLayer(idx),
-    onToggleLayerVisibility: (idx) => ctx.stack.toggleLayerVisibility(idx),
+    onToggleLayerVisibility: (idx) => {
+      const cmd = ctx.stack.setLayerStyle(idx, { visible: !ctx.stack.getLayerVisibility()[idx] }, true);
+      if (cmd) void ctx.persistCommand(cmd);
+      ctx.syncUndoRedoUi();
+    },
+    onSetLayerStyle: (idx, style) => {
+      const cmd = ctx.stack.setLayerStyle(idx, style, true);
+      if (cmd) void ctx.persistCommand(cmd);
+      ctx.syncUndoRedoUi();
+    },
     onToggleLineArtVisibility: () => {
       ctx.stack.setLineArtVisible(!ctx.stack.isLineArtVisible());
     },
@@ -535,7 +546,7 @@ export function renderStudioColorMixer(
   activeHue: number,
   hooks: {
     setActiveHue: (hue: number) => void;
-    onSelectColorHex: (hex: string) => void;
+    onSelectColorHex: (hex: string, continuous?: boolean) => void;
     onSaveCustomSwatch: (hex: string) => void;
     closePopovers: () => void;
     onTapFeedback: () => void;
@@ -577,23 +588,34 @@ export function renderStudioColorMixer(
   );
   const sbGrid = document.createElement('div');
   sbGrid.className = 'studio-sb-grid';
+  const sbCells: HTMLButtonElement[] = [];
+  for (const sample of SB_SAMPLES) {
+    const hex = hsvToHex(activeHue, sample.s, sample.v);
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'studio-sb-cell';
+    cell.dataset.touchRole = 'primary';
+    cell.dataset.hex = hex;
+    cell.setAttribute('aria-label', `Select Shade ${hex}`);
+    cell.style.setProperty('background-color', hex);
+    bindTactileButtonTap(cell, shell, () => {
+      const picked = cell.dataset.hex ?? hex;
+      centerDot.setAttribute('fill', picked);
+      hooks.onSelectColorHex(picked);
+      hooks.onTapFeedback();
+    });
+    sbGrid.appendChild(cell);
+    sbCells.push(cell);
+  }
 
-  const renderSbCells = (hue: number) => {
-    sbGrid.innerHTML = '';
-    for (const sample of SB_SAMPLES) {
-      const hex = hsvToHex(hue, sample.s, sample.v);
-      const cell = document.createElement('button');
-      cell.type = 'button';
-      cell.className = 'studio-sb-cell';
-      cell.dataset.touchRole = 'primary';
+  const updateSbCellsInPlace = (hue: number) => {
+    for (let i = 0; i < SB_SAMPLES.length; i++) {
+      const hex = hsvToHex(hue, SB_SAMPLES[i].s, SB_SAMPLES[i].v);
+      const cell = sbCells[i];
+      if (!cell) continue;
+      cell.dataset.hex = hex;
       cell.setAttribute('aria-label', `Select Shade ${hex}`);
       cell.style.setProperty('background-color', hex);
-      bindTactileButtonTap(cell, shell, () => {
-        centerDot.setAttribute('fill', hex);
-        hooks.onSelectColorHex(hex);
-        hooks.onTapFeedback();
-      });
-      sbGrid.appendChild(cell);
     }
   };
 
@@ -602,12 +624,17 @@ export function renderStudioColorMixer(
     hooks.setActiveHue(nextHue);
     const nextHex = hsvToHex(nextHue, 0.88, 0.94);
     centerDot.setAttribute('fill', nextHex);
-    renderSbCells(nextHue);
-    hooks.onSelectColorHex(nextHex);
+    updateSbCellsInPlace(nextHue);
+    hooks.onSelectColorHex(nextHex, true);
+  });
+  hueInput.addEventListener('change', () => {
+    const nextHue = Number(hueInput.value);
+    const nextHex = hsvToHex(nextHue, 0.88, 0.94);
+    hooks.onSelectColorHex(nextHex, false);
+    flushPendingPreferences();
   });
 
   hueRow.append(wheelPreview, hueInput);
-  renderSbCells(activeHue);
   if (!isPhoneViewport()) {
     container.style.setProperty('order', '4');
     setCssProps(colorMixer, {

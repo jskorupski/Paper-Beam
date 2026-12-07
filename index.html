@@ -32,8 +32,8 @@
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
+    <svg id="ui-icon-defs" class="sr-svg-sprite" aria-hidden="true" width="0" height="0"></svg>
     <div id="app-shell" class="birch-desk" data-tier="play" data-mode="draw" data-stroke-active="false">
-      <svg id="ui-icon-defs" class="sr-svg-sprite" aria-hidden="true" width="0" height="0"></svg>
 
       <!-- Top Utility Bar -->
       <header id="top-calm-bar" class="top-calm-bar">
@@ -41,6 +41,10 @@
           <button type="button" id="btn-gallery" class="clay-btn util-btn" data-touch-role="primary" aria-label="Open Gallery">
             <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-gallery"/></svg>
             <span class="cta-label">Gallery</span>
+          </button>
+          <button type="button" id="btn-top-replay" class="clay-btn util-btn top-replay-btn is-disabled" data-touch-role="primary" aria-label="Replay Drawing Movie" disabled>
+            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-play"/></svg>
+            <span class="cta-label">Replay</span>
           </button>
           <div id="studio-mode-switch" class="mode-switch-pill" role="group" aria-label="Sheet Modes">
             <button type="button" id="btn-mode-draw" class="clay-btn mode-pill active" data-touch-role="primary" aria-label="Freehand Drawing" aria-pressed="true">
@@ -68,8 +72,13 @@
 
         <div class="top-group-right">
           <button type="button" id="btn-desk-menu" class="clay-btn util-btn phone-only-btn" data-touch-role="primary" aria-label="Studio Desk Menu" aria-pressed="false">
-            <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-desk-menu"/></svg>
-            <span class="cta-label">Desk</span>
+            <svg id="desk-menu-tier-icon" class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tier-play"/></svg>
+            <span id="desk-menu-tier-label" class="cta-label">Play</span>
+            <span id="desk-menu-tier-pips" class="desk-tier-pips" aria-hidden="true">
+              <span class="tier-pip active"></span>
+              <span class="tier-pip"></span>
+              <span class="tier-pip"></span>
+            </span>
           </button>
           <div id="desk-menu-popover" class="desk-popover desk-menu-popover" hidden>
             <div class="tray-head phone-only-head">
@@ -81,6 +90,10 @@
             <button type="button" id="btn-desk-gallery" class="clay-btn util-btn compact-gallery-btn" data-touch-role="primary" aria-label="Open Gallery">
               <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-gallery"/></svg>
               <span class="cta-label">Gallery</span>
+            </button>
+            <button type="button" id="btn-desk-replay" class="clay-btn util-btn phone-only-btn is-disabled" data-touch-role="primary" aria-label="Replay Drawing Movie" disabled>
+              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-play"/></svg>
+              <span class="cta-label">Replay</span>
             </button>
             <button type="button" id="btn-tier" class="clay-btn clay-pill tier-btn" data-touch-role="primary" aria-label="Studio Tier: Play">
               <svg id="tier-btn-icon" class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tier-play"/></svg>
@@ -113,7 +126,7 @@
       </header>
 
       <main id="desk-workspace" class="desk-workspace">
-        <!-- Zero-Scroll Tool Dock (Left Shelf on Tablets, Single-Row 5-Button Slim Dock on Phones) -->
+        <div id="studio-quick-strip" class="studio-quick-strip create-only-tool" role="toolbar" aria-label="Studio Quick Tools"></div>
         <aside id="tool-rail" class="tool-rail" aria-label="Drawing Tools">
           <button type="button" id="btn-color-pot" class="clay-btn paint-pot-cta phone-only-btn" data-touch-role="primary" aria-label="Colors Palette" aria-pressed="false">
             <span class="paint-pot-well" aria-hidden="true">
@@ -170,7 +183,7 @@
           </button>
         </aside>
 
-        <!-- Folio Artboard Stage (Zero 5-Tab Binder Bar; Clean Floating Phone HUD) -->
+        <!-- Folio Artboard Stage (Zero Canvas Occlusion; Docked Context Strip) -->
         <div class="folio-stage">
           <section id="canvas-stage" class="canvas-stage folio-card paper-sheet" aria-label="Art Paper">
             <header id="folio-header" class="folio-header">
@@ -196,6 +209,14 @@
                   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-pattern"/></svg>
                   <span class="cta-label">Patterns</span>
                 </button>
+                <button type="button" id="btn-tablet-to-page" class="clay-btn folio-pill studio-only-tool" data-touch-role="primary" aria-label="Turn Drawing into Coloring Page">
+                  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-drawing-to-coloring"/></svg>
+                  <span class="cta-label">To Page</span>
+                </button>
+                <button type="button" id="btn-tablet-ink-lines" class="clay-btn folio-pill studio-only-tool active" data-touch-role="primary" aria-label="Toggle Coloring Lines" aria-pressed="true" hidden>
+                  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-eye-open"/></svg>
+                  <span class="cta-label">Lines</span>
+                </button>
               </div>
               <div id="folio-controls" class="folio-controls">
                 <button type="button" id="btn-sticker-delete" class="clay-btn folio-pill danger-chip" data-touch-role="primary" aria-label="Remove Selected Sticker" hidden>
@@ -210,18 +231,26 @@
                   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-stay-inside"/></svg>
                   <span id="stay-inside-label" class="cta-label">Inside: ON</span>
                 </button>
-                <button type="button" id="btn-phone-zoom" class="clay-btn folio-pill phone-only-btn" data-touch-role="primary" aria-label="Toggle Canvas Zoom" aria-pressed="false" hidden>
+                <button type="button" id="btn-phone-zoom" class="clay-btn folio-pill" data-touch-role="primary" aria-label="Toggle Fit All or Fill Screen" aria-pressed="false" hidden>
                   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-zoom"/></svg>
-                  <span id="zoom-label" class="cta-label">Zoom</span>
+                  <span id="zoom-label" class="cta-label">Fill</span>
                 </button>
                 <button type="button" id="btn-layers" class="clay-btn folio-pill create-only-tool tablet-only-actions" data-touch-role="primary" aria-label="Paint Layers" aria-pressed="false">
                   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-layers"/></svg>
-                  <span id="layers-label" class="cta-label">Layers</span>
+                  <span id="layers-label" class="cta-label">L1/2</span>
                 </button>
               </div>
             </header>
-            <div class="paper-mat">
-              <canvas id="studio-canvas" width="1600" height="1200"></canvas>
+            <div class="paper-viewport-grid">
+              <div class="paper-mat">
+                <canvas id="studio-canvas" width="1600" height="1200"></canvas>
+              </div>
+              <div id="pan-rail-v" class="pan-rail pan-rail-v" role="slider" tabindex="0" aria-orientation="vertical" aria-label="Slide Paper Up or Down" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden>
+                <div class="pan-rail-track" aria-hidden="true"><div id="pan-thumb-v" class="pan-rail-thumb"></div></div>
+              </div>
+              <div id="pan-rail-h" class="pan-rail pan-rail-h" role="slider" tabindex="0" aria-orientation="horizontal" aria-label="Slide Paper Left or Right" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden>
+                <div class="pan-rail-track" aria-hidden="true"><div id="pan-thumb-h" class="pan-rail-thumb"></div></div>
+              </div>
             </div>
           </section>
         </div>
@@ -305,56 +334,7 @@
             </button>
           </div>
           <div class="brush-scroll-body explicit-scroll" data-allow-scroll="y">
-            <div id="brush-picker-grid" class="box-brushes-grid" aria-label="Choose Brush">
-              <button type="button" class="clay-btn tool-btn phone-only-brush active" data-tool="crayon" data-touch-role="primary" aria-label="Crayon" aria-pressed="true">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-crayon"/></svg>
-                <span class="cta-label">Crayon</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn phone-only-brush" data-tool="marker" data-touch-role="primary" aria-label="Marker" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-marker"/></svg>
-                <span class="cta-label">Marker</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn phone-only-brush" data-tool="watercolor" data-touch-role="primary" aria-label="Watercolor Brush" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-brush"/></svg>
-                <span class="cta-label">Paint</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn phone-only-brush" data-tool="rainbow_glitter" data-touch-role="primary" aria-label="Rainbow and Glitter" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
-                <span class="cta-label">Magic</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn phone-only-brush" data-tool="bucket" data-touch-role="primary" aria-label="Magic Bucket Fill" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-bucket"/></svg>
-                <span class="cta-label">Fill</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn phone-only-brush" data-tool="eraser" data-touch-role="primary" aria-label="Soft Eraser" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-eraser"/></svg>
-                <span class="cta-label">Eraser</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="chalk" data-touch-role="primary" aria-label="Dusty Chalk" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-chalk"/></svg>
-                <span class="cta-label">Chalk</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="spray" data-touch-role="primary" aria-label="Airbrush Spray" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-spray"/></svg>
-                <span class="cta-label">Spray</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="eyedropper" data-touch-role="primary" aria-label="Color Eyedropper" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-eyedropper"/></svg>
-                <span class="cta-label">Picker</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn create-only-tool" data-tool="pattern_brush" data-touch-role="primary" aria-label="Pattern Brush" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-pattern-brush"/></svg>
-                <span class="cta-label">Pattern</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn studio-only-tool" data-tool="fineliner" data-touch-role="primary" aria-label="Fine Liner Ink" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-fineliner"/></svg>
-                <span class="cta-label">Ink</span>
-              </button>
-              <button type="button" class="clay-btn tool-btn studio-only-tool" data-tool="smudge" data-touch-role="primary" aria-label="Smudge and Blend" aria-pressed="false">
-                <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-smudge"/></svg>
-                <span class="cta-label">Blend</span>
-              </button>
-            </div>
+            <div id="brush-picker-grid" class="box-brushes-grid" aria-label="Choose Brush"></div>
             <div class="popover-row">
               <button type="button" class="clay-btn size-pebble" data-size-preset="s" data-touch-role="primary" aria-label="Small brush size"><span class="pebble-dot pebble-s"></span><span class="cta-label">S</span></button>
               <button type="button" class="clay-btn size-pebble active" data-size-preset="m" data-touch-role="primary" aria-label="Medium brush size"><span class="pebble-dot pebble-m"></span><span class="cta-label">M</span></button>
@@ -371,25 +351,8 @@
           </div>
         </div>
 
-        <!-- Anchored Shapes & Stamps Popover (Create/Studio) -->
         <div id="shapes-popover" class="desk-popover shapes-popover" hidden>
-          <div id="shapes-popover-grid" class="popover-row shapes-popover-grid">
-            <button type="button" class="clay-btn" data-shape-stamp="circle" data-touch-role="primary" aria-label="Stamp Circle">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-circle"/></svg>
-            </button>
-            <button type="button" class="clay-btn" data-shape-stamp="star" data-touch-role="primary" aria-label="Stamp Star">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-star"/></svg>
-            </button>
-            <button type="button" class="clay-btn" data-shape-stamp="heart" data-touch-role="primary" aria-label="Stamp Heart">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-heart"/></svg>
-            </button>
-            <button type="button" class="clay-btn" data-shape-stamp="rainbow_arc" data-touch-role="primary" aria-label="Stamp Rainbow">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-rainbow"/></svg>
-            </button>
-            <button type="button" class="clay-btn" data-shape-stamp="cloud" data-touch-role="primary" aria-label="Stamp Cloud">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-cloud"/></svg>
-            </button>
-          </div>
+          <div id="shapes-popover-grid" class="popover-row shapes-popover-grid"></div>
         </div>
 
         <!-- Anchored Live Symmetry Mode Popover (Create/Studio) -->

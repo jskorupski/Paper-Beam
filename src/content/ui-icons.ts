@@ -195,6 +195,12 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
   <symbol id="icon-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="m6 9.5 6 6 6-6"/>
   </symbol>
+  <symbol id="icon-chevron-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m14.5 6-6 6 6 6"/>
+  </symbol>
+  <symbol id="icon-chevron-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m9.5 6 6 6-6 6"/>
+  </symbol>
   <symbol id="icon-upload" viewBox="0 0 24 24" fill="none">
     <path d="M12 15V4M8 8l4-4 4 4" stroke="var(--indigo-studio, #475896)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
     <path d="M5 19h14" stroke="var(--icon-line, #2D231B)" stroke-width="2.2" stroke-linecap="round"/>

@@ -187,21 +187,36 @@
 /* --- Phones & Phone Landscape (<= 699px OR <= 450px height in landscape) --- */
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
   :root {
-    --touch-gap: 8px;
+    --bezel-inline: max(10px, var(--safe-left), var(--safe-right));
+    --touch-gap: 6px;
   }
 
   #app-shell {
-    gap: 6px;
-    padding-top: max(6px, var(--safe-top));
-    padding-bottom: max(8px, var(--safe-bottom));
+    gap: 4px;
+    padding-top: max(4px, var(--safe-top));
+    padding-bottom: max(6px, var(--safe-bottom));
   }
 
   .clay-btn {
-    width: 48px;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
-    border-radius: 14px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 12px;
+    border-width: 1px;
+    box-shadow:
+      0 2px 0 var(--clay-bevel),
+      0 2px 6px var(--clay-shadow),
+      inset 0 1px 0 var(--btn-inset-highlight);
+  }
+
+  .clay-btn.active {
+    border-width: 2px;
+    box-shadow:
+      0 0 0 1.5px var(--terracotta),
+      0 2px 0 var(--terracotta-deep),
+      0 4px 10px rgba(217, 93, 57, 0.2),
+      inset 0 1px 0 var(--btn-inset-highlight);
   }
 
   .phone-only-btn {
@@ -226,11 +241,11 @@
   .tier-btn,
   .rocker-btn {
     width: auto;
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
-    padding: 3px 6px;
-    border-radius: 13px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 2px 5px;
+    border-radius: 12px;
     flex-direction: column;
     gap: 1px;
   }
@@ -238,8 +253,8 @@
   .util-btn .btn-svg,
   .tier-btn .btn-svg,
   .rocker-btn .btn-svg {
-    width: 21px;
-    height: 21px;
+    width: 19px;
+    height: 19px;
   }
 
   .tier-pips {
@@ -247,7 +262,7 @@
   }
 
   .cta-label {
-    font-size: 9.5px;
+    font-size: 9px;
   }
 
   .history-rocker {
@@ -257,51 +272,26 @@
   }
 
   .rocker-divider {
-    height: 22px;
-  }
-
-  .binder-tabs-row {
-    gap: var(--touch-gap);
-    padding: 0 2px;
-  }
-
-  .binder-tab {
-    width: auto;
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
-    padding: 2px 3px;
-    border-radius: 12px 12px 0 0;
-    flex-direction: column;
-    gap: 1px;
-  }
-
-  .binder-tab .btn-svg {
-    width: 21px;
-    height: 21px;
-  }
-
-  .binder-tab.active {
-    height: 52px;
-    padding-top: 3px;
+    display: none;
   }
 
   .folio-header {
-    min-height: 32px;
-    padding: 2px 8px;
+    min-height: 48px;
+    padding: 2px 6px;
     gap: var(--touch-gap);
   }
 
   .folio-status-label {
-    font-size: 11.5px;
+    font-size: 11px;
   }
 
   .folio-pill {
     width: auto;
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
-    padding: 0 9px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 8px;
+    border-radius: 10px;
     gap: 4px;
   }
 
@@ -311,54 +301,50 @@
   }
 
   .paper-mat {
-    padding: 3px;
+    padding: 0;
   }
 
   .color-tray-popover {
-    padding: 4px 10px;
-  }
-
-  .folio-header {
-    padding: 2px 10px;
+    padding: 6px 8px;
   }
 
   .tool-btn,
   .box-cta,
   .paint-pot-cta {
     width: 100%;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
+    height: 46px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 2px;
-    border-radius: 14px;
+    border-radius: 12px;
   }
 
   .tool-btn .btn-svg,
   .box-cta .btn-svg {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
   }
 
   .paint-pot-well {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
   }
 
   .paint-pot-core {
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
   }
 
   .pot-palette-badge {
-    width: 13px;
-    height: 13px;
+    width: 12px;
+    height: 12px;
     top: -3px;
     right: -4px;
   }
 
   .badge-svg {
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
   }
 
   .pips-2-mini {
@@ -373,10 +359,10 @@
 
   .done-pill-btn,
   .modal-close-btn {
-    width: 48px;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0;
   }
 
@@ -386,62 +372,75 @@
   .sheet-new-btn,
   .danger-chip,
   .compact-only-tier-btn,
-  .craft-tile-btn {
+  .craft-tile-btn,
+  .opacity-chip,
+  .studio-sb-cell,
+  .studio-saved-swatch,
+  .studio-save-swatch-btn,
+  .gallery-action-btn,
+  .fold-mode-btn,
+  .fold-punch-btn {
     width: auto;
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
+
+  .studio-saved-swatch,
+  .studio-save-swatch-btn,
+  .gallery-action-btn:not(.gallery-delete-btn) {
+    width: 44px;
   }
 
   .crayon-rack {
     display: grid;
-    grid-template-columns: repeat(5, minmax(48px, 1fr));
+    grid-template-columns: repeat(5, minmax(44px, 1fr));
     gap: var(--touch-gap);
-    row-gap: 14px;
+    row-gap: 10px;
     justify-items: center;
     padding: 2px;
   }
 
   .swatch-btn {
-    width: 48px;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .box-brushes-grid {
-    grid-template-columns: repeat(3, minmax(48px, 1fr));
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
   }
 
   .box-brushes-grid .tool-btn {
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
   }
 
   .box-craft-grid {
-    grid-template-columns: repeat(3, minmax(48px, 1fr));
+    grid-template-columns: repeat(3, minmax(44px, 1fr));
   }
 
   .paper-swatches-grid {
-    grid-template-columns: repeat(4, minmax(48px, 1fr));
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
   }
 
   .coloring-pages-grid {
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
     gap: var(--touch-gap);
   }
 
   .coloring-card-btn {
-    height: 86px;
+    height: 82px;
   }
 
   .sticker-gallery-grid {
-    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
   }
 
   .sticker-card-btn {
-    height: 64px;
+    height: 60px;
   }
 
   .coloring-picker-card,
@@ -452,17 +451,17 @@
   .gallery-dialog-card,
   .replay-dialog-card,
   .parent-gate-card {
-    padding: 12px;
+    padding: 10px;
     gap: 8px;
-    border-radius: 22px;
+    border-radius: 20px;
   }
 
   .replay-canvas {
-    max-height: min(50dvh, calc(var(--app-height, 100dvh) - 170px));
+    max-height: min(50dvh, calc(var(--app-height, 100dvh) - 160px));
   }
 }
 
-/* --- Phone Portrait (<= 699px portrait): 4x2 Zero-Scroll Tool Dock --- */
+/* --- Phone Portrait (<= 699px portrait): Zero-Scroll Dock --- */
 @media (max-width: 699px) and (orientation: portrait) {
   .desk-workspace {
     grid-template-columns: 1fr;
@@ -470,12 +469,12 @@
     grid-template-areas:
       "stage"
       "tools";
-    gap: 6px;
+    gap: 4px;
   }
 
   .tool-rail {
     display: grid;
-    grid-template-columns: repeat(4, minmax(48px, 1fr));
+    grid-template-columns: repeat(5, minmax(44px, 1fr));
     gap: var(--touch-gap);
     padding: 0;
   }
@@ -483,11 +482,11 @@
   .desk-popover,
   .color-tray-popover {
     top: auto;
-    bottom: 112px;
+    bottom: 52px;
     left: 0;
     right: 0;
     max-width: 100%;
-    max-height: calc(100% - 118px);
+    max-height: calc(100% - 58px);
     overflow-y: auto;
     padding: 10px;
   }
@@ -497,22 +496,22 @@
   }
 
   .layers-popover {
-    top: 98px;
+    top: 52px;
     bottom: auto;
     left: auto;
-    right: 6px;
+    right: 4px;
   }
 }
 
-/* --- Portrait Phones (<= 390px): protect folio status label from pill crush --- */
+/* --- Portrait Phones (<= 390px): compact folio pills --- */
 @media (max-width: 390px) and (orientation: portrait) {
   .folio-pill {
-    padding: 0 8px;
+    padding: 0 7px;
   }
 }
 
-/* --- Compact Phones (<= 365px, e.g. 320px iPhone SE & 360px Android) --- */
-@media (max-width: 365px) {
+/* --- Compact Phones (<= 359px, e.g. 320px iPhone SE) --- */
+@media (max-width: 359px) {
   .compact-only-tier-btn {
     display: inline-flex;
   }
@@ -532,7 +531,7 @@
   #btn-phone-zoom,
   #btn-layers,
   #btn-sticker-delete {
-    width: 48px;
+    width: 44px;
     padding: 0;
   }
 
@@ -541,27 +540,30 @@
   }
 
   .paper-swatches-grid {
-    grid-template-columns: repeat(2, minmax(48px, 1fr));
+    grid-template-columns: repeat(2, minmax(44px, 1fr));
   }
 }
 
 /* --- Narrowest 320px-340px Phone Crayon Grid & Bezel --- */
 @media (max-width: 340px) {
   .crayon-rack {
-    grid-template-columns: repeat(4, minmax(48px, 1fr));
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
   }
 }
 
 @media (max-width: 320px) {
+  :root {
+    --bezel-inline: max(8px, var(--safe-left), var(--safe-right));
+  }
+
   #app-shell {
-    padding-inline: max(16px, var(--safe-left), var(--safe-right));
     padding-top: max(4px, var(--safe-top));
-    padding-bottom: max(6px, var(--safe-bottom));
+    padding-bottom: max(4px, var(--safe-bottom));
     gap: 4px;
   }
 }
 
-/* --- Phone Landscape (max-height: 450px): 2x4 Zero-Scroll Tool Dock --- */
+/* --- Phone Landscape (max-height: 450px): Single-Column Left Dock --- */
 @media (max-height: 450px) and (orientation: landscape) {
   #app-shell {
     gap: 4px;
@@ -570,32 +572,19 @@
   }
 
   .desk-workspace {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "tools stage";
-    gap: 6px;
-  }
-
-  .binder-tab {
-    margin-top: 0;
-  }
-
-  .binder-tab.active {
-    height: 48px;
-    padding-top: 2px;
-  }
-
-  .folio-header {
-    padding: 2px 6px;
+    gap: 4px;
   }
 
   .paper-mat {
-    padding: 2px;
+    padding: 0;
   }
 
   .tool-rail {
     display: grid;
-    grid-template-columns: repeat(2, minmax(48px, 1fr));
+    grid-template-columns: 48px;
     gap: var(--touch-gap);
     align-content: center;
     padding: 0;
@@ -605,9 +594,9 @@
   .color-tray-popover {
     top: auto;
     bottom: 4px;
-    left: 114px;
+    left: 54px;
     right: 4px;
-    max-width: calc(100% - 118px);
+    max-width: calc(100% - 58px);
     max-height: calc(100% - 8px);
     overflow-y: auto;
     padding: 10px;
@@ -619,18 +608,18 @@
   }
 
   .crayon-rack {
-    grid-template-columns: repeat(6, minmax(48px, 1fr));
+    grid-template-columns: repeat(6, minmax(44px, 1fr));
   }
 
   .box-brushes-grid {
-    grid-template-columns: repeat(6, minmax(48px, 1fr));
+    grid-template-columns: repeat(6, minmax(44px, 1fr));
   }
 
   .layers-popover {
-    top: 52px;
-    bottom: auto;
+    top: 4px;
+    bottom: 4px;
     left: auto;
-    right: 8px;
+    right: 4px;
   }
 
   .fold-studio-card {

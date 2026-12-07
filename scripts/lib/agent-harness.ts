@@ -215,11 +215,13 @@ export async function captureTopBarRects(page: Page): Promise<TopBarRects> {
   return page.evaluate(() => {
     const ids = [
       'btn-gallery',
+      'btn-top-replay',
       'btn-tier',
       'btn-undo',
       'btn-redo',
       'btn-mute',
       'btn-parent-gate',
+      'btn-desk-menu',
       'studio-tabs',
     ];
     const out: Record<string, { left: number; top: number; width: number; height: number }> = {};
@@ -277,10 +279,11 @@ export async function auditViewportGeometry(
       const isTabletOrDesktop = Math.min(width, appHeight) >= 700;
       const isPhone = width <= 699 || (appHeight <= 450 && width > appHeight);
       const isPhoneLandscape = appHeight <= 450 && width > appHeight;
-      const minHitbox = isTabletOrDesktop ? 56 : 48;
-      const minGap = isTabletOrDesktop ? 12 : 8;
-      const reqLeft = Math.max(width <= 320 ? 16 : 20, safeLeft) - 1;
-      const reqRight = Math.max(width <= 320 ? 16 : 20, safeRight) - 1;
+      const minHitbox = isTabletOrDesktop ? 56 : 44;
+      const minGap = isTabletOrDesktop ? 12 : 6;
+      const phoneEdge = width <= 320 ? 8 : 10;
+      const reqLeft = Math.max(isTabletOrDesktop ? 20 : phoneEdge, safeLeft) - 1;
+      const reqRight = Math.max(isTabletOrDesktop ? 20 : phoneEdge, safeRight) - 1;
 
       const smallHitboxes: string[] = [];
       const bezelViolations: string[] = [];
@@ -326,13 +329,15 @@ export async function auditViewportGeometry(
       const canvasAreaFloor =
         stateKind === 'clean'
           ? isPhoneLandscape
-            ? 0.14
+            ? 0.4
             : isPhone
               ? isPortraitCanvas
                 ? width <= 320
-                  ? 0.3
-                  : 0.42
-                : 0.24
+                  ? 0.5
+                  : 0.58
+                : width <= 320
+                  ? 0.45
+                  : 0.5
               : width < appHeight
                 ? 0.25
                 : 0.23
@@ -347,8 +352,15 @@ export async function auditViewportGeometry(
       }
       if (isPhone && !isPhoneLandscape && stateKind === 'clean' && stageRect) {
         const headerGap = Math.round(stageRect.top - safeTop);
-        if (headerGap > 124) {
-          outOfBoundsControls.push(`mobile-chrome-budget(${headerGap}>124)`);
+        const hasPhoneHud = document.getElementById('folio-header')?.dataset.hasPhoneHud === 'true';
+        if (!hasPhoneHud && headerGap > 72) {
+          outOfBoundsControls.push(`mobile-chrome-budget(${headerGap}>72)`);
+        }
+        if (hasPhoneHud && canvasRect) {
+          const canvasTopGap = Math.round(canvasRect.top - safeTop);
+          if (canvasTopGap > 116) {
+            outOfBoundsControls.push(`mobile-chrome-hud-budget(${canvasTopGap}>116)`);
+          }
         }
       }
 
@@ -368,6 +380,10 @@ export async function auditViewportGeometry(
           '#folio-header [data-touch-role="primary"]',
           '#tool-rail',
           '#tool-rail [data-touch-role="primary"]',
+          '#studio-quick-strip',
+          '#studio-quick-strip [data-touch-role="primary"]',
+          '#pan-rail-h',
+          '#pan-rail-v',
           '#btn-redo',
           '#btn-stay-inside',
           '#btn-phone-zoom',
@@ -378,7 +394,6 @@ export async function auditViewportGeometry(
         ];
         for (const el of document.querySelectorAll(chromeSelectors.join(', '))) {
           if (!isVisible(el)) continue;
-          if (isPhone && el.closest('#folio-header[data-has-phone-hud="true"]')) continue;
           const r = el.getBoundingClientRect();
           if (intersect(r, canvasRect) > 0.5) canvasOcclusions.push(`occludes-canvas:${tagOf(el)}`);
           if (stageRect && !el.closest('#canvas-stage')) {

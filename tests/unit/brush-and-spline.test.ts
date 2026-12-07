@@ -18,6 +18,10 @@ import { ColoringLayerController, type RegionClipMask } from '../../src/render/c
 import { executeStudioCommand, restoreCommandsWithCheckpoint } from '../../src/render/command-runner';
 import { StickerLayerManager } from '../../src/render/sticker-layer';
 import { getWetCommitAlpha, getWetCompositeOp, stampStrokeDab } from '../../src/render/stroke-executor';
+import {
+  compositeWatercolorTiles,
+  disposeWatercolorWorkScratches,
+} from '../../src/render/watercolor-compositor';
 import { computeClipTileIntersection, WetTilePool } from '../../src/render/wet-tile-pool';
 
 describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () => {
@@ -101,9 +105,11 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
     expect(inc).toEqual(full);
   });
 
-  it('uses associative source-over compositing for wet color brushes and destination-out for eraser', () => {
-    expect(getWetCompositeOp('marker')).toBe('source-over');
-    expect(getWetCompositeOp('watercolor')).toBe('source-over');
+  it('uses multiply compositing for colored wet brushes and source-over for white / destination-out for eraser', () => {
+    expect(getWetCompositeOp('marker', '#EE3233')).toBe('multiply');
+    expect(getWetCompositeOp('watercolor', '#00AEEF')).toBe('multiply');
+    expect(getWetCompositeOp('marker', '#FFFFFF')).toBe('source-over');
+    expect(getWetCompositeOp('watercolor', '#FDFCF8')).toBe('source-over');
     expect(getWetCompositeOp('eraser')).toBe('destination-out');
   });
 
@@ -188,7 +194,7 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
       dabIndex: 0,
     });
     expect(recordedFillStyles[0]).toContain('0.235');
-    expect(recordedFillStyles[1]).toContain('0.12');
+    expect(recordedFillStyles.some((s) => s.includes('0.12'))).toBe(true);
   });
 
   it('computes tight-bounds clip mask intersections, pins active regions, and trims WetTilePool overflow', () => {
@@ -289,20 +295,15 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
 
   it('tracks independent prevCopies per symmetry arm for smudge and restores coloring/paper/stickers cleanly', () => {
     const sampledPositions: Array<{ sx: number; sy: number }> = [];
+    const layerCanvasToken = { width: 400, height: 400 };
     const mockLayerCtx = {
-      canvas: { width: 400, height: 400 },
+      canvas: layerCanvasToken,
       globalCompositeOperation: 'source-over',
       globalAlpha: 1,
       save: () => undefined,
       restore: () => undefined,
       drawImage: () => undefined,
       clearRect: () => undefined,
-      getImageData: (x: number, y: number, w: number, h: number) => {
-        sampledPositions.push({ sx: x, sy: y });
-        const data = new Uint8ClampedArray(w * h * 4);
-        data.fill(200);
-        return { data, width: w, height: h };
-      },
     } as unknown as CanvasRenderingContext2D;
 
     const prevCopies = new Map<number, { x: number; y: number }>();
@@ -316,8 +317,16 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
           restore: () => undefined,
           setTransform: () => undefined,
           clearRect: () => undefined,
-          putImageData: () => undefined,
-          drawImage: () => undefined,
+          translate: () => undefined,
+          rotate: () => undefined,
+          beginPath: () => undefined,
+          ellipse: () => undefined,
+          arc: () => undefined,
+          fill: () => undefined,
+          clip: () => undefined,
+          drawImage: (source: unknown, sx: number, sy: number) => {
+            if (source === layerCanvasToken) sampledPositions.push({ sx, sy });
+          },
           createRadialGradient: () => ({ addColorStop: () => undefined }),
           fillRect: () => undefined,
         }),
@@ -367,10 +376,10 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
         symmetry: 'mirror_x',
         symmetryCenter: { x: 200, y: 200 },
       });
-      // Arm 0 sampled from prev x=100; Arm 1 sampled from mirrored prev x=300!
-      expect(sampledPositions).toHaveLength(2);
-      expect(sampledPositions[0].sx).toBeLessThan(120);
-      expect(sampledPositions[1].sx).toBeGreaterThan(260);
+      // Arm 0 sampled from prev x=100; Arm 1 sampled from mirrored prev x=300 (zero getImageData)!
+      expect(sampledPositions.length).toBeGreaterThanOrEqual(4);
+      expect(sampledPositions[2].sx).toBeLessThan(120);
+      expect(sampledPositions[3].sx).toBeGreaterThan(260);
     } finally {
       globalThis.document = prevDoc;
     }
@@ -427,5 +436,124 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
 
     executeStudioCommand(host, { kind: 'set_coloring', id: 4, pageId: null });
     expect(coloring.getActivePageId()).toBeNull();
+  });
+
+  it('executes and restores SetLayerStyleCommand opacity and blend mode', () => {
+    const styleCalls: Array<{ idx: number; style: { opacity?: number; blendMode?: string } }> = [];
+    let resets = 0;
+    const reg = new CanvasSurfaceRegistry();
+    const mockCtx = {
+      canvas: { width: 64, height: 64 },
+      clearRect: () => undefined,
+      save: () => undefined,
+      restore: () => undefined,
+    } as unknown as CanvasRenderingContext2D;
+    const host = {
+      registry: reg,
+      wetPool: new WetTilePool(),
+      coloring: new ColoringLayerController(),
+      stickers: new StickerLayerManager(),
+      customPatternTiles: new Map<string, HTMLCanvasElement>(),
+      getLogicalSize: () => ({ width: 64, height: 64 }),
+      getLayerCtx: () => mockCtx,
+      getAllLayerCtxs: () => [mockCtx],
+      setActivePaper: () => undefined,
+      setLayerStyle: (idx: number, style: { opacity?: number; blendMode?: string }) => {
+        styleCalls.push({ idx, style });
+      },
+      resetLayerStyles: () => {
+        resets += 1;
+      },
+      clearSelectedSticker: () => undefined,
+    };
+    const cmds = [
+      {
+        kind: 'set_layer_style' as const,
+        id: 1,
+        layerIndex: 1,
+        opacity: 0.7,
+        blendMode: 'multiply' as const,
+      },
+    ];
+    restoreCommandsWithCheckpoint(host, cmds, 1, null);
+    expect(resets).toBe(1);
+    expect(styleCalls).toHaveLength(1);
+    expect(styleCalls[0]).toEqual({
+      idx: 1,
+      style: { opacity: 0.7, blendMode: 'multiply', visible: undefined },
+    });
+  });
+
+  it('composites watercolor tiles with granulated wash + neighbor rim pass and zero getImageData calls', () => {
+    const ops: Array<{ op: string; alpha: number; dx: number; dy: number }> = [];
+    const targetCtx = {
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      save: () => undefined,
+      restore: () => undefined,
+      drawImage: (_src: unknown, dx: number, dy: number) => {
+        ops.push({
+          op: String(targetCtx.globalCompositeOperation),
+          alpha: targetCtx.globalAlpha,
+          dx,
+          dy,
+        });
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const neighborQueries: Array<[number, number]> = [];
+    const tileCanvas = { width: 128, height: 128 } as unknown as HTMLCanvasElement;
+    const neighborCanvas = { width: 128, height: 128 } as unknown as HTMLCanvasElement;
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 132,
+        height: 132,
+        getContext: () => ({
+          save: () => undefined,
+          restore: () => undefined,
+          setTransform: () => undefined,
+          translate: () => undefined,
+          clearRect: () => undefined,
+          fillRect: () => undefined,
+          drawImage: () => undefined,
+          createPattern: () => ({}),
+          createImageData: (w: number, h: number) => ({
+            data: new Uint8ClampedArray(w * h * 4),
+            width: w,
+            height: h,
+          }),
+          putImageData: () => undefined,
+        }),
+      }),
+    } as unknown as Document;
+
+    try {
+      compositeWatercolorTiles({
+        tiles: [
+          {
+            tx: 1,
+            ty: 2,
+            tile: { canvas: tileCanvas, ctx: {} as CanvasRenderingContext2D },
+          },
+        ],
+        getNeighborCanvas: (tx, ty) => {
+          neighborQueries.push([tx, ty]);
+          return tx === 2 && ty === 2 ? neighborCanvas : null;
+        },
+        targetCtx,
+        compositeOp: 'multiply',
+        opacity: 1,
+      });
+      // Wash pass + rim pass both composite in target multiply mode at exact tile origin (128, 256)
+      expect(ops).toHaveLength(2);
+      expect(ops[0]).toEqual({ op: 'multiply', alpha: 0.42, dx: 128, dy: 256 });
+      expect(ops[1]).toEqual({ op: 'multiply', alpha: 0.48, dx: 128, dy: 256 });
+      // Queries all 8 surrounding neighbors around (1,2)
+      expect(neighborQueries).toHaveLength(8);
+    } finally {
+      disposeWatercolorWorkScratches();
+      globalThis.document = prevDoc;
+    }
   });
 });

@@ -3,12 +3,17 @@ import type { SoundEngine } from '../audio/sound-engine';
 import type { StudioCommand, StudioPreferences } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 
-export type StickerPointerResult = 'handled' | 'deselected' | false;
+export type StickerPointerResult =
+  | 'handled'
+  | 'deselected'
+  | { kind: 'candidate'; stickerId: string }
+  | false;
 
 export interface StickerInteractionController {
   getSelectedStickerId: () => string | null;
   clearSelection: () => void;
-  onPointerDown: (pt: { x: number; y: number }) => StickerPointerResult;
+  onPointerDown: (pt: { x: number; y: number }, displayScale?: number) => StickerPointerResult;
+  commitCandidateSelect: (stickerId: string, pt: { x: number; y: number }, beginDrag: boolean) => boolean;
   onDragMove: (pt: { x: number; y: number }) => void;
   onDragEnd: () => void;
   deleteSelected: () => void;
@@ -31,8 +36,8 @@ interface ActiveDragState {
 /**
  * Interactive L3 Sticker & Paper Cutout transform controller (`INTERACT-04`, `INTERACT-08`).
  * - Supports move, 4-corner scale (`0.35..3.0`), and top-lollipop rotation handles.
- * - Normal painting tools are never hijacked by unselected stickers; tapping empty canvas
- *   when a sticker is selected deselects cleanly (`'deselected'`) without stray marks.
+ * - Drawer closed: dragging over an unselected sticker never hijacks brush strokes;
+ *   tapping or holding on an opaque sticker pixel selects/grabs it cleanly in Draw & Color modes.
  */
 export function createStickerInteractionController(ctx: {
   stack: CanvasStack;
@@ -79,20 +84,21 @@ export function createStickerInteractionController(ctx: {
         ctx.syncColoringUi();
       }
     },
-    onPointerDown: (pt) => {
+    onPointerDown: (pt, displayScale = 1) => {
       const tool = ctx.getPrefs().activeTool;
       if (tool === 'eyedropper' || ctx.stack.stickers.getInstances().length === 0) {
         return false;
       }
 
+      const drawerOpen = Boolean(ctx.isStickerDrawerOpen?.());
       const currentId = ctx.stack.getSelectedStickerId();
       if (currentId !== null) {
-        const handleMode = ctx.stack.stickers.hitTestHandle(currentId, pt.x, pt.y);
+        const handleMode = ctx.stack.stickers.hitTestHandle(currentId, pt.x, pt.y, displayScale);
         if (handleMode) {
           return beginDragForInstance(currentId, handleMode, pt);
         }
-        const hitOther = ctx.stack.stickers.hitTest(pt.x, pt.y);
-        if (hitOther && (ctx.isStickerDrawerOpen?.() || tool === 'eraser')) {
+        const hitOther = ctx.stack.stickers.hitTest(pt.x, pt.y, { opaqueOnly: !drawerOpen });
+        if (hitOther) {
           ctx.stack.selectSticker(hitOther.instanceId);
           ctx.syncColoringUi();
           return beginDragForInstance(hitOther.instanceId, 'move', pt);
@@ -102,13 +108,30 @@ export function createStickerInteractionController(ctx: {
         return 'deselected';
       }
 
-      if (ctx.isStickerDrawerOpen?.() || tool === 'eraser') {
+      if (drawerOpen) {
         const hitId = ctx.stack.selectStickerAt(pt.x, pt.y);
         ctx.syncColoringUi();
         if (!hitId) return false;
         return beginDragForInstance(hitId, 'move', pt);
       }
 
+      const opaqueHit = ctx.stack.stickers.hitTest(pt.x, pt.y, { opaqueOnly: true });
+      if (opaqueHit) {
+        return { kind: 'candidate', stickerId: opaqueHit.instanceId };
+      }
+
+      return false;
+    },
+    commitCandidateSelect: (stickerId, pt, beginDrag) => {
+      const inst = ctx.stack.stickers.getInstanceById(stickerId);
+      if (!inst) return false;
+      ctx.stack.selectSticker(stickerId);
+      ctx.syncColoringUi();
+      if (beginDrag) {
+        return beginDragForInstance(stickerId, 'move', pt) === 'handled';
+      }
+      ctx.sound.playButtonTap();
+      ctx.haptics.trigger('tap');
       return false;
     },
     onDragMove: (pt) => {

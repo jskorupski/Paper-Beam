@@ -3,7 +3,7 @@ import { createPrng, deriveSeed, hexToRgba, hslToCss } from '../core/prng';
 import type { SampledDab } from '../core/spline';
 import type { BrushToolId, RainbowSubMode } from '../core/types';
 import { renderAdvancedBrushDab } from './advanced-brushes';
-import { getPaperHeightmap } from './paper-textures';
+import { getPaperHeightmap, getTintedCrayonToothPattern } from './paper-textures';
 
 export interface DabRenderParams {
   tool: BrushToolId;
@@ -19,6 +19,65 @@ export interface DabRenderParams {
   patternTile?: HTMLCanvasElement | null;
   eraseAsMask?: boolean;
   sourceLayerCtx?: CanvasRenderingContext2D;
+}
+
+const DEFAULT_SCRATCH_DIM = 128;
+const MAX_SCRATCH_DIM = 256;
+const MARKER_CHISEL_RAD = -0.610865; // -35 deg chisel nib
+
+let dabScratchCanvas: HTMLCanvasElement | null = null;
+let dabScratchCtx: CanvasRenderingContext2D | null = null;
+let eraserMaskCanvas: HTMLCanvasElement | null = null;
+
+function getEraserMaskCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (eraserMaskCanvas) return eraserMaskCanvas;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.createRadialGradient !== 'function') {
+    return null;
+  }
+  const grad = ctx.createRadialGradient(64, 64, 64 * 0.72, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(0,0,0,1)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  eraserMaskCanvas = c;
+  return c;
+}
+
+export function getReusableDabScratch(
+  neededDim: number
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  const targetDim = neededDim > DEFAULT_SCRATCH_DIM ? MAX_SCRATCH_DIM : DEFAULT_SCRATCH_DIM;
+  if (!dabScratchCanvas) {
+    dabScratchCanvas = document.createElement('canvas');
+    dabScratchCanvas.width = targetDim;
+    dabScratchCanvas.height = targetDim;
+    dabScratchCtx = dabScratchCanvas.getContext('2d');
+  } else if (dabScratchCanvas.width < targetDim) {
+    dabScratchCanvas.width = targetDim;
+    dabScratchCanvas.height = targetDim;
+  }
+  if (!dabScratchCtx) return null;
+  return { canvas: dabScratchCanvas, ctx: dabScratchCtx };
+}
+
+export function disposeReusableDabScratch(): void {
+  if (dabScratchCanvas) {
+    dabScratchCanvas.width = 0;
+    dabScratchCanvas.height = 0;
+  }
+  dabScratchCanvas = null;
+  dabScratchCtx = null;
+  if (eraserMaskCanvas) {
+    eraserMaskCanvas.width = 0;
+    eraserMaskCanvas.height = 0;
+  }
+  eraserMaskCanvas = null;
 }
 
 function drawFourPointStar(
@@ -40,6 +99,94 @@ function drawFourPointStar(
   }
   ctx.closePath();
   ctx.fill();
+}
+
+function drawHexSequin(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, rot: number): void {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const ang = rot + (i * Math.PI) / 3;
+    const px = cx + Math.cos(ang) * r;
+    const py = cy + Math.sin(ang) * r;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function drawRoundedRectNib(ctx: CanvasRenderingContext2D, w: number, h: number, corner: number): void {
+  const x = -w * 0.5;
+  const y = -h * 0.5;
+  const r = Math.min(corner, w * 0.5, h * 0.5);
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+  } else {
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+  ctx.fill();
+}
+
+function resolveMoveAngle(
+  dab: SampledDab,
+  prevX: number | undefined,
+  prevY: number | undefined,
+  fallbackAngle: number
+): number {
+  if (prevX === undefined || prevY === undefined) return fallbackAngle;
+  const dx = dab.x - prevX;
+  const dy = dab.y - prevY;
+  return dx * dx + dy * dy > 0.16 ? Math.atan2(dy, dx) : fallbackAngle;
+}
+
+function renderCrayonDabDirect(
+  ctx: CanvasRenderingContext2D,
+  dab: SampledDab,
+  lx: number,
+  ly: number,
+  color: string,
+  rx: number,
+  ry: number,
+  angle: number,
+  alpha: number,
+  toothThreshold: number,
+  rng: ReturnType<typeof createPrng>
+): void {
+  const [r, g, b] = hexToRgba(color);
+  const heightmap = getPaperHeightmap();
+  ctx.save();
+  ctx.translate(lx, ly);
+  ctx.rotate(angle);
+  ctx.fillStyle = `rgba(${r},${g},${b},${(0.34 * alpha).toFixed(3)})`;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, rx * 0.4, ry * 0.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const grains = Math.max(10, Math.min(24, Math.round(rx * 0.9)));
+  for (let i = 0; i < grains; i++) {
+    const ang = rng.range(0, Math.PI * 2);
+    const radFrac = Math.sqrt(rng.nextFloat());
+    const gx = Math.cos(ang) * rx * radFrac;
+    const gy = Math.sin(ang) * ry * radFrac;
+    const tooth = heightmap[((Math.round(dab.y + gy) & 255) << 8) | (Math.round(dab.x + gx) & 255)];
+    if (tooth < toothThreshold) continue;
+    const dotR = Math.max(1.0, rx * 0.14 * rng.range(0.55, 1.25));
+    const dotA = Math.min(0.92, ((tooth - toothThreshold) / 135) * alpha);
+    ctx.fillStyle = `rgba(${r},${g},${b},${dotA.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(gx, gy, dotR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 /**
@@ -64,19 +211,26 @@ export function renderBrushDab(
     dab.velocityPxPerMs
   );
   const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
+  const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
 
   switch (params.tool) {
     case 'eraser': {
       ctx.save();
       ctx.globalCompositeOperation = params.eraseAsMask ? 'source-over' : 'destination-out';
       ctx.globalAlpha = 1;
-      const grad = ctx.createRadialGradient(lx, ly, geom.radiusX * 0.72, lx, ly, geom.radiusX);
-      grad.addColorStop(0, 'rgba(0,0,0,1)');
-      grad.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(lx, ly, geom.radiusX, 0, Math.PI * 2);
-      ctx.fill();
+      const mask = getEraserMaskCanvas();
+      const r = geom.radiusX;
+      if (mask) {
+        ctx.drawImage(mask, lx - r, ly - r, r * 2, r * 2);
+      } else {
+        const grad = ctx.createRadialGradient(lx, ly, r * 0.72, lx, ly, r);
+        grad.addColorStop(0, 'rgba(0,0,0,1)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(lx, ly, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
       return;
     }
@@ -86,9 +240,11 @@ export function renderBrushDab(
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.fillStyle = params.color;
-      ctx.beginPath();
-      ctx.arc(lx, ly, geom.radiusX, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.translate(lx, ly);
+      ctx.rotate(MARKER_CHISEL_RAD);
+      const nibW = geom.radiusX * 2.1;
+      const nibH = Math.max(2.4, geom.radiusX * 0.72);
+      drawRoundedRectNib(ctx, nibW, nibH, Math.max(1.2, geom.radiusX * 0.25));
       ctx.restore();
       return;
     }
@@ -97,15 +253,22 @@ export function renderBrushDab(
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
       const [r, g, b] = hexToRgba(params.color);
-      const wobble = geom.radiusX * (0.9 + rng.nextFloat() * 0.22);
-      const grad = ctx.createRadialGradient(lx, ly, wobble * 0.1, lx, ly, wobble);
-      grad.addColorStop(0, `rgba(${r},${g},${b},0.35)`);
-      grad.addColorStop(0.76, `rgba(${r},${g},${b},0.55)`);
-      grad.addColorStop(0.94, `rgba(${r},${g},${b},0.72)`);
+      const baseR = geom.radiusX * rng.range(0.92, 1.12);
+      const grad = ctx.createRadialGradient(lx, ly, baseR * 0.1, lx, ly, baseR * 1.06);
+      grad.addColorStop(0, `rgba(${r},${g},${b},0.84)`);
+      grad.addColorStop(0.78, `rgba(${r},${g},${b},0.86)`);
       grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(lx, ly, wobble, 0, Math.PI * 2);
+      for (let i = 0; i < 12; i++) {
+        const ang = (i * Math.PI * 2) / 12;
+        const lobe = baseR * (0.9 + rng.nextFloat() * 0.18);
+        const px = lx + Math.cos(ang) * lobe;
+        const py = ly + Math.sin(ang) * lobe;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
       ctx.fill();
       ctx.restore();
       return;
@@ -117,24 +280,28 @@ export function renderBrushDab(
       if (sub === 'glitter') {
         ctx.save();
         const [cr, cg, cb] = hexToRgba(params.color);
-        ctx.fillStyle = `rgba(${cr},${cg},${cb},${(0.22 * alphaScale).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${cr},${cg},${cb},${(0.16 * alphaScale).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(lx, ly, geom.radiusX * 0.68, 0, Math.PI * 2);
+        ctx.arc(lx, ly, geom.radiusX * 0.65, 0, Math.PI * 2);
         ctx.fill();
 
-        const count = 3 + (rng.nextU32() % 3);
+        const count = 4 + (rng.nextU32() % 3);
         const hueBase = computeRainbowHue(params.slotIndex, dab.arcDist, params.strokeSeed);
         for (let i = 0; i < count; i++) {
           const ang = rng.range(0, Math.PI * 2);
-          const dist = rng.range(0, geom.radiusX * 1.25);
+          const dist = rng.range(0, geom.radiusX * 1.3);
           const sx = lx + Math.cos(ang) * dist;
           const sy = ly + Math.sin(ang) * dist;
-          const sr = rng.range(Math.max(2.5, geom.radiusX * 0.16), Math.max(5, geom.radiusX * 0.42));
+          const sr = rng.range(Math.max(2.2, geom.radiusX * 0.14), Math.max(4.8, geom.radiusX * 0.42));
           ctx.fillStyle =
-            i % 2 === 0
+            i % 3 === 0
               ? `rgba(255,253,245,${alphaScale.toFixed(3)})`
-              : hslToCss(hueBase + rng.range(-28, 28), 95, 65, 0.96 * alphaScale);
-          drawFourPointStar(ctx, sx, sy, sr, rng.range(0, Math.PI));
+              : hslToCss(hueBase + rng.range(-30, 30), 95, 64, 0.96 * alphaScale);
+          if (i % 3 === 1) {
+            drawHexSequin(ctx, sx, sy, sr * 0.78, rng.range(0, Math.PI));
+          } else {
+            drawFourPointStar(ctx, sx, sy, sr, rng.range(0, Math.PI));
+          }
         }
         ctx.restore();
         return;
@@ -142,13 +309,22 @@ export function renderBrushDab(
 
       ctx.save();
       const hue = computeRainbowHue(params.slotIndex, dab.arcDist, params.strokeSeed);
-      ctx.fillStyle = hslToCss(hue, 92, 54, 0.94 * alphaScale);
-      ctx.beginPath();
-      ctx.arc(lx, ly, geom.radiusX, 0, Math.PI * 2);
-      ctx.fill();
+      const perpX = -Math.sin(moveAngle);
+      const perpY = Math.cos(moveAngle);
+      const strands = 5;
+      for (let s = 0; s < strands; s++) {
+        const norm = s / (strands - 1) - 0.5; // -0.5 .. +0.5
+        const off = norm * geom.radiusX * 1.35;
+        const strandR = geom.radiusX * rng.range(0.32, 0.48);
+        const strandHue = (hue + norm * 34 + 360) % 360;
+        ctx.fillStyle = hslToCss(strandHue, 92, 54, 0.94 * alphaScale);
+        ctx.beginPath();
+        ctx.arc(lx + perpX * off, ly + perpY * off, strandR, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = hslToCss(hue, 98, 76, 0.48 * alphaScale);
       ctx.beginPath();
-      ctx.arc(lx - geom.radiusX * 0.18, ly - geom.radiusX * 0.18, geom.radiusX * 0.45, 0, Math.PI * 2);
+      ctx.arc(lx - geom.radiusX * 0.18, ly - geom.radiusX * 0.18, geom.radiusX * 0.4, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return;
@@ -173,6 +349,13 @@ export function renderBrushDab(
           prevY: params.prevY,
           patternTile: params.patternTile,
           sourceLayerCtx: params.sourceLayerCtx,
+          precomputed: {
+            radiusX: geom.radiusX,
+            radiusY: geom.radiusY,
+            alpha: geom.alpha,
+            angleRad: moveAngle,
+            rng,
+          },
         },
         originX,
         originY
@@ -181,37 +364,62 @@ export function renderBrushDab(
     }
 
     case 'crayon': {
-      ctx.save();
+      const rx = geom.radiusX * 1.1;
+      const ry = geom.radiusY * 0.88;
       const [r, g, b] = hexToRgba(params.color);
-      const heightmap = getPaperHeightmap();
-      const rx = geom.radiusX;
-      const ry = geom.radiusY;
-      ctx.translate(lx, ly);
-      ctx.rotate(geom.angleRad);
+      const tintedPattern = getTintedCrayonToothPattern(ctx, r, g, b);
+      if (!tintedPattern) {
+        renderCrayonDabDirect(
+          ctx,
+          dab,
+          lx,
+          ly,
+          params.color,
+          rx,
+          ry,
+          moveAngle,
+          geom.alpha,
+          geom.toothThreshold,
+          rng
+        );
+        return;
+      }
 
-      // Solid centerline core (`alpha >= 64`) ensures freehand Magic Bucket fills never leak through crayon pores
-      ctx.fillStyle = `rgba(${r},${g},${b},0.32)`;
+      ctx.save();
+      if (originX !== 0 || originY !== 0) {
+        ctx.translate(-originX, -originY);
+      }
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fillStyle = tintedPattern;
+      ctx.globalAlpha = 0.86 * geom.alpha;
       ctx.beginPath();
-      ctx.ellipse(0, 0, rx * 0.56, ry * 0.56, 0, 0, Math.PI * 2);
+      ctx.ellipse(dab.x, dab.y, rx, ry, moveAngle, 0, Math.PI * 2);
       ctx.fill();
 
-      const grains = Math.max(8, Math.min(28, Math.round(rx * 0.95)));
-      for (let i = 0; i < grains; i++) {
-        const ang = rng.range(0, Math.PI * 2);
-        const radFrac = Math.sqrt(rng.nextFloat());
-        const gx = Math.cos(ang) * rx * radFrac;
-        const gy = Math.sin(ang) * ry * radFrac;
-        const wx = Math.round(dab.x + gx) & 255;
-        const wy = Math.round(dab.y + gy) & 255;
-        const tooth = heightmap[(wy << 8) | wx];
-        if (tooth < geom.toothThreshold) continue;
-        const dotR = Math.max(1.1, rx * 0.14 * rng.range(0.6, 1.3));
-        const dotA = Math.min(0.92, ((tooth - geom.toothThreshold) / 140) * geom.alpha);
-        ctx.fillStyle = `rgba(${r},${g},${b},${dotA.toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(gx, gy, dotR, 0, Math.PI * 2);
-        ctx.fill();
+      // Parallel wax ridges oriented along stroke direction (batched in world space)
+      const cosA = Math.cos(moveAngle);
+      const sinA = Math.sin(moveAngle);
+      const hw = rx * 0.78;
+      const ridgeH = Math.max(1.4, ry * 0.24);
+      ctx.beginPath();
+      for (let s = -1; s <= 1; s++) {
+        const yTop = s * ry * 0.42 + rng.range(-0.6, 0.6) - 1.1;
+        const yBot = yTop + ridgeH;
+        ctx.moveTo(dab.x - hw * cosA - yTop * sinA, dab.y - hw * sinA + yTop * cosA);
+        ctx.lineTo(dab.x + hw * cosA - yTop * sinA, dab.y + hw * sinA + yTop * cosA);
+        ctx.lineTo(dab.x + hw * cosA - yBot * sinA, dab.y + hw * sinA + yBot * cosA);
+        ctx.lineTo(dab.x - hw * cosA - yBot * sinA, dab.y - hw * sinA + yBot * cosA);
+        ctx.closePath();
       }
+      ctx.globalAlpha = 0.95 * geom.alpha;
+      ctx.fill();
+
+      // Thin interior core keeps freehand closed shapes sealed for Magic Bucket (`alpha >= 64` combined)
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = `rgba(${r},${g},${b},${Math.max(0.32, 0.36 * geom.alpha).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(dab.x, dab.y, rx * 0.38, ry * 0.38, moveAngle, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
       return;
     }

@@ -22,7 +22,7 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
       el.id ? `#${el.id}` : el.getAttribute('aria-label') || el.tagName.toLowerCase();
 
     for (const panel of document.querySelectorAll<HTMLElement>(
-      '.desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .picker-header, .sticker-drawer-head, .gallery-card-actions, .parent-gate-header'
+      '.desk-popover, #sticker-studio-drawer, #folio-header, dialog[open] .dialog-card, .picker-header, .sticker-drawer-head, .gallery-card-actions, .parent-gate-header'
     )) {
       if (
         ((panel.id === 'color-tray-popover' || panel.id === 'desk-menu-popover') && !phoneMode) ||
@@ -110,7 +110,7 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
       const outerR = maxCornerRadius(parent);
       const parentTag = tagOf(parent);
       const children = parent.querySelectorAll<HTMLElement>(
-        'button, .clay-btn, canvas, .gallery-thumb-btn, .parent-theme-card, .parent-toggle-row, .parent-action-btn, .parent-storage-card, .parent-tip-card, .gallery-card, .layer-row, .tier-card, .coloring-card-btn, .fold-canvas-mat, .palette-tabs'
+        'button, .clay-btn, canvas, .pan-rail, .gallery-thumb-btn, .parent-theme-card, .parent-toggle-row, .parent-action-btn, .parent-storage-card, .parent-tip-card, .gallery-card, .layer-row, .tier-card, .coloring-card-btn, .fold-canvas-mat, .palette-tabs'
       );
       for (const child of children) {
         if (!isVisible(child) || child === parent) continue;
@@ -140,6 +140,24 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
             );
           }
         }
+      }
+    }
+
+    // Enforce concentric match between .folio-card, .paper-viewport-grid, and #studio-canvas
+    const folioCard = document.querySelector<HTMLElement>('.folio-card');
+    const studioCanvas = document.getElementById('studio-canvas');
+    const viewportGrid = document.querySelector<HTMLElement>('.paper-viewport-grid');
+    if (isVisible(folioCard) && isVisible(studioCanvas) && isVisible(viewportGrid)) {
+      const cardR = maxCornerRadius(folioCard);
+      const canvasR = maxCornerRadius(studioCanvas);
+      const inset =
+        (Number.parseFloat(getComputedStyle(folioCard).borderLeftWidth) || 0) +
+        (Number.parseFloat(getComputedStyle(viewportGrid).paddingLeft) || 0);
+      const targetR = Math.max(6, cardR - inset);
+      if (canvasR > targetR + 2 || canvasR < Math.max(6, targetR - 3)) {
+        violations.push(
+          `canvas-radius-mismatch:#studio-canvas(${Math.round(canvasR)} vs target~${Math.round(targetR)} in .folio-card)`
+        );
       }
     }
 

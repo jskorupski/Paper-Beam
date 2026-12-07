@@ -8,14 +8,33 @@ import type {
   StudioCommand,
   StudioPreferences,
 } from '../core/types';
+import { decodeStoredCommand, encodeStoredCommand, type StoredCommandEnvelope } from './db-command-codec';
+
+interface ArtworkThumbnailRow {
+  artworkId: string;
+  thumbnailBytes: ArrayBuffer;
+}
+
+function emptyArrayBuffer(): ArrayBuffer {
+  return new ArrayBuffer(0);
+}
+
+function artworkCommandRange(artworkId: string): IDBKeyRange {
+  return IDBKeyRange.bound([artworkId, 0], [artworkId, Number.MAX_SAFE_INTEGER]);
+}
 
 /**
  * Safari-safe IndexedDB persistence layer (`DrawingStudioDB`, `SAVE-COMPAT-01`).
  * Always stores `ArrayBuffer` / `Uint8Array` (NEVER `Blob`) to avoid WebKit
  * `TransactionInactiveError` on WebClip background resume.
+ *
+ * Schema v2 adds:
+ * - `artwork_commands` (`keyPath: ['artworkId', 'seq']`) for `O(1)` append-only stroke saves
+ * - `artwork_thumbnails` (`keyPath: 'artworkId'`) so metadata `updatedAt` bumps stay ~200 B
  */
 export class StudioDatabase {
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private nextSeqByArtwork = new Map<string, number>();
 
   private open(): Promise<IDBDatabase> {
     if (this.dbPromise) return this.dbPromise;
@@ -29,6 +48,13 @@ export class StudioDatabase {
         }
         if (!db.objectStoreNames.contains('artwork_replays')) {
           db.createObjectStore('artwork_replays', { keyPath: 'artworkId' });
+        }
+        if (!db.objectStoreNames.contains('artwork_commands')) {
+          const cmdStore = db.createObjectStore('artwork_commands', { keyPath: ['artworkId', 'seq'] });
+          cmdStore.createIndex('by_artwork', 'artworkId', { unique: false });
+        }
+        if (!db.objectStoreNames.contains('artwork_thumbnails')) {
+          db.createObjectStore('artwork_thumbnails', { keyPath: 'artworkId' });
         }
         if (!db.objectStoreNames.contains('stickers')) {
           const sStore = db.createObjectStore('stickers', { keyPath: 'id' });
@@ -48,6 +74,52 @@ export class StudioDatabase {
     return this.dbPromise;
   }
 
+  private upsertArtworkMetaOnStore(
+    artStore: IDBObjectStore,
+    artworkId: string,
+    metaSeed: {
+      width: number;
+      height: number;
+      layerCount: number;
+      paperId: PaperId;
+      coloringSheetId?: string;
+    }
+  ): void {
+    const artReq = artStore.get(artworkId);
+    artReq.onsuccess = () => {
+      const existing = artReq.result as StoredArtworkMeta | undefined;
+      const now = Date.now();
+      const emptyBuf = emptyArrayBuffer();
+      if (!existing) {
+        artStore.put({
+          id: artworkId,
+          createdAt: now,
+          updatedAt: now,
+          width: metaSeed.width,
+          height: metaSeed.height,
+          layerCount: metaSeed.layerCount,
+          paperId: metaSeed.paperId,
+          coloringSheetId: metaSeed.coloringSheetId,
+          referencedAssetIds: [],
+          thumbnailBytes: emptyBuf,
+          compositeBytes: emptyBuf,
+        } satisfies StoredArtworkMeta);
+      } else {
+        existing.updatedAt = now;
+        existing.width = metaSeed.width;
+        existing.height = metaSeed.height;
+        existing.layerCount = metaSeed.layerCount;
+        existing.paperId = metaSeed.paperId;
+        existing.thumbnailBytes = emptyBuf;
+        existing.compositeBytes = emptyBuf;
+        if (metaSeed.coloringSheetId !== undefined) {
+          existing.coloringSheetId = metaSeed.coloringSheetId;
+        }
+        artStore.put(existing);
+      }
+    };
+  }
+
   async appendReplayCommand(
     artworkId: string,
     cmd: StudioCommand,
@@ -62,51 +134,58 @@ export class StudioDatabase {
   ): Promise<number> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['artwork_replays', 'artworks'], 'readwrite');
+      const tx = db.transaction(['artwork_commands', 'artwork_replays', 'artworks'], 'readwrite');
+      const cmdStore = tx.objectStore('artwork_commands');
       const replayStore = tx.objectStore('artwork_replays');
       const artStore = tx.objectStore('artworks');
-
-      const getReq = replayStore.get(artworkId);
       let count = 1;
-      getReq.onsuccess = () => {
-        const existing = getReq.result as StoredArtworkReplay | undefined;
-        const commands = existing ? [...existing.commands, cmd] : [cmd];
-        count = commands.length;
-        replayStore.put({ artworkId, seed, commands } satisfies StoredArtworkReplay);
+
+      const writeAtSeq = (seq: number) => {
+        count = seq + 1;
+        this.nextSeqByArtwork.set(artworkId, count);
+        cmdStore.put({
+          artworkId,
+          seq,
+          seed,
+          cmd: encodeStoredCommand(cmd),
+        } satisfies StoredCommandEnvelope);
       };
 
-      const artReq = artStore.get(artworkId);
-      artReq.onsuccess = () => {
-        const existing = artReq.result as StoredArtworkMeta | undefined;
-        const now = Date.now();
-        if (!existing) {
-          const emptyBuf = new ArrayBuffer(0);
-          artStore.put({
-            id: artworkId,
-            createdAt: now,
-            updatedAt: now,
-            width: metaSeed.width,
-            height: metaSeed.height,
-            layerCount: metaSeed.layerCount,
-            paperId: metaSeed.paperId,
-            coloringSheetId: metaSeed.coloringSheetId,
-            referencedAssetIds: [],
-            thumbnailBytes: emptyBuf,
-            compositeBytes: emptyBuf,
-          } satisfies StoredArtworkMeta);
-        } else {
-          existing.updatedAt = now;
-          existing.width = metaSeed.width;
-          existing.height = metaSeed.height;
-          existing.layerCount = metaSeed.layerCount;
-          existing.paperId = metaSeed.paperId;
-          if (metaSeed.coloringSheetId !== undefined) {
-            existing.coloringSheetId = metaSeed.coloringSheetId;
+      const cachedSeq = this.nextSeqByArtwork.get(artworkId);
+      if (cachedSeq !== undefined) {
+        writeAtSeq(cachedSeq);
+      } else {
+        const curReq = cmdStore.openCursor(artworkCommandRange(artworkId), 'prev');
+        curReq.onsuccess = () => {
+          const cursor = curReq.result;
+          if (cursor) {
+            const last = cursor.value as StoredCommandEnvelope;
+            writeAtSeq(last.seq + 1);
+            return;
           }
-          artStore.put(existing);
-        }
-      };
+          // Migrate legacy v1 inline replay array atomically if present
+          const legReq = replayStore.get(artworkId);
+          legReq.onsuccess = () => {
+            const legacy = legReq.result as StoredArtworkReplay | undefined;
+            if (legacy && legacy.commands.length > 0) {
+              for (let i = 0; i < legacy.commands.length; i++) {
+                cmdStore.put({
+                  artworkId,
+                  seq: i,
+                  seed: legacy.seed,
+                  cmd: encodeStoredCommand(legacy.commands[i]),
+                } satisfies StoredCommandEnvelope);
+              }
+              replayStore.delete(artworkId);
+              writeAtSeq(legacy.commands.length);
+            } else {
+              writeAtSeq(0);
+            }
+          };
+        };
+      }
 
+      this.upsertArtworkMetaOnStore(artStore, artworkId, metaSeed);
       tx.oncomplete = () => resolve(count);
       tx.onerror = () => reject(tx.error ?? new Error('appendReplayCommand failed'));
     });
@@ -126,26 +205,24 @@ export class StudioDatabase {
   ): Promise<number> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['artwork_replays', 'artworks'], 'readwrite');
+      const tx = db.transaction(['artwork_commands', 'artwork_replays', 'artworks'], 'readwrite');
+      const cmdStore = tx.objectStore('artwork_commands');
       const replayStore = tx.objectStore('artwork_replays');
       const artStore = tx.objectStore('artworks');
-      replayStore.put({ artworkId, seed, commands: [...commands] } satisfies StoredArtworkReplay);
-      const artReq = artStore.get(artworkId);
-      artReq.onsuccess = () => {
-        const existing = artReq.result as StoredArtworkMeta | undefined;
-        const now = Date.now();
-        if (existing) {
-          existing.updatedAt = now;
-          existing.width = metaSeed.width;
-          existing.height = metaSeed.height;
-          existing.layerCount = metaSeed.layerCount;
-          existing.paperId = metaSeed.paperId;
-          if (metaSeed.coloringSheetId !== undefined) {
-            existing.coloringSheetId = metaSeed.coloringSheetId;
-          }
-          artStore.put(existing);
-        }
-      };
+
+      cmdStore.delete(artworkCommandRange(artworkId));
+      replayStore.delete(artworkId);
+      for (let i = 0; i < commands.length; i++) {
+        cmdStore.put({
+          artworkId,
+          seq: i,
+          seed,
+          cmd: encodeStoredCommand(commands[i]),
+        } satisfies StoredCommandEnvelope);
+      }
+      this.nextSeqByArtwork.set(artworkId, commands.length);
+      this.upsertArtworkMetaOnStore(artStore, artworkId, metaSeed);
+
       tx.oncomplete = () => resolve(commands.length);
       tx.onerror = () => reject(tx.error ?? new Error('saveReplayCommands failed'));
     });
@@ -154,7 +231,7 @@ export class StudioDatabase {
   async saveArtworkSnapshot(
     artworkId: string,
     thumbnailBytes: ArrayBuffer,
-    compositeBytes: ArrayBuffer,
+    _compositeBytes: ArrayBuffer,
     paperId: PaperId,
     extra?: {
       width?: number;
@@ -166,9 +243,11 @@ export class StudioDatabase {
   ): Promise<void> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('artworks', 'readwrite');
+      const tx = db.transaction(['artworks', 'artwork_thumbnails'], 'readwrite');
       const store = tx.objectStore('artworks');
+      const thumbStore = tx.objectStore('artwork_thumbnails');
       const req = store.get(artworkId);
+      const emptyBuf = emptyArrayBuffer();
       req.onsuccess = () => {
         const now = Date.now();
         const existing = req.result as StoredArtworkMeta | undefined;
@@ -183,21 +262,22 @@ export class StudioDatabase {
             paperId,
             coloringSheetId: extra?.coloringSheetId,
             referencedAssetIds: extra?.referencedAssetIds ?? [],
-            thumbnailBytes,
-            compositeBytes,
+            thumbnailBytes: emptyBuf,
+            compositeBytes: emptyBuf,
           } satisfies StoredArtworkMeta);
-          return;
+        } else {
+          existing.updatedAt = now;
+          existing.paperId = paperId;
+          existing.thumbnailBytes = emptyBuf;
+          existing.compositeBytes = emptyBuf;
+          if (extra?.width) existing.width = extra.width;
+          if (extra?.height) existing.height = extra.height;
+          if (extra?.layerCount) existing.layerCount = extra.layerCount;
+          if (extra && 'coloringSheetId' in extra) existing.coloringSheetId = extra.coloringSheetId;
+          if (extra?.referencedAssetIds) existing.referencedAssetIds = extra.referencedAssetIds;
+          store.put(existing);
         }
-        existing.updatedAt = now;
-        existing.paperId = paperId;
-        existing.thumbnailBytes = thumbnailBytes;
-        existing.compositeBytes = compositeBytes;
-        if (extra?.width) existing.width = extra.width;
-        if (extra?.height) existing.height = extra.height;
-        if (extra?.layerCount) existing.layerCount = extra.layerCount;
-        if (extra && 'coloringSheetId' in extra) existing.coloringSheetId = extra.coloringSheetId;
-        if (extra?.referencedAssetIds) existing.referencedAssetIds = extra.referencedAssetIds;
-        store.put(existing);
+        thumbStore.put({ artworkId, thumbnailBytes } satisfies ArtworkThumbnailRow);
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('saveArtworkSnapshot failed'));
@@ -207,24 +287,45 @@ export class StudioDatabase {
   async listArtworks(includeDeleted = false): Promise<StoredArtworkMeta[]> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('artworks', 'readonly');
-      const req = tx.objectStore('artworks').getAll();
-      req.onsuccess = () => {
-        const rows = (req.result as StoredArtworkMeta[] | undefined) ?? [];
-        const filtered = includeDeleted ? rows : rows.filter((r) => !r.deletedAt);
+      const tx = db.transaction(['artworks', 'artwork_thumbnails'], 'readonly');
+      const aReq = tx.objectStore('artworks').getAll();
+      const tReq = tx.objectStore('artwork_thumbnails').getAll();
+      tx.oncomplete = () => {
+        const rows = (aReq.result as StoredArtworkMeta[] | undefined) ?? [];
+        const thumbRows = (tReq.result as ArtworkThumbnailRow[] | undefined) ?? [];
+        const thumbById = new Map<string, ArrayBuffer>();
+        for (const tr of thumbRows) thumbById.set(tr.artworkId, tr.thumbnailBytes);
+        const filtered = (includeDeleted ? rows : rows.filter((r) => !r.deletedAt)).map((r) => ({
+          ...r,
+          thumbnailBytes: thumbById.get(r.id) ?? r.thumbnailBytes,
+          compositeBytes: emptyArrayBuffer(),
+        }));
         resolve(filtered.sort((a, b) => b.updatedAt - a.updatedAt));
       };
-      req.onerror = () => reject(req.error ?? new Error('listArtworks failed'));
+      tx.onerror = () => reject(tx.error ?? new Error('listArtworks failed'));
     });
   }
 
   async getArtworkMeta(id: string): Promise<StoredArtworkMeta | null> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('artworks', 'readonly');
-      const req = tx.objectStore('artworks').get(id);
-      req.onsuccess = () => resolve((req.result as StoredArtworkMeta | undefined) ?? null);
-      req.onerror = () => reject(req.error ?? new Error('getArtworkMeta failed'));
+      const tx = db.transaction(['artworks', 'artwork_thumbnails'], 'readonly');
+      const aReq = tx.objectStore('artworks').get(id);
+      const tReq = tx.objectStore('artwork_thumbnails').get(id);
+      tx.oncomplete = () => {
+        const meta = aReq.result as StoredArtworkMeta | undefined;
+        if (!meta) {
+          resolve(null);
+          return;
+        }
+        const thumb = tReq.result as ArtworkThumbnailRow | undefined;
+        resolve({
+          ...meta,
+          thumbnailBytes: thumb?.thumbnailBytes ?? meta.thumbnailBytes,
+          compositeBytes: emptyArrayBuffer(),
+        });
+      };
+      tx.onerror = () => reject(tx.error ?? new Error('getArtworkMeta failed'));
     });
   }
 
@@ -270,20 +371,56 @@ export class StudioDatabase {
   async purgeExpiredDeletedArtworks(olderThanMs: number): Promise<number> {
     const db = await this.open();
     const cutoff = Date.now() - olderThanMs;
+    const orphanGraceCutoff = Date.now() - 30_000;
     return new Promise((resolve, reject) => {
       let purged = 0;
-      const tx = db.transaction(['artworks', 'artwork_replays'], 'readwrite');
+      const tx = db.transaction(
+        ['artworks', 'artwork_replays', 'artwork_commands', 'artwork_thumbnails', 'stickers', 'patterns'],
+        'readwrite'
+      );
       const artStore = tx.objectStore('artworks');
       const replayStore = tx.objectStore('artwork_replays');
-      const req = artStore.getAll();
-      req.onsuccess = () => {
-        const rows = (req.result as StoredArtworkMeta[] | undefined) ?? [];
+      const cmdStore = tx.objectStore('artwork_commands');
+      const thumbStore = tx.objectStore('artwork_thumbnails');
+      const stkStore = tx.objectStore('stickers');
+      const patStore = tx.objectStore('patterns');
+
+      const artReq = artStore.getAll();
+      artReq.onsuccess = () => {
+        const rows = (artReq.result as StoredArtworkMeta[] | undefined) ?? [];
+        const keptRefs = new Set<string>();
         for (const row of rows) {
           if (typeof row.deletedAt === 'number' && row.deletedAt < cutoff) {
             artStore.delete(row.id);
             replayStore.delete(row.id);
+            cmdStore.delete(artworkCommandRange(row.id));
+            thumbStore.delete(row.id);
+            this.nextSeqByArtwork.delete(row.id);
             purged += 1;
+          } else {
+            for (const assetId of row.referencedAssetIds) keptRefs.add(assetId);
+            if (row.coloringSheetId) keptRefs.add(row.coloringSheetId);
           }
+        }
+        if (purged > 0) {
+          const stkReq = stkStore.getAll();
+          stkReq.onsuccess = () => {
+            const stickers = (stkReq.result as StickerAsset[] | undefined) ?? [];
+            for (const s of stickers) {
+              if (!s.trayVisible && !keptRefs.has(s.id) && s.createdAt < orphanGraceCutoff) {
+                stkStore.delete(s.id);
+              }
+            }
+          };
+          const patReq = patStore.getAll();
+          patReq.onsuccess = () => {
+            const patterns = (patReq.result as PatternAsset[] | undefined) ?? [];
+            for (const p of patterns) {
+              if (!p.trayVisible && !keptRefs.has(p.id) && p.createdAt < orphanGraceCutoff) {
+                patStore.delete(p.id);
+              }
+            }
+          };
         }
       };
       tx.oncomplete = () => resolve(purged);
@@ -299,19 +436,34 @@ export class StudioDatabase {
     const now = Date.now();
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['artworks', 'artwork_replays'], 'readwrite');
+      const tx = db.transaction(['artworks', 'artwork_thumbnails', 'artwork_commands'], 'readwrite');
+      const emptyBuf = emptyArrayBuffer();
       tx.objectStore('artworks').put({
         ...meta,
         id: newId,
         createdAt: now,
         updatedAt: now,
         deletedAt: undefined,
+        thumbnailBytes: emptyBuf,
+        compositeBytes: emptyBuf,
       } satisfies StoredArtworkMeta);
-      if (replay) {
-        tx.objectStore('artwork_replays').put({
-          ...replay,
+      if (meta.thumbnailBytes.byteLength > 0) {
+        tx.objectStore('artwork_thumbnails').put({
           artworkId: newId,
-        } satisfies StoredArtworkReplay);
+          thumbnailBytes: meta.thumbnailBytes,
+        } satisfies ArtworkThumbnailRow);
+      }
+      if (replay) {
+        const cmdStore = tx.objectStore('artwork_commands');
+        for (let i = 0; i < replay.commands.length; i++) {
+          cmdStore.put({
+            artworkId: newId,
+            seq: i,
+            seed: replay.seed,
+            cmd: encodeStoredCommand(replay.commands[i]),
+          } satisfies StoredCommandEnvelope);
+        }
+        this.nextSeqByArtwork.set(newId, replay.commands.length);
       }
       tx.oncomplete = () => resolve(newId);
       tx.onerror = () => reject(tx.error ?? new Error('duplicateArtwork failed'));
@@ -326,15 +478,53 @@ export class StudioDatabase {
   }> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(['artworks', 'artwork_replays', 'stickers', 'patterns'], 'readonly');
+      const tx = db.transaction(
+        ['artworks', 'artwork_thumbnails', 'artwork_commands', 'artwork_replays', 'stickers', 'patterns'],
+        'readonly'
+      );
       const aReq = tx.objectStore('artworks').getAll();
+      const tReq = tx.objectStore('artwork_thumbnails').getAll();
+      const cReq = tx.objectStore('artwork_commands').getAll();
       const rReq = tx.objectStore('artwork_replays').getAll();
       const sReq = tx.objectStore('stickers').getAll();
       const pReq = tx.objectStore('patterns').getAll();
       tx.oncomplete = () => {
+        const thumbById = new Map<string, ArrayBuffer>();
+        for (const tr of (tReq.result as ArtworkThumbnailRow[] | undefined) ?? []) {
+          thumbById.set(tr.artworkId, tr.thumbnailBytes);
+        }
+        const artworks = ((aReq.result as StoredArtworkMeta[] | undefined) ?? [])
+          .filter((a) => !a.deletedAt)
+          .map((a) => ({
+            ...a,
+            thumbnailBytes: thumbById.get(a.id) ?? a.thumbnailBytes,
+            compositeBytes: emptyArrayBuffer(),
+          }));
+        const activeIds = new Set(artworks.map((a) => a.id));
+        const grouped = new Map<string, { seed: number; commands: StudioCommand[] }>();
+        const rows = ((cReq.result as StoredCommandEnvelope[] | undefined) ?? [])
+          .filter((r) => activeIds.has(r.artworkId))
+          .sort((a, b) => a.seq - b.seq);
+        for (const row of rows) {
+          let entry = grouped.get(row.artworkId);
+          if (!entry) {
+            entry = { seed: row.seed, commands: [] };
+            grouped.set(row.artworkId, entry);
+          }
+          entry.commands.push(decodeStoredCommand(row.cmd));
+        }
+        const replays: StoredArtworkReplay[] = [];
+        for (const [artworkId, entry] of grouped) {
+          replays.push({ artworkId, seed: entry.seed, commands: entry.commands });
+        }
+        for (const legacy of (rReq.result as StoredArtworkReplay[] | undefined) ?? []) {
+          if (activeIds.has(legacy.artworkId) && !grouped.has(legacy.artworkId)) {
+            replays.push(legacy);
+          }
+        }
         resolve({
-          artworks: ((aReq.result as StoredArtworkMeta[] | undefined) ?? []).filter((a) => !a.deletedAt),
-          replays: (rReq.result as StoredArtworkReplay[] | undefined) ?? [],
+          artworks,
+          replays,
           stickers: (sReq.result as StickerAsset[] | undefined) ?? [],
           patterns: (pReq.result as PatternAsset[] | undefined) ?? [],
         });
@@ -353,20 +543,49 @@ export class StudioDatabase {
     const db = await this.open();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(
-        ['artworks', 'artwork_replays', 'stickers', 'patterns', 'preferences'],
+        [
+          'artworks',
+          'artwork_thumbnails',
+          'artwork_commands',
+          'artwork_replays',
+          'stickers',
+          'patterns',
+          'preferences',
+        ],
         'readwrite'
       );
       const artStore = tx.objectStore('artworks');
+      const thumbStore = tx.objectStore('artwork_thumbnails');
+      const cmdStore = tx.objectStore('artwork_commands');
       const repStore = tx.objectStore('artwork_replays');
       const stkStore = tx.objectStore('stickers');
       const patStore = tx.objectStore('patterns');
       const prefStore = tx.objectStore('preferences');
       artStore.clear();
+      thumbStore.clear();
+      cmdStore.clear();
       repStore.clear();
       stkStore.clear();
       patStore.clear();
-      for (const a of records.artworks) artStore.put(a);
-      for (const r of records.replays) repStore.put(r);
+      this.nextSeqByArtwork.clear();
+      const emptyBuf = emptyArrayBuffer();
+      for (const a of records.artworks) {
+        if (a.thumbnailBytes.byteLength > 0) {
+          thumbStore.put({ artworkId: a.id, thumbnailBytes: a.thumbnailBytes } satisfies ArtworkThumbnailRow);
+        }
+        artStore.put({ ...a, thumbnailBytes: emptyBuf, compositeBytes: emptyBuf });
+      }
+      for (const r of records.replays) {
+        for (let i = 0; i < r.commands.length; i++) {
+          cmdStore.put({
+            artworkId: r.artworkId,
+            seq: i,
+            seed: r.seed,
+            cmd: encodeStoredCommand(r.commands[i]),
+          } satisfies StoredCommandEnvelope);
+        }
+        this.nextSeqByArtwork.set(r.artworkId, r.commands.length);
+      }
       for (const s of records.stickers) stkStore.put(s);
       for (const p of records.patterns) patStore.put(p);
       if (records.preferences) prefStore.put({ key: 'prefs', value: records.preferences });
@@ -393,10 +612,25 @@ export class StudioDatabase {
   async getReplay(artworkId: string): Promise<StoredArtworkReplay | null> {
     const db = await this.open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction('artwork_replays', 'readonly');
-      const req = tx.objectStore('artwork_replays').get(artworkId);
-      req.onsuccess = () => resolve((req.result as StoredArtworkReplay | undefined) ?? null);
-      req.onerror = () => reject(req.error ?? new Error('getReplay failed'));
+      const tx = db.transaction(['artwork_commands', 'artwork_replays'], 'readonly');
+      const cmdReq = tx.objectStore('artwork_commands').getAll(artworkCommandRange(artworkId));
+      const repReq = tx.objectStore('artwork_replays').get(artworkId);
+      tx.oncomplete = () => {
+        const rows = (cmdReq.result as StoredCommandEnvelope[] | undefined) ?? [];
+        if (rows.length > 0) {
+          rows.sort((a, b) => a.seq - b.seq);
+          this.nextSeqByArtwork.set(artworkId, rows[rows.length - 1].seq + 1);
+          resolve({
+            artworkId,
+            seed: rows[0].seed,
+            commands: rows.map((r) => decodeStoredCommand(r.cmd)),
+          });
+          return;
+        }
+        const legacy = (repReq.result as StoredArtworkReplay | undefined) ?? null;
+        resolve(legacy);
+      };
+      tx.onerror = () => reject(tx.error ?? new Error('getReplay failed'));
     });
   }
 
@@ -430,6 +664,16 @@ export class StudioDatabase {
       tx.objectStore('stickers').put(asset);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('saveStickerAsset failed'));
+    });
+  }
+
+  async deleteStickerAsset(id: string): Promise<void> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('stickers', 'readwrite');
+      tx.objectStore('stickers').delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('deleteStickerAsset failed'));
     });
   }
 
@@ -468,6 +712,16 @@ export class StudioDatabase {
       tx.objectStore('patterns').put(asset);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('savePatternAsset failed'));
+    });
+  }
+
+  async deletePatternAsset(id: string): Promise<void> {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('patterns', 'readwrite');
+      tx.objectStore('patterns').delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('deletePatternAsset failed'));
     });
   }
 

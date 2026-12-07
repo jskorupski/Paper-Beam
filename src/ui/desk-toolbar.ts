@@ -49,6 +49,9 @@ export interface DeskToolbarActions {
   onTogglePhoneZoom: () => void;
   onOpenGallery: () => void;
   onDeleteSelectedSticker?: () => void;
+  onQuickOpacityTap?: () => void;
+  onOpenCurrentReplay?: () => void;
+  onToggleLineArt?: () => void;
   onClosePopovers: () => void;
   onTapFeedback: () => void;
 }
@@ -107,13 +110,37 @@ export function isPortraitPhoneViewport(): boolean {
 
 export function setElementHidden(el: HTMLElement | null, hidden: boolean): void {
   if (!el) return;
-  el.hidden = hidden;
-  if (hidden) el.style.setProperty('display', 'none');
-  else el.style.removeProperty('display');
+  if (el.hidden !== hidden) el.hidden = hidden;
+  const targetDisplay = hidden ? 'none' : '';
+  if (el.style.display !== targetDisplay) {
+    if (hidden) el.style.setProperty('display', 'none');
+    else el.style.removeProperty('display');
+  }
+}
+
+function setTextIfChanged(el: Element | null, text: string): void {
+  if (el && el.textContent !== text) {
+    el.textContent = text;
+  }
+}
+
+function setAttrIfChanged(el: Element | null, name: string, val: string): void {
+  if (el && el.getAttribute(name) !== val) {
+    el.setAttribute(name, val);
+  }
+}
+
+function toggleClassIfChanged(el: Element | null, cls: string, active: boolean): void {
+  if (el && el.classList.contains(cls) !== active) {
+    el.classList.toggle(cls, active);
+  }
 }
 
 export function syncActiveColorVar(shell: HTMLElement, hex: string): void {
-  shell.style.setProperty('--active-color', hex);
+  const target = document.getElementById('btn-color-pot') ?? shell;
+  if (target.style.getPropertyValue('--active-color') !== hex) {
+    target.style.setProperty('--active-color', hex);
+  }
 }
 
 export function syncContainerScrollCue(el: HTMLElement | null): void {
@@ -129,49 +156,60 @@ export function syncDeskPopoverTriggers(): void {
   const map: ReadonlyArray<readonly [string, string]> = [
     ['btn-shapes', 'shapes-popover'],
     ['btn-tablet-shapes', 'shapes-popover'],
+    ['btn-quick-shapes', 'shapes-popover'],
     ['btn-symmetry', 'symmetry-popover'],
     ['btn-tablet-mirror', 'symmetry-popover'],
+    ['btn-quick-mirror', 'symmetry-popover'],
     ['btn-paper-sheet', 'paper-popover'],
     ['btn-layers', 'layers-popover'],
     ['btn-desk-layers', 'layers-popover'],
+    ['btn-quick-layers', 'layers-popover'],
     ['btn-active-brush', 'brush-popover'],
     ['btn-desk-menu', 'desk-menu-popover'],
   ];
+  const phone = isPhoneViewport();
   for (const [btnId, popId] of map) {
     const pop = document.getElementById(popId);
     const btn = document.getElementById(btnId);
     if (btn && pop) {
       const isOpen = !pop.hidden;
-      btn.setAttribute('aria-pressed', isOpen ? 'true' : 'false');
+      setAttrIfChanged(btn, 'aria-pressed', isOpen ? 'true' : 'false');
       if (btnId === 'btn-active-brush') {
         const isEraser = btn.dataset.eraserActive === 'true';
         const isExtra = btn.dataset.extraBrushActive === 'true';
-        btn.classList.toggle('active', isPhoneViewport() ? !isEraser || isOpen : isExtra || isOpen);
+        toggleClassIfChanged(btn, 'active', phone ? !isEraser || isOpen : isExtra || isOpen);
       } else {
-        btn.classList.toggle('active', isOpen);
+        toggleClassIfChanged(btn, 'active', isOpen);
       }
     }
   }
   const potBtn = document.getElementById('btn-color-pot');
   const colorTray = document.getElementById('color-tray-popover');
   if (potBtn && colorTray) {
-    const openOnPhone = isPhoneViewport() && !colorTray.hidden;
-    potBtn.classList.toggle('active', openOnPhone);
-    potBtn.setAttribute('aria-pressed', openOnPhone ? 'true' : 'false');
+    const openOnPhone = phone && !colorTray.hidden;
+    toggleClassIfChanged(potBtn, 'active', openOnPhone);
+    setAttrIfChanged(potBtn, 'aria-pressed', openOnPhone ? 'true' : 'false');
   }
 }
 
 export function closeDeskPopovers(): void {
   const phone = isPhoneViewport();
+  let changed = false;
   for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
-    if ((pop.id === 'color-tray-popover' || pop.id === 'desk-menu-popover') && !phone) {
-      pop.hidden = false;
-    } else {
-      pop.hidden = true;
+    const keepVisible = (pop.id === 'color-tray-popover' || pop.id === 'desk-menu-popover') && !phone;
+    const nextHidden = !keepVisible;
+    if (pop.hidden !== nextHidden) {
+      pop.hidden = nextHidden;
+      changed = true;
     }
-    pop.style.removeProperty('display');
+    if (pop.style.display) {
+      pop.style.removeProperty('display');
+      changed = true;
+    }
   }
-  syncDeskPopoverTriggers();
+  if (changed) {
+    syncDeskPopoverTriggers();
+  }
 }
 
 export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
@@ -182,46 +220,48 @@ export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
   for (const [id, enabled] of pairs) {
     const btn = document.getElementById(id);
     if (!(btn instanceof HTMLButtonElement)) continue;
-    btn.hidden = false;
-    btn.disabled = !enabled;
-    btn.classList.toggle('is-disabled', !enabled);
-    btn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+    if (btn.hidden) btn.hidden = false;
+    if (btn.disabled !== !enabled) btn.disabled = !enabled;
+    toggleClassIfChanged(btn, 'is-disabled', !enabled);
+    setAttrIfChanged(btn, 'aria-disabled', enabled ? 'false' : 'true');
   }
 }
 
 export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false): void {
   for (const el of document.querySelectorAll<HTMLButtonElement>('.tool-btn')) {
     const active = el.dataset.tool === activeTool;
-    el.classList.toggle('active', active);
-    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+    toggleClassIfChanged(el, 'active', active);
+    setAttrIfChanged(el, 'aria-pressed', active ? 'true' : 'false');
   }
 
+  const phone = isPhoneViewport();
   const activeBrushBtn = document.getElementById('btn-active-brush');
   if (activeBrushBtn) {
     const isExtra = !CORE_TABLET_TOOLS.has(activeTool);
     const displayTool: BrushToolId =
-      !isPhoneViewport() && !isExtra ? 'chalk' : activeTool === 'eraser' ? 'crayon' : activeTool;
+      !phone && !isExtra ? 'chalk' : activeTool === 'eraser' ? 'crayon' : activeTool;
     const meta = TOOL_BUTTON_META[displayTool];
-    activeBrushBtn.dataset.eraserActive = activeTool === 'eraser' ? 'true' : 'false';
-    activeBrushBtn.dataset.extraBrushActive = isExtra ? 'true' : 'false';
-    const iconUse = document.querySelector('#active-brush-icon > use');
-    if (iconUse) {
-      iconUse.setAttribute('href', meta.icon);
-    }
-    const labelEl = document.getElementById('active-brush-label');
-    if (labelEl) {
-      labelEl.textContent = isPhoneViewport() ? `${meta.label} ▾` : isExtra ? meta.label : 'Brushes';
-    }
+    const nextEraser = activeTool === 'eraser' ? 'true' : 'false';
+    const nextExtra = isExtra ? 'true' : 'false';
+    if (activeBrushBtn.dataset.eraserActive !== nextEraser) activeBrushBtn.dataset.eraserActive = nextEraser;
+    if (activeBrushBtn.dataset.extraBrushActive !== nextExtra)
+      activeBrushBtn.dataset.extraBrushActive = nextExtra;
+    setAttrIfChanged(document.querySelector('#active-brush-icon > use'), 'href', meta.icon);
+    setTextIfChanged(
+      document.getElementById('active-brush-label'),
+      phone ? `${meta.label} ▾` : isExtra ? meta.label : 'Brushes'
+    );
   }
 
+  const nextPat = patternActive ? 'true' : 'false';
   for (const bucketBtn of document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool="bucket"]')) {
-    bucketBtn.classList.toggle('pattern-active', patternActive);
-    bucketBtn.dataset.patternActive = patternActive ? 'true' : 'false';
+    toggleClassIfChanged(bucketBtn, 'pattern-active', patternActive);
+    if (bucketBtn.dataset.patternActive !== nextPat) bucketBtn.dataset.patternActive = nextPat;
   }
   const potBtn = document.getElementById('btn-color-pot');
   if (potBtn) {
-    potBtn.classList.toggle('pattern-active', patternActive);
-    potBtn.dataset.patternActive = patternActive ? 'true' : 'false';
+    toggleClassIfChanged(potBtn, 'pattern-active', patternActive);
+    if (potBtn.dataset.patternActive !== nextPat) potBtn.dataset.patternActive = nextPat;
   }
   syncDeskPopoverTriggers();
 }
@@ -250,6 +290,7 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boo
   for (const symBtn of [
     document.getElementById('btn-symmetry'),
     document.getElementById('btn-tablet-mirror'),
+    document.getElementById('btn-quick-mirror'),
   ]) {
     if (symBtn) {
       symBtn.classList.toggle('active', symmetryActive);
@@ -348,6 +389,9 @@ export interface FolioHeaderState {
   layerIndex: number;
   layerCount: number;
   zoom: number;
+  coverRatio?: number;
+  canReplay?: boolean;
+  lineArtVisible?: boolean;
   isPortraitSheet?: boolean;
   hasSelectedSticker?: boolean;
 }
@@ -356,72 +400,101 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   const { prefs, coloringPageId, symmetryMode, layerIndex, layerCount, zoom } = state;
   const hasColoring = coloringPageId !== null;
   const isPhone = isPhoneViewport();
+  const canCoverFill = (state.coverRatio ?? 1) > 1.18;
+  const canReplay = Boolean(state.canReplay);
 
   const stayBtn = document.getElementById('btn-stay-inside');
   if (stayBtn) {
     setElementHidden(stayBtn, !hasColoring);
-    stayBtn.classList.toggle('active', prefs.stayInsideLines);
-    stayBtn.setAttribute('aria-pressed', prefs.stayInsideLines ? 'true' : 'false');
+    toggleClassIfChanged(stayBtn, 'active', prefs.stayInsideLines);
+    setAttrIfChanged(stayBtn, 'aria-pressed', prefs.stayInsideLines ? 'true' : 'false');
   }
-  const stayLabel = document.getElementById('stay-inside-label');
-  if (stayLabel) {
-    stayLabel.textContent = prefs.stayInsideLines ? 'Inside: ON' : 'Inside: OFF';
+  setTextIfChanged(
+    document.getElementById('stay-inside-label'),
+    prefs.stayInsideLines ? 'Inside: ON' : 'Inside: OFF'
+  );
+
+  const inkLinesBtn = document.getElementById('btn-tablet-ink-lines');
+  if (inkLinesBtn) {
+    const showInkBtn = prefs.tier === 'studio' && hasColoring;
+    setElementHidden(inkLinesBtn, !showInkBtn);
+    const lineVis = state.lineArtVisible ?? true;
+    toggleClassIfChanged(inkLinesBtn, 'active', lineVis);
+    setAttrIfChanged(inkLinesBtn, 'aria-pressed', lineVis ? 'true' : 'false');
+    setAttrIfChanged(inkLinesBtn.querySelector('use'), 'href', lineVis ? '#icon-eye-open' : '#icon-eye-off');
   }
 
-  const pagesBtn = document.getElementById('btn-coloring-pages');
-  if (pagesBtn) {
-    setElementHidden(pagesBtn, !hasColoring);
-  }
+  setElementHidden(document.getElementById('btn-coloring-pages'), !hasColoring);
 
   const zoomed = zoom > 1.05;
   const zoomIconHref = zoomed ? '#icon-zoom-out' : '#icon-zoom';
   const zoomBtn = document.getElementById('btn-phone-zoom');
   if (zoomBtn) {
-    setElementHidden(zoomBtn, !isPhone || (!hasColoring && !zoomed));
-    zoomBtn.classList.toggle('active', zoomed);
-    zoomBtn.setAttribute('aria-pressed', zoomed ? 'true' : 'false');
-    zoomBtn.querySelector('use')?.setAttribute('href', zoomIconHref);
+    setElementHidden(zoomBtn, !zoomed && !canCoverFill);
+    toggleClassIfChanged(zoomBtn, 'active', zoomed);
+    setAttrIfChanged(zoomBtn, 'aria-pressed', zoomed ? 'true' : 'false');
+    setAttrIfChanged(zoomBtn.querySelector('use'), 'href', zoomIconHref);
   }
   const deskZoomBtn = document.getElementById('btn-desk-zoom');
-  if (deskZoomBtn) {
-    deskZoomBtn.querySelector('use')?.setAttribute('href', zoomIconHref);
+  setAttrIfChanged(deskZoomBtn?.querySelector('use') ?? null, 'href', zoomIconHref);
+  setTextIfChanged(
+    document.getElementById('zoom-label'),
+    zoomed ? 'Fit All' : canCoverFill ? 'Fill' : 'Zoom'
+  );
+  setTextIfChanged(
+    document.getElementById('desk-zoom-label'),
+    zoomed ? 'Fit All' : `${Math.round(zoom * 10) / 10}\u00d7 Fill`
+  );
+
+  const layerBadgeText = `L${layerIndex + 1}/${Math.max(1, layerCount)}`;
+  setTextIfChanged(document.getElementById('layers-label'), layerBadgeText);
+  setTextIfChanged(document.getElementById('quick-layers-label'), layerBadgeText);
+  const quickOpBtn = document.getElementById('btn-quick-opacity');
+  const quickOpLabel = document.getElementById('quick-opacity-label');
+  if (quickOpBtn && quickOpLabel) {
+    if (prefs.tier === 'studio') {
+      setTextIfChanged(quickOpLabel, 'Size\u00b7%');
+      toggleClassIfChanged(quickOpBtn, 'active', false);
+    } else {
+      const isSoft = prefs.brushOpacity <= 0.7;
+      setTextIfChanged(quickOpLabel, isSoft ? 'Soft' : 'Bold');
+      toggleClassIfChanged(quickOpBtn, 'active', isSoft);
+      setAttrIfChanged(quickOpBtn, 'aria-pressed', isSoft ? 'true' : 'false');
+    }
   }
-  const zoomLabel = document.getElementById('zoom-label');
-  if (zoomLabel) {
-    zoomLabel.textContent = zoomed ? 'Fit All' : 'Zoom';
-  }
-  const deskZoomLabel = document.getElementById('desk-zoom-label');
-  if (deskZoomLabel) {
-    deskZoomLabel.textContent = zoomed ? 'Fit All' : `${Math.round(zoom * 10) / 10}\u00d7 Zoom`;
+
+  for (const rId of ['btn-top-replay', 'btn-desk-replay']) {
+    const btn = document.getElementById(rId);
+    if (!(btn instanceof HTMLButtonElement)) continue;
+    if (btn.disabled !== !canReplay) btn.disabled = !canReplay;
+    toggleClassIfChanged(btn, 'is-disabled', !canReplay);
+    setAttrIfChanged(btn, 'aria-disabled', canReplay ? 'false' : 'true');
   }
 
   const statusLabel = document.getElementById('folio-status-label');
   if (statusLabel) {
     const symName = SYMMETRY_SHORT_NAMES[symmetryMode];
+    let nextStatus = PAPER_SHORT_NAMES[prefs.activePaper];
     if (coloringPageId) {
       const title = getColoringPageById(coloringPageId)?.title ?? 'My Coloring Page';
-      statusLabel.textContent = symName ? `${title} \u00b7 ${symName}` : title;
-    } else if (prefs.tier === 'studio') {
+      nextStatus = symName ? `${title} \u00b7 ${symName}` : title;
+    } else if (prefs.tier === 'studio' || prefs.tier === 'create') {
       const layerText = `Layer ${layerIndex + 1} / ${Math.max(1, layerCount)}`;
-      statusLabel.textContent = symName ? `${layerText} \u00b7 ${symName}` : layerText;
-    } else if (prefs.tier === 'create' && symName) {
-      statusLabel.textContent = `Layer ${layerIndex + 1} / ${Math.max(1, layerCount)} \u00b7 ${symName}`;
-    } else {
-      statusLabel.textContent = PAPER_SHORT_NAMES[prefs.activePaper];
+      nextStatus = symName ? `${layerText} \u00b7 ${symName}` : layerText;
     }
+    setTextIfChanged(statusLabel, nextStatus);
   }
 
-  const stickerDelBtn = document.getElementById('btn-sticker-delete');
-  if (stickerDelBtn) {
-    setElementHidden(stickerDelBtn, !state.hasSelectedSticker);
-  }
+  setElementHidden(document.getElementById('btn-sticker-delete'), !state.hasSelectedSticker);
 
   const folioHeader = document.getElementById('folio-header');
-  if (folioHeader && isPhone) {
-    const anyHud = hasColoring || zoomed || Boolean(state.hasSelectedSticker);
-    folioHeader.dataset.hasPhoneHud = anyHud ? 'true' : 'false';
-  } else if (folioHeader) {
-    folioHeader.dataset.hasPhoneHud = 'true';
+  if (folioHeader) {
+    const nextHud = isPhone
+      ? hasColoring || zoomed || canCoverFill || state.hasSelectedSticker
+        ? 'true'
+        : 'false'
+      : 'true';
+    if (folioHeader.dataset.hasPhoneHud !== nextHud) folioHeader.dataset.hasPhoneHud = nextHud;
   }
 
   for (const [id, active] of [
@@ -430,8 +503,8 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   ] as const) {
     const btn = document.getElementById(id);
     if (btn) {
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      toggleClassIfChanged(btn, 'active', active);
+      setAttrIfChanged(btn, 'aria-pressed', active ? 'true' : 'false');
     }
   }
 }
@@ -448,6 +521,7 @@ function appendSwatchButton(
   btn.className = isActive ? 'swatch-btn active' : 'swatch-btn';
   btn.dataset.touchRole = 'primary';
   btn.dataset.swatchId = sw.id;
+  btn.dataset.swatchHex = sw.hex.toUpperCase();
   btn.dataset.shapeHint = sw.shapeHint;
   btn.setAttribute('aria-label', sw.label);
   btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
@@ -631,6 +705,15 @@ export function bindDeskToolbarEvents(
     ['btn-tablet-shapes', actions.onToggleShapesPopover],
     ['btn-tablet-mirror', actions.onToggleSymmetryPopover],
     ['btn-tablet-pattern', actions.onOpenPatternStudio],
+    ['btn-tablet-to-page', actions.onConvertDrawingToColoring],
+    ['btn-tablet-ink-lines', () => actions.onToggleLineArt?.()],
+    ['btn-quick-layers', actions.onToggleLayersPopover],
+    ['btn-quick-mirror', actions.onToggleSymmetryPopover],
+    ['btn-quick-shapes', actions.onToggleShapesPopover],
+    ['btn-quick-pattern', actions.onOpenPatternStudio],
+    ['btn-quick-opacity', () => actions.onQuickOpacityTap?.()],
+    ['btn-top-replay', () => actions.onOpenCurrentReplay?.()],
+    ['btn-desk-replay', () => actions.onOpenCurrentReplay?.()],
     ['btn-mode-pattern', actions.onOpenPatternStudio],
     ['btn-color-pot', actions.onToggleColorTray],
     ['btn-active-brush', actions.onToggleActiveBrushPopover],

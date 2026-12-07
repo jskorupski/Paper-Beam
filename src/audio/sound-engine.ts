@@ -1,15 +1,23 @@
-import { AUDIO_CHIME_POLYPHONY, AUDIO_LIMITER_DBFS } from '../core/constants';
+import { AUDIO_CHIME_POLYPHONY, AUDIO_FOLEY_CHANNELS, AUDIO_LIMITER_DBFS } from '../core/constants';
 import type { BrushToolId } from '../core/types';
 
 export const MOVE_RECOVERY_EVENTS = ['touchstart', 'pointermove', 'touchmove'] as const;
 
+interface PooledFoleyVoice {
+  osc: OscillatorNode;
+  gain: GainNode;
+}
+
 /**
  * Tactile Web Audio synthesizer (`AUDIO-HAPTICS-01`) with `-6 dBFS` master limiter,
- * polyphony cap, synchronous `pointerdown` iOS unlock, and mobile `window.blur` touch recovery.
+ * pooled persistent foley voices (zero per-dab node allocs), polyphony cap,
+ * synchronous `pointerdown` iOS unlock, and mobile `window.blur` touch recovery.
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private foleyVoices: PooledFoleyVoice[] = [];
+  private foleyVoiceIdx = 0;
   private enabled = true;
   private windowBlurred = false;
   private activeChimes = 0;
@@ -56,7 +64,7 @@ export class SoundEngine {
    * Called synchronously on the first `pointerdown` so iOS CoreAudio unlocks immediately (`P2-18`).
    */
   unlockSync(): void {
-    if (typeof AudioContext === 'undefined') return;
+    if (!this.enabled || typeof AudioContext === 'undefined') return;
     if (!this.ctx) {
       const ctx = new AudioContext();
       const compressor = ctx.createDynamicsCompressor();
@@ -77,6 +85,24 @@ export class SoundEngine {
     }
   }
 
+  private ensureFoleyPool(): boolean {
+    if (!this.ctx || !this.masterGain) return false;
+    if (this.foleyVoices.length > 0) return true;
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < AUDIO_FOLEY_CHANNELS; i++) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(220, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      this.foleyVoices.push({ osc, gain });
+    }
+    return true;
+  }
+
   private canPlay(): boolean {
     return (
       this.enabled &&
@@ -94,29 +120,42 @@ export class SoundEngine {
   }
 
   playBrushFoley(tool: BrushToolId, velocity: number): void {
-    const now = performance.now();
-    if (now - this.lastFoleyAt < 65) return;
-    this.lastFoleyAt = now;
-    if (!this.canPlay() || !this.ctx || !this.masterGain) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastFoleyAt < 65) return;
+    this.lastFoleyAt = nowMs;
+    if (!this.canPlay() || !this.ctx || !this.masterGain || !this.ensureFoleyPool()) return;
 
+    const voice = this.foleyVoices[this.foleyVoiceIdx % this.foleyVoices.length];
+    this.foleyVoiceIdx += 1;
+    if (!voice) return;
+
+    let hz: number;
+    let durationSec: number;
+    let peakGain: number;
     if (tool === 'rainbow_glitter') {
-      const hz = this.pentatonicHz[this.chimeIdx % this.pentatonicHz.length];
+      hz = this.pentatonicHz[this.chimeIdx % this.pentatonicHz.length];
       this.chimeIdx += 1;
-      this.playTone(hz, 0.12, 'sine', 0.14);
-      return;
+      durationSec = 0.12;
+      peakGain = 0.14;
+    } else {
+      hz = tool === 'crayon' ? 280 + velocity * 120 : tool === 'eraser' ? 160 : 220;
+      durationSec = 0.04;
+      peakGain = 0.06;
     }
 
-    const baseHz = tool === 'crayon' ? 280 + velocity * 120 : tool === 'eraser' ? 160 : 220;
-    this.playTone(baseHz, 0.04, 'sine', 0.06);
+    const now = this.ctx.currentTime;
+    voice.osc.frequency.setValueAtTime(hz, now);
+    voice.gain.gain.cancelScheduledValues(now);
+    voice.gain.gain.setValueAtTime(0.0001, now);
+    voice.gain.gain.linearRampToValueAtTime(peakGain, now + 0.006);
+    voice.gain.gain.setTargetAtTime(0.0001, now + 0.008, durationSec * 0.35);
   }
 
   playUndoCue(isRedo = false): void {
     this.unlockSync();
     if (!this.canPlay()) return;
-    this.playTone(isRedo ? 440 : 523.25, 0.06, 'sine', 0.16);
-    setTimeout(() => {
-      if (this.canPlay()) this.playTone(isRedo ? 587.33 : 392.0, 0.08, 'sine', 0.14);
-    }, 55);
+    this.playTone(isRedo ? 440 : 523.25, 0.06, 'sine', 0.16, 0);
+    this.playTone(isRedo ? 587.33 : 392.0, 0.08, 'sine', 0.14, 0.055);
   }
 
   playBucketPop(): void {
@@ -136,11 +175,17 @@ export class SoundEngine {
     this.playTone(88, 0.055, 'sine', 0.18);
   }
 
-  private playTone(freqHz: number, durationSec: number, wave: OscillatorType, peakGain: number): void {
+  private playTone(
+    freqHz: number,
+    durationSec: number,
+    wave: OscillatorType,
+    peakGain: number,
+    startOffsetSec = 0
+  ): void {
     if (!this.ctx || !this.masterGain) return;
     if (this.activeChimes >= AUDIO_CHIME_POLYPHONY) return;
 
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime + startOffsetSec;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = wave;

@@ -30,6 +30,9 @@ export interface StudioAppActionHost {
   galleryView: GalleryView;
   stickerInteraction: StickerInteractionController;
   getPrefs: () => StudioPreferences;
+  getLastFillPan: () => { x: number; y: number };
+  setLastFillPan: (pan: { x: number; y: number }) => void;
+  getCoverFillZoom: () => number;
   getActiveArtworkId: () => string;
   getPreviousDrawingTool: () => BrushToolId;
   setPreviousDrawingTool: (tool: BrushToolId) => void;
@@ -52,8 +55,10 @@ export interface StudioAppActionHost {
   switchToDrawMode: () => Promise<void>;
   switchToColorModeOrPicker: () => Promise<void>;
   convertDrawingToColoring: () => Promise<number>;
+  openCurrentReplay: () => Promise<void>;
   flushIfDirty: () => Promise<void>;
   persistCommand: (cmd: StudioCommand) => Promise<void>;
+  clearAutoFillPending: () => void;
 }
 
 /**
@@ -281,10 +286,17 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.haptics.trigger('clear');
     },
     onTogglePhoneZoom: () => {
+      h.clearAutoFillPending();
       const zoomed = h.stack.getZoom() > 1.05;
-      const fillZoom = h.stack.getFillZoom();
-      const nextZoom = zoomed ? 1 : fillZoom > 1.05 ? fillZoom : 2;
-      h.stack.setZoom(nextZoom, 0, 0);
+      if (zoomed) {
+        h.setLastFillPan(h.stack.getPan());
+        h.stack.setZoom(1, 0, 0);
+      } else {
+        const fillZoom = h.getCoverFillZoom();
+        const nextZoom = fillZoom > 1.05 ? fillZoom : 2;
+        const savedPan = h.getLastFillPan();
+        h.stack.setZoom(nextZoom, savedPan.x, savedPan.y);
+      }
       h.syncColoringUi();
       tapFeedback();
     },
@@ -292,6 +304,30 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.closePopovers();
       h.stickerStudio.close();
       void h.flushIfDirty().then(() => h.galleryView.open());
+      tapFeedback();
+    },
+    onOpenCurrentReplay: () => {
+      h.closePopovers();
+      h.stickerStudio.close();
+      tapFeedback();
+      void h.openCurrentReplay();
+    },
+    onToggleLineArt: () => {
+      h.stack.setLineArtVisible(!h.stack.isLineArtVisible());
+      h.syncColoringUi();
+      tapFeedback();
+    },
+    onQuickOpacityTap: () => {
+      const prefs = h.getPrefs();
+      if (prefs.tier === 'studio') {
+        h.stickerStudio.close();
+        h.togglePopover('brush-popover');
+      } else {
+        prefs.brushOpacity = prefs.brushOpacity <= 0.7 ? 1 : 0.55;
+        savePreferences(prefs);
+        h.tierController.sync();
+        h.syncColoringUi();
+      }
       tapFeedback();
     },
     onDeleteSelectedSticker: () => h.stickerInteraction.deleteSelected(),

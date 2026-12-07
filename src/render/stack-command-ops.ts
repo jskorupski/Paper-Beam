@@ -1,29 +1,42 @@
 import type { CommandHistory } from '../core/command-log';
+import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
 import type {
   BrushToolId,
   FillCommand,
   FoldCutOp,
   FoldMode,
   PatternFillCommand,
+  PlaceStickerCommand,
   QuantizedPoint,
   RainbowSubMode,
   ShapeCommand,
   ShapeKind,
   ShapeStyleMode,
   StampCutoutCommand,
+  StickerFinish,
   StudioCommand,
   StudioTier,
   SymmetryMode,
 } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import { clearActiveLayerOp, clearLayersAndStickersOp, resolvePatternTileCanvas } from './command-runner';
+import {
+  clearActiveLayerOp,
+  clearLayersAndStickersOp,
+  getReplayMaxLayer,
+  placeStickerOp,
+  resolvePatternTileCanvas,
+  restoreCommandsWithCheckpoint,
+  runReplaySequence,
+  transformStickerOp,
+} from './command-runner';
 import type { RippleEffect } from './display-compositor';
 import {
   type captureLayerCheckpointData,
   executeBucketFillOp,
   executeFoldCutoutOp,
   executeShapeOp,
+  loadColoringPageOp,
 } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import {
@@ -53,7 +66,7 @@ export interface StackCommandOpsHost {
   logicalHeight: number;
   symmetryMode: SymmetryMode;
   currentTier: StudioTier;
-  captureCheckpoint: (layerIndex: number) => ReturnType<typeof captureLayerCheckpointData>;
+  readonly captureCheckpoint?: (layerIndex: number) => ReturnType<typeof captureLayerCheckpointData>;
   executeCommand: (cmd: StudioCommand) => void;
 }
 
@@ -82,7 +95,9 @@ export function stackBucketFillOp(
     coloring: h.coloring,
     ripples: h.ripples,
     resolvePatternTile: (id) => resolvePatternTileCanvas(id, h.customPatternTiles),
-    captureCheckpoint: () => h.captureCheckpoint(h.activeLayerIndex),
+    captureCheckpoint: h.captureCheckpoint
+      ? () => h.captureCheckpoint?.(h.activeLayerIndex) ?? null
+      : undefined,
   });
 }
 
@@ -113,7 +128,9 @@ export function stackPlaceShapeOp(
     activeLayerIndex: h.activeLayerIndex,
     history: h.history,
     executeCommand: h.executeCommand,
-    captureCheckpoint: () => h.captureCheckpoint(h.activeLayerIndex),
+    captureCheckpoint: h.captureCheckpoint
+      ? () => h.captureCheckpoint?.(h.activeLayerIndex) ?? null
+      : undefined,
   });
 }
 
@@ -136,7 +153,9 @@ export function stackStampCutoutOp(
     logicalHeight: h.logicalHeight,
     history: h.history,
     executeCommand: h.executeCommand,
-    captureCheckpoint: () => h.captureCheckpoint(h.activeLayerIndex),
+    captureCheckpoint: h.captureCheckpoint
+      ? () => h.captureCheckpoint?.(h.activeLayerIndex) ?? null
+      : undefined,
   });
 }
 
@@ -216,7 +235,11 @@ export function stackEndStrokeOp(
   h.activeStrokes.delete(pointerId);
   commitActiveStrokeWetTiles({ stroke, pointerId, layerCtxs: h.layerCtxs, wetPool: h.wetPool });
   const cmd = buildStrokeCommandFromActive(h.history.allocateCommandId(), stroke);
-  h.history.pushCommand(cmd, tier, () => h.captureCheckpoint(stroke.layerIndex));
+  h.history.pushCommand(
+    cmd,
+    tier,
+    h.captureCheckpoint ? () => h.captureCheckpoint?.(stroke.layerIndex) ?? null : undefined
+  );
   return cmd;
 }
 
@@ -229,6 +252,7 @@ export function stackClearActiveLayerOp(h: StackCommandOpsHost, tier: StudioTier
     stickers: h.stickers,
     history: h.history,
     tier,
+    captureCheckpoint: () => null,
   });
 }
 
@@ -241,5 +265,97 @@ export function stackClearAllOp(h: StackCommandOpsHost, tier: StudioTier): Studi
     stickers: h.stickers,
     history: h.history,
     tier,
+    captureCheckpoint: () => null,
+  });
+}
+
+export function stackUndoOp(
+  runnerHost: Parameters<typeof restoreCommandsWithCheckpoint>[0],
+  history: CommandHistory
+): boolean {
+  const step = history.stepUndo();
+  if (!step) return false;
+  restoreCommandsWithCheckpoint(runnerHost, history.getActiveCommands(), step.targetCursor, step.checkpoint);
+  return true;
+}
+
+export async function stackReplaySequenceOp(
+  runnerHost: Parameters<typeof runReplaySequence>[0],
+  history: CommandHistory,
+  commands: readonly StudioCommand[],
+  tier: StudioTier,
+  initialColoringPageId: string | null,
+  resetBlank: (tier: StudioTier) => void,
+  setInitialPage: (pageId: string | null, tier: StudioTier) => Promise<void>,
+  ensureLayerCount: (count: number) => void,
+  loadPage: (pageId: string | null, tier: StudioTier, record: boolean) => Promise<void>
+): Promise<void> {
+  resetBlank(tier);
+  if (initialColoringPageId) await setInitialPage(initialColoringPageId, tier);
+  const maxLayer = getReplayMaxLayer(commands);
+  ensureLayerCount(Math.max(MAX_PAINT_LAYERS_BY_TIER[tier], maxLayer + 1));
+  history.loadPersistedCommands(commands);
+  await runReplaySequence(runnerHost, commands, (p) => loadPage(p, tier, false));
+}
+
+export function stackPlaceStickerOp(
+  h: StackCommandOpsHost,
+  assetId: string,
+  tier: StudioTier,
+  cx?: number,
+  cy?: number,
+  finish: StickerFinish = 'matte',
+  scale = 1
+): PlaceStickerCommand {
+  return placeStickerOp({
+    stickers: h.stickers,
+    history: h.history,
+    assetId,
+    tier,
+    logicalWidth: h.logicalWidth,
+    logicalHeight: h.logicalHeight,
+    cx,
+    cy,
+    finish,
+    scale,
+  });
+}
+
+export function stackTransformStickerOp(
+  h: StackCommandOpsHost,
+  selectedStickerId: string | null,
+  cx: number,
+  cy: number,
+  options?: { scale?: number; rotationRad?: number; tier?: StudioTier; recordCommand?: boolean }
+): StudioCommand | null {
+  return transformStickerOp({
+    stickers: h.stickers,
+    history: h.history,
+    selectedStickerId,
+    cx,
+    cy,
+    options,
+  });
+}
+
+export async function stackLoadColoringPageOp(
+  h: StackCommandOpsHost,
+  pageId: string | null,
+  tier: StudioTier,
+  recordCommand: boolean,
+  resizeArtboard: (w: number, h: number, t: StudioTier) => void,
+  setLineArtVisible: (v: boolean) => void
+): Promise<void> {
+  await loadColoringPageOp({
+    pageId,
+    tier,
+    recordCommand,
+    logicalWidth: h.logicalWidth,
+    logicalHeight: h.logicalHeight,
+    coloring: h.coloring,
+    registry: h.registry,
+    history: h.history,
+    resizeArtboard,
+    setLineArtVisible,
   });
 }

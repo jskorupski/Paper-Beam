@@ -1,4 +1,4 @@
-import type { PaperId, SymmetryMode } from '../core/types';
+import type { LayerBlendMode, PaperId, SymmetryMode } from '../core/types';
 import {
   computeCoverFillZoom,
   computeDisplayBackingSize,
@@ -7,6 +7,7 @@ import {
   logicalToDisplayPoint,
   type SheetCameraTransform,
 } from '../core/viewport-canvas-math';
+import { sampleCanvasHexColor } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import type { CommandRunnerHost } from './command-runner';
@@ -14,6 +15,7 @@ import {
   compositeDisplayFrame,
   computeCanvasFnvHash,
   type DisplayCompositeInput,
+  type LogicalDirtyBounds,
   type RippleEffect,
 } from './display-compositor';
 import type { StickerLayerManager } from './sticker-layer';
@@ -21,6 +23,13 @@ import type { ActiveStrokeState } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface DisplayViewportSize {
+  width: number;
+  height: number;
+}
+
+export interface CachedCanvasRect {
+  left: number;
+  top: number;
   width: number;
   height: number;
 }
@@ -35,6 +44,7 @@ export interface ViewportCameraHost {
   zoom: number;
   panX: number;
   panY: number;
+  cachedCanvasRect?: CachedCanvasRect | null;
 }
 
 export function getCameraTransformOp(
@@ -54,12 +64,13 @@ export function getCameraTransformOp(
   );
 }
 
-export function getCoverFillZoomOp(h: ViewportCameraHost): number {
+export function getCoverFillZoomOp(h: ViewportCameraHost, railSlotPx = 0): number {
   return computeCoverFillZoom(
     h.vp.width || h.logicalWidth,
     h.vp.height || h.logicalHeight,
     h.logicalWidth,
-    h.logicalHeight
+    h.logicalHeight,
+    railSlotPx
   );
 }
 
@@ -84,7 +95,9 @@ export function clientToLogicalWithCameraOp(
   clientX: number,
   clientY: number
 ): { x: number; y: number } {
-  const rect = h.displayCanvas.getBoundingClientRect();
+  const cached = h.cachedCanvasRect;
+  const rect =
+    cached && cached.width > 0 && cached.height > 0 ? cached : h.displayCanvas.getBoundingClientRect();
   const dw = h.vp.width || h.logicalWidth;
   const dh = h.vp.height || h.logicalHeight;
   const dx = ((clientX - rect.left) / Math.max(1, rect.width)) * dw;
@@ -98,7 +111,9 @@ export function getSheetClientRectOp(h: ViewportCameraHost): {
   width: number;
   height: number;
 } {
-  const r = h.displayCanvas.getBoundingClientRect();
+  const cached = h.cachedCanvasRect;
+  const r =
+    cached && cached.width > 0 && cached.height > 0 ? cached : h.displayCanvas.getBoundingClientRect();
   const dw = h.vp.width || h.logicalWidth;
   const dh = h.vp.height || h.logicalHeight;
   const cam = getCameraTransformOp(h);
@@ -152,7 +167,7 @@ export function computeDisplayPixelHashOp(
   tmp.width = dw;
   tmp.height = dh;
   try {
-    const rCtx = tmp.getContext('2d', { willReadFrequently: true });
+    const rCtx = tmp.getContext('2d', { alpha: false, willReadFrequently: true });
     if (!rCtx) return computeCanvasFnvHash(h.displayCtx, dw, dh);
     compositeDisplayFrame({
       ...baseInput,
@@ -172,15 +187,18 @@ export function computeDisplayPixelHashOp(
 export function renderViewportCompositeOp(
   h: ViewportCameraHost,
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
-  includeTransientOverlays: boolean
+  includeTransientOverlays: boolean,
+  dirtyLogicalRect?: LogicalDirtyBounds | null
 ): { hasActiveRipples: boolean } {
+  const isDarkTheme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
   return compositeDisplayFrame({
     ...baseInput,
     ctx: h.displayCtx,
     displayWidth: h.vp.width || undefined,
     displayHeight: h.vp.height || undefined,
-    matBgColor: '#EDE5D8',
+    matBgColor: isDarkTheme ? '#241E19' : '#EDE5D8',
     includeTransientOverlays,
+    dirtyLogicalRect: dirtyLogicalRect ?? null,
   });
 }
 
@@ -200,6 +218,32 @@ export function renderCleanExportToCanvasOp(
   return scratch.canvas;
 }
 
+export function sampleDisplayColorOp(
+  baseInput: Omit<DisplayCompositeInput, 'ctx'>,
+  scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): string | null {
+  if (!scratch) return null;
+  renderCleanExportToCanvasOp(baseInput, scratch);
+  const px = Math.max(0, Math.min(width - 1, Math.round(x)));
+  const py = Math.max(0, Math.min(height - 1, Math.round(y)));
+  const probe = document.createElement('canvas');
+  probe.width = 1;
+  probe.height = 1;
+  try {
+    const pCtx = probe.getContext('2d', { willReadFrequently: true });
+    if (!pCtx) return null;
+    pCtx.drawImage(scratch.canvas, px, py, 1, 1, 0, 0, 1, 1);
+    return sampleCanvasHexColor(pCtx, 0, 0, 1, 1);
+  } finally {
+    probe.width = 0;
+    probe.height = 0;
+  }
+}
+
 export function buildStackCompositeBaseOp(state: {
   logicalWidth: number;
   logicalHeight: number;
@@ -209,6 +253,8 @@ export function buildStackCompositeBaseOp(state: {
   panY: number;
   layers: readonly HTMLCanvasElement[];
   layerVisible: readonly boolean[];
+  layerOpacity: readonly number[];
+  layerBlendMode: readonly LayerBlendMode[];
   activeStrokes: Map<number, ActiveStrokeState>;
   wetPool: WetTilePool;
   previewClipTileCtx: CanvasRenderingContext2D | null;
@@ -230,6 +276,8 @@ export function buildStackCompositeBaseOp(state: {
     panY: state.panY,
     layers: state.layers,
     layerVisible: state.layerVisible,
+    layerOpacity: state.layerOpacity,
+    layerBlendMode: state.layerBlendMode,
     activeStrokes: state.activeStrokes,
     wetPool: state.wetPool,
     previewClipTileCtx: state.previewClipTileCtx,

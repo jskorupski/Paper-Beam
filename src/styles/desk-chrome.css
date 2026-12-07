@@ -30,7 +30,6 @@
   position: relative;
   transition:
     transform 110ms ease,
-    box-shadow 110ms ease,
     border-color 110ms ease;
 }
 
@@ -183,14 +182,11 @@
   display: inline-flex;
   align-items: center;
   gap: var(--touch-gap);
-  padding: 3px;
+  padding: 2px;
   border-radius: 17px;
-  background: linear-gradient(180deg, var(--rocker-top) 0%, var(--rocker-bottom) 100%);
-  border: 1.5px solid var(--walnut-outline);
-  box-shadow:
-    0 3px 0 var(--clay-bevel),
-    0 4px 10px var(--clay-shadow),
-    inset 0 1px 0 var(--btn-inset-highlight);
+  background: color-mix(in srgb, var(--birch-grain) 72%, transparent);
+  border: none;
+  box-shadow: inset 0 1px 2px rgba(45, 35, 27, 0.12);
   flex-shrink: 0;
 }
 
@@ -200,8 +196,8 @@
   height: 56px;
   min-height: 56px;
   padding: 0 10px;
-  border-radius: 13px;
-  box-shadow: 0 1px 0 var(--clay-bevel);
+  border-radius: 14px;
+  box-shadow: 0 2px 0 var(--clay-bevel);
 }
 
 .rocker-divider {
@@ -433,18 +429,11 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
+  contain: layout style paint;
   display: flex;
   flex-direction: column;
   background-color: var(--folio-card-bg);
-  background-image:
-    radial-gradient(circle at 22% 18%, var(--folio-card-shine) 0%, transparent 55%),
-    repeating-linear-gradient(
-      0deg,
-      rgba(181, 161, 134, 0.025) 0px,
-      rgba(181, 161, 134, 0.025) 1px,
-      transparent 1px,
-      transparent 4px
-    );
+  background-image: radial-gradient(circle at 22% 18%, var(--folio-card-shine) 0%, transparent 55%);
   border-radius: 10px 10px 18px 18px;
   border: 1.5px solid var(--folio-card-border);
   box-shadow:
@@ -461,6 +450,7 @@
 .folio-header {
   min-height: 32px;
   padding: 2px 12px;
+  contain: layout style;
   background: linear-gradient(180deg, var(--folio-header-top) 0%, var(--folio-header-bottom) 100%);
   border-bottom: 1.5px solid var(--folio-header-border);
   display: flex;
@@ -533,7 +523,8 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  padding: 6px;
+  padding: 0;
+  contain: layout style paint;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -546,8 +537,8 @@
   max-width: 100%;
   max-height: 100%;
   background: var(--paper-bg);
-  border-radius: 12px;
-  box-shadow: 0 4px 14px rgba(58, 43, 28, 0.1);
+  border-radius: 11px;
+  box-shadow: none;
   touch-action: none;
 }
 
@@ -622,9 +613,7 @@
   cursor: pointer;
   flex-shrink: 0;
   position: relative;
-  transition:
-    transform 110ms ease,
-    box-shadow 110ms ease;
+  transition: transform 110ms ease;
 }
 
 .swatch-btn[data-swatch-id="white"] {

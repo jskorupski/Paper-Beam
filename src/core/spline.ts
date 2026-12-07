@@ -36,42 +36,9 @@ export interface SampledDab {
   velocityPxPerMs: number;
 }
 
-function catmullAlphaPoint(
-  p0: QuantizedPoint,
-  p1: QuantizedPoint,
-  p2: QuantizedPoint,
-  p3: QuantizedPoint,
-  u: number
-): { x: number; y: number } {
-  const alpha = 0.5;
-  const distPow = (ax: number, ay: number, bx: number, by: number): number => {
-    const d = Math.hypot(bx - ax, by - ay);
-    return Math.max(0.001, d ** alpha);
-  };
-  const t0 = 0;
-  const t1 = t0 + distPow(p0.x, p0.y, p1.x, p1.y);
-  const t2 = t1 + distPow(p1.x, p1.y, p2.x, p2.y);
-  const t3 = t2 + distPow(p2.x, p2.y, p3.x, p3.y);
-
-  const t = t1 + (t2 - t1) * u;
-  const lerpPt = (
-    ax: number,
-    ay: number,
-    bx: number,
-    by: number,
-    ta: number,
-    tb: number
-  ): { x: number; y: number } => {
-    const w = tb === ta ? 0 : (t - ta) / (tb - ta);
-    return { x: ax + (bx - ax) * w, y: ay + (by - ay) * w };
-  };
-
-  const a1 = lerpPt(p0.x, p0.y, p1.x, p1.y, t0, t1);
-  const a2 = lerpPt(p1.x, p1.y, p2.x, p2.y, t1, t2);
-  const a3 = lerpPt(p2.x, p2.y, p3.x, p3.y, t2, t3);
-  const b1 = lerpPt(a1.x, a1.y, a2.x, a2.y, t0, t2);
-  const b2 = lerpPt(a2.x, a2.y, a3.x, a3.y, t1, t3);
-  return lerpPt(b1.x, b1.y, b2.x, b2.y, t1, t2);
+function distPowAlpha(ax: number, ay: number, bx: number, by: number): number {
+  const d = Math.hypot(bx - ax, by - ay);
+  return Math.max(0.001, d ** 0.5);
 }
 
 /**
@@ -93,6 +60,15 @@ export function sampleSegmentDabs(
   const dtMs = Math.max(1, p2.dt - p1.dt);
   const segVel = chord / dtMs;
 
+  const t1 = distPowAlpha(p0.x, p0.y, p1.x, p1.y);
+  const t2 = t1 + distPowAlpha(p1.x, p1.y, p2.x, p2.y);
+  const t3 = t2 + distPowAlpha(p2.x, p2.y, p3.x, p3.y);
+  const span01 = t1;
+  const span12 = t2 - t1;
+  const span23 = t3 - t2;
+  const span02 = t2;
+  const span13 = t3 - t1;
+
   const dabs: SampledDab[] = [];
   let carry = carryIn;
   let totalArc = arcDistIn;
@@ -101,8 +77,28 @@ export function sampleSegmentDabs(
 
   for (let s = 1; s <= subSteps; s++) {
     const u = s / subSteps;
-    const pos = catmullAlphaPoint(p0, p1, p2, p3, u);
-    const segLen = Math.hypot(pos.x - prevX, pos.y - prevY);
+    const t = t1 + span12 * u;
+    const w01 = span01 === 0 ? 0 : t / span01;
+    const w12 = span12 === 0 ? 0 : (t - t1) / span12;
+    const w23 = span23 === 0 ? 0 : (t - t2) / span23;
+    const a1x = p0.x + (p1.x - p0.x) * w01;
+    const a1y = p0.y + (p1.y - p0.y) * w01;
+    const a2x = p1.x + (p2.x - p1.x) * w12;
+    const a2y = p1.y + (p2.y - p1.y) * w12;
+    const a3x = p2.x + (p3.x - p2.x) * w23;
+    const a3y = p2.y + (p3.y - p2.y) * w23;
+
+    const w02 = span02 === 0 ? 0 : t / span02;
+    const w13 = span13 === 0 ? 0 : (t - t1) / span13;
+    const b1x = a1x + (a2x - a1x) * w02;
+    const b1y = a1y + (a2y - a1y) * w02;
+    const b2x = a2x + (a3x - a2x) * w13;
+    const b2y = a2y + (a3y - a2y) * w13;
+
+    const posX = b1x + (b2x - b1x) * w12;
+    const posY = b1y + (b2y - b1y) * w12;
+
+    const segLen = Math.hypot(posX - prevX, posY - prevY);
     if (segLen <= 0.0001) continue;
 
     let distLeft = segLen;
@@ -111,8 +107,8 @@ export function sampleSegmentDabs(
     while (carry + distLeft >= safeStep) {
       const need = safeStep - carry;
       const frac = need / distLeft;
-      cursorX += (pos.x - cursorX) * frac;
-      cursorY += (pos.y - cursorY) * frac;
+      cursorX += (posX - cursorX) * frac;
+      cursorY += (posY - cursorY) * frac;
       distLeft -= need;
       carry = 0;
       totalArc += safeStep;
@@ -127,8 +123,8 @@ export function sampleSegmentDabs(
       });
     }
     carry += distLeft;
-    prevX = pos.x;
-    prevY = pos.y;
+    prevX = posX;
+    prevY = posY;
   }
 
   return { dabs, nextCarry: carry, nextArcDist: totalArc };

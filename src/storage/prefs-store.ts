@@ -105,3 +105,43 @@ export function savePreferences(prefs: StudioPreferences): void {
     // Ignore Private Browsing quota errors
   }
 }
+
+let pendingPrefs: StudioPreferences | null = null;
+let prefsDebounceTimer = 0;
+let prefsFlushListenerBound = false;
+
+export function flushPendingPreferences(): void {
+  if (prefsDebounceTimer !== 0) {
+    window.clearTimeout(prefsDebounceTimer);
+    prefsDebounceTimer = 0;
+  }
+  if (!pendingPrefs) return;
+  const toSave = pendingPrefs;
+  pendingPrefs = null;
+  savePreferences(toSave);
+}
+
+export function savePreferencesDebounced(prefs: StudioPreferences, delayMs = 250): void {
+  if (typeof window === 'undefined') return;
+  if (!prefsFlushListenerBound) {
+    prefsFlushListenerBound = true;
+    window.addEventListener('pagehide', flushPendingPreferences, { passive: true });
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.visibilityState === 'hidden') flushPendingPreferences();
+        },
+        { passive: true }
+      );
+    }
+  }
+  pendingPrefs = prefs;
+  if (prefsDebounceTimer !== 0) {
+    window.clearTimeout(prefsDebounceTimer);
+  }
+  prefsDebounceTimer = window.setTimeout(() => {
+    prefsDebounceTimer = 0;
+    flushPendingPreferences();
+  }, delayMs);
+}

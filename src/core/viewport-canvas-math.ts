@@ -110,24 +110,218 @@ export function computeSheetCameraTransform(
 
 /**
  * Computes the edge-to-edge cover zoom factor for a sheet inside the stage viewport
- * (e.g. expanding a 4:3 coloring page across a vertical portrait phone stage, or 2x when already matched).
+ * (e.g. expanding a 4:3 coloring page across a vertical portrait phone stage, or 2x when already matched),
+ * reserving `railSlotPx` on the pan-rail axis so entering Cover-Fill never triggers orthogonal overflow.
  */
 export function computeCoverFillZoom(
   displayWidth: number,
   displayHeight: number,
   logicalWidth: number,
-  logicalHeight: number
+  logicalHeight: number,
+  railSlotPx = 0
 ): number {
-  const fitScale = Math.min(
-    Math.max(1, displayWidth) / Math.max(1, logicalWidth),
-    Math.max(1, displayHeight) / Math.max(1, logicalHeight)
-  );
-  const coverScale = Math.max(
-    Math.max(1, displayWidth) / Math.max(1, logicalWidth),
-    Math.max(1, displayHeight) / Math.max(1, logicalHeight)
-  );
+  const safeGridW = Math.max(1, displayWidth);
+  const safeGridH = Math.max(1, displayHeight);
+  const safeLogW = Math.max(1, logicalWidth);
+  const safeLogH = Math.max(1, logicalHeight);
+  const slot = Math.max(0, railSlotPx);
+  const logAr = safeLogW / safeLogH;
+  const dispAr = safeGridW / safeGridH;
+  let effW = safeGridW;
+  let effH = safeGridH;
+  if (slot > 0 && Math.abs(logAr - dispAr) > 0.02) {
+    if (logAr > dispAr) {
+      effH = Math.max(1, safeGridH - slot);
+    } else {
+      effW = Math.max(1, safeGridW - slot);
+    }
+  }
+  const fitScale = Math.min(effW / safeLogW, effH / safeLogH);
+  const coverScale = Math.max(effW / safeLogW, effH / safeLogH);
   const ratio = coverScale / Math.max(0.0001, fitScale);
-  return ratio > 1.15 ? clamp(ratio, 1.35, 1.85) : 2;
+  return ratio > 1.08 ? clamp(ratio, 1.08, 3.2) : 2;
+}
+
+export interface PanRailLayoutInput {
+  gridWidth: number;
+  gridHeight: number;
+  logicalWidth: number;
+  logicalHeight: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+  railSlotPx: number;
+  prevShowH: boolean;
+  prevShowV: boolean;
+}
+
+export interface PanRailLayoutResult {
+  showH: boolean;
+  showV: boolean;
+  maxPanX: number;
+  maxPanY: number;
+  thumbRatioX: number;
+  thumbRatioY: number;
+  normX: number;
+  normY: number;
+}
+
+const ENTER_OVERFLOW_CSS_PX = 10;
+const EXIT_OVERFLOW_CSS_PX = 4;
+
+/**
+ * Fixed-point layout solver for outside-canvas pan rails against invariant outer grid bounds.
+ * Prevents mutual-shrink oscillation (`v-rail` appearing/disappearing during horizontal scrub)
+ * by solving fixed points with CSS-pixel hysteresis.
+ */
+export function resolvePanRailLayout(input: PanRailLayoutInput): PanRailLayoutResult {
+  const gridW = Math.max(1, input.gridWidth);
+  const gridH = Math.max(1, input.gridHeight);
+  const slot = Math.max(0, input.railSlotPx);
+  const zoom = Number.isFinite(input.zoom) ? input.zoom : 1;
+
+  if (zoom <= 1.001) {
+    return {
+      showH: false,
+      showV: false,
+      maxPanX: 0,
+      maxPanY: 0,
+      thumbRatioX: 1,
+      thumbRatioY: 1,
+      normX: 0.5,
+      normY: 0.5,
+    };
+  }
+
+  const threshH = input.prevShowH ? EXIT_OVERFLOW_CSS_PX : ENTER_OVERFLOW_CSS_PX;
+  const threshV = input.prevShowV ? EXIT_OVERFLOW_CSS_PX : ENTER_OVERFLOW_CSS_PX;
+
+  const overflowAt = (w: number, h: number) => {
+    const cam = computeSheetCameraTransform(
+      w,
+      h,
+      input.logicalWidth,
+      input.logicalHeight,
+      zoom,
+      input.panX,
+      input.panY
+    );
+    return { cam, ovX: cam.sheetWidth - w, ovY: cam.sheetHeight - h };
+  };
+
+  const wBoth = Math.max(1, gridW - slot);
+  const hBoth = Math.max(1, gridH - slot);
+  const both = overflowAt(wBoth, hBoth);
+  const bothValid = both.ovX > threshH && both.ovY > threshV;
+
+  let showH = false;
+  let showV = false;
+  if (bothValid) {
+    showH = true;
+    showV = true;
+  } else {
+    const hOnly = overflowAt(gridW, hBoth);
+    const vOnly = overflowAt(wBoth, gridH);
+    const hValid = hOnly.ovX > threshH;
+    const vValid = vOnly.ovY > threshV;
+    if (hValid && !vValid) {
+      showH = true;
+    } else if (vValid && !hValid) {
+      showV = true;
+    } else if (hValid && vValid) {
+      if (input.prevShowH && !input.prevShowV && Math.abs(hOnly.ovX - vOnly.ovY) <= 4) {
+        showH = true;
+      } else if (input.prevShowV && !input.prevShowH && Math.abs(hOnly.ovX - vOnly.ovY) <= 4) {
+        showV = true;
+      } else if (hOnly.ovX >= vOnly.ovY) {
+        showH = true;
+      } else {
+        showV = true;
+      }
+    } else {
+      // Fall back cleanly if neither single-rail shrunk candidate crossed threshold while base grid overflowed
+      const base = overflowAt(gridW, gridH);
+      if (base.ovX > threshH && base.ovX >= base.ovY) {
+        showH = true;
+      } else if (base.ovY > threshV) {
+        showV = true;
+      }
+    }
+  }
+
+  const matW = showV ? wBoth : gridW;
+  const matH = showH ? hBoth : gridH;
+  const axes = computePanOverflowAxes(
+    matW,
+    matH,
+    input.logicalWidth,
+    input.logicalHeight,
+    zoom,
+    input.panX,
+    input.panY
+  );
+  return {
+    showH,
+    showV,
+    maxPanX: showH ? axes.maxPanX : 0,
+    maxPanY: showV ? axes.maxPanY : 0,
+    thumbRatioX: axes.thumbRatioX,
+    thumbRatioY: axes.thumbRatioY,
+    normX: showH ? axes.normX : 0.5,
+    normY: showV ? axes.normY : 0.5,
+  };
+}
+
+export interface PanOverflowAxes {
+  canPanX: boolean;
+  canPanY: boolean;
+  maxPanX: number;
+  maxPanY: number;
+  thumbRatioX: number;
+  thumbRatioY: number;
+  normX: number;
+  normY: number;
+}
+
+export function computePanOverflowAxes(
+  displayWidth: number,
+  displayHeight: number,
+  logicalWidth: number,
+  logicalHeight: number,
+  zoom: number,
+  panX: number,
+  panY: number
+): PanOverflowAxes {
+  const safeDispW = Math.max(1, displayWidth);
+  const safeDispH = Math.max(1, displayHeight);
+  const cam = computeSheetCameraTransform(
+    safeDispW,
+    safeDispH,
+    logicalWidth,
+    logicalHeight,
+    zoom,
+    panX,
+    panY
+  );
+  const maxPanX = cam.scale > 0 ? Math.max(0, (cam.sheetWidth - safeDispW) / (2 * cam.scale)) : 0;
+  const maxPanY = cam.scale > 0 ? Math.max(0, (cam.sheetHeight - safeDispH) / (2 * cam.scale)) : 0;
+  const canPanX = zoom > 1.001 && maxPanX > 4;
+  const canPanY = zoom > 1.001 && maxPanY > 4;
+  return {
+    canPanX,
+    canPanY,
+    maxPanX,
+    maxPanY,
+    thumbRatioX: clamp(safeDispW / Math.max(1, cam.sheetWidth), 0.14, 1),
+    thumbRatioY: clamp(safeDispH / Math.max(1, cam.sheetHeight), 0.14, 1),
+    normX: canPanX ? clamp((maxPanX - cam.panX) / (2 * maxPanX), 0, 1) : 0.5,
+    normY: canPanY ? clamp((maxPanY - cam.panY) / (2 * maxPanY), 0, 1) : 0.5,
+  };
+}
+
+export function panFromRailNorm(maxPan: number, norm: number): number {
+  if (maxPan <= 0) return 0;
+  return clamp((0.5 - clamp(norm, 0, 1)) * 2 * maxPan, -maxPan, maxPan);
 }
 
 export function logicalToDisplayPoint(

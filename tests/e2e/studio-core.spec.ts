@@ -18,6 +18,12 @@ async function waitForStudioReady(page: Page): Promise<string[]> {
   return externalRequests;
 }
 
+async function waitForLayoutSettle(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+  );
+}
+
 async function dragStroke(
   page: Page,
   x0: number,
@@ -202,6 +208,11 @@ test.describe('Paperbeam Studio Core Flows', () => {
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await page.locator('[data-page-id="animals-puppy"]').click();
     await expect(page.locator('#btn-stay-inside[aria-pressed="true"]')).toBeVisible();
+    const zoomToggle = page.locator('#btn-phone-zoom');
+    if ((await zoomToggle.isVisible()) && (await zoomToggle.getAttribute('aria-pressed')) === 'true') {
+      await zoomToggle.click();
+    }
+    await waitForLayoutSettle(page);
 
     const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
     expect(sheetRect).not.toBeNull();
@@ -315,6 +326,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     const afterFoldHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(afterFoldHash).not.toBe(blankHash);
     await page.locator('#btn-undo').click();
+    await waitForLayoutSettle(page);
     const afterFoldUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(afterFoldUndoHash).toBe(blankHash);
 
@@ -483,12 +495,27 @@ test.describe('Paperbeam Studio Core Flows', () => {
     await selectSwatch(page, 'tangerine');
     await dragStroke(page, cx - rx * 0.4, cy, cx + rx * 0.4, cy);
 
+    // 3. Direct Front-and-Center Replay on active 5-stroke Draw sheet BEFORE sheet fork
+    const topReplay = page.locator('#btn-top-replay');
+    if (await topReplay.isVisible()) {
+      await topReplay.click();
+      await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+      await page.locator('#btn-close-replay').click();
+    } else if (await page.locator('#btn-desk-menu').isVisible()) {
+      await page.locator('#btn-desk-menu').click();
+      const deskReplay = page.locator('#btn-desk-replay');
+      if (await deskReplay.isVisible()) {
+        await deskReplay.click();
+        await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+        await page.locator('#btn-close-replay').click();
+      }
+    }
+
     const regionCount = await page.evaluate(
       () => window.__STUDIO_DEBUG__?.convertDrawingToColoringPage() ?? 0
     );
     expect(regionCount).toBeGreaterThanOrEqual(2);
 
-    // 3. Gallery & 4x Movie Replay
     const galleryTarget = await openDeskMenuTrigger(page, '#btn-gallery');
     await page.locator(galleryTarget).click();
     await expect(page.locator('#gallery-dialog[open]')).toBeVisible();

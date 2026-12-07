@@ -59,9 +59,6 @@ export class ColoringPickerModal {
         this.close();
       });
     }
-
-    this.renderThemeTabs();
-    this.renderGrid();
   }
 
   private revokeThumbUrls(): void {
@@ -89,6 +86,7 @@ export class ColoringPickerModal {
 
   close(): void {
     this.revokeThumbUrls();
+    this.gridContainer.innerHTML = '';
     if (this.dialog.open) {
       this.dialog.close();
     }

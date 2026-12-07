@@ -16,14 +16,15 @@ Deep-dive specification for `src/storage/*`, `public/*`, `vite*.config.ts`, and 
 ## 2. IndexedDB (`DrawingStudioDB`) & iOS WebKit Durability (`SAVE-COMPAT-01`)
 
 - **Never Store `Blob` in IDB:** WebKit intermittently throws `TransactionInactiveError` / `UnknownError` when reading/writing `Blob` objects across background resumes. Store **`ArrayBuffer` / `Uint8Array`** (converted before opening the IDB transaction) in all stores.
-- **Object Stores (`v1`):**
-  - `artworks` (key `id`, index `updatedAt`): `{ id, title?, createdAt, updatedAt, width, height, layerCount, paperId, coloringSheetId?, deletedAt?, referencedAssetIds: string[], thumbnailBytes: ArrayBuffer, compositeBytes: ArrayBuffer, stickers: StickerInstance[] }`. Gallery reads strictly from `artworks` (`content-visibility: auto`).
-  - `artwork_replays` (key `artworkId`): `{ artworkId, seed: number, baseSnapshotBytes?: ArrayBuffer, commands: StudioCommand[] }`. Loaded lazily only when editing or playing Movie Replay.
-  - `stickers` (key `id`, index `createdAt`): `{ id, createdAt, width, height, finish, trayVisible: boolean, pngBytes: ArrayBuffer }`.
-  - `patterns` (key `id`, index `createdAt`): `{ id, createdAt, tileMode, width, height, trayVisible: boolean, pngBytes: ArrayBuffer }`.
-  - `preferences` (key `key`, mirrored to `localStorage['paperbeam.prefs.v1']`): tier, lockedTier, leftHanded, a11y flags, mute, studio counters.
-- **Eager Stroke Persistence:** Every `< 1 KB` `StudioCommand` flushes eagerly to `artwork_replays` on `pointerup` (`< 2ms`, no `toBlob`), while thumbnail/composite PNG updates run on `800ms` idle debounce — surviving instant iOS/Android background kills.
-- **Immutable Reference-Counted Assets:** Editing a custom sticker/pattern creates a new `assetId`. Deleting from a tray sets `trayVisible = false` so existing artworks & Movie Replays stay intact; orphan GC deletes payloads only after permanent artwork purge.
+- **Object Stores (`v2`, `IDB_VERSION = 2`):**
+  - `artworks` (key `id`, index `updatedAt`): `{ id, title?, createdAt, updatedAt, width, height, layerCount, paperId, coloringSheetId?, deletedAt?, referencedAssetIds: string[], thumbnailBytes: emptyBuf, compositeBytes: emptyBuf }`. Metadata rows stay `~200 B` for fast `updatedAt` bumps.
+  - `artwork_thumbnails` (key `artworkId`): `{ artworkId, thumbnailBytes: ArrayBuffer }` (`360px` PNG thumbnails isolated from stroke-time metadata writes; `GalleryView` reads cleanly with `content-visibility: auto`).
+  - `artwork_commands` (composite key `['artworkId', 'seq']`, index `by_artwork`): append-only per-command rows encoding `stroke.points` via lossless zig-zag varint delta `point-codec.ts` (`encodeQuantizedPoints` / `decodeQuantizedPoints`, `< 1 KB` per 180-point touch stroke). Legacy `artwork_replays` rows migrate atomically on first append and fall back cleanly on read.
+  - `stickers` (key `id`, index `createdAt`): `{ id, createdAt, width, height, finish, trayVisible: boolean, rgbaBytes: ArrayBuffer }` (`PBR2`-compressed for cutouts & converted custom coloring assets).
+  - `patterns` (key `id`, index `createdAt`): `{ id, createdAt, tiling, width, height, trayVisible: boolean, rgbaBytes: ArrayBuffer }`.
+  - `preferences` (key `key`, mirrored to `localStorage['paperbeam.prefs.v1']` with 250ms debounced slider writes + `pagehide` flush).
+- **O(1) Eager Stroke Persistence:** Every `< 1 KB` `StudioCommand` appends in O(1) directly to `artwork_commands` on `pointerup` (`< 2ms`, no `toBlob`), while thumbnail PNG updates run on a `2500ms` epoch-guarded debounce that defers across active strokes — surviving instant iOS/Android background kills.
+- **Immutable Reference-Counted Assets:** Editing a custom sticker/pattern creates a new `assetId`. Deleting from a tray sets `trayVisible = false` so existing artworks & Movie Replays stay intact; `purgeExpiredDeletedArtworks()` cascades deletions across `artwork_commands`, `artwork_replays`, `artwork_thumbnails`, and deletes orphaned `trayVisible: false` stickers/patterns (boot + gallery delete).
 - **iOS Safari 7-Day ITP Mitigation:** Non-standalone iOS Safari tabs evict IDB after 7 inactive days (`navigator.storage.persist()` returns `false`). Detect `isIOS && !isStandalone` to show a calm Parent-Area guide + one-time Gallery nudge after the 3rd saved artwork encouraging **Add to Home Screen** (exempt from ITP) and periodic JSON backup.
 - **Quota Guard:** Request `navigator.storage?.persist?.()` silently on first save; meter via `estimate()`; if `> 80%` or `QuotaExceededError`, prune oldest non-active replay logs first (preserving composite art, thumbnails, and stickers).
 

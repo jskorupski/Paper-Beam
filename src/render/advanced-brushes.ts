@@ -2,7 +2,7 @@ import { BRUSH_SPECS, computeDabGeometry } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba } from '../core/prng';
 import type { SampledDab } from '../core/spline';
 import type { BrushToolId } from '../core/types';
-import { getPaperHeightmap } from './paper-textures';
+import { getTintedChalkToothPattern } from './paper-textures';
 
 export const MAX_SMUDGE_RADIUS_PX = 48;
 
@@ -17,21 +17,87 @@ export interface AdvancedDabParams {
   prevY?: number;
   patternTile?: HTMLCanvasElement | null;
   sourceLayerCtx?: CanvasRenderingContext2D;
+  precomputed?: {
+    radiusX: number;
+    radiusY: number;
+    alpha: number;
+    angleRad: number;
+    rng: ReturnType<typeof createPrng>;
+  };
 }
 
-let smudgeScratchCanvas: HTMLCanvasElement | null = null;
-let smudgeScratchCtx: CanvasRenderingContext2D | null = null;
+const DEFAULT_ADV_SCRATCH_DIM = 144;
+const MAX_ADV_SCRATCH_DIM = 256;
 
-function getSmudgeScratch(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+let advScratchCanvas: HTMLCanvasElement | null = null;
+let advScratchCtx: CanvasRenderingContext2D | null = null;
+let smudgePickupCanvas: HTMLCanvasElement | null = null;
+let smudgePickupCtx: CanvasRenderingContext2D | null = null;
+let smudgeMaskCanvas: HTMLCanvasElement | null = null;
+const patternBrushCache = new WeakMap<CanvasRenderingContext2D, Map<HTMLCanvasElement, CanvasPattern>>();
+
+function getSmudgeMaskCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  if (!smudgeScratchCanvas) {
-    smudgeScratchCanvas = document.createElement('canvas');
-    smudgeScratchCanvas.width = MAX_SMUDGE_RADIUS_PX * 2;
-    smudgeScratchCanvas.height = MAX_SMUDGE_RADIUS_PX * 2;
-    smudgeScratchCtx = smudgeScratchCanvas.getContext('2d');
+  if (smudgeMaskCanvas) return smudgeMaskCanvas;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.createRadialGradient !== 'function') {
+    return null;
   }
-  if (!smudgeScratchCtx) return null;
-  return { canvas: smudgeScratchCanvas, ctx: smudgeScratchCtx };
+  const grad = ctx.createRadialGradient(64, 64, 64 * 0.14, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(0,0,0,1)');
+  grad.addColorStop(0.7, 'rgba(0,0,0,0.68)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  smudgeMaskCanvas = c;
+  return c;
+}
+
+function getAdvScratch(
+  neededDim = DEFAULT_ADV_SCRATCH_DIM
+): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  const target = neededDim > DEFAULT_ADV_SCRATCH_DIM ? MAX_ADV_SCRATCH_DIM : DEFAULT_ADV_SCRATCH_DIM;
+  if (!advScratchCanvas) {
+    advScratchCanvas = document.createElement('canvas');
+    advScratchCanvas.width = target;
+    advScratchCanvas.height = target;
+    advScratchCtx = advScratchCanvas.getContext('2d');
+  } else if (advScratchCanvas.width < target) {
+    advScratchCanvas.width = target;
+    advScratchCanvas.height = target;
+  }
+  if (!advScratchCtx) return null;
+  return { canvas: advScratchCanvas, ctx: advScratchCtx };
+}
+
+function getSmudgePickup(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  if (!smudgePickupCanvas) {
+    smudgePickupCanvas = document.createElement('canvas');
+    smudgePickupCanvas.width = MAX_SMUDGE_RADIUS_PX * 2;
+    smudgePickupCanvas.height = MAX_SMUDGE_RADIUS_PX * 2;
+    smudgePickupCtx = smudgePickupCanvas.getContext('2d');
+  }
+  if (!smudgePickupCtx) return null;
+  return { canvas: smudgePickupCanvas, ctx: smudgePickupCtx };
+}
+
+export function disposeAdvancedBrushCaches(): void {
+  for (const c of [advScratchCanvas, smudgePickupCanvas, smudgeMaskCanvas]) {
+    if (c) {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+  advScratchCanvas = null;
+  advScratchCtx = null;
+  smudgePickupCanvas = null;
+  smudgePickupCtx = null;
+  smudgeMaskCanvas = null;
 }
 
 function toHexByte(v: number): string {
@@ -64,6 +130,18 @@ export function sampleCanvasHexColor(
   }
 }
 
+function resolveTangent(
+  dab: SampledDab,
+  prevX: number | undefined,
+  prevY: number | undefined,
+  fallback: number
+): number {
+  if (prevX === undefined || prevY === undefined) return fallback;
+  const dx = dab.x - prevX;
+  const dy = dab.y - prevY;
+  return dx * dx + dy * dy > 0.16 ? Math.atan2(dy, dx) : fallback;
+}
+
 function renderChalkDab(
   ctx: CanvasRenderingContext2D,
   dab: SampledDab,
@@ -74,45 +152,69 @@ function renderChalkDab(
   radiusY: number,
   angleRad: number,
   alpha: number,
-  toothThreshold: number,
-  rng: ReturnType<typeof createPrng>
+  rng: ReturnType<typeof createPrng>,
+  originX: number,
+  originY: number
 ): void {
   const [r, g, b] = hexToRgba(color);
-  const heightmap = getPaperHeightmap();
-  const rx = radiusX * 1.16;
-  const ry = radiusY * 1.08;
+  const rx = radiusX * 1.4;
+  const ry = radiusY * 0.96;
+  const lr = Math.round(Math.min(255, r + (250 - r) * 0.14));
+  const lg = Math.round(Math.min(255, g + (246 - g) * 0.14));
+  const lb = Math.round(Math.min(255, b + (238 - b) * 0.14));
 
+  const tintedMain = getTintedChalkToothPattern(ctx, r, g, b);
+  const tintedLight = getTintedChalkToothPattern(ctx, lr, lg, lb);
+  if (tintedMain || tintedLight) {
+    ctx.save();
+    if (originX !== 0 || originY !== 0) {
+      ctx.translate(-originX, -originY);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    if (tintedMain) {
+      ctx.fillStyle = tintedMain;
+      ctx.globalAlpha = 0.86 * alpha;
+      ctx.beginPath();
+      ctx.ellipse(dab.x, dab.y, rx * 0.96, ry * 0.92, angleRad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (tintedLight) {
+      ctx.fillStyle = tintedLight;
+      ctx.globalAlpha = 0.45 * alpha;
+      ctx.beginPath();
+      ctx.ellipse(dab.x, dab.y, rx * 0.65, ry * 0.45, angleRad, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else {
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(angleRad);
+    ctx.fillStyle = `rgba(${r},${g},${b},${(0.78 * alpha).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx * 0.92, ry * 0.88, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Outer powdery dust specks
   ctx.save();
   ctx.translate(lx, ly);
   ctx.rotate(angleRad);
-
-  const grad = ctx.createRadialGradient(0, 0, rx * 0.08, 0, 0, rx * 0.85);
-  grad.addColorStop(0, `rgba(${r},${g},${b},${(0.24 * alpha).toFixed(3)})`);
-  grad.addColorStop(0.65, `rgba(${r},${g},${b},${(0.12 * alpha).toFixed(3)})`);
-  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
-  ctx.fillStyle = grad;
+  const dustCount = 8 + (rng.nextU32() % 9);
+  ctx.fillStyle = `rgba(${lr},${lg},${lb},1)`;
+  ctx.globalAlpha = Math.max(0.12, 0.34 * alpha);
   ctx.beginPath();
-  ctx.ellipse(0, 0, rx * 0.85, ry * 0.85, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  const grains = Math.max(12, Math.min(36, Math.round(rx * 1.15)));
-  const threshold = Math.max(18, toothThreshold - 12);
-  for (let i = 0; i < grains; i++) {
+  for (let i = 0; i < dustCount; i++) {
     const ang = rng.range(0, Math.PI * 2);
-    const radFrac = Math.sqrt(rng.nextFloat());
-    const gx = Math.cos(ang) * rx * radFrac;
-    const gy = Math.sin(ang) * ry * radFrac;
-    const wx = Math.round(dab.x + gx) & 255;
-    const wy = Math.round(dab.y + gy) & 255;
-    const tooth = heightmap[(wy << 8) | wx];
-    if (tooth < threshold) continue;
-    const dotR = Math.max(1.0, rx * 0.12 * rng.range(0.55, 1.35));
-    const dotA = Math.min(0.86, ((tooth - threshold) / 145) * alpha);
-    ctx.fillStyle = `rgba(${r},${g},${b},${dotA.toFixed(3)})`;
-    ctx.beginPath();
-    ctx.arc(gx, gy, dotR, 0, Math.PI * 2);
-    ctx.fill();
+    const dist = rng.range(0.88, 1.45);
+    const dx = Math.cos(ang) * rx * dist;
+    const dy = Math.sin(ang) * ry * dist;
+    const dustR = rng.range(0.55, 1.15);
+    ctx.moveTo(dx + dustR, dy);
+    ctx.arc(dx, dy, dustR, 0, Math.PI * 2);
   }
+  ctx.fill();
   ctx.restore();
 }
 
@@ -126,29 +228,49 @@ function renderSprayDab(
   rng: ReturnType<typeof createPrng>
 ): void {
   const [r, g, b] = hexToRgba(color);
-  const spread = Math.max(4, radiusX * 1.25);
+  const spread = Math.max(5, radiusX * 1.65);
 
   ctx.save();
-  const mistGrad = ctx.createRadialGradient(lx, ly, spread * 0.05, lx, ly, spread);
-  mistGrad.addColorStop(0, `rgba(${r},${g},${b},${(0.18 * alpha).toFixed(3)})`);
-  mistGrad.addColorStop(0.55, `rgba(${r},${g},${b},${(0.08 * alpha).toFixed(3)})`);
+  const mistGrad = ctx.createRadialGradient(lx, ly, spread * 0.04, lx, ly, spread);
+  mistGrad.addColorStop(0, `rgba(${r},${g},${b},${(0.09 * alpha).toFixed(3)})`);
+  mistGrad.addColorStop(0.5, `rgba(${r},${g},${b},${(0.03 * alpha).toFixed(3)})`);
   mistGrad.addColorStop(1, `rgba(${r},${g},${b},0)`);
   ctx.fillStyle = mistGrad;
   ctx.beginPath();
   ctx.arc(lx, ly, spread, 0, Math.PI * 2);
   ctx.fill();
 
-  const droplets = Math.max(14, Math.min(48, Math.round(spread * 1.35)));
+  const droplets = Math.max(18, Math.min(54, Math.round(spread * 1.45)));
+  const b0: number[] = [];
+  const b1: number[] = [];
+  const b2: number[] = [];
+  const b3: number[] = [];
   for (let i = 0; i < droplets; i++) {
     const ang = rng.range(0, Math.PI * 2);
-    const dist = spread * rng.nextFloat() ** 0.72;
+    const gauss = (rng.nextFloat() + rng.nextFloat() + rng.nextFloat()) / 3;
+    const dist = spread * Math.abs(gauss * 2 - 1) * 1.25;
     const dx = lx + Math.cos(ang) * dist;
     const dy = ly + Math.sin(ang) * dist;
-    const dropR = rng.range(0.75, 1.85);
-    const dropA = Math.min(0.85, rng.range(0.22, 0.72) * alpha);
-    ctx.fillStyle = `rgba(${r},${g},${b},${dropA.toFixed(3)})`;
+    const dropR = i % 11 === 0 ? rng.range(1.2, 1.55) : rng.range(0.45, 1.15);
+    const rawA = rng.range(0.16, 0.62);
+    const bucket = rawA < 0.275 ? b0 : rawA < 0.39 ? b1 : rawA < 0.505 ? b2 : b3;
+    bucket.push(dx, dy, dropR);
+  }
+  const bucketAlphas = [0.22, 0.33, 0.45, 0.56];
+  const buckets = [b0, b1, b2, b3];
+  ctx.fillStyle = `rgb(${r},${g},${b})`;
+  for (let bi = 0; bi < 4; bi++) {
+    const coords = buckets[bi];
+    if (coords.length === 0) continue;
+    ctx.globalAlpha = Math.min(0.76, bucketAlphas[bi] * alpha);
     ctx.beginPath();
-    ctx.arc(dx, dy, dropR, 0, Math.PI * 2);
+    for (let j = 0; j < coords.length; j += 3) {
+      const dx = coords[j];
+      const dy = coords[j + 1];
+      const dr = coords[j + 2];
+      ctx.moveTo(dx + dr, dy);
+      ctx.arc(dx, dy, dr, 0, Math.PI * 2);
+    }
     ctx.fill();
   }
   ctx.restore();
@@ -156,20 +278,40 @@ function renderSprayDab(
 
 function renderFinelinerDab(
   ctx: CanvasRenderingContext2D,
+  _dab: SampledDab,
   lx: number,
   ly: number,
   color: string,
   radiusX: number,
-  alpha: number
+  alpha: number,
+  params: AdvancedDabParams,
+  originX: number,
+  originY: number
 ): void {
-  const nibR = Math.max(0.8, radiusX * 0.65);
+  const entryTaper = params.dabIndex < 4 ? 0.55 + params.dabIndex * 0.15 : 1;
+  const nibR = Math.max(0.75, radiusX * 0.62 * entryTaper);
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.arc(lx, ly, nibR, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.globalAlpha = Math.max(0.15, alpha);
+
+  const prevX = params.prevX !== undefined ? params.prevX - originX : lx;
+  const prevY = params.prevY !== undefined ? params.prevY - originY : ly;
+  const segLen = Math.hypot(lx - prevX, ly - prevY);
+  if (segLen > 0.35 && segLen < nibR * 12) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = nibR * 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(prevX, prevY);
+    ctx.lineTo(lx, ly);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(lx, ly, nibR, 0, Math.PI * 2);
+    ctx.fill();
+  }
   ctx.restore();
 }
 
@@ -194,17 +336,18 @@ function renderSmudgeDab(
   const srcH = srcCtx.canvas?.height ?? 0;
   if (srcW <= 0 || srcH <= 0) return;
 
+  const pickup = getSmudgePickup();
+  const scratch = getAdvScratch(MAX_SMUDGE_RADIUS_PX * 2);
+  if (!pickup || !scratch) return;
+
+  const r = Math.min(MAX_SMUDGE_RADIUS_PX, Math.max(4, Math.round(radiusX)));
+  const diam = r * 2;
   const prevGlobalX = params.prevX ?? dab.x;
   const prevGlobalY = params.prevY ?? dab.y;
-  if (Math.hypot(dab.x - prevGlobalX, dab.y - prevGlobalY) < 0.5) return;
-
-  const r = Math.min(MAX_SMUDGE_RADIUS_PX, Math.max(2, Math.round(radiusX)));
   const srcOriginX = isWetTile ? 0 : originX;
   const srcOriginY = isWetTile ? 0 : originY;
   const sxCenter = Math.round(prevGlobalX - srcOriginX);
   const syCenter = Math.round(prevGlobalY - srcOriginY);
-  const dxCenter = Math.round(lx);
-  const dyCenter = Math.round(ly);
 
   const sx0 = Math.max(0, sxCenter - r);
   const sy0 = Math.max(0, syCenter - r);
@@ -212,77 +355,96 @@ function renderSmudgeDab(
   const sy1 = Math.min(srcH, syCenter + r);
   const sw = sx1 - sx0;
   const sh = sy1 - sy0;
-  if (sw <= 0 || sh <= 0) return;
 
-  let srcImg: ImageData;
-  try {
-    srcImg = srcCtx.getImageData(sx0, sy0, sw, sh);
-  } catch {
+  if (params.dabIndex === 0) {
+    pickup.ctx.save();
+    pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    pickup.ctx.clearRect(0, 0, pickup.canvas.width, pickup.canvas.height);
+    if (sw > 0 && sh > 0) {
+      pickup.ctx.globalCompositeOperation = 'source-over';
+      pickup.ctx.globalAlpha = 1;
+      pickup.ctx.drawImage(
+        srcCtx.canvas,
+        sx0,
+        sy0,
+        sw,
+        sh,
+        r - (sxCenter - sx0),
+        r - (syCenter - sy0),
+        sw,
+        sh
+      );
+    }
+    pickup.ctx.restore();
     return;
   }
 
-  let hasOpaque = false;
-  for (let i = 3; i < srcImg.data.length; i += 4) {
-    if (srcImg.data[i] >= 4) {
-      hasOpaque = true;
-      break;
-    }
+  const dist = Math.hypot(dab.x - prevGlobalX, dab.y - prevGlobalY);
+  if (dist < 0.4) return;
+  const moveAngle = Math.atan2(dab.y - prevGlobalY, dab.x - prevGlobalX);
+
+  // Blend 35% newly sampled pixels beneath cursor into GPU pickup buffer for smooth paint carry
+  if (sw > 0 && sh > 0) {
+    pickup.ctx.save();
+    pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    pickup.ctx.globalCompositeOperation = 'source-over';
+    pickup.ctx.globalAlpha = 0.35;
+    pickup.ctx.drawImage(srcCtx.canvas, sx0, sy0, sw, sh, r - (sxCenter - sx0), r - (syCenter - sy0), sw, sh);
+    pickup.ctx.restore();
   }
 
-  const ox0 = Math.max(sx0, originX);
-  const oy0 = Math.max(sy0, originY);
-  const ox1 = Math.min(sx1, originX + tileW);
-  const oy1 = Math.min(sy1, originY + tileH);
-  const ow = ox1 - ox0;
-  const oh = oy1 - oy0;
-
-  if (isWetTile && !hasOpaque && ow > 0 && oh > 0) {
-    try {
-      const tileOverlap = ctx.getImageData(ox0 - originX, oy0 - originY, ow, oh);
-      for (let i = 3; i < tileOverlap.data.length; i += 4) {
-        if (tileOverlap.data[i] >= 4) {
-          hasOpaque = true;
-          break;
-        }
-      }
-    } catch {
-      // Ignore readback errors
-    }
-  }
-  if (!hasOpaque) return;
-
-  const scratch = getSmudgeScratch();
-  if (!scratch) return;
-
+  // Mask carried pigment through a directional bristle oval onto advScratch
   scratch.ctx.save();
   scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  scratch.ctx.clearRect(0, 0, diam, diam);
   scratch.ctx.globalCompositeOperation = 'source-over';
   scratch.ctx.globalAlpha = 1;
-  scratch.ctx.clearRect(0, 0, scratch.canvas.width, scratch.canvas.height);
-  scratch.ctx.putImageData(srcImg, 0, 0);
+  scratch.ctx.drawImage(pickup.canvas, 0, 0, diam, diam, 0, 0, diam, diam);
 
-  if (isWetTile && ow > 0 && oh > 0) {
-    scratch.ctx.drawImage(ctx.canvas, ox0 - originX, oy0 - originY, ow, oh, ox0 - sx0, oy0 - sy0, ow, oh);
-  }
-
-  const cx = sxCenter - sx0;
-  const cy = syCenter - sy0;
-  const maskGrad = scratch.ctx.createRadialGradient(cx, cy, r * 0.12, cx, cy, r);
-  maskGrad.addColorStop(0, 'rgba(0,0,0,1)');
-  maskGrad.addColorStop(0.7, 'rgba(0,0,0,0.65)');
-  maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
   scratch.ctx.globalCompositeOperation = 'destination-in';
-  scratch.ctx.fillStyle = maskGrad;
-  scratch.ctx.fillRect(0, 0, sw, sh);
+  scratch.ctx.save();
+  scratch.ctx.translate(r, r);
+  scratch.ctx.rotate(moveAngle);
+  const smudgeMask = getSmudgeMaskCanvas();
+  if (smudgeMask) {
+    scratch.ctx.drawImage(smudgeMask, -r, -r * 0.82, diam, diam * 0.82);
+  } else if (typeof scratch.ctx.arc === 'function') {
+    if (typeof scratch.ctx.scale === 'function') {
+      scratch.ctx.scale(1, 0.82);
+    }
+    const maskGrad = scratch.ctx.createRadialGradient(0, 0, r * 0.14, 0, 0, r);
+    maskGrad.addColorStop(0, 'rgba(0,0,0,1)');
+    maskGrad.addColorStop(0.7, 'rgba(0,0,0,0.68)');
+    maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    scratch.ctx.fillStyle = maskGrad;
+    scratch.ctx.beginPath();
+    scratch.ctx.arc(0, 0, r, 0, Math.PI * 2);
+    scratch.ctx.fill();
+  }
+  scratch.ctx.restore();
   scratch.ctx.restore();
 
-  const destX = dxCenter - cx;
-  const destY = dyCenter - cy;
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = Math.max(0.2, Math.min(0.65, alpha));
-  ctx.drawImage(scratch.canvas, 0, 0, sw, sh, destX, destY, sw, sh);
+  ctx.globalAlpha = Math.max(0.24, Math.min(0.68, alpha));
+  ctx.drawImage(scratch.canvas, 0, 0, diam, diam, Math.round(lx) - r, Math.round(ly) - r, diam, diam);
   ctx.restore();
+}
+
+function getCachedPatternBrushPattern(
+  ctx: CanvasRenderingContext2D,
+  tile: HTMLCanvasElement
+): CanvasPattern | null {
+  let map = patternBrushCache.get(ctx);
+  if (!map) {
+    map = new Map<HTMLCanvasElement, CanvasPattern>();
+    patternBrushCache.set(ctx, map);
+  }
+  const existing = map.get(tile);
+  if (existing) return existing;
+  const created = ctx.createPattern(tile, 'repeat');
+  if (created) map.set(tile, created);
+  return created;
 }
 
 function renderPatternBrushDab(
@@ -297,13 +459,47 @@ function renderPatternBrushDab(
   originX: number,
   originY: number
 ): void {
+  const needed = Math.ceil(radiusX * 2.2) + 8;
+  const scratch = patternTile && needed <= MAX_ADV_SCRATCH_DIM ? getAdvScratch(needed) : null;
+  if (scratch && patternTile) {
+    const boxDim = Math.min(scratch.canvas.width, needed);
+    const half = Math.floor(boxDim * 0.5);
+    const sctx = scratch.ctx;
+    sctx.save();
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.clearRect(0, 0, boxDim, boxDim);
+    const pattern = getCachedPatternBrushPattern(sctx, patternTile);
+    if (pattern) {
+      sctx.save();
+      sctx.translate(half - dab.x, half - dab.y);
+      sctx.fillStyle = pattern;
+      sctx.fillRect(dab.x - radiusX - 2, dab.y - radiusX - 2, radiusX * 2 + 4, radiusX * 2 + 4);
+      sctx.restore();
+
+      const feather = sctx.createRadialGradient(half, half, radiusX * 0.72, half, half, radiusX);
+      feather.addColorStop(0, 'rgba(0,0,0,1)');
+      feather.addColorStop(1, 'rgba(0,0,0,0)');
+      sctx.globalCompositeOperation = 'destination-in';
+      sctx.fillStyle = feather;
+      sctx.beginPath();
+      sctx.arc(half, half, radiusX, 0, Math.PI * 2);
+      sctx.fill();
+    }
+    sctx.restore();
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(scratch.canvas, 0, 0, boxDim, boxDim, lx - half, ly - half, boxDim, boxDim);
+    ctx.restore();
+    return;
+  }
+
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.beginPath();
   ctx.arc(lx, ly, radiusX, 0, Math.PI * 2);
   ctx.clip();
-
-  const pattern = patternTile ? ctx.createPattern(patternTile, 'repeat') : null;
+  const pattern = patternTile ? getCachedPatternBrushPattern(ctx, patternTile) : null;
   if (pattern) {
     ctx.translate(-originX, -originY);
     ctx.fillStyle = pattern;
@@ -312,15 +508,6 @@ function renderPatternBrushDab(
     const [r, g, b] = hexToRgba(color);
     ctx.fillStyle = `rgba(${r},${g},${b},0.28)`;
     ctx.fillRect(lx - radiusX, ly - radiusX, radiusX * 2, radiusX * 2);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(2, radiusX * 0.22);
-    const step = Math.max(6, radiusX * 0.45);
-    for (let offset = -radiusX * 2; offset <= radiusX * 2; offset += step) {
-      ctx.beginPath();
-      ctx.moveTo(lx + offset - radiusX, ly - radiusX);
-      ctx.lineTo(lx + offset + radiusX, ly + radiusX);
-      ctx.stroke();
-    }
   }
   ctx.restore();
 }
@@ -337,59 +524,43 @@ export function renderAdvancedBrushDab(
 ): void {
   const lx = dab.x - originX;
   const ly = dab.y - originY;
-  const geom = computeDabGeometry(
-    params.tool,
-    params.sizePx,
-    params.opacity,
-    dab.p,
-    dab.t,
-    dab.a,
-    dab.velocityPxPerMs
-  );
-  const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
+  const pre = params.precomputed;
+  const geom = pre
+    ? null
+    : computeDabGeometry(
+        params.tool,
+        params.sizePx,
+        params.opacity,
+        dab.p,
+        dab.t,
+        dab.a,
+        dab.velocityPxPerMs
+      );
+  const rx = pre ? pre.radiusX : (geom?.radiusX ?? 4);
+  const ry = pre ? pre.radiusY : (geom?.radiusY ?? 4);
+  const alpha = pre ? pre.alpha : (geom?.alpha ?? 1);
+  const moveAngle = pre ? pre.angleRad : resolveTangent(dab, params.prevX, params.prevY, geom?.angleRad ?? 0);
+  const rng = pre ? pre.rng : createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
 
   switch (params.tool) {
     case 'chalk':
-      renderChalkDab(
-        ctx,
-        dab,
-        lx,
-        ly,
-        params.color,
-        geom.radiusX,
-        geom.radiusY,
-        geom.angleRad,
-        geom.alpha,
-        geom.toothThreshold,
-        rng
-      );
+      renderChalkDab(ctx, dab, lx, ly, params.color, rx, ry, moveAngle, alpha, rng, originX, originY);
       return;
 
     case 'spray':
-      renderSprayDab(ctx, lx, ly, params.color, geom.radiusX, geom.alpha, rng);
+      renderSprayDab(ctx, lx, ly, params.color, rx, alpha, rng);
       return;
 
     case 'fineliner':
-      renderFinelinerDab(ctx, lx, ly, params.color, geom.radiusX, geom.alpha);
+      renderFinelinerDab(ctx, dab, lx, ly, params.color, rx, alpha, params, originX, originY);
       return;
 
     case 'smudge':
-      renderSmudgeDab(ctx, dab, lx, ly, geom.radiusX, geom.alpha, params, originX, originY);
+      renderSmudgeDab(ctx, dab, lx, ly, rx, alpha, params, originX, originY);
       return;
 
     case 'pattern_brush':
-      renderPatternBrushDab(
-        ctx,
-        dab,
-        lx,
-        ly,
-        params.color,
-        geom.radiusX,
-        geom.alpha,
-        params.patternTile,
-        originX,
-        originY
-      );
+      renderPatternBrushDab(ctx, dab, lx, ly, params.color, rx, alpha, params.patternTile, originX, originY);
       return;
 
     default: {
@@ -397,7 +568,7 @@ export function renderAdvancedBrushDab(
       ctx.globalAlpha = BRUSH_SPECS[params.tool].defaultAlpha * params.opacity;
       ctx.fillStyle = params.color;
       ctx.beginPath();
-      ctx.arc(lx, ly, geom.radiusX, 0, Math.PI * 2);
+      ctx.arc(lx, ly, rx, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }

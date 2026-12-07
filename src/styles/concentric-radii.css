@@ -6,22 +6,22 @@
 }
 
 #studio-canvas {
-  border-radius: 12px;
+  border-radius: 11px;
 }
 
-/* Top bar segmented pills */
+/* Top bar segmented troughs */
 .mode-switch-pill {
   border-radius: 16px;
-  padding: 3px;
+  padding: 2px;
 }
 
 .mode-pill {
-  border-radius: 13px;
+  border-radius: 14px;
 }
 
 .history-rocker {
-  border-radius: 17px;
-  padding: 3px;
+  border-radius: 16px;
+  padding: 2px;
 }
 
 .rocker-btn {
@@ -165,17 +165,27 @@
 }
 
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
-  #studio-canvas {
-    border-radius: 14px;
+  .folio-card {
+    border-radius: 16px;
   }
 
+  #studio-canvas {
+    border-radius: 11px;
+  }
+
+  .folio-pill {
+    border-radius: 10px;
+  }
+
+  .mode-switch-pill,
   .history-rocker {
-    border-radius: 15px;
+    border-radius: 14px;
     padding: 2px;
   }
 
+  .mode-pill,
   .rocker-btn {
-    border-radius: 13px;
+    border-radius: 12px;
   }
 
   .desk-popover {

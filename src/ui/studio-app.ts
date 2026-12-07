@@ -3,21 +3,22 @@ import { SoundEngine } from '../audio/sound-engine';
 import type {
   BrushToolId,
   ShapeKind,
+  StoredArtworkReplay,
   StudioCommand,
   StudioMode,
   StudioPreferences,
   StudioTier,
   SymmetryMode,
 } from '../core/types';
-import { computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import { PointerController } from '../input/pointer-controller';
 import { installViewportGuard } from '../input/viewport-guard';
 import { CanvasStack } from '../render/canvas-stack';
 import type { ReplayPlayer } from '../render/replay-player';
-import { loadPreferences, savePreferences } from '../storage/prefs-store';
+import { loadPreferences, savePreferences, savePreferencesDebounced } from '../storage/prefs-store';
 import { StudioDatabase } from '../storage/studio-db';
 import { ArtworkSessionManager } from './artwork-session';
 import type { ColoringPickerModal } from './coloring-picker';
+import { renderDynamicDeskControls } from './desk-tool-grid';
 import {
   bindDeskToolbarEvents,
   closeDeskPopovers,
@@ -38,6 +39,7 @@ import {
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import { hasUserSheetMarks, NotebookController, resolveScreenMatchedSheetDims } from './notebook-controller';
+import { PanRailController } from './pan-rail-controller';
 import type { ParentGateModal } from './parent-gate-modal';
 import type { PatternStudioModal } from './pattern-maker-ui';
 import type { StickerStudioModal } from './sticker-maker-ui';
@@ -51,19 +53,18 @@ import {
   type StickerInteractionController,
   type StudioModalsContext,
 } from './studio-modals';
+import {
+  applyStudioBodyPrefs,
+  attachStudioViewportObservers,
+  type CachedGridMetrics,
+  measureViewportGridMetrics,
+  resolveCoverFillZoomFromMetrics,
+  resolveToolForTier,
+  syncPaperMatAndEmptyArtboard,
+} from './studio-viewport-sync';
 import type { SymmetryPopover } from './symmetry-popover';
-import { applyThemePreference, installThemeListeners } from './theme-controller';
+import { installThemeListeners } from './theme-controller';
 import type { TierController } from './tier-controller';
-
-const PLAY_TOOLS = new Set<BrushToolId>([
-  'crayon',
-  'marker',
-  'watercolor',
-  'rainbow_glitter',
-  'bucket',
-  'eraser',
-]);
-const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'chalk', 'spray', 'eyedropper', 'pattern_brush']);
 
 /**
  * Main Paperbeam application orchestrator (`src/ui/studio-app.ts`).
@@ -85,20 +86,26 @@ export class StudioApp {
   readonly parentGate: ParentGateModal;
   readonly session: ArtworkSessionManager;
   readonly notebooks: NotebookController;
+  readonly panRailCtrl: PanRailController;
 
   private prefs: StudioPreferences;
   private shell: HTMLElement;
   private rack: HTMLElement;
+  private viewportGrid: HTMLElement;
   private paperMat: HTMLElement;
   private currentMode: StudioMode = 'draw';
   private activePaletteTab: PaletteTabId = 'brights';
   private previousDrawingTool: BrushToolId = 'crayon';
   private recentColors: string[] = ['#EE3233', '#00AEEF', '#275DAD'];
   private lastPhoneViewport = isPhoneViewport();
+  private lastFillPan: { x: number; y: number } = { x: 0, y: 0 };
+  private autoFillPending = false;
   private activeArtworkId: string;
   private storedCommandCount = 0;
   private persistenceRequested = false;
   private stickerInteraction: StickerInteractionController;
+  private cachedMetrics: CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
+  private cameraUiRaf = 0;
 
   constructor() {
     const shell = document.getElementById('app-shell');
@@ -111,6 +118,7 @@ export class StudioApp {
 
     this.shell = shell;
     this.rack = rack;
+    this.viewportGrid = stage.querySelector<HTMLElement>('.paper-viewport-grid') ?? stage;
     this.paperMat = stage.querySelector<HTMLElement>('.paper-mat') ?? stage;
     this.prefs = loadPreferences();
     if (this.prefs.activeTool !== 'eyedropper') {
@@ -145,6 +153,7 @@ export class StudioApp {
       },
       closeStickerDrawer: () => this.stickerStudio.close(),
       closePopovers: () => this.closePopovers(),
+      applySmartInitialCamera: () => this.applySmartInitialCamera(),
       syncAllUi: () => {
         this.syncToolUi();
         this.syncUndoRedoUi();
@@ -172,7 +181,7 @@ export class StudioApp {
         this.prefs = next;
       },
       getPaletteTab: () => this.activePaletteTab,
-      selectActiveColor: (hex) => this.selectActiveColor(hex),
+      selectActiveColor: (hex, continuous) => this.selectActiveColor(hex, continuous),
       setTier: (tier) => this.setTier(tier),
       setSymmetryMode: (mode) => this.setSymmetryMode(mode),
       handleSelectColoringPage: (pageId) => this.handleSelectColoringPage(pageId),
@@ -226,8 +235,10 @@ export class StudioApp {
         color: this.prefs.activeColor,
         sizePx: this.prefs.brushSizePx,
         opacity: this.prefs.brushOpacity,
-        pinchZoomEnabled: this.prefs.tier !== 'play',
+        pinchZoomEnabled:
+          this.prefs.tier !== 'play' || this.stack.getZoom() > 1.05 || this.computeCoverRatio() > 1.18,
         allowTwoFingerPan: this.stack.getZoom() > 1,
+        maxPinchZoom: this.prefs.tier === 'play' ? Math.max(this.stack.getFillZoom(), 2) : 4,
       }),
       shouldSuppressCanvasTap: () => dismissOpenDeskPopoverIfAny(),
       onFirstPointerDown: () => {
@@ -240,7 +251,10 @@ export class StudioApp {
           this.syncColoringUi();
         }
       },
-      onTrySelectOrDragStickerDown: (pt) => this.stickerInteraction.onPointerDown(pt),
+      onTrySelectOrDragStickerDown: (pt, displayScale) =>
+        this.stickerInteraction.onPointerDown(pt, displayScale),
+      onCommitStickerCandidate: (stickerId, pt, beginDrag) =>
+        this.stickerInteraction.commitCandidateSelect(stickerId, pt, beginDrag),
       onStickerDragMove: (pt) => this.stickerInteraction.onDragMove(pt),
       onStickerDragEnd: () => this.stickerInteraction.onDragEnd(),
       onStrokeSample: (tool, velocity) => {
@@ -254,6 +268,7 @@ export class StudioApp {
           this.sound.playBucketPop();
           this.haptics.trigger('bucket');
           this.syncUndoRedoUi();
+          this.syncColoringUi();
           void this.persistCommand(cmd);
         }
       },
@@ -270,10 +285,26 @@ export class StudioApp {
       },
       onStrokeEnd: (cmd) => {
         this.syncUndoRedoUi();
+        this.syncColoringUi();
         void this.persistCommand(cmd);
       },
     });
 
+    this.panRailCtrl = new PanRailController(this.shell, this.viewportGrid, this.paperMat, this.stack, {
+      onTapFeedback: () => {
+        this.sound.playButtonTap();
+        this.haptics.trigger('tap');
+      },
+    });
+    this.stack.onCameraChange = () => {
+      if (this.cameraUiRaf !== 0) return;
+      this.cameraUiRaf = requestAnimationFrame(() => {
+        this.cameraUiRaf = 0;
+        this.panRailCtrl.sync();
+        this.stack.invalidateCachedRect();
+        this.syncColoringUi();
+      });
+    };
     this.applyBodyPrefs();
     installThemeListeners(
       () => this.prefs.themePreference,
@@ -285,6 +316,7 @@ export class StudioApp {
     this.syncColorTrayForViewport(true);
     this.syncPaletteTabsUi();
     this.renderSwatches();
+    renderDynamicDeskControls();
     this.bindControls();
     renderShapesPopoverGrid(this.shell, this.prefs.tier, (k, sp) => this.handleStampShape(k, sp));
     this.syncToolUi();
@@ -304,56 +336,55 @@ export class StudioApp {
       syncContainerScrollCue(this.rack);
     };
 
-    document.getElementById('tool-rail')?.addEventListener('scroll', onViewportChange, { passive: true });
-    this.rack.addEventListener('scroll', onViewportChange, { passive: true });
-    window.addEventListener('resize', onViewportChange, { passive: true });
-    window.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      if (this.stickerStudio.isOpen()) {
-        this.stickerStudio.close();
-        return;
-      }
-      const trigger = findActiveDeskPopoverTrigger();
-      this.closePopovers();
-      if (trigger && !trigger.hidden && trigger.offsetParent !== null) {
-        trigger.focus();
-      }
-    });
     const syncDisplayAndEmptySheet = () => {
-      const matRect = this.paperMat.getBoundingClientRect();
-      if (matRect.width > 20 && matRect.height > 20) {
-        this.stack.syncDisplayViewportSize(matRect.width, matRect.height, window.devicePixelRatio || 1);
-        if (
+      const { metrics, consumedAutoFill } = syncPaperMatAndEmptyArtboard({
+        paperMat: this.paperMat,
+        viewportGrid: this.viewportGrid,
+        stack: this.stack,
+        tier: this.prefs.tier,
+        canResizeBlankSheet:
           !hasUserSheetMarks(this.stack) &&
           !this.stack.getActiveColoringPageId() &&
-          !this.stickerStudio.isOpen()
-        ) {
-          const target = computeScreenMatchedArtboard(matRect.width, matRect.height);
-          const current = this.stack.getDimensions();
-          if (current.width !== target.width || current.height !== target.height) {
-            this.stack.resizeArtboard(target.width, target.height, this.prefs.tier);
-          }
-        }
-      }
+          !this.stickerStudio.isOpen(),
+        autoFillPending: this.autoFillPending,
+      });
+      this.cachedMetrics = metrics;
+      if (consumedAutoFill) this.autoFillPending = false;
+      this.panRailCtrl.sync();
       onViewportChange();
     };
-    if (typeof ResizeObserver !== 'undefined') {
-      const matObserver = new ResizeObserver(() => syncDisplayAndEmptySheet());
-      matObserver.observe(this.paperMat);
-    }
-    installViewportGuard(() => syncDisplayAndEmptySheet());
+    const scheduleViewportSync = attachStudioViewportObservers({
+      paperMat: this.paperMat,
+      rack: this.rack,
+      stack: this.stack,
+      syncDisplay: syncDisplayAndEmptySheet,
+      onEscape: () => {
+        if (this.stickerStudio.isOpen()) {
+          this.stickerStudio.close();
+          return;
+        }
+        const trigger = findActiveDeskPopoverTrigger();
+        this.closePopovers();
+        if (trigger && !trigger.hidden && trigger.offsetParent !== null) {
+          trigger.focus();
+        }
+      },
+      onScrollOrResize: onViewportChange,
+    });
+    installViewportGuard(() => scheduleViewportSync());
     syncDisplayAndEmptySheet();
 
     void this.restoreLatestArtwork();
-    bindAppDebugApi(modalsCtx, modals, {
+    const bindApp = bindAppDebugApi(modalsCtx, modals, {
       getMode: () => this.currentMode,
-      setMode: (mode) => {
-        this.currentMode = mode;
+      setMode: (m) => {
+        this.currentMode = m;
       },
       getActiveArtworkId: () => this.activeArtworkId,
       getStoredCommandCount: () => this.storedCommandCount,
       syncPaletteTabsUi: () => this.syncPaletteTabsUi(),
     });
+    void bindApp;
   }
 
   private syncColorTrayForViewport(resetPhoneHidden: boolean): void {
@@ -371,19 +402,31 @@ export class StudioApp {
     syncDeskPopoverTriggers();
   }
 
-  private selectActiveColor(hex: string): void {
+  private selectActiveColor(hex: string, continuous = false): void {
     this.prefs.activeColor = hex;
+    syncActiveColorVar(this.shell, hex);
+    if (this.prefs.activeTool !== 'pattern_brush' && this.stack.getActivePatternId() !== null) {
+      this.stack.setActivePattern(null);
+    }
+    if (continuous) {
+      savePreferencesDebounced(this.prefs);
+      return;
+    }
     this.recentColors = [
       hex,
       ...this.recentColors.filter((c) => c.toUpperCase() !== hex.toUpperCase()),
     ].slice(0, 6);
-    syncActiveColorVar(this.shell, hex);
-    if (this.prefs.activeTool !== 'pattern_brush') {
-      this.stack.setActivePattern(null);
-    }
     savePreferences(this.prefs);
     this.syncToolUi();
-    if (this.activePaletteTab !== 'mix') {
+    if (this.activePaletteTab === 'brights' && this.rack.children.length > 0) {
+      const targetHex = hex.toUpperCase();
+      const allowColorActive = this.prefs.activeTool !== 'rainbow_glitter';
+      for (const btn of this.rack.querySelectorAll<HTMLButtonElement>('.swatch-btn')) {
+        const active = allowColorActive && btn.dataset.swatchHex === targetHex;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    } else if (this.activePaletteTab !== 'mix') {
       this.renderSwatches();
     }
   }
@@ -429,6 +472,64 @@ export class StudioApp {
     await this.notebooks.openArtworkById(id);
   }
 
+  private refreshCachedGridMetrics(): void {
+    this.cachedMetrics = measureViewportGridMetrics(this.viewportGrid, this.stack);
+  }
+
+  private resolveCoverFillZoom(): number {
+    return resolveCoverFillZoomFromMetrics(this.cachedMetrics, this.stack);
+  }
+
+  private computeCoverRatio(): number {
+    if (this.cachedMetrics.innerWidth <= 20 || this.cachedMetrics.innerHeight <= 20) {
+      this.refreshCachedGridMetrics();
+    }
+    return this.cachedMetrics.coverRatio;
+  }
+
+  private applySmartInitialCamera(): void {
+    this.lastFillPan = { x: 0, y: 0 };
+    this.refreshCachedGridMetrics();
+    const { innerWidth, innerHeight, coverRatio } = this.cachedMetrics;
+    if (innerWidth > 20 && innerHeight > 20 && coverRatio > 1.18) {
+      this.autoFillPending = true;
+      this.stack.setZoom(this.resolveCoverFillZoom(), 0, 0);
+    } else {
+      this.autoFillPending = false;
+      this.stack.setZoom(1, 0, 0);
+    }
+    this.panRailCtrl.sync();
+  }
+
+  private async openCurrentReplay(): Promise<void> {
+    await this.notebooks.flushIfDirty();
+    this.stack.releaseTransientCaches();
+    const payload = await this.session.loadReplayPayload(this.activeArtworkId);
+    if (payload) {
+      await this.replayPlayer.open(payload.replay, payload.meta, { speed: 1, autoPlay: true });
+      return;
+    }
+    const cmds = this.stack.history.getActiveCommands();
+    if (cmds.length === 0) return;
+    const dims = this.stack.getDimensions();
+    const fallbackReplay: StoredArtworkReplay = {
+      artworkId: this.activeArtworkId,
+      seed: 1337,
+      commands: [...cmds],
+    };
+    await this.replayPlayer.open(
+      fallbackReplay,
+      {
+        width: dims.width,
+        height: dims.height,
+        paperId: this.stack.getActivePaper(),
+        coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
+        layerCount: this.stack.getLayerCount(),
+      },
+      { speed: 1, autoPlay: true }
+    );
+  }
+
   private async launchReplayForArtwork(id: string, speed?: 1 | 2 | 4): Promise<void> {
     await this.notebooks.flushIfDirty();
     this.stack.releaseTransientCaches();
@@ -440,6 +541,7 @@ export class StudioApp {
   private async restoreLatestArtwork(): Promise<void> {
     try {
       await this.session.hydrateCustomAssets();
+      void this.session.enforceStorageQuotaGuard();
       const latestId = await this.db.getLatestArtworkId();
       if (!latestId) return;
       const [replay, meta] = await Promise.all([
@@ -447,6 +549,11 @@ export class StudioApp {
         this.db.getArtworkMeta(latestId),
       ]);
       if (!replay || replay.commands.length === 0) return;
+      await this.session.hydrateAssetsForCommands(
+        replay.commands,
+        meta?.coloringSheetId,
+        meta?.referencedAssetIds
+      );
       this.activeArtworkId = latestId;
       const hasSetColoring = replay.commands.some((c) => c.kind === 'set_coloring');
       const initialColoringId = !hasSetColoring ? (meta?.coloringSheetId ?? null) : null;
@@ -462,6 +569,7 @@ export class StudioApp {
       this.shell.dataset.mode = this.currentMode;
       this.notebooks.markActiveNotebookPersisted();
       this.notebooks.syncPointersFromPrefs();
+      this.applySmartInitialCamera();
       this.syncUndoRedoUi();
       this.syncColoringUi();
       this.tierController.sync(this.activePaletteTab);
@@ -473,17 +581,14 @@ export class StudioApp {
   }
 
   private applyBodyPrefs(): void {
-    this.shell.dataset.tier = this.prefs.tier;
-    this.shell.dataset.mode = this.currentMode;
-    syncActiveColorVar(this.shell, this.prefs.activeColor);
-    applyThemePreference(this.prefs.themePreference);
-    document.body.classList.toggle('high-contrast', this.prefs.highContrast);
-    document.body.classList.toggle('reduced-motion', this.prefs.reducedMotion);
-    document.body.classList.toggle('color-shape-helpers', this.prefs.colorShapeHelpers);
-    document.body.classList.toggle('left-handed', this.prefs.leftHanded);
-    this.sound.setEnabled(this.prefs.sfxEnabled);
-    this.haptics.setEnabled(this.prefs.hapticsEnabled);
-    this.parentGate.syncFromPrefs();
+    applyStudioBodyPrefs({
+      shell: this.shell,
+      prefs: this.prefs,
+      mode: this.currentMode,
+      sound: this.sound,
+      haptics: this.haptics,
+      parentGate: this.parentGate,
+    });
   }
 
   private renderSwatches(): void {
@@ -525,6 +630,11 @@ export class StudioApp {
       galleryView: this.galleryView,
       stickerInteraction: this.stickerInteraction,
       getPrefs: () => this.prefs,
+      getLastFillPan: () => this.lastFillPan,
+      setLastFillPan: (pan) => {
+        this.lastFillPan = { ...pan };
+      },
+      getCoverFillZoom: () => this.resolveCoverFillZoom(),
       getActiveArtworkId: () => this.activeArtworkId,
       getPreviousDrawingTool: () => this.previousDrawingTool,
       setPreviousDrawingTool: (t) => {
@@ -554,8 +664,12 @@ export class StudioApp {
       switchToDrawMode: () => this.notebooks.switchToDrawNotebook(),
       switchToColorModeOrPicker: () => this.notebooks.switchToColorNotebookOrPicker(),
       convertDrawingToColoring: () => this.notebooks.convertDrawingToColoringSheet(),
+      openCurrentReplay: () => this.openCurrentReplay(),
       flushIfDirty: () => this.notebooks.flushIfDirty(),
       persistCommand: (cmd) => this.persistCommand(cmd),
+      clearAutoFillPending: () => {
+        this.autoFillPending = false;
+      },
     });
     bindDeskToolbarEvents(
       this.shell,
@@ -585,6 +699,7 @@ export class StudioApp {
     void this.persistCommand(cmd);
     this.closePopovers();
     this.syncUndoRedoUi();
+    this.syncColoringUi();
     this.sound.playBucketPop();
     this.haptics.trigger('tap');
   }
@@ -598,6 +713,9 @@ export class StudioApp {
       layerIndex: this.stack.getActiveLayerIndex(),
       layerCount: this.stack.getLayerCount(),
       zoom: this.stack.getZoom(),
+      coverRatio: this.computeCoverRatio(),
+      canReplay: hasUserSheetMarks(this.stack),
+      lineArtVisible: this.stack.isLineArtVisible(),
       isPortraitSheet: dims.height >= dims.width,
       hasSelectedSticker: this.stickerInteraction.getSelectedStickerId() !== null,
     });
@@ -625,7 +743,10 @@ export class StudioApp {
   private openPopover(id: string): void {
     this.closePopovers();
     const el = document.getElementById(id);
-    if (el) el.hidden = false;
+    if (el) {
+      el.hidden = false;
+      if (id === 'layers-popover') this.tierController.renderLayersPopover();
+    }
     syncDeskPopoverTriggers();
   }
 
@@ -638,6 +759,7 @@ export class StudioApp {
       el.hidden = false;
     } else {
       el.hidden = !wasHidden;
+      if (!el.hidden && id === 'layers-popover') this.tierController.renderLayersPopover();
     }
     syncDeskPopoverTriggers();
   }
@@ -654,11 +776,7 @@ export class StudioApp {
 
   private setTier(tier: StudioTier): void {
     this.prefs.tier = tier;
-    if (tier === 'play' && !PLAY_TOOLS.has(this.prefs.activeTool)) {
-      this.prefs.activeTool = 'crayon';
-    } else if (tier === 'create' && !CREATE_TOOLS.has(this.prefs.activeTool)) {
-      this.prefs.activeTool = 'crayon';
-    }
+    this.prefs.activeTool = resolveToolForTier(tier, this.prefs.activeTool);
     savePreferences(this.prefs);
     this.stack.syncTier(tier);
     this.applyBodyPrefs();

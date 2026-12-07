@@ -1,10 +1,13 @@
 import type { CommandHistory } from '../core/command-log';
 import type { RegionIdMap } from '../core/region-mask';
+import { compressRgba32 } from '../core/rle-codec';
 import type {
   FillCommand,
   FoldCutOp,
   FoldMode,
+  LayerBlendMode,
   PatternFillCommand,
+  RleLayerCheckpoint,
   ShapeCommand,
   ShapeKind,
   ShapeStyleMode,
@@ -19,7 +22,7 @@ import { compositeDisplayFrame, type DisplayCompositeInput, type RippleEffect } 
 import { applyPatternBucketFill } from './pattern-renderer';
 
 /**
- * Swaps two paint layer surfaces/contexts/visibility flags cleanly and returns updated `activeLayerIndex`.
+ * Swaps two paint layer surfaces/contexts/visibility/style flags cleanly and returns updated `activeLayerIndex`.
  */
 export function reorderLayerOp(
   layers: HTMLCanvasElement[],
@@ -28,7 +31,9 @@ export function reorderLayerOp(
   activeLayerIndex: number,
   fromIndex: number,
   toIndex: number,
-  layerCount: number
+  layerCount: number,
+  layerOpacity?: number[],
+  layerBlendMode?: LayerBlendMode[]
 ): number {
   if (
     fromIndex < 0 ||
@@ -51,9 +56,107 @@ export function reorderLayerOp(
   layerCtxs[toIndex] = tmpCtx;
   layerVisible[toIndex] = tmpVis;
 
+  if (layerOpacity) {
+    const tmpOp = layerOpacity[fromIndex] ?? 1;
+    layerOpacity[fromIndex] = layerOpacity[toIndex] ?? 1;
+    layerOpacity[toIndex] = tmpOp;
+  }
+  if (layerBlendMode) {
+    const tmpBlend = layerBlendMode[fromIndex] ?? 'normal';
+    layerBlendMode[fromIndex] = layerBlendMode[toIndex] ?? 'normal';
+    layerBlendMode[toIndex] = tmpBlend;
+  }
+
   if (activeLayerIndex === fromIndex) return toIndex;
   if (activeLayerIndex === toIndex) return fromIndex;
   return activeLayerIndex;
+}
+
+export function applyLayerStyleToArrays(
+  layerVisible: boolean[],
+  layerOpacity: number[],
+  layerBlendMode: LayerBlendMode[],
+  layerIndex: number,
+  style: { opacity?: number; blendMode?: LayerBlendMode; visible?: boolean }
+): void {
+  if (layerIndex < 0 || layerIndex >= layerOpacity.length) return;
+  if (typeof style.visible === 'boolean') {
+    layerVisible[layerIndex] = style.visible;
+  }
+  if (typeof style.opacity === 'number' && Number.isFinite(style.opacity)) {
+    layerOpacity[layerIndex] = Math.max(0.1, Math.min(1, style.opacity));
+  }
+  if (style.blendMode === 'normal' || style.blendMode === 'multiply' || style.blendMode === 'screen') {
+    layerBlendMode[layerIndex] = style.blendMode;
+  }
+}
+
+export function executeSetLayerStyleOp(params: {
+  layerIndex: number;
+  style: { opacity?: number; blendMode?: LayerBlendMode; visible?: boolean };
+  recordCommand: boolean;
+  tier: StudioTier;
+  layerVisible: boolean[];
+  layerOpacity: number[];
+  layerBlendMode: LayerBlendMode[];
+  history: CommandHistory;
+}) {
+  const { layerIndex, style, recordCommand, tier, layerVisible, layerOpacity, layerBlendMode } = params;
+  if (layerIndex < 0 || layerIndex >= layerOpacity.length) return null;
+  applyLayerStyleToArrays(layerVisible, layerOpacity, layerBlendMode, layerIndex, style);
+  if (!recordCommand) return null;
+  const cmd = {
+    kind: 'set_layer_style' as const,
+    id: params.history.allocateCommandId(),
+    layerIndex,
+    ...(style.opacity !== undefined ? { opacity: style.opacity } : {}),
+    ...(style.blendMode !== undefined ? { blendMode: style.blendMode } : {}),
+    ...(style.visible !== undefined ? { visible: style.visible } : {}),
+  };
+  params.history.pushCommand(cmd, tier);
+  return cmd;
+}
+
+import { ARTBOARD_LANDSCAPE } from '../core/constants';
+
+export async function loadColoringPageOp(params: {
+  pageId: string | null;
+  tier: StudioTier;
+  recordCommand: boolean;
+  logicalWidth: number;
+  logicalHeight: number;
+  coloring: ColoringLayerController;
+  registry: CanvasSurfaceRegistry;
+  history: CommandHistory;
+  resizeArtboard: (w: number, h: number, tier: StudioTier) => void;
+  setLineArtVisible: (v: boolean) => void;
+}): Promise<void> {
+  const { pageId, tier, recordCommand } = params;
+  if (
+    pageId &&
+    !pageId.startsWith('custom-coloring-') &&
+    (params.logicalWidth !== ARTBOARD_LANDSCAPE.width || params.logicalHeight !== ARTBOARD_LANDSCAPE.height)
+  ) {
+    params.resizeArtboard(ARTBOARD_LANDSCAPE.width, ARTBOARD_LANDSCAPE.height, tier);
+  }
+  params.setLineArtVisible(true);
+  await params.coloring.loadPage(pageId, params.registry);
+  if (recordCommand) {
+    params.history.pushCommand(
+      { kind: 'set_coloring', id: params.history.allocateCommandId(), pageId },
+      tier
+    );
+  }
+}
+
+export function resetLayerStylesOp(
+  layerVisible: boolean[],
+  layerOpacity: number[],
+  layerBlendMode: LayerBlendMode[]
+): void {
+  for (let i = 0; i < layerVisible.length; i++) layerVisible[i] = true;
+  for (let i = 0; i < layerOpacity.length; i++) layerOpacity[i] = 1;
+  for (let i = 0; i < layerBlendMode.length; i++) layerBlendMode[i] = 'normal';
 }
 
 /**
@@ -119,9 +222,18 @@ export function extractColoringLineArtBytesOp(
       }
     }
     const { lineArtCanvas, regionCount } = convertPaintToColoringLines(flatCtx, width, height, registry);
-    const l2Ctx = lineArtCanvas.getContext('2d');
-    const imgData = l2Ctx ? l2Ctx.getImageData(0, 0, width, height) : null;
-    const rgbaBytes = imgData ? imgData.data.slice().buffer : new ArrayBuffer(0);
+    const staging = document.createElement('canvas');
+    staging.width = width;
+    staging.height = height;
+    const sCtx = staging.getContext('2d', { willReadFrequently: true });
+    let rgbaBytes: ArrayBuffer = new ArrayBuffer(0);
+    if (sCtx) {
+      sCtx.drawImage(lineArtCanvas, 0, 0);
+      const imgData = sCtx.getImageData(0, 0, width, height);
+      rgbaBytes = compressRgba32(new Uint32Array(imgData.data.buffer)).slice().buffer;
+    }
+    staging.width = 0;
+    staging.height = 0;
     registry.releaseCanvas('l2-coloring-lines');
     return { rgbaBytes, width, height, regionCount };
   } finally {
@@ -190,29 +302,35 @@ export async function captureCleanSnapshotBuffersOp(
     | 'showLineArt'
   >
 ): Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null> {
-  const cleanCanvas = document.createElement('canvas');
-  cleanCanvas.width = input.logicalWidth;
-  cleanCanvas.height = input.logicalHeight;
-  const ctx = cleanCanvas.getContext('2d', { alpha: false });
+  const ratio = Math.min(1, 360 / Math.max(1, input.logicalWidth));
+  const tw = Math.max(64, Math.round(input.logicalWidth * ratio));
+  const th = Math.max(48, Math.round(input.logicalHeight * ratio));
+  const thumbCanvas = document.createElement('canvas');
+  thumbCanvas.width = tw;
+  thumbCanvas.height = th;
+  const ctx = thumbCanvas.getContext('2d', { alpha: false });
   if (!ctx) {
-    cleanCanvas.width = 0;
-    cleanCanvas.height = 0;
+    thumbCanvas.width = 0;
+    thumbCanvas.height = 0;
     return null;
   }
   try {
     compositeDisplayFrame({
       ...input,
       ctx,
+      outputWidth: tw,
+      outputHeight: th,
       zoom: 1,
       panX: 0,
       panY: 0,
       showLineArt: true,
       includeTransientOverlays: false,
     });
-    return await captureArtworkSnapshotBuffers(cleanCanvas);
+    const thumbnailBytes = await canvasToPngArrayBuffer(thumbCanvas);
+    return { thumbnailBytes, compositeBytes: new ArrayBuffer(0) };
   } finally {
-    cleanCanvas.width = 0;
-    cleanCanvas.height = 0;
+    thumbCanvas.width = 0;
+    thumbCanvas.height = 0;
   }
 }
 
@@ -230,25 +348,115 @@ export function captureLayerCheckpointData(
   extraLayers?: Array<{ layerIndex: number; rgba: Uint32Array }>;
 } | null {
   if (!ctx) return null;
-  const img = ctx.getImageData(0, 0, width, height);
-  let extraLayers: Array<{ layerIndex: number; rgba: Uint32Array }> | undefined;
-  if (allLayerCtxs && allLayerCtxs.length > 1) {
-    extraLayers = [];
-    for (let i = 0; i < allLayerCtxs.length; i++) {
-      if (i === layerIndex) continue;
-      const otherCtx = allLayerCtxs[i];
-      if (!otherCtx) continue;
-      const otherImg = otherCtx.getImageData(0, 0, width, height);
-      extraLayers.push({ layerIndex: i, rgba: new Uint32Array(otherImg.data.buffer) });
+  const readback = document.createElement('canvas');
+  readback.width = width;
+  readback.height = height;
+  const rCtx = readback.getContext('2d', { willReadFrequently: true });
+  const readLayer = (src: CanvasRenderingContext2D): Uint32Array => {
+    if (!rCtx || !src.canvas || src.canvas.width === 0 || src.canvas.height === 0) {
+      return new Uint32Array(src.getImageData(0, 0, width, height).data.buffer);
     }
+    rCtx.clearRect(0, 0, width, height);
+    rCtx.drawImage(src.canvas, 0, 0);
+    return new Uint32Array(rCtx.getImageData(0, 0, width, height).data.buffer);
+  };
+
+  try {
+    const rgba = readLayer(ctx);
+    let extraLayers: Array<{ layerIndex: number; rgba: Uint32Array }> | undefined;
+    if (allLayerCtxs && allLayerCtxs.length > 1) {
+      extraLayers = [];
+      for (let i = 0; i < allLayerCtxs.length; i++) {
+        if (i === layerIndex) continue;
+        const otherCtx = allLayerCtxs[i];
+        if (!otherCtx) continue;
+        extraLayers.push({ layerIndex: i, rgba: readLayer(otherCtx) });
+      }
+    }
+    return { layerIndex, width, height, rgba, extraLayers };
+  } finally {
+    readback.width = 0;
+    readback.height = 0;
   }
-  return {
-    layerIndex,
+}
+
+export function captureDirtyLayersRleCheckpoint(params: {
+  commandCursor: number;
+  primaryLayerIndex: number;
+  width: number;
+  height: number;
+  layerCtxs: readonly CanvasRenderingContext2D[];
+  dirtyLayers: ReadonlySet<number>;
+  paintedLayers: ReadonlySet<number>;
+  prevCheckpoint: RleLayerCheckpoint | null;
+}): RleLayerCheckpoint | null {
+  const {
+    commandCursor,
+    primaryLayerIndex,
     width,
     height,
-    rgba: new Uint32Array(img.data.buffer),
-    extraLayers,
+    layerCtxs,
+    dirtyLayers,
+    paintedLayers,
+    prevCheckpoint,
+  } = params;
+  if (!layerCtxs[primaryLayerIndex]) return null;
+
+  const findPrevRle = (idx: number): Uint8Array | null => {
+    if (!prevCheckpoint || prevCheckpoint.width !== width || prevCheckpoint.height !== height) return null;
+    if (prevCheckpoint.layerIndex === idx) return prevCheckpoint.rleBytes;
+    return prevCheckpoint.extraLayers?.find((e) => e.layerIndex === idx)?.rleBytes ?? null;
   };
+
+  let readback: HTMLCanvasElement | null = null;
+  let rCtx: CanvasRenderingContext2D | null = null;
+  const encodeLayer = (idx: number): Uint8Array => {
+    const isDirty = dirtyLayers.has(idx);
+    if (!isDirty) {
+      const reused = findPrevRle(idx);
+      if (reused) return reused;
+      if (!paintedLayers.has(idx)) {
+        return compressRgba32(new Uint32Array(width * height));
+      }
+    }
+    const ctx = layerCtxs[idx];
+    if (!ctx) return compressRgba32(new Uint32Array(width * height));
+    if (!readback) {
+      readback = document.createElement('canvas');
+      readback.width = width;
+      readback.height = height;
+      rCtx = readback.getContext('2d', { willReadFrequently: true });
+    }
+    if (rCtx && ctx.canvas && ctx.canvas.width > 0 && ctx.canvas.height > 0) {
+      rCtx.clearRect(0, 0, width, height);
+      rCtx.drawImage(ctx.canvas, 0, 0);
+      return compressRgba32(new Uint32Array(rCtx.getImageData(0, 0, width, height).data.buffer));
+    }
+    return compressRgba32(new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer));
+  };
+
+  try {
+    const primaryRle = encodeLayer(primaryLayerIndex);
+    const extraLayers: Array<{ layerIndex: number; rleBytes: Uint8Array }> = [];
+    for (let i = 0; i < layerCtxs.length; i++) {
+      if (i === primaryLayerIndex) continue;
+      if (!dirtyLayers.has(i) && !paintedLayers.has(i) && !findPrevRle(i)) continue;
+      extraLayers.push({ layerIndex: i, rleBytes: encodeLayer(i) });
+    }
+    return {
+      commandCursor,
+      layerIndex: primaryLayerIndex,
+      width,
+      height,
+      rleBytes: primaryRle,
+      extraLayers: extraLayers.length > 0 ? extraLayers : undefined,
+    };
+  } finally {
+    if (readback) {
+      (readback as HTMLCanvasElement).width = 0;
+      (readback as HTMLCanvasElement).height = 0;
+    }
+  }
 }
 
 export function executeBucketFillOp(params: {
@@ -267,7 +475,7 @@ export function executeBucketFillOp(params: {
   coloring: ColoringLayerController;
   ripples: RippleEffect[];
   resolvePatternTile: (patternId: string) => HTMLCanvasElement | null;
-  captureCheckpoint: () => ReturnType<typeof captureLayerCheckpointData>;
+  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
 }): FillCommand | PatternFillCommand | null {
   if (!params.layerCtx) return null;
   if (params.patternId) {
@@ -378,7 +586,7 @@ export function executeShapeOp(params: {
   activeLayerIndex: number;
   history: CommandHistory;
   executeCommand: (cmd: StudioCommand) => void;
-  captureCheckpoint: () => ReturnType<typeof captureLayerCheckpointData>;
+  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
 }): ShapeCommand {
   const cmd = buildShapeCommandOp(
     params.history.allocateCommandId(),
@@ -409,7 +617,7 @@ export function executeFoldCutoutOp(params: {
   logicalHeight: number;
   history: CommandHistory;
   executeCommand: (cmd: StudioCommand) => void;
-  captureCheckpoint: () => ReturnType<typeof captureLayerCheckpointData>;
+  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
 }): StampCutoutCommand {
   const cmd: StampCutoutCommand = {
     kind: 'stamp_cutout',

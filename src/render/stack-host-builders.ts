@@ -1,0 +1,181 @@
+import type { CommandHistory } from '../core/command-log';
+import type { LayerBlendMode, PaperId, StudioCommand, StudioTier, SymmetryMode } from '../core/types';
+import {
+  buildStackCompositeBaseOp,
+  type CachedCanvasRect,
+  type DisplayViewportSize,
+  type ViewportCameraHost,
+} from './camera-viewport-ops';
+import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import type { ColoringLayerController } from './coloring-layer-controller';
+import type { CommandRunnerHost } from './command-runner';
+import type { RippleEffect } from './display-compositor';
+import { applyLayerStyleToArrays, resetLayerStylesOp } from './layer-ops';
+import type { StackCommandOpsHost } from './stack-command-ops';
+import type { StickerLayerManager } from './sticker-layer';
+import type { ActiveStrokeState } from './stroke-executor';
+import type { WetTilePool } from './wet-tile-pool';
+
+export interface StackInternalState {
+  displayCanvas: HTMLCanvasElement;
+  displayCtx: CanvasRenderingContext2D;
+  registry: CanvasSurfaceRegistry;
+  wetPool: WetTilePool;
+  history: CommandHistory;
+  coloring: ColoringLayerController;
+  stickers: StickerLayerManager;
+  customPatternTiles: Map<string, HTMLCanvasElement>;
+  layers: HTMLCanvasElement[];
+  layerCtxs: CanvasRenderingContext2D[];
+  layerVisible: boolean[];
+  layerOpacity: number[];
+  layerBlendMode: LayerBlendMode[];
+  activeLayerIndex: number;
+  initialPaper: PaperId;
+  activePaper: PaperId;
+  initialColoringPageId: string | null;
+  lineArtVisible: boolean;
+  logicalWidth: number;
+  logicalHeight: number;
+  displayViewport: DisplayViewportSize;
+  activeStrokes: Map<number, ActiveStrokeState>;
+  previewClipTileCtx: CanvasRenderingContext2D | null;
+  previewClipTileCanvas: HTMLCanvasElement | null;
+  getPreviewScratch: () => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null;
+  ripples: RippleEffect[];
+  baseSeed: number;
+  zoom: number;
+  panX: number;
+  panY: number;
+  symmetryMode: SymmetryMode;
+  currentTier: StudioTier;
+  selectedStickerId: string | null;
+  activePatternId: string | null;
+  cachedCanvasRect: CachedCanvasRect | null;
+  setActivePaper: (p: PaperId) => void;
+  clearSelectedSticker: () => void;
+  executeCommand: (cmd: StudioCommand) => void;
+}
+
+export function buildCamHostFromState(s: StackInternalState): ViewportCameraHost {
+  return {
+    displayCanvas: s.displayCanvas,
+    displayCtx: s.displayCtx,
+    registry: s.registry,
+    vp: s.displayViewport,
+    logicalWidth: s.logicalWidth,
+    logicalHeight: s.logicalHeight,
+    zoom: s.zoom,
+    panX: s.panX,
+    panY: s.panY,
+    cachedCanvasRect: s.cachedCanvasRect,
+  };
+}
+
+export function buildOpsHostFromState(s: StackInternalState): StackCommandOpsHost {
+  return {
+    registry: s.registry,
+    wetPool: s.wetPool,
+    history: s.history,
+    coloring: s.coloring,
+    stickers: s.stickers,
+    customPatternTiles: s.customPatternTiles,
+    layers: s.layers,
+    layerCtxs: s.layerCtxs,
+    activeStrokes: s.activeStrokes,
+    ripples: s.ripples,
+    activeLayerIndex: s.activeLayerIndex,
+    activePatternId: s.activePatternId,
+    baseSeed: s.baseSeed,
+    logicalWidth: s.logicalWidth,
+    logicalHeight: s.logicalHeight,
+    symmetryMode: s.symmetryMode,
+    currentTier: s.currentTier,
+    executeCommand: s.executeCommand,
+  };
+}
+
+export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHost {
+  return {
+    registry: s.registry,
+    wetPool: s.wetPool,
+    coloring: s.coloring,
+    stickers: s.stickers,
+    customPatternTiles: s.customPatternTiles,
+    getLogicalSize: () => ({ width: s.logicalWidth, height: s.logicalHeight }),
+    getLayerCtx: (idx) => s.layerCtxs[idx],
+    getAllLayerCtxs: () => s.layerCtxs,
+    getInitialPaper: () => s.initialPaper,
+    getInitialColoringPageId: () => s.initialColoringPageId,
+    setActivePaper: s.setActivePaper,
+    setLayerStyle: (idx, style) =>
+      applyLayerStyleToArrays(s.layerVisible, s.layerOpacity, s.layerBlendMode, idx, style),
+    resetLayerStyles: () => resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode),
+    clearSelectedSticker: s.clearSelectedSticker,
+  };
+}
+
+export function buildCompositeBaseFromState(s: StackInternalState) {
+  return buildStackCompositeBaseOp({
+    logicalWidth: s.logicalWidth,
+    logicalHeight: s.logicalHeight,
+    activePaper: s.activePaper,
+    zoom: s.zoom,
+    panX: s.panX,
+    panY: s.panY,
+    layers: s.layers,
+    layerVisible: s.layerVisible,
+    layerOpacity: s.layerOpacity,
+    layerBlendMode: s.layerBlendMode,
+    activeStrokes: s.activeStrokes,
+    wetPool: s.wetPool,
+    previewClipTileCtx: s.previewClipTileCtx,
+    previewClipTileCanvas: s.previewClipTileCanvas,
+    getPreviewScratch: s.getPreviewScratch,
+    coloring: s.coloring,
+    lineArtVisible: s.lineArtVisible,
+    stickers: s.stickers,
+    selectedStickerId: s.selectedStickerId,
+    symmetryMode: s.symmetryMode,
+    ripples: s.ripples,
+  });
+}
+
+export function performStackResizeArtboard(
+  s: StackInternalState,
+  width: number,
+  height: number,
+  tier: StudioTier,
+  maxLayersByTier: Readonly<Record<StudioTier, number>>,
+  ensureLayers: (count: number) => void
+): void {
+  ensureLayers(Math.max(s.layers.length, maxLayersByTier[tier]));
+  s.stickers.clampInstancesToBounds(width, height);
+  if (s.displayViewport.width <= 0 || s.displayViewport.height <= 0) {
+    s.displayCanvas.width = width;
+    s.displayCanvas.height = height;
+    s.registry.trackExistingDisplayCanvas('display', s.displayCanvas);
+  }
+}
+
+export function performStackResetBlank(s: StackInternalState): void {
+  resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode);
+  s.activeStrokes.clear();
+  s.wetPool.disposeAll();
+  s.coloring.clear(s.registry);
+  s.stickers.clearInstances();
+  for (const ctx of s.layerCtxs) {
+    ctx.clearRect(0, 0, s.logicalWidth, s.logicalHeight);
+  }
+}
+
+export function performCommitPixelOps(
+  layerIndex: number,
+  markFullDirty: () => void,
+  renderNow: () => void,
+  markPixelDirty: (idx: number) => void
+): void {
+  markFullDirty();
+  renderNow();
+  markPixelDirty(layerIndex);
+}

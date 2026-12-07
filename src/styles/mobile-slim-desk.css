@@ -5,10 +5,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--touch-gap);
-  padding: 3px;
+  padding: 2px;
   border-radius: 16px;
-  background: var(--palette-tabs-bg);
-  border: 1.5px solid var(--walnut-outline);
+  background: color-mix(in srgb, var(--birch-grain) 72%, transparent);
+  border: none;
   box-shadow: inset 0 1px 2px rgba(45, 35, 27, 0.12);
   flex-shrink: 0;
 }
@@ -19,8 +19,8 @@
   min-height: 56px;
   height: 56px;
   padding: 0 12px;
-  border-radius: 13px;
-  border: 1.5px solid transparent;
+  border-radius: 14px;
+  border: 1px solid transparent;
   background: transparent;
   box-shadow: none;
   color: var(--espresso-muted);
@@ -416,46 +416,47 @@
 /* --- Phones & Phone Landscape (<= 699px OR <= 450px height in landscape) --- */
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
   .mode-pill {
-    width: 48px;
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
-    padding: 3px 4px;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 2px 4px;
+    border-radius: 12px;
     flex-direction: column;
     gap: 1px;
   }
 
   .sticker-drawer .finish-chip {
-    width: 48px;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .orient-chip {
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
   }
 
   .mode-pill .btn-svg {
-    width: 20px;
-    height: 20px;
+    width: 19px;
+    height: 19px;
   }
 
   .desk-menu-popover {
     position: fixed;
-    top: calc(max(6px, var(--safe-top)) + 60px);
-    right: max(12px, var(--safe-right));
+    top: calc(max(4px, var(--safe-top)) + 52px);
+    right: max(10px, var(--safe-right));
     left: auto;
     bottom: auto;
-    width: min(328px, calc(100vw - 24px));
-    max-height: calc(100dvh - 80px);
+    width: min(312px, calc(100vw - 20px));
+    max-height: calc(100dvh - 70px);
     overflow: visible;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--touch-gap);
-    padding: 12px;
+    padding: 10px;
     z-index: 40;
   }
 
@@ -468,9 +469,9 @@
 
   .desk-menu-popover > .clay-btn {
     width: 100%;
-    height: 50px;
-    min-width: 48px;
-    min-height: 48px;
+    height: 46px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 0 10px;
     flex-direction: row;
     justify-content: center;
@@ -493,18 +494,18 @@
   #btn-sticker-clear,
   #btn-sticker-commit {
     width: auto;
-    min-width: 48px;
-    min-height: 48px;
-    height: 48px;
-    padding: 0 12px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 10px;
     flex-direction: row;
-    gap: 6px;
+    gap: 5px;
     white-space: nowrap;
     flex-shrink: 0;
   }
 
   .gallery-grid {
-    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(184px, 100%), 1fr));
   }
 
   .sticker-drawer-head {
@@ -524,36 +525,33 @@
   .active-brush-cta,
   .dock-stickers-cta {
     width: 100%;
-    height: 48px;
-    min-width: 48px;
-    min-height: 48px;
+    height: 46px;
+    min-width: 44px;
+    min-height: 44px;
     padding: 2px;
-    border-radius: 14px;
+    border-radius: 12px;
   }
 
   .active-brush-cta .btn-svg,
   .dock-stickers-cta .btn-svg {
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
   }
 
   .folio-card {
-    border-radius: 18px;
+    border-radius: 16px;
+    border-width: 1px;
   }
 
-  /* 0px Floating Phone HUD: zero top bar strip on clean freehand Draw */
+  /* Docked Zero-Occlusion Context Strip: outside #studio-canvas at all times */
   .folio-header {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    right: 8px;
-    min-height: 0;
-    padding: 0;
-    background: transparent;
-    border-bottom: none;
-    justify-content: flex-end;
-    pointer-events: none;
-    z-index: 9;
+    position: static;
+    min-height: 48px;
+    padding: 2px 6px;
+    background: linear-gradient(180deg, var(--folio-header-top) 0%, var(--folio-header-bottom) 100%);
+    border-bottom: 1px solid var(--folio-header-border);
+    justify-content: center;
+    z-index: 6;
   }
 
   .folio-header[data-has-phone-hud="false"] {
@@ -569,13 +567,11 @@
   }
 
   .folio-controls .folio-pill {
-    box-shadow:
-      0 3px 0 var(--clay-bevel),
-      0 6px 14px rgba(45, 35, 27, 0.22);
+    box-shadow: 0 2px 0 var(--clay-bevel);
   }
 
   .paper-mat {
-    padding: 4px;
+    padding: 0;
   }
 
   .fold-studio-card .fold-previews-row {
@@ -584,9 +580,9 @@
 
   .parent-theme-group .parent-theme-btn {
     width: 100%;
-    min-width: 48px;
-    height: 48px;
-    min-height: 48px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
     padding: 0 8px;
     flex-direction: row;
     justify-content: center;
@@ -599,9 +595,9 @@
 
   .parent-action-btn {
     width: 100%;
-    min-height: 48px;
+    min-height: 44px;
     height: auto;
-    padding: 10px 14px;
+    padding: 8px 12px;
     justify-content: flex-start;
   }
 
@@ -649,24 +645,30 @@
   }
 
   .tool-rail {
-    grid-template-columns: repeat(5, minmax(48px, 1fr));
+    grid-template-columns: repeat(5, minmax(44px, 1fr));
   }
 
   .desk-popover:not(.desk-menu-popover):not(.layers-popover),
   .color-tray-popover {
-    bottom: 60px;
-    max-height: calc(100% - 68px);
+    bottom: 52px;
+    max-height: calc(100% - 58px);
   }
 
   .layers-popover {
-    top: calc(max(6px, var(--safe-top)) + 54px);
+    top: calc(max(4px, var(--safe-top)) + 48px);
     bottom: auto;
-    right: max(12px, var(--safe-right));
+    right: max(10px, var(--safe-right));
   }
 }
 
-/* --- Compact Phones (<= 379px: 320px iPhone SE & 360px Android) --- */
-@media (max-width: 379px) {
+/* --- Compact Portrait Phones (<= 384px): Replay inside Desk Menu; (<= 359px): Gallery too --- */
+@media (max-width: 384px) and (orientation: portrait) {
+  .top-replay-btn {
+    display: none;
+  }
+}
+
+@media (max-width: 359px) {
   #btn-gallery {
     display: none;
   }
@@ -700,50 +702,38 @@
   }
 }
 
-/* --- Narrowest 320px Bezel & Gap Guard (keeps full >= 8px gaps) --- */
+/* --- Narrowest 320px-340px Bezel & Gap Guard --- */
 @media (max-width: 340px) {
-  .rocker-divider {
-    display: none;
-  }
-
-  .mode-switch-pill,
-  .history-rocker {
-    padding: 0;
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
-  }
-
   .desk-menu-popover {
-    width: calc(100vw - 24px);
+    width: calc(100vw - 16px);
     padding: 10px;
   }
 }
 
-/* --- Phone Landscape (max-height: 450px): Single-Column 5-Button Left Dock --- */
+/* --- Phone Landscape (max-height: 450px): Single-Column Left Dock --- */
 @media (max-height: 450px) and (orientation: landscape) {
   .desk-menu-popover {
-    top: calc(max(4px, var(--safe-top)) + 62px);
-    max-height: calc(100dvh - 68px);
+    top: calc(max(4px, var(--safe-top)) + 52px);
+    max-height: calc(100dvh - 60px);
   }
 
   .tool-rail {
-    grid-template-columns: 52px;
-    gap: 8px;
+    grid-template-columns: 48px;
+    gap: var(--touch-gap);
     align-content: center;
   }
 
   .desk-popover:not(.desk-menu-popover):not(.layers-popover),
   .color-tray-popover {
-    left: 60px;
-    max-width: calc(100% - 64px);
+    left: 54px;
+    max-width: calc(100% - 58px);
   }
 
   .sticker-drawer {
     position: absolute;
     right: 6px;
     bottom: 6px;
-    width: min(320px, calc(100% - 68px));
+    width: min(320px, calc(100% - 62px));
     max-height: calc(100% - 12px);
     overflow: hidden;
   }
@@ -751,7 +741,7 @@
   body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover),
   body.left-handed .color-tray-popover {
     left: 4px;
-    right: 60px;
+    right: 54px;
   }
 
   body.left-handed .sticker-drawer {
@@ -762,11 +752,11 @@
 
 /* --- High Contrast Overrides (Light & Dark) --- */
 body.high-contrast .mode-switch-pill,
+body.high-contrast .history-rocker,
 body.high-contrast .sticker-drawer,
 body.high-contrast .fold-step-badge,
 body.high-contrast #fold-live-unfolded-canvas {
-  border-width: 2.5px;
-  border-color: var(--walnut-outline);
+  border: 2.5px solid var(--walnut-outline);
 }
 
 body.high-contrast .mode-pill.active {

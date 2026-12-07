@@ -1,9 +1,16 @@
 import { getStarterPatternById } from '../content/starter-patterns';
 import type { CommandHistory } from '../core/command-log';
 import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
-import { decompressRgba32 } from '../core/rle-codec';
+import { decompressRgba32Into } from '../core/rle-codec';
 import { renderShapeCommand } from '../core/shapes';
-import type { PaperId, PatternAsset, RleLayerCheckpoint, StudioCommand, StudioTier } from '../core/types';
+import type {
+  LayerBlendMode,
+  PaperId,
+  PatternAsset,
+  RleLayerCheckpoint,
+  StudioCommand,
+  StudioTier,
+} from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { stampCutoutOntoLayer } from './fold-renderer';
@@ -29,7 +36,33 @@ export interface CommandRunnerHost {
   getInitialPaper?: () => PaperId;
   getInitialColoringPageId?: () => string | null;
   setActivePaper(paperId: PaperId): void;
+  setLayerStyle?: (
+    layerIndex: number,
+    style: { opacity?: number; blendMode?: LayerBlendMode; visible?: boolean }
+  ) => void;
+  resetLayerStyles?: () => void;
   clearSelectedSticker(): void;
+}
+
+const PATTERN_TILE_CACHE_CAP = 16;
+
+function setCappedPatternTile(
+  customTiles: Map<string, HTMLCanvasElement>,
+  id: string,
+  tile: HTMLCanvasElement
+): void {
+  if (customTiles.has(id)) customTiles.delete(id);
+  while (customTiles.size >= PATTERN_TILE_CACHE_CAP) {
+    const oldestKey = customTiles.keys().next().value;
+    if (oldestKey === undefined) break;
+    const old = customTiles.get(oldestKey);
+    if (old) {
+      old.width = 0;
+      old.height = 0;
+    }
+    customTiles.delete(oldestKey);
+  }
+  customTiles.set(id, tile);
 }
 
 export function resolvePatternTileCanvas(
@@ -38,19 +71,23 @@ export function resolvePatternTileCanvas(
   registeredAssets?: Map<string, PatternAsset>
 ): HTMLCanvasElement | null {
   const cachedCustom = customTiles.get(patternId);
-  if (cachedCustom) return cachedCustom;
+  if (cachedCustom) {
+    customTiles.delete(patternId);
+    customTiles.set(patternId, cachedCustom);
+    return cachedCustom;
+  }
 
   const starter = getStarterPatternById(patternId);
   if (starter) {
     const tile = renderStarterPatternTile(starter);
-    customTiles.set(patternId, tile);
+    setCappedPatternTile(customTiles, patternId, tile);
     return tile;
   }
 
   const asset = registeredAssets?.get(patternId);
   if (asset) {
     const tile = createPatternFromRgbaBytes(asset);
-    customTiles.set(patternId, tile);
+    setCappedPatternTile(customTiles, patternId, tile);
     return tile;
   }
 
@@ -62,6 +99,14 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
 
   if (cmd.kind === 'set_paper') {
     host.setActivePaper(cmd.paperId);
+    return;
+  }
+  if (cmd.kind === 'set_layer_style') {
+    host.setLayerStyle?.(cmd.layerIndex, {
+      opacity: cmd.opacity,
+      blendMode: cmd.blendMode,
+      visible: cmd.visible,
+    });
     return;
   }
   if (cmd.kind === 'set_coloring') {
@@ -158,9 +203,8 @@ function writeLayerRleToCtx(
   height: number
 ): void {
   if (!targetCtx) return;
-  const rgba = decompressRgba32(rleBytes);
   const imgData = targetCtx.createImageData(width, height);
-  imgData.data.set(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+  decompressRgba32Into(rleBytes, new Uint32Array(imgData.data.buffer));
   targetCtx.putImageData(imgData, 0, 0);
 }
 
@@ -177,6 +221,7 @@ export function restoreCommandsWithCheckpoint(
   host.stickers.clearInstances();
   host.clearSelectedSticker();
   host.setActivePaper(host.getInitialPaper?.() ?? 'warm_ivory');
+  host.resetLayerStyles?.();
 
   let replayStart = 0;
   if (checkpoint && checkpoint.width === width && checkpoint.height === height) {
@@ -204,6 +249,12 @@ export function restoreCommandsWithCheckpoint(
         host.clearSelectedSticker();
       } else if (cmd.kind === 'set_paper') {
         host.setActivePaper(cmd.paperId);
+      } else if (cmd.kind === 'set_layer_style') {
+        host.setLayerStyle?.(cmd.layerIndex, {
+          opacity: cmd.opacity,
+          blendMode: cmd.blendMode,
+          visible: cmd.visible,
+        });
       } else if (cmd.kind === 'set_coloring') {
         targetColoringPageId = cmd.pageId;
       }
@@ -228,11 +279,26 @@ export function restoreCommandsWithCheckpoint(
 }
 
 export function hasPaintedPixels(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
-  const data = new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer);
-  for (let i = 0; i < data.length; i++) {
-    if (data[i] >>> 24 !== 0) return true;
+  const tmp = document.createElement('canvas');
+  tmp.width = width;
+  tmp.height = height;
+  const rCtx = tmp.getContext('2d', { willReadFrequently: true });
+  try {
+    let data: Uint32Array;
+    if (rCtx) {
+      rCtx.drawImage(ctx.canvas, 0, 0);
+      data = new Uint32Array(rCtx.getImageData(0, 0, width, height).data.buffer);
+    } else {
+      data = new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer);
+    }
+    for (let i = 0; i < data.length; i++) {
+      if (data[i] >>> 24 !== 0) return true;
+    }
+    return false;
+  } finally {
+    tmp.width = 0;
+    tmp.height = 0;
   }
-  return false;
 }
 
 export function ensureResizedPaintLayers(
@@ -259,6 +325,7 @@ export function ensureResizedPaintLayers(
       const canvas = registry.allocateCanvas(`l1-layer-${i}`, logicalWidth, logicalHeight);
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error(`Failed creating paint layer ${i}`);
+      ctx.clearRect(0, 0, logicalWidth, logicalHeight);
       if (preserved) {
         ctx.drawImage(
           preserved,

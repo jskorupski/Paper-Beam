@@ -1,9 +1,9 @@
 import { getSymmetryGuideLines } from '../core/fold-math';
-import type { PaperId, SymmetryMode } from '../core/types';
+import type { LayerBlendMode, PaperId, SymmetryMode } from '../core/types';
 import { computeSheetCameraTransform } from '../core/viewport-canvas-math';
-import { getPaperTileCanvas } from './paper-textures';
+import { getPaperEmbossPattern, getPaperTileCanvas } from './paper-textures';
 import type { StickerLayerManager } from './sticker-layer';
-import { type ActiveStrokeState, renderLiveStrokePreview } from './stroke-executor';
+import { type ActiveStrokeState, getWetCompositeOp, renderLiveStrokePreview } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface RippleEffect {
@@ -12,6 +12,13 @@ export interface RippleEffect {
   color: string;
   startedAt: number;
   durationMs: number;
+}
+
+export interface LogicalDirtyBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
 }
 
 export interface DisplayCompositeInput {
@@ -29,6 +36,8 @@ export interface DisplayCompositeInput {
   panY: number;
   layers: readonly HTMLCanvasElement[];
   layerVisible: readonly boolean[];
+  layerOpacity?: readonly number[];
+  layerBlendMode?: readonly LayerBlendMode[];
   activeStrokes: Map<number, ActiveStrokeState>;
   wetPool: WetTilePool;
   previewClipTileCtx: CanvasRenderingContext2D | null;
@@ -41,6 +50,8 @@ export interface DisplayCompositeInput {
   symmetryMode: SymmetryMode;
   ripples: RippleEffect[];
   includeTransientOverlays?: boolean;
+  dirtyLogicalRect?: LogicalDirtyBounds | null;
+  fastPreview?: boolean;
 }
 
 interface CachedPaperPattern {
@@ -49,6 +60,55 @@ interface CachedPaperPattern {
 }
 
 const patternCache = new WeakMap<CanvasRenderingContext2D, Map<PaperId, CachedPaperPattern>>();
+let starryLineArtCacheCanvas: HTMLCanvasElement | null = null;
+let starryLineArtCacheSrc: HTMLCanvasElement | null = null;
+let starryLineArtCacheW = 0;
+let starryLineArtCacheH = 0;
+
+export function disposeStarryInkTintCache(): void {
+  if (starryLineArtCacheCanvas) {
+    starryLineArtCacheCanvas.width = 0;
+    starryLineArtCacheCanvas.height = 0;
+  }
+  starryLineArtCacheCanvas = null;
+  starryLineArtCacheSrc = null;
+  starryLineArtCacheW = 0;
+  starryLineArtCacheH = 0;
+}
+
+function getStarryTintedLineArt(
+  src: HTMLCanvasElement,
+  logicalWidth: number,
+  logicalHeight: number
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (
+    starryLineArtCacheCanvas &&
+    starryLineArtCacheSrc === src &&
+    starryLineArtCacheW === logicalWidth &&
+    starryLineArtCacheH === logicalHeight
+  ) {
+    return starryLineArtCacheCanvas;
+  }
+  if (!starryLineArtCacheCanvas) {
+    starryLineArtCacheCanvas = document.createElement('canvas');
+  }
+  starryLineArtCacheCanvas.width = logicalWidth;
+  starryLineArtCacheCanvas.height = logicalHeight;
+  const tctx = starryLineArtCacheCanvas.getContext('2d');
+  if (!tctx) return null;
+  tctx.clearRect(0, 0, logicalWidth, logicalHeight);
+  tctx.globalCompositeOperation = 'source-over';
+  tctx.drawImage(src, 0, 0);
+  tctx.globalCompositeOperation = 'source-in';
+  tctx.fillStyle = '#EAE3D2';
+  tctx.fillRect(0, 0, logicalWidth, logicalHeight);
+  tctx.globalCompositeOperation = 'source-over';
+  starryLineArtCacheSrc = src;
+  starryLineArtCacheW = logicalWidth;
+  starryLineArtCacheH = logicalHeight;
+  return starryLineArtCacheCanvas;
+}
 
 function getCachedPaperPattern(ctx: CanvasRenderingContext2D, paperId: PaperId): CanvasPattern | null {
   const paperTile = getPaperTileCanvas(paperId);
@@ -105,34 +165,85 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
       cam.sheetLeft + cam.sheetWidth < targetW - 2 ||
       cam.sheetTop + cam.sheetHeight < targetH - 2);
 
+  const rawDirtyClip =
+    input.dirtyLogicalRect &&
+    input.ripples.length === 0 &&
+    (input.activeStrokes.size > 0 || input.fastPreview === true)
+      ? {
+          minX: Math.max(0, Math.floor(input.dirtyLogicalRect.minX) - 6),
+          minY: Math.max(0, Math.floor(input.dirtyLogicalRect.minY) - 6),
+          maxX: Math.min(logicalWidth, Math.ceil(input.dirtyLogicalRect.maxX) + 6),
+          maxY: Math.min(logicalHeight, Math.ceil(input.dirtyLogicalRect.maxY) + 6),
+        }
+      : null;
+
+  const displayDirtyClip = rawDirtyClip
+    ? {
+        dx0: Math.max(0, Math.floor(tx + rawDirtyClip.minX * scaleX) - 4),
+        dy0: Math.max(0, Math.floor(ty + rawDirtyClip.minY * scaleY) - 4),
+        dx1: Math.min(targetW, Math.ceil(tx + rawDirtyClip.maxX * scaleX) + 4),
+        dy1: Math.min(targetH, Math.ceil(ty + rawDirtyClip.maxY * scaleY) + 4),
+      }
+    : null;
+
+  const dirtyClip = displayDirtyClip
+    ? {
+        minX: Math.max(0, Math.floor((displayDirtyClip.dx0 - tx) / Math.max(0.0001, scaleX)) - 4),
+        minY: Math.max(0, Math.floor((displayDirtyClip.dy0 - ty) / Math.max(0.0001, scaleY)) - 4),
+        maxX: Math.min(logicalWidth, Math.ceil((displayDirtyClip.dx1 - tx) / Math.max(0.0001, scaleX)) + 4),
+        maxY: Math.min(logicalHeight, Math.ceil((displayDirtyClip.dy1 - ty) / Math.max(0.0001, scaleY)) + 4),
+      }
+    : null;
+
   ctx.save();
   if (hasViewport && cam) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = input.matBgColor ?? '#EDE5D8';
-    ctx.fillRect(0, 0, targetW, targetH);
+    if (!displayDirtyClip) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = input.matBgColor ?? '#EDE5D8';
+      ctx.fillRect(0, 0, targetW, targetH);
+      if (isInset) {
+        const radius = 12;
+        ctx.save();
+        ctx.fillStyle = 'rgba(45, 35, 27, 0.14)';
+        ctx.beginPath();
+        ctx.roundRect(cam.sheetLeft, cam.sheetTop + 3, cam.sheetWidth, cam.sheetHeight, radius);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
     if (isInset) {
-      const radius = 12;
-      ctx.save();
-      ctx.fillStyle = 'rgba(45, 35, 27, 0.14)';
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.beginPath();
-      ctx.roundRect(cam.sheetLeft, cam.sheetTop + 3, cam.sheetWidth, cam.sheetHeight, radius);
-      ctx.fill();
-      ctx.restore();
-      ctx.beginPath();
-      ctx.roundRect(cam.sheetLeft, cam.sheetTop, cam.sheetWidth, cam.sheetHeight, radius);
+      ctx.roundRect(cam.sheetLeft, cam.sheetTop, cam.sheetWidth, cam.sheetHeight, 12);
       ctx.clip();
     }
+  }
+  if (displayDirtyClip) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.beginPath();
+    ctx.rect(
+      displayDirtyClip.dx0,
+      displayDirtyClip.dy0,
+      Math.max(0, displayDirtyClip.dx1 - displayDirtyClip.dx0),
+      Math.max(0, displayDirtyClip.dy1 - displayDirtyClip.dy0)
+    );
+    ctx.clip();
   }
 
   ctx.setTransform(scaleX, 0, 0, scaleY, tx, ty);
   if (Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001) {
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = input.fastPreview ? 'low' : 'high';
   }
+
+  const rx0 = dirtyClip ? dirtyClip.minX : 0;
+  const ry0 = dirtyClip ? dirtyClip.minY : 0;
+  const rw = dirtyClip ? Math.max(1, dirtyClip.maxX - dirtyClip.minX) : logicalWidth;
+  const rh = dirtyClip ? Math.max(1, dirtyClip.maxY - dirtyClip.minY) : logicalHeight;
 
   const pat = getCachedPaperPattern(ctx, input.activePaper);
   ctx.fillStyle = pat ?? '#FCF9F2';
-  ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+  ctx.fillRect(rx0, ry0, rw, rh);
 
   if (!hasViewport && (input.zoom !== 1 || input.panX !== 0 || input.panY !== 0)) {
     ctx.translate(logicalWidth * 0.5 + input.panX, logicalHeight * 0.5 + input.panY);
@@ -142,6 +253,10 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
 
   for (let i = 0; i < input.layers.length; i++) {
     if (!input.layerVisible[i]) continue;
+    const layerAlpha = Math.max(0.05, Math.min(1, input.layerOpacity?.[i] ?? 1));
+    const blendMode = input.layerBlendMode?.[i] ?? 'normal';
+    const layerBlendOp: GlobalCompositeOperation =
+      blendMode === 'multiply' ? 'multiply' : blendMode === 'screen' ? 'screen' : 'source-over';
     const layerStrokes: ActiveStrokeState[] = [];
     for (const stroke of input.activeStrokes.values()) {
       if (stroke.layerIndex === i || (stroke.tool === 'eraser' && stroke.eraseAllLayers)) {
@@ -150,8 +265,16 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     }
 
     const scaledCanvas = Math.abs(scaleX - 1) > 0.001 || input.zoom !== 1;
+    const hasLayerStyle = layerAlpha < 0.999 || layerBlendOp !== 'source-over';
     const needsScratch =
-      layerStrokes.some((s) => s.tool === 'eraser') || (scaledCanvas && layerStrokes.some((s) => s.isWet));
+      (hasLayerStyle && layerStrokes.length > 0) ||
+      layerStrokes.some(
+        (s) =>
+          s.tool === 'eraser' ||
+          s.tool === 'watercolor' ||
+          getWetCompositeOp(s.tool, s.color) !== 'source-over'
+      ) ||
+      (scaledCanvas && layerStrokes.some((s) => s.isWet));
     const scratch = needsScratch ? input.getPreviewScratch?.() : null;
 
     if (scratch) {
@@ -159,8 +282,13 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
       scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
       scratch.ctx.globalCompositeOperation = 'source-over';
       scratch.ctx.globalAlpha = 1;
-      scratch.ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-      scratch.ctx.drawImage(input.layers[i], 0, 0);
+      if (dirtyClip) {
+        scratch.ctx.beginPath();
+        scratch.ctx.rect(rx0, ry0, rw, rh);
+        scratch.ctx.clip();
+      }
+      scratch.ctx.clearRect(rx0, ry0, rw, rh);
+      scratch.ctx.drawImage(input.layers[i], rx0, ry0, rw, rh, rx0, ry0, rw, rh);
       for (const stroke of layerStrokes) {
         renderLiveStrokePreview({
           ctx: scratch.ctx,
@@ -170,12 +298,21 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
           previewClipTileCanvas: input.previewClipTileCanvas,
           logicalWidth,
           logicalHeight,
+          clipBounds: dirtyClip,
         });
       }
       scratch.ctx.restore();
-      ctx.drawImage(scratch.canvas, 0, 0);
+      ctx.save();
+      ctx.globalCompositeOperation = layerBlendOp;
+      ctx.globalAlpha = layerAlpha;
+      ctx.drawImage(scratch.canvas, rx0, ry0, rw, rh, rx0, ry0, rw, rh);
+      ctx.restore();
     } else {
-      ctx.drawImage(input.layers[i], 0, 0);
+      ctx.save();
+      ctx.globalCompositeOperation = layerBlendOp;
+      ctx.globalAlpha = layerAlpha;
+      ctx.drawImage(input.layers[i], rx0, ry0, rw, rh, rx0, ry0, rw, rh);
+      ctx.restore();
       for (const stroke of layerStrokes) {
         renderLiveStrokePreview({
           ctx,
@@ -185,31 +322,35 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
           previewClipTileCanvas: input.previewClipTileCanvas,
           logicalWidth,
           logicalHeight,
+          clipBounds: dirtyClip,
         });
       }
     }
   }
 
+  const embossPattern = input.fastPreview ? null : getPaperEmbossPattern(ctx);
+  if (embossPattern) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = input.activePaper === 'starry_midnight' ? 0.05 : 0.1;
+    ctx.fillStyle = embossPattern;
+    ctx.fillRect(rx0, ry0, rw, rh);
+    ctx.restore();
+  }
+
   const showOverlays = input.includeTransientOverlays !== false;
 
   if (input.lineArtCanvas && input.showLineArt !== false) {
-    const inkScratch = input.activePaper === 'starry_midnight' ? input.getPreviewScratch?.() : null;
-    if (inkScratch) {
-      inkScratch.ctx.save();
-      inkScratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
-      inkScratch.ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-      inkScratch.ctx.drawImage(input.lineArtCanvas, 0, 0);
-      inkScratch.ctx.globalCompositeOperation = 'source-in';
-      inkScratch.ctx.fillStyle = '#EAE3D2';
-      inkScratch.ctx.fillRect(0, 0, logicalWidth, logicalHeight);
-      inkScratch.ctx.restore();
-      ctx.drawImage(inkScratch.canvas, 0, 0);
-    } else {
-      ctx.drawImage(input.lineArtCanvas, 0, 0);
-    }
+    const tinted =
+      input.activePaper === 'starry_midnight'
+        ? getStarryTintedLineArt(input.lineArtCanvas, logicalWidth, logicalHeight)
+        : null;
+    ctx.drawImage(tinted ?? input.lineArtCanvas, rx0, ry0, rw, rh, rx0, ry0, rw, rh);
   }
 
-  input.stickers.renderToContext(ctx, showOverlays ? input.selectedStickerId : null);
+  const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
+  const cssScale = cam ? cam.scale / dpr : 1;
+  input.stickers.renderToContext(ctx, showOverlays ? input.selectedStickerId : null, cssScale);
 
   if (showOverlays && input.symmetryMode !== 'none') {
     const cx = logicalWidth * 0.5;

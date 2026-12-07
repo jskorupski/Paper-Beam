@@ -118,6 +118,24 @@ export class CommandHistory {
     return this.checkpoints.length;
   }
 
+  needsCheckpointAtCursor(): boolean {
+    return this.cursor > 0 && this.cursor % UNDO_CHECKPOINT_STRIDE === 0;
+  }
+
+  getLatestCheckpoint(): RleLayerCheckpoint | null {
+    return this.checkpoints.length > 0 ? this.checkpoints[this.checkpoints.length - 1] : null;
+  }
+
+  recordDeferredCheckpoint(expectedCursor: number, cp: RleLayerCheckpoint): boolean {
+    if (this.cursor !== expectedCursor) return false;
+    if (this.checkpoints.some((existing) => existing.commandCursor === expectedCursor)) return false;
+    this.checkpoints.push(cp);
+    while (this.checkpoints.length > MAX_CHECKPOINTS) {
+      this.checkpoints.shift();
+    }
+    return true;
+  }
+
   loadPersistedCommands(commands: readonly StudioCommand[]): void {
     this.commands = [...commands];
     this.cursor = this.commands.length;

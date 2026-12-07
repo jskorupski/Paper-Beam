@@ -236,11 +236,6 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
     0 0 0 5px #ffe082;
 }
 
-/* Subtle dark-mode drop shadow so bright craft SVG tools read cleanly */
-:root[data-theme="dark"] .clay-btn .btn-svg {
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
-}
-
 /* Reduced Motion (`prefers-reduced-motion` + `body.reduced-motion` across `#app-shell` & dialogs) */
 @media (prefers-reduced-motion: reduce) {
   html body #app-shell *,

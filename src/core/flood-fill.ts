@@ -18,6 +18,28 @@ export function whiteCompositeRgb(rgba: Uint8ClampedArray, pixelIndex: number): 
   ];
 }
 
+let scratchVisited: Uint8Array | null = null;
+let scratchStack: Int32Array | null = null;
+
+function ensureFloodScratch(total: number): { visited: Uint8Array; stack: Int32Array } {
+  if (!scratchVisited || scratchVisited.length < total) {
+    scratchVisited = new Uint8Array(total);
+  } else {
+    scratchVisited.fill(0, 0, total);
+  }
+  if (!scratchStack || scratchStack.length < total) {
+    scratchStack = new Int32Array(total);
+  }
+  return { visited: scratchVisited, stack: scratchStack };
+}
+
+export interface DirtyFillBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 /**
  * Fast non-recursive scanline flood fill (`< 16ms` on `1600x1200`) for freehand drawings.
  * Uses white-composited RGB distance, `1px` opaque barrier gap closing, and writes via
@@ -31,7 +53,8 @@ export function freehandFloodFill(
   seedY: number,
   fillRgba: [number, number, number, number],
   tolerance = 42,
-  glitterSeed?: number
+  glitterSeed?: number,
+  outBounds?: DirtyFillBounds
 ): boolean {
   const sx = Math.max(0, Math.min(width - 1, Math.round(seedX)));
   const sy = Math.max(0, Math.min(height - 1, Math.round(seedY)));
@@ -47,18 +70,30 @@ export function freehandFloodFill(
   }
 
   const total = width * height;
-  const visited = new Uint8Array(total);
-  const stack = new Int32Array(total);
+  const { visited, stack } = ensureFloodScratch(total);
   let sp = 0;
+  const maxDist = tolerance * 2;
+  const checkGap = startAlpha < FREEHAND_GAP_CLOSE_ALPHA;
 
   const matches = (idx: number): boolean => {
     if (visited[idx]) return false;
     const p = idx * 4;
     const a = rgba[p + 3];
-    // Semi-opaque dark/colored stroke pixels above gap threshold block traversal unless seed itself was on it
-    if (startAlpha < FREEHAND_GAP_CLOSE_ALPHA && a >= 180) return false;
-    const [r, g, b] = whiteCompositeRgb(rgba, idx);
-    return Math.abs(r - tr) + Math.abs(g - tg) + Math.abs(b - tb) <= tolerance * 2;
+    if (checkGap && a >= 180) return false;
+    let r = 255;
+    let g = 255;
+    let b = 255;
+    if (a === 255) {
+      r = rgba[p];
+      g = rgba[p + 1];
+      b = rgba[p + 2];
+    } else if (a !== 0) {
+      const inv = 255 - a;
+      r = (rgba[p] * a + 255 * inv) >> 8;
+      g = (rgba[p + 1] * a + 255 * inv) >> 8;
+      b = (rgba[p + 2] * a + 255 * inv) >> 8;
+    }
+    return Math.abs(r - tr) + Math.abs(g - tg) + Math.abs(b - tb) <= maxDist;
   };
 
   if (!matches(startIdx)) return false;
@@ -67,6 +102,28 @@ export function freehandFloodFill(
   stack[sp++] = startIdx;
   const rng = glitterSeed !== undefined ? createPrng(glitterSeed) : null;
   let filledCount = 0;
+  let bMinX = sx;
+  let bMaxX = sx;
+  let bMinY = sy;
+  let bMaxY = sy;
+
+  const scanNeighborRow = (ny: number, lx: number, rx: number): void => {
+    if (ny < 0 || ny >= height) return;
+    const nRow = ny * width;
+    let inSpan = false;
+    for (let sxCur = lx; sxCur <= rx; sxCur++) {
+      const nIdx = nRow + sxCur;
+      if (matches(nIdx)) {
+        if (!inSpan) {
+          visited[nIdx] = 1;
+          stack[sp++] = nIdx;
+          inSpan = true;
+        }
+      } else {
+        inSpan = false;
+      }
+    }
+  };
 
   while (sp > 0) {
     const idx = stack[--sp];
@@ -88,6 +145,11 @@ export function freehandFloodFill(
       rIdx += 1;
       visited[rIdx] = 1;
     }
+
+    if (lx < bMinX) bMinX = lx;
+    if (rx > bMaxX) bMaxX = rx;
+    if (y < bMinY) bMinY = y;
+    if (y > bMaxY) bMaxY = y;
 
     const rowOffset = y * width;
     for (let px = lx; px <= rx; px++) {
@@ -121,24 +183,15 @@ export function freehandFloodFill(
       filledCount += 1;
     }
 
-    for (const ny of [y - 1, y + 1]) {
-      if (ny < 0 || ny >= height) continue;
-      const nRow = ny * width;
-      let inSpan = false;
-      for (let sxCur = lx; sxCur <= rx; sxCur++) {
-        const nIdx = nRow + sxCur;
-        if (matches(nIdx)) {
-          if (!inSpan) {
-            visited[nIdx] = 1;
-            stack[sp++] = nIdx;
-            inSpan = true;
-          }
-        } else {
-          inSpan = false;
-        }
-      }
-    }
+    scanNeighborRow(y - 1, lx, rx);
+    scanNeighborRow(y + 1, lx, rx);
   }
 
+  if (filledCount > 0 && outBounds) {
+    outBounds.minX = bMinX;
+    outBounds.minY = bMinY;
+    outBounds.maxX = bMaxX;
+    outBounds.maxY = bMaxY;
+  }
   return filledCount > 0;
 }

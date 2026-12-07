@@ -57,7 +57,7 @@ export type MachineAction =
       sample?: BufferedSample;
     }
   | { type: 'cancel_stroke'; pointerId: number }
-  | { type: 'gesture_update'; scaleFactor: number; panDx: number; panDy: number };
+  | { type: 'gesture_update'; scaleFactor: number; panDx: number; panDy: number; midX: number; midY: number };
 
 /**
  * Pure, unit-testable Multi-Touch, Co-Draw & Palm Rejection state machine (`src/input/touch-state-machine.ts`).
@@ -270,7 +270,7 @@ export class TouchStateMachine {
         const panDy = mid.y - this.prevGestureMid.y;
         this.prevGestureSpan = span;
         this.prevGestureMid = mid;
-        return [{ type: 'gesture_update', scaleFactor, panDx, panDy }];
+        return [{ type: 'gesture_update', scaleFactor, panDx, panDy, midX: mid.x, midY: mid.y }];
       }
       return [{ type: 'none' }];
     }
@@ -293,7 +293,7 @@ export class TouchStateMachine {
             : [activeTouches[1], activeTouches[0]];
         const downDeltaMs = Math.abs(second.downMs - first.downMs);
         const firstTravel = Math.hypot(first.lastX - first.downX, first.lastY - first.downY);
-        if (downDeltaMs <= 220 && firstTravel < 28) {
+        if (downDeltaMs <= 300 && firstTravel < 36) {
           const dist0 = Math.hypot(second.downX - first.downX, second.downY - first.downY);
           const dist1 = Math.hypot(second.lastX - first.lastX, second.lastY - first.lastY);
           const v1x = first.lastX - first.downX;

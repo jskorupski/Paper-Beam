@@ -17,25 +17,18 @@ export function installViewportGuard(onResizeCallback: () => void): void {
   window.addEventListener('orientationchange', syncHeight);
   window.visualViewport?.addEventListener('resize', syncHeight);
 
-  // Prevent Safari pinch/gesture zoom & desktop ctrl+wheel zoom
+  // Prevent Safari pinch/gesture zoom & desktop ctrl+wheel zoom (touch-action handles touch scrolling on compositor)
   const prevent = (e: Event) => e.preventDefault();
   document.addEventListener('gesturestart', prevent, { passive: false });
   document.addEventListener('gesturechange', prevent, { passive: false });
   document.addEventListener('gestureend', prevent, { passive: false });
-  window.addEventListener(
-    'wheel',
-    (e) => {
-      if (e.ctrlKey) e.preventDefault();
-    },
-    { passive: false }
-  );
-  window.addEventListener(
-    'touchmove',
-    (e) => {
-      if (e.touches.length > 1 && !(e.target instanceof HTMLCanvasElement)) {
-        e.preventDefault();
-      }
-    },
-    { passive: false }
-  );
+  if (typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches) {
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) e.preventDefault();
+      },
+      { passive: false }
+    );
+  }
 }

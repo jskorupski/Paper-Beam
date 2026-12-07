@@ -1,11 +1,10 @@
-import { ARTBOARD_LANDSCAPE, MAX_CHECKPOINTS, MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
-import { compressRgba32, decompressRgba32 } from '../core/rle-codec';
+import { ARTBOARD_LANDSCAPE, MAX_PAINT_LAYERS_BY_TIER, WET_TILE_SIZE } from '../core/constants';
+import { decompressRgba32Into } from '../core/rle-codec';
 import type {
+  LayerBlendMode,
   PaperId,
   PatternAsset,
-  RleLayerCheckpoint,
   StickerAsset,
-  StickerInstance,
   StoredArtworkReplay,
   StudioCommand,
 } from '../core/types';
@@ -13,15 +12,32 @@ import { bindTactileButtonTap } from '../input/pointer-controller';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { ColoringLayerController } from './coloring-layer-controller';
 import { executeStudioCommand, resolvePatternTileCanvas } from './command-runner';
-import { compositeDisplayFrame, type RippleEffect } from './display-compositor';
+import { compositeDisplayFrame, type LogicalDirtyBounds, type RippleEffect } from './display-compositor';
+import { applyLayerStyleToArrays, ensureScratchSurface, resetLayerStylesOp } from './layer-ops';
+import {
+  captureReplayCheckpointData,
+  computeReplayDurationMs,
+  createReplaySvgIcon,
+  getReplayMaxLayerIndex,
+  MAX_RLE_CHECKPOINTS,
+  REPLAY_BASE_STEP_MS,
+  REPLAY_MAX_DURATION_MS,
+  REPLAY_MIN_DURATION_MS,
+  type ReplayCheckpointData,
+  ReplayStrokeAnimator,
+} from './replay-stroke-animator';
 import { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
 import { WetTilePool } from './wet-tile-pool';
 
-export const MAX_RLE_CHECKPOINTS = MAX_CHECKPOINTS;
-export const REPLAY_MIN_DURATION_MS = 4000;
-export const REPLAY_MAX_DURATION_MS = 18000;
-export const REPLAY_BASE_STEP_MS = 450;
+export {
+  computeReplayDurationMs,
+  MAX_RLE_CHECKPOINTS,
+  REPLAY_BASE_STEP_MS,
+  REPLAY_MAX_DURATION_MS,
+  REPLAY_MIN_DURATION_MS,
+};
+
 const REPLAY_MAX_DISPLAY_DIM = 800;
 
 export type ReplaySpeed = 1 | 2 | 4;
@@ -53,44 +69,6 @@ export interface ReplayProgress {
   speed: ReplaySpeed;
 }
 
-interface ReplayCheckpoint {
-  commandCursor: number;
-  paperId: PaperId;
-  coloringPageId: string | null;
-  layerCheckpoints: RleLayerCheckpoint[];
-  stickerInstances: StickerInstance[];
-}
-
-export function computeReplayDurationMs(commandCount: number, speed: ReplaySpeed = 1): number {
-  if (commandCount <= 0) return 0;
-  const base = Math.max(
-    REPLAY_MIN_DURATION_MS,
-    Math.min(REPLAY_MAX_DURATION_MS, commandCount * REPLAY_BASE_STEP_MS)
-  );
-  return Math.round(base / speed);
-}
-
-function createSvgIcon(href: string): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'btn-svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', href);
-  svg.appendChild(use);
-  return svg;
-}
-
-function getCommandMaxLayerIndex(commands: readonly StudioCommand[]): number {
-  let maxLayer = 0;
-  for (const cmd of commands) {
-    if ('layerIndex' in cmd && typeof cmd.layerIndex === 'number' && cmd.layerIndex > maxLayer) {
-      maxLayer = cmd.layerIndex;
-    }
-  }
-  return maxLayer;
-}
-
 /**
  * Deterministic Movie Replay Player (`#replay-dialog` / `#replay-dialog-card`).
  * Reconstructs saved artworks at adaptive 1x/2x/4x speed (`4000ms..18000ms` at 1x)
@@ -113,11 +91,19 @@ export class ReplayPlayer {
   private readonly coloring = new ColoringLayerController();
   private readonly stickers = new StickerLayerManager();
   private readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
-  private readonly emptyActiveStrokes = new Map<number, ActiveStrokeState>();
+  private readonly liveActiveStrokes = new Map<number, ActiveStrokeState>();
+  private readonly strokeAnimator = new ReplayStrokeAnimator();
   private readonly ripples: RippleEffect[] = [];
 
   private layers: HTMLCanvasElement[] = [];
   private layerCtxs: CanvasRenderingContext2D[] = [];
+  private layerVisible: boolean[] = [true, true, true];
+  private layerOpacity: number[] = [1, 1, 1];
+  private layerBlendMode: LayerBlendMode[] = ['normal', 'normal', 'normal'];
+  private previewClipTileCanvas: HTMLCanvasElement | null = null;
+  private previewClipTileCtx: CanvasRenderingContext2D | null = null;
+  private previewScratchCanvas: HTMLCanvasElement | null = null;
+  private previewScratchCtx: CanvasRenderingContext2D | null = null;
 
   private logicalWidth: number = ARTBOARD_LANDSCAPE.width;
   private logicalHeight: number = ARTBOARD_LANDSCAPE.height;
@@ -131,7 +117,7 @@ export class ReplayPlayer {
   private cursor = 0;
   private playing = false;
   private speed: ReplaySpeed = 1;
-  private checkpoints: ReplayCheckpoint[] = [];
+  private checkpoints: ReplayCheckpointData[] = [];
   private checkpointStride = 1;
 
   private openSeq = 0;
@@ -212,7 +198,7 @@ export class ReplayPlayer {
       'btn-replay-playpause'
     );
     playPauseBtn.setAttribute('aria-pressed', 'false');
-    playPauseBtn.appendChild(createSvgIcon('#icon-play'));
+    playPauseBtn.appendChild(createReplaySvgIcon('#icon-play'));
     leftControls.appendChild(playPauseBtn);
 
     const speedGroup = document.createElement('div');
@@ -242,7 +228,7 @@ export class ReplayPlayer {
       () => this.close(),
       'btn-close-replay'
     );
-    closeBtn.appendChild(createSvgIcon('#icon-close'));
+    closeBtn.appendChild(createReplaySvgIcon('#icon-close'));
     header.appendChild(closeBtn);
     this.card.appendChild(header);
 
@@ -295,7 +281,7 @@ export class ReplayPlayer {
     this.logicalWidth = meta.width && meta.width > 0 ? meta.width : ARTBOARD_LANDSCAPE.width;
     this.logicalHeight = meta.height && meta.height > 0 ? meta.height : ARTBOARD_LANDSCAPE.height;
 
-    const maxLayerInCmds = getCommandMaxLayerIndex(replay.commands);
+    const maxLayerInCmds = getReplayMaxLayerIndex(replay.commands);
     const layerCount = Math.min(
       MAX_PAINT_LAYERS_BY_TIER.studio,
       Math.max(1, meta.layerCount ?? 1, maxLayerInCmds + 1)
@@ -319,6 +305,13 @@ export class ReplayPlayer {
       this.layers.push(canvas);
       this.layerCtxs.push(ctx);
     }
+    resetLayerStylesOp(this.layerVisible, this.layerOpacity, this.layerBlendMode);
+    this.previewClipTileCanvas = this.registry.allocateCanvas(
+      'replay-clip-preview',
+      WET_TILE_SIZE,
+      WET_TILE_SIZE
+    );
+    this.previewClipTileCtx = this.previewClipTileCanvas.getContext('2d');
 
     for (const sticker of meta.customStickers ?? []) {
       if (sticker.id.startsWith('custom-coloring-')) {
@@ -349,7 +342,10 @@ export class ReplayPlayer {
     this.commands = [...replay.commands];
     this.cursor = 0;
     this.checkpoints = [];
-    this.checkpointStride = Math.max(1, Math.ceil(this.commands.length / MAX_RLE_CHECKPOINTS));
+    this.checkpointStride =
+      this.commands.length < 20
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(20, Math.ceil(this.commands.length / MAX_RLE_CHECKPOINTS));
     this.stepAccumMs = 0;
     this.steppingAsync = false;
     this.seekingInFlight = false;
@@ -374,7 +370,7 @@ export class ReplayPlayer {
 
   close(): void {
     this.openSeq += 1;
-    this.pause();
+    this.pause(true);
     this.teardownSurfaces();
     this.commands = [];
     this.cursor = 0;
@@ -407,9 +403,13 @@ export class ReplayPlayer {
     this.scheduleNextTick();
   }
 
-  pause(): void {
+  pause(skipRender = false): void {
+    const wasPlaying = this.playing;
     this.playing = false;
     this.stopAnimationLoop();
+    if (wasPlaying && !skipRender && this.dialog.open) {
+      this.renderFrame(null, false);
+    }
     this.syncControlsUi();
   }
 
@@ -463,6 +463,7 @@ export class ReplayPlayer {
 
   private async performSeek(targetCursor: number): Promise<void> {
     const seq = this.openSeq;
+    this.strokeAnimator.dispose();
     if (targetCursor === this.cursor) {
       this.renderFrame();
       this.syncControlsUi();
@@ -474,9 +475,15 @@ export class ReplayPlayer {
       for (const ctx of this.layerCtxs) ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
       this.stickers.clearInstances();
       this.ripples.length = 0;
+      resetLayerStylesOp(this.layerVisible, this.layerOpacity, this.layerBlendMode);
 
       if (cp) {
         this.activePaper = cp.paperId;
+        for (let i = 0; i < 3; i++) {
+          if (cp.layerVisible[i] !== undefined) this.layerVisible[i] = cp.layerVisible[i];
+          if (cp.layerOpacity[i] !== undefined) this.layerOpacity[i] = cp.layerOpacity[i];
+          if (cp.layerBlendMode[i] !== undefined) this.layerBlendMode[i] = cp.layerBlendMode[i];
+        }
         if (this.coloring.getActivePageId() !== cp.coloringPageId) {
           await this.coloring.loadPage(cp.coloringPageId, this.registry);
           if (seq !== this.openSeq) return;
@@ -484,9 +491,8 @@ export class ReplayPlayer {
         for (const layerCp of cp.layerCheckpoints) {
           const ctx = this.layerCtxs[layerCp.layerIndex];
           if (!ctx) continue;
-          const rgba = decompressRgba32(layerCp.rleBytes);
           const imgData = ctx.createImageData(layerCp.width, layerCp.height);
-          imgData.data.set(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+          decompressRgba32Into(layerCp.rleBytes, new Uint32Array(imgData.data.buffer));
           ctx.putImageData(imgData, 0, 0);
         }
         this.stickers.setInstances(cp.stickerInstances);
@@ -531,9 +537,14 @@ export class ReplayPlayer {
         getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
         getLayerCtx: (idx) => this.layerCtxs[idx],
         getAllLayerCtxs: () => this.layerCtxs,
+        getInitialPaper: () => this.initialPaperId,
+        getInitialColoringPageId: () => this.initialColoringPageId,
         setActivePaper: (paperId) => {
           this.activePaper = paperId;
         },
+        setLayerStyle: (idx, style) =>
+          applyLayerStyleToArrays(this.layerVisible, this.layerOpacity, this.layerBlendMode, idx, style),
+        resetLayerStyles: () => resetLayerStylesOp(this.layerVisible, this.layerOpacity, this.layerBlendMode),
         clearSelectedSticker: () => undefined,
       },
       cmd
@@ -555,32 +566,24 @@ export class ReplayPlayer {
     if (commandCursor <= 0 || commandCursor % this.checkpointStride !== 0) return;
     if (this.checkpoints.length >= MAX_RLE_CHECKPOINTS) return;
     if (this.checkpoints.some((cp) => cp.commandCursor === commandCursor)) return;
-
-    const layerCheckpoints: RleLayerCheckpoint[] = [];
-    for (let i = 0; i < this.layerCtxs.length; i++) {
-      const ctx = this.layerCtxs[i];
-      if (!ctx) continue;
-      const img = ctx.getImageData(0, 0, this.logicalWidth, this.logicalHeight);
-      layerCheckpoints.push({
+    this.checkpoints.push(
+      captureReplayCheckpointData({
         commandCursor,
-        layerIndex: i,
-        width: this.logicalWidth,
-        height: this.logicalHeight,
-        rleBytes: compressRgba32(new Uint32Array(img.data.buffer)),
-      });
-    }
-
-    this.checkpoints.push({
-      commandCursor,
-      paperId: this.activePaper,
-      coloringPageId: this.coloring.getActivePageId(),
-      layerCheckpoints,
-      stickerInstances: this.stickers.getInstances().map((inst) => ({ ...inst })),
-    });
+        paperId: this.activePaper,
+        coloring: this.coloring,
+        stickers: this.stickers,
+        layerCtxs: this.layerCtxs,
+        logicalWidth: this.logicalWidth,
+        logicalHeight: this.logicalHeight,
+        layerVisible: this.layerVisible,
+        layerOpacity: this.layerOpacity,
+        layerBlendMode: this.layerBlendMode,
+      })
+    );
   }
 
-  private findNearestCheckpoint(targetCursor: number): ReplayCheckpoint | null {
-    return this.checkpoints.reduce<ReplayCheckpoint | null>(
+  private findNearestCheckpoint(targetCursor: number): ReplayCheckpointData | null {
+    return this.checkpoints.reduce<ReplayCheckpointData | null>(
       (best, cp) =>
         cp.commandCursor <= targetCursor && (!best || cp.commandCursor > best.commandCursor) ? cp : best,
       null
@@ -623,11 +626,71 @@ export class ReplayPlayer {
 
     const frameStartMs = performance.now();
     const seq = this.openSeq;
+    let frameDirtyBounds: LogicalDirtyBounds | null = null;
+    let allowDirtyClip = true;
+    const mergeDirty = (next: LogicalDirtyBounds | null) => {
+      if (!allowDirtyClip) return;
+      if (!next) {
+        allowDirtyClip = false;
+        frameDirtyBounds = null;
+        return;
+      }
+      frameDirtyBounds = frameDirtyBounds
+        ? {
+            minX: Math.min(frameDirtyBounds.minX, next.minX),
+            minY: Math.min(frameDirtyBounds.minY, next.minY),
+            maxX: Math.max(frameDirtyBounds.maxX, next.maxX),
+            maxY: Math.max(frameDirtyBounds.maxY, next.maxY),
+          }
+        : next;
+    };
 
-    while (this.stepAccumMs >= intervalMs && this.cursor < total && this.playing) {
-      this.stepAccumMs -= intervalMs;
+    if (this.strokeAnimator.isActive()) {
+      const res = this.strokeAnimator.advance(this.stepAccumMs);
+      mergeDirty(res.dirtyBounds);
+      this.stepAccumMs = 0;
+      if (res.done) {
+        this.cursor += 1;
+        this.maybeCaptureCheckpoint(this.cursor);
+        this.stepAccumMs += res.overflowMs;
+      }
+    }
+
+    while (!this.strokeAnimator.isActive() && this.cursor < total && this.playing) {
       const nextCmd = this.commands[this.cursor];
       if (!nextCmd) break;
+      if (nextCmd.kind === 'stroke' && nextCmd.points.length >= 2) {
+        this.strokeAnimator.begin(
+          nextCmd,
+          {
+            registry: this.registry,
+            wetPool: this.wetPool,
+            coloring: this.coloring,
+            customPatternTiles: this.customPatternTiles,
+            activeStrokes: this.liveActiveStrokes,
+            layerCtxs: this.layerCtxs,
+            logicalWidth: this.logicalWidth,
+            logicalHeight: this.logicalHeight,
+          },
+          this.speed,
+          total
+        );
+        if (this.strokeAnimator.isActive()) {
+          const stepMs = Math.max(16, this.stepAccumMs);
+          this.stepAccumMs = 0;
+          const res = this.strokeAnimator.advance(stepMs);
+          mergeDirty(res.dirtyBounds);
+          if (res.done) {
+            this.cursor += 1;
+            this.maybeCaptureCheckpoint(this.cursor);
+            this.stepAccumMs += res.overflowMs;
+          }
+          break;
+        }
+      }
+      if (this.stepAccumMs < intervalMs) break;
+      this.stepAccumMs -= intervalMs;
+      mergeDirty(null);
       if (nextCmd.kind === 'set_coloring') {
         this.steppingAsync = true;
         let ok = false;
@@ -644,19 +707,19 @@ export class ReplayPlayer {
     }
 
     if (seq !== this.openSeq) return;
-    this.renderFrame();
+    const finished = this.cursor >= total;
+    if (finished) this.playing = false;
+    this.renderFrame(finished ? null : frameDirtyBounds, !finished);
     this.syncControlsUi();
 
-    if (this.cursor >= total) {
-      this.playing = false;
-      this.syncControlsUi();
-      return;
-    }
+    if (finished) return;
     this.scheduleNextTick();
   }
 
-  private renderFrame(): void {
-    this.replayCtx.clearRect(0, 0, this.displayWidth, this.displayHeight);
+  private renderFrame(dirtyRect: LogicalDirtyBounds | null = null, fastPreview = false): void {
+    if (!dirtyRect) {
+      this.replayCtx.clearRect(0, 0, this.displayWidth, this.displayHeight);
+    }
     compositeDisplayFrame({
       ctx: this.replayCtx,
       logicalWidth: this.logicalWidth,
@@ -668,16 +731,34 @@ export class ReplayPlayer {
       panX: 0,
       panY: 0,
       layers: this.layers,
-      layerVisible: this.layers.map(() => true),
-      activeStrokes: this.emptyActiveStrokes,
+      layerVisible: this.layerVisible,
+      layerOpacity: this.layerOpacity,
+      layerBlendMode: this.layerBlendMode,
+      activeStrokes: this.liveActiveStrokes,
       wetPool: this.wetPool,
-      previewClipTileCtx: null,
-      previewClipTileCanvas: null,
+      previewClipTileCtx: this.previewClipTileCtx,
+      previewClipTileCanvas: this.previewClipTileCanvas,
+      getPreviewScratch: () => {
+        const surf = ensureScratchSurface(
+          this.registry,
+          this.previewScratchCanvas && this.previewScratchCtx
+            ? { canvas: this.previewScratchCanvas, ctx: this.previewScratchCtx }
+            : null,
+          this.logicalWidth,
+          this.logicalHeight
+        );
+        if (!surf) return null;
+        this.previewScratchCanvas = surf.canvas;
+        this.previewScratchCtx = surf.ctx;
+        return surf;
+      },
       lineArtCanvas: this.coloring.getLineArtCanvas(),
       stickers: this.stickers,
       selectedStickerId: null,
       symmetryMode: 'none',
       ripples: this.ripples,
+      dirtyLogicalRect: dirtyRect,
+      fastPreview,
     });
   }
 
@@ -695,6 +776,7 @@ export class ReplayPlayer {
   }
 
   private teardownSurfaces(): void {
+    this.strokeAnimator.dispose();
     this.coloring.clear(this.registry);
     this.stickers.dispose();
     for (const tile of this.customPatternTiles.values()) {
@@ -706,6 +788,10 @@ export class ReplayPlayer {
     this.registry.releaseAllExcept(new Set());
     this.layers = [];
     this.layerCtxs = [];
+    this.previewClipTileCanvas = null;
+    this.previewClipTileCtx = null;
+    this.previewScratchCanvas = null;
+    this.previewScratchCtx = null;
     this.ripples.length = 0;
   }
 }

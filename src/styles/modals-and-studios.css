@@ -5,6 +5,7 @@
   top: 8px;
   left: 96px;
   z-index: 25;
+  contain: layout style;
   padding: 12px;
   border-radius: 22px;
   background: var(--ceramic-cream);
@@ -336,6 +337,8 @@
   height: 112px;
   min-width: 0;
   min-height: 56px;
+  content-visibility: auto;
+  contain-intrinsic-size: 140px 112px;
   overflow: hidden;
   padding: 10px;
   border-radius: 20px;
@@ -534,6 +537,8 @@
   height: 74px;
   min-width: 56px;
   min-height: 56px;
+  content-visibility: auto;
+  contain-intrinsic-size: 74px 74px;
   border-radius: 18px;
   border: 2px solid var(--walnut-outline);
   background: var(--artwork-paper-bg);

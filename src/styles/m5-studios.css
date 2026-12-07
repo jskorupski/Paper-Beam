@@ -397,7 +397,6 @@
   gap: var(--touch-gap);
   overflow-y: auto;
   padding: 4px;
-  content-visibility: auto;
 }
 
 .gallery-empty-state {
@@ -416,6 +415,8 @@
 .gallery-card {
   display: flex;
   flex-direction: column;
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 240px;
   gap: 8px;
   padding: 8px;
   border-radius: 20px;

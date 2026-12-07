@@ -91,6 +91,18 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
     stickers.clampInstancesToBounds(1200, 1600);
     expect(placed.cx).toBeLessThanOrEqual(1200 - 64);
     expect(placed.cx).toBeGreaterThanOrEqual(64);
+
+    // Opaque hit-test skips transparent outer corners while hitting core
+    expect(stickers.hitTest(placed.cx, placed.cy, { opaqueOnly: true })?.instanceId).toBe(placed.instanceId);
+    expect(stickers.hitTest(placed.cx + half, placed.cy, { opaqueOnly: true })).toBeNull();
+
+    // Screen-scaled handles maintain >= 44px CSS hit diameter on scaled phone canvases
+    expect(
+      stickers.hitTestHandle(placed.instanceId, placed.cx + half + 20, placed.cy + half + 20, 1)
+    ).toBeNull();
+    expect(
+      stickers.hitTestHandle(placed.instanceId, placed.cx + half + 20, placed.cy + half + 20, 0.25)
+    ).toBe('scale');
   });
 
   it('NOTEBOOK-MODES-01 & REPLAY-DET-01: preserves stayInsideLines on fills and sanitizes activeDraw/Color notebook pointers', () => {

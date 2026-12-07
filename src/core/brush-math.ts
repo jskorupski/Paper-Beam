@@ -18,17 +18,17 @@ export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   },
   marker: {
     id: 'marker',
-    spacingFactor: 0.15,
+    spacingFactor: 0.14,
     isWetComposite: true,
     supportsTiltRub: false,
-    defaultAlpha: 0.82,
+    defaultAlpha: 0.78,
   },
   watercolor: {
     id: 'watercolor',
-    spacingFactor: 0.26,
+    spacingFactor: 0.24,
     isWetComposite: true,
     supportsTiltRub: false,
-    defaultAlpha: 0.65,
+    defaultAlpha: 0.42,
   },
   rainbow_glitter: {
     id: 'rainbow_glitter',
@@ -53,10 +53,10 @@ export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   },
   chalk: {
     id: 'chalk',
-    spacingFactor: 0.25,
+    spacingFactor: 0.34,
     isWetComposite: false,
     supportsTiltRub: true,
-    defaultAlpha: 0.88,
+    defaultAlpha: 0.9,
   },
   spray: {
     id: 'spray',
@@ -128,10 +128,10 @@ export function computeDabGeometry(
 
   let radiusScale = 0.72 + 0.56 * effectivePressure ** 0.8;
   if (tool === 'fineliner') {
-    const velTaper = Math.max(0.42, 1.0 - Math.min(velocityPxPerMs, 1.6) * 0.35);
+    const velTaper = Math.max(0.36, 1.15 - Math.min(velocityPxPerMs, 1.8) * 0.44);
     radiusScale *= velTaper;
   } else if (tool === 'watercolor' && pressure === 0.5) {
-    const slowSwell = 1.0 + Math.max(0, 0.22 - velocityPxPerMs * 0.25);
+    const slowSwell = 1.0 + Math.max(0, 0.24 - velocityPxPerMs * 0.28);
     radiusScale *= slowSwell;
   }
 
