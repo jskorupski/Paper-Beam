@@ -48,5 +48,5 @@ Deep-dive specification for `src/storage/*`, `public/*`, `vite*.config.ts`, and 
 
 ## 4. Cloudflare Pages Deployment
 
-- `wrangler.jsonc`: `"name": "paperbeam"`, static `assets.directory = "./dist"`, `"not_found_handling": "single-page-application"`, zero `account_id`/`zone_id` (`REPO-PORTABILITY-01`).
+- `wrangler.jsonc`: `"name": "paper-beam"`, static `assets.directory = "./dist"`, `"not_found_handling": "single-page-application"`, zero `account_id`/`zone_id` (`REPO-PORTABILITY-01`).
 - `public/_headers`: `no-cache, no-store, must-revalidate` on `/`, `/index.html`, `/sw.js`, `/manifest.webmanifest`, `/version.json`; `max-age=31536000, immutable` on `/assets/*` and `/fonts/*`.
