@@ -256,8 +256,7 @@ export function populateParentInstallSection(opts: {
   const { titleEl, bodyEl, installBtn, platform } = opts;
   if (platform === 'installed') {
     titleEl.textContent = 'Offline App Installed';
-    bodyEl.textContent =
-      'Paperbeam is running as an installed on-device app with zero ads, zero tracking, and automatic offline updates.';
+    bodyEl.textContent = 'Paperbeam is running as an installed on-device app with automatic offline updates.';
     installBtn.hidden = true;
     return;
   }
@@ -291,6 +290,6 @@ export function populateParentInstallSection(opts: {
   }
   titleEl.textContent = 'Install for Full-Screen Offline Use';
   bodyEl.textContent =
-    'Paperbeam is 100% private and local. Use your browser menu (Install App or Add to Home Screen) to keep Paperbeam offline on this device.';
+    'Use your browser menu (Install App or Add to Home Screen) to keep Paperbeam offline on this device.';
   installBtn.hidden = true;
 }

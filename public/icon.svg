@@ -1,78 +1,58 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="pbDeskBg" x1="36" y1="24" x2="476" y2="488" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFF4CC"/>
-      <stop offset="0.48" stop-color="#F7D694"/>
-      <stop offset="1" stop-color="#E5AF67"/>
-    </linearGradient>
-    <radialGradient id="pbSunGlow" cx="0.24" cy="0.18" r="0.78">
-      <stop offset="0" stop-color="#FFFBEB" stop-opacity="0.96"/>
-      <stop offset="0.45" stop-color="#FFE08C" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#D97A42" stop-opacity="0.18"/>
-    </radialGradient>
-    <linearGradient id="pbLightBeam" x1="60" y1="0" x2="430" y2="470" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.46"/>
-      <stop offset="0.65" stop-color="#FFF7DB" stop-opacity="0.12"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="pbSheet" x1="130" y1="88" x2="392" y2="416" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFDF9"/>
-      <stop offset="1" stop-color="#F7EFE1"/>
-    </linearGradient>
-    <linearGradient id="pbCrayonBody" x1="250" y1="215" x2="410" y2="395" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FF7854"/>
-      <stop offset="0.55" stop-color="#EE4B32"/>
-      <stop offset="1" stop-color="#C93520"/>
-    </linearGradient>
     <clipPath id="pbTileClip">
-      <rect x="8" y="8" width="496" height="496" rx="114"/>
+      <rect x="14" y="14" width="484" height="484" rx="114"/>
     </clipPath>
-    <filter id="pbSheetShadow" x="-16%" y="-14%" width="134%" height="134%">
-      <feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#5B381B" flood-opacity="0.24"/>
-    </filter>
-    <filter id="pbCrayonShadow" x="-25%" y="-25%" width="150%" height="150%">
-      <feDropShadow dx="0" dy="10" stdDeviation="8" flood-color="#4A2A13" flood-opacity="0.22"/>
-    </filter>
+    <linearGradient id="pbGoldenSky" x1="10%" y1="6%" x2="92%" y2="94%">
+      <stop offset="0%" stop-color="#4A5CA8"/>
+      <stop offset="54%" stop-color="#5D559B"/>
+      <stop offset="100%" stop-color="#985A7F"/>
+    </linearGradient>
+    <radialGradient id="pbWarmGlow" cx="38%" cy="46%" r="60%">
+      <stop offset="0%" stop-color="#FFD996" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#B090EC" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#5C446E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pbSheet" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFDF8"/>
+      <stop offset="100%" stop-color="#F3E7D4"/>
+    </linearGradient>
+    <linearGradient id="pbCrayon" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF724D"/>
+      <stop offset="100%" stop-color="#D13C1E"/>
+    </linearGradient>
   </defs>
-
-  <!-- Warm sunlit rounded squircle desk tile -->
   <g clip-path="url(#pbTileClip)">
-    <rect x="8" y="8" width="496" height="496" fill="url(#pbDeskBg)"/>
-    <rect x="8" y="8" width="496" height="496" fill="url(#pbSunGlow)"/>
-    <polygon points="8,8 250,8 468,424 316,504 8,210" fill="url(#pbLightBeam)"/>
-  </g>
-  <rect x="11" y="11" width="490" height="490" rx="111" stroke="#FFF9EE" stroke-opacity="0.62" stroke-width="4"/>
-  <rect x="8" y="8" width="496" height="496" rx="114" stroke="#CCA268" stroke-width="5"/>
-
-  <!-- Gently tilted sunlit paper sheet with folded corner -->
-  <g transform="translate(248 258) rotate(-4) translate(-248 -258)">
-    <g filter="url(#pbSheetShadow)">
-      <path d="M114 114 C114 94 130 78 150 78 H306 L388 160 V392 C388 412 372 428 352 428 H150 C130 428 114 412 114 392 Z" fill="url(#pbSheet)" stroke="#DFCBB0" stroke-width="5"/>
-      <path d="M306 78 V136 C306 149 317 160 330 160 H388 Z" fill="#EFE1CB" stroke="#D7C0A0" stroke-width="4" stroke-linejoin="round"/>
+    <rect x="14" y="14" width="484" height="484" rx="114" fill="url(#pbGoldenSky)"/>
+    <rect x="14" y="14" width="484" height="484" rx="114" fill="url(#pbWarmGlow)"/>
+    <circle cx="118" cy="128" r="6" fill="#FFE694" opacity="0.9"/>
+    <circle cx="384" cy="118" r="5" fill="#B5E1FF" opacity="0.88"/>
+    <!-- Radiant 4-band rainbow beam igniting from crayon touchpoint -->
+    <polygon points="182,254 512,110 512,174 186,266" fill="#FF5940" opacity="0.94"/>
+    <polygon points="186,262 512,170 512,236 190,274" fill="#FFCB2B" opacity="0.96"/>
+    <polygon points="190,270 512,232 512,298 192,282" fill="#18C684" opacity="0.94"/>
+    <polygon points="192,278 512,294 512,360 188,290" fill="#32B2FF" opacity="0.94"/>
+    <!-- Tilted folded birch paper sheet receiving the stroke -->
+    <g transform="translate(198 320) rotate(-8) translate(-198 -320)">
+      <rect x="82" y="218" width="234" height="202" rx="28" fill="#322346" opacity="0.28" transform="translate(8 10)"/>
+      <path d="M82 246 Q82 218 110 218 H264 L316 270 V392 Q316 420 288 420 H110 Q82 420 82 392 Z" fill="url(#pbSheet)" stroke="#E3CEAF" stroke-width="5"/>
+      <path d="M264 218 V254 Q264 270 280 270 H316 Z" fill="#E6D2B5"/>
+      <path d="M126 350 C142 292 204 270 272 288" fill="none" stroke="#FF5940" stroke-width="14" stroke-linecap="round"/>
+      <path d="M138 366 C152 314 206 294 268 310" fill="none" stroke="#FFCB2B" stroke-width="13" stroke-linecap="round"/>
+      <path d="M150 380 C162 336 208 318 264 332" fill="none" stroke="#18C684" stroke-width="12" stroke-linecap="round"/>
     </g>
-
-    <!-- Bold rainbow brush stroke across paper -->
-    <path d="M148 278 C178 192 276 186 314 258" stroke="#EE3233" stroke-width="19" stroke-linecap="round"/>
-    <path d="M162 296 C188 218 270 212 302 274" stroke="#FCD116" stroke-width="17" stroke-linecap="round"/>
-    <path d="M178 313 C199 245 264 241 291 291" stroke="#00A86B" stroke-width="15" stroke-linecap="round"/>
-    <path d="M194 330 C210 273 255 270 278 308" stroke="#00AEEF" stroke-width="14" stroke-linecap="round"/>
-
-    <!-- Golden four-point sparkle & festive dot -->
-    <path d="M174 146 L183 168 L205 177 L183 186 L174 208 L165 186 L143 177 L165 168 Z" fill="#FFD234" stroke="#C98312" stroke-width="3.5" stroke-linejoin="round"/>
-    <circle cx="242" cy="140" r="10" fill="#FF69B4" stroke="#C63C85" stroke-width="2.5"/>
-  </g>
-
-  <!-- Chunky sculpted terracotta crayon in foreground -->
-  <g filter="url(#pbCrayonShadow)">
-    <g transform="translate(324 316) rotate(-35)">
-      <rect x="-32" y="-68" width="64" height="154" rx="16" fill="url(#pbCrayonBody)" stroke="#7D2415" stroke-width="5"/>
-      <path d="M-23 -68 L-9 -122 C-5 -131 5 -131 9 -122 L23 -68 Z" fill="#F23B29" stroke="#7D2415" stroke-width="5" stroke-linejoin="round"/>
-      <path d="M-8 -68 L-3 -114" stroke="#FFA890" stroke-width="5" stroke-linecap="round" opacity="0.72"/>
-      <rect x="-29" y="-36" width="58" height="22" fill="#FFF7EB" opacity="0.94"/>
-      <rect x="-29" y="-38" width="58" height="4" fill="#7D2415" opacity="0.45"/>
-      <rect x="-29" y="34" width="58" height="20" fill="#FFF7EB" opacity="0.94"/>
-      <rect x="-29" y="52" width="58" height="4" fill="#7D2415" opacity="0.45"/>
-      <rect x="-18" y="-60" width="8" height="132" rx="4" fill="#FFFFFF" opacity="0.22"/>
+    <!-- Sculpted terracotta/cream crayon touching down at spark origin -->
+    <g transform="translate(152 214) rotate(138)">
+      <rect x="-22" y="-32" width="44" height="132" rx="15" fill="#291E3A" opacity="0.24" transform="translate(-4 6)"/>
+      <path d="M-20 -32 L0 -76 L20 -32 Z" fill="#E1311E" stroke="#3E2012" stroke-width="5" stroke-linejoin="round"/>
+      <rect x="-22" y="-32" width="44" height="128" rx="15" fill="url(#pbCrayon)" stroke="#3E2012" stroke-width="5"/>
+      <rect x="-20" y="-4" width="40" height="18" fill="#FFF7EC"/>
+      <rect x="-20" y="58" width="40" height="16" fill="#FFF7EC"/>
     </g>
+    <!-- Crisp ignition spark star and warm evening gleam -->
+    <path d="M188 232 L196 254 L218 262 L196 270 L188 292 L180 270 L158 262 L180 254 Z" fill="#FFFDF4" stroke="#FFC41A" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M366 150 L372 164 L386 170 L372 176 L366 190 L360 176 L346 170 L360 164 Z" fill="#FFE375"/>
   </g>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="none" stroke="#FFF6E5" stroke-opacity="0.42" stroke-width="5"/>
+  <rect x="14" y="14" width="484" height="484" rx="114" fill="none" stroke="#38386E" stroke-opacity="0.55" stroke-width="6"/>
 </svg>

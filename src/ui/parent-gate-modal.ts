@@ -295,7 +295,7 @@ export class ParentGateModal {
 
     const badge = document.createElement('p');
     badge.className = 'parent-gate-subtitle';
-    badge.textContent = 'COPPA 100% offline & local';
+    badge.textContent = 'Offline-first on-device art studio';
     badge.style.setProperty('font-family', 'var(--font-ui)');
     badge.style.setProperty('margin', '2px 0 0');
 
@@ -552,7 +552,7 @@ export class ParentGateModal {
     const tipCard = document.createElement('section');
     tipCard.id = 'parent-install-card';
     tipCard.className = 'parent-tip-card';
-    tipCard.setAttribute('aria-label', 'Offline Privacy and App Install Status');
+    tipCard.setAttribute('aria-label', 'Offline App Install Status');
     tipCard.style.setProperty('border', '1.5px solid var(--walnut-outline)');
 
     const tipTitle = document.createElement('h3');
@@ -700,7 +700,7 @@ export class ParentGateModal {
       this.storageLabelEl.textContent = `Local Storage: ${formatMb(est.usageBytes)} used of ${formatMb(est.quotaBytes)} (${pct}%)`;
       this.storageFillEl.style.setProperty('width', `${pct}%`);
     } else {
-      this.storageLabelEl.textContent = 'Local Storage: Active (private on-device IndexedDB)';
+      this.storageLabelEl.textContent = 'Local Storage: Active (on-device IndexedDB)';
       this.storageFillEl.style.setProperty('width', '8%');
     }
   }

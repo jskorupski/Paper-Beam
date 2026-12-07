@@ -158,7 +158,7 @@ async function main(): Promise<void> {
             <div class="mark">${svgAny}</div>
             <div class="text">
               <h1>Paperbeam</h1>
-              <p>Calm, Private Offline Art Desk for Kids Ages 5–9</p>
+              <p>Creative Offline Art Desk for Kids Ages 5–9</p>
             </div>
           </body>
         </html>`);
@@ -184,38 +184,46 @@ async function main(): Promise<void> {
               width: 1200px; height: 630px; overflow: hidden; position: relative;
               display: flex; align-items: center; justify-content: center; gap: 68px;
               background:
-                radial-gradient(circle at 18% 22%, rgba(255, 224, 138, 0.85) 0%, transparent 54%),
-                radial-gradient(circle at 86% 84%, rgba(223, 146, 95, 0.24) 0%, transparent 48%),
-                linear-gradient(145deg, #FBF4E7 0%, #F2E3CE 100%);
-              font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #2D2118;
+                radial-gradient(circle at 18% 20%, rgba(155, 182, 255, 0.34) 0%, transparent 50%),
+                radial-gradient(circle at 84% 82%, rgba(255, 194, 128, 0.34) 0%, transparent 48%),
+                linear-gradient(145deg, #3D4E96 0%, #524B8A 55%, #7F4E73 100%);
+              font-family: 'Plus Jakarta Sans', system-ui, sans-serif; color: #FCF6EA;
+            }
+            .beam {
+              position: absolute; right: -90px; top: 82px; width: 760px; height: 196px;
+              transform: rotate(-18deg); opacity: 0.25;
+              background: linear-gradient(180deg, #FF5940 0 25%, #FFCB2B 25% 50%, #18C684 50% 75%, #32B2FF 75% 100%);
+              -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 38%, black 100%);
+              mask-image: linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.85) 38%, black 100%);
             }
             .frame {
-              position: relative; z-index: 1; display: flex; align-items: center; gap: 64px;
+              position: relative; z-index: 1; display: flex; align-items: center; gap: 58px;
               padding: 48px 56px; border-radius: 40px;
-              background: rgba(255, 253, 249, 0.72);
-              border: 3px solid #DFCBB0;
-              box-shadow: 0 24px 54px rgba(72, 46, 22, 0.14);
+              background: rgba(255, 252, 245, 0.12);
+              border: 2.5px solid rgba(255, 245, 224, 0.28);
+              box-shadow: 0 28px 60px rgba(24, 18, 44, 0.36);
             }
-            .icon-wrap { width: 300px; height: 300px; flex-shrink: 0; filter: drop-shadow(0 18px 28px rgba(72,49,26,0.2)); }
+            .icon-wrap { width: 296px; height: 296px; flex-shrink: 0; filter: drop-shadow(0 18px 34px rgba(20,16,38,0.42)); }
             .icon-wrap svg { width: 100%; height: 100%; display: block; }
             .copy { max-width: 580px; }
-            h1 { font-family: 'Fraunces', serif; font-size: 82px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.02; margin-bottom: 16px; color: #2A1E15; }
-            p { font-size: 27px; line-height: 1.42; color: #564232; font-weight: 600; }
+            h1 { font-family: 'Fraunces', serif; font-size: 82px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.02; margin-bottom: 16px; color: #FFF9EE; }
+            p { font-size: 27px; line-height: 1.42; color: #EDE4D8; font-weight: 600; }
             .pills { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
-            .pill { padding: 10px 18px; border-radius: 999px; background: #FFFDF8; border: 2px solid #D9C4A7; font-size: 19px; font-weight: 700; color: #4A392A; box-shadow: 0 3px 0 #E4D4BE; }
-            .domain { margin-top: 22px; font-size: 18px; font-weight: 700; color: #8A6A4A; letter-spacing: 0.02em; }
+            .pill { padding: 10px 18px; border-radius: 999px; background: rgba(255, 250, 240, 0.16); border: 1.5px solid rgba(255, 242, 218, 0.34); font-size: 19px; font-weight: 700; color: #FFF6E5; }
+            .domain { margin-top: 22px; font-size: 18px; font-weight: 700; color: #FAD8A6; letter-spacing: 0.02em; }
           </style>
         </head>
         <body>
+          <div class="beam"></div>
           <div class="frame">
             <div class="icon-wrap">${svgAny}</div>
             <div class="copy">
               <h1>Paperbeam</h1>
-              <p>A calm, 100% private creative art desk for drawing, coloring, cutouts, stickers &amp; patterns.</p>
+              <p>Simple crayon strokes, folds &amp; cutouts spark into glowing creations on every screen.</p>
               <div class="pills">
                 <span class="pill">Ages 5–9</span>
                 <span class="pill">Offline PWA</span>
-                <span class="pill">Zero Ads or Tracking</span>
+                <span class="pill">Draw &middot; Color &middot; Craft</span>
               </div>
               <div class="domain">paperbeam.skorupski.org</div>
             </div>

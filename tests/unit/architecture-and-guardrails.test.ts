@@ -315,5 +315,19 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
         /\boption\s+[1234abcd]\b/i
       );
     }
+
+    // Keep user-facing app UI, SEO metadata, manifest, and share imagery free of privacy/COPPA/tracking claims
+    for (const rel of [
+      'index.html',
+      'public/manifest.webmanifest',
+      'scripts/generate-icons.ts',
+      'src/ui/parent-gate-modal.ts',
+      'src/ui/pwa-install-controller.ts',
+    ]) {
+      const content = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+      expect(content, `Avoid user-facing COPPA/private/tracking copy in ${rel}`).not.toMatch(
+        /\b(coppa|privacy|zero ads|tracking|100% private|private on-device|Calm, Private)\b/i
+      );
+    }
   });
 });
