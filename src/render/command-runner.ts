@@ -30,6 +30,7 @@ export interface CommandRunnerHost {
   readonly coloring: ColoringLayerController;
   readonly stickers: StickerLayerManager;
   readonly customPatternTiles: Map<string, HTMLCanvasElement>;
+  readonly customPatternAssets?: Map<string, PatternAsset>;
   getLogicalSize(): { width: number; height: number };
   getLayerCtx(index: number): CanvasRenderingContext2D | undefined;
   getAllLayerCtxs(): readonly CanvasRenderingContext2D[];
@@ -134,7 +135,7 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
   }
   if (cmd.kind === 'pattern_fill') {
     const layerCtx = host.getLayerCtx(cmd.layerIndex);
-    const tile = resolvePatternTileCanvas(cmd.patternId, host.customPatternTiles);
+    const tile = resolvePatternTileCanvas(cmd.patternId, host.customPatternTiles, host.customPatternAssets);
     if (layerCtx && tile) {
       const respectLines = cmd.stayInsideLines ?? host.coloring.isStayInsideLinesEnabled();
       const regionMap = respectLines ? host.coloring.getRegionMap() : null;
@@ -181,7 +182,11 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     if (!targetCtx) return;
     const patTile =
       cmd.tool === 'pattern_brush'
-        ? resolvePatternTileCanvas(cmd.patternId ?? 'pat-polka', host.customPatternTiles)
+        ? resolvePatternTileCanvas(
+            cmd.patternId ?? 'pat-polka',
+            host.customPatternTiles,
+            host.customPatternAssets
+          )
         : null;
     replayStrokeCommand({
       cmd,

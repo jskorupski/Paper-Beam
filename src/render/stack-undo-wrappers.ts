@@ -44,6 +44,7 @@ import {
   captureCompressedUndoTiles,
   getAllUndoTileCoords,
   getTouchedUndoTileCoords,
+  restoreCompressedUndoTiles,
   type TileUndoManager,
   type UndoSceneSnapshot,
 } from './tile-undo';
@@ -314,6 +315,22 @@ export function stackEndStrokeWithUndo(
   return cmd;
 }
 
+export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number): void {
+  const undoSess = c.activeStrokeUndo.get(pointerId);
+  c.activeStrokeUndo.delete(pointerId);
+  const stroke = c.activeStrokes.get(pointerId);
+  if (!stroke) return;
+  c.activeStrokes.delete(pointerId);
+  if (stroke.isWet) {
+    c.wetPool.rollbackStroke(pointerId);
+  } else if (undoSess && undoSess.beforeTilesByKey.size > 0) {
+    const { width, height } = c.getLogicalSize();
+    restoreCompressedUndoTiles(Array.from(undoSess.beforeTilesByKey.values()), c.layerCtxs, width, height);
+  }
+  c.dirtyTracker.clearTailAndMarkFull();
+  c.markDirty();
+}
+
 export function stackClearActiveWithUndo(c: StackMutationCtx, tier: T.StudioTier): T.StudioCommand {
   const { width, height } = c.getLogicalSize();
   const beforeScene = c.captureSceneSnapshot();
@@ -563,10 +580,11 @@ export function buildStackMutationCtxOp(
 export function stackPerformUndoWithFallback(
   c: StackMutationCtx,
   runnerHost: CommandRunnerHost,
-  history: StackInternalState['history']
+  history: StackInternalState['history'],
+  allowHistoryFallback = true
 ): boolean {
   if (stackRunTileUndoOrRedoWithCtx(c, 'undo')) return true;
-  if (!stackUndoOp(runnerHost, history)) return false;
+  if (!allowHistoryFallback || !stackUndoOp(runnerHost, history)) return false;
   c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: -1 });
   c.renderFull();
   return true;
@@ -576,9 +594,11 @@ export function stackPerformRedoWithFallback(
   c: StackMutationCtx,
   _runnerHost: CommandRunnerHost,
   history: StackInternalState['history'],
-  executeCommand: (cmd: T.StudioCommand) => void
+  executeCommand: (cmd: T.StudioCommand) => void,
+  allowHistoryFallback = true
 ): boolean {
   if (stackRunTileUndoOrRedoWithCtx(c, 'redo')) return true;
+  if (!allowHistoryFallback) return false;
   const step = history.stepRedo();
   if (!step) return false;
   executeCommand(step.command);
@@ -642,9 +662,16 @@ export function stackTransformStickerWithUndo(
   selectedStickerId: string | null,
   cx: number,
   cy: number,
-  options?: { scale?: number; rotationRad?: number; tier?: T.StudioTier; recordCommand?: boolean }
+  options?: {
+    scale?: number;
+    rotationRad?: number;
+    tier?: T.StudioTier;
+    recordCommand?: boolean;
+    beforeScene?: UndoSceneSnapshot;
+  }
 ): T.StudioCommand | null {
-  const beforeScene = options?.recordCommand !== false ? c.captureSceneSnapshot() : null;
+  const beforeScene =
+    options?.recordCommand !== false ? (options?.beforeScene ?? c.captureSceneSnapshot()) : null;
   const cmd = stackTransformStickerOp(c.getOpsHost(), selectedStickerId, cx, cy, options);
   if (options?.recordCommand === false) {
     c.dirtyTracker.markFullDirty();

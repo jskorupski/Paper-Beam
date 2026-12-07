@@ -92,8 +92,10 @@ describe('Synchronous RLE Codec, Bounded Undo Checkpoints & Replay History', () 
       restore: () => undefined,
       translate: () => undefined,
       rotate: () => undefined,
+      scale: () => undefined,
       beginPath: () => undefined,
       arc: () => undefined,
+      ellipse: () => undefined,
       moveTo: () => undefined,
       lineTo: () => undefined,
       drawImage: () => undefined,
@@ -141,6 +143,12 @@ describe('Synchronous RLE Codec, Bounded Undo Checkpoints & Replay History', () 
           translate: () => undefined,
           rotate: () => undefined,
           rect: () => undefined,
+          createImageData: (w: number, h: number) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(w * h * 4),
+          }),
+          putImageData: () => undefined,
         }),
       }),
     } as unknown as Document;
@@ -156,10 +164,19 @@ describe('Synchronous RLE Codec, Bounded Undo Checkpoints & Replay History', () 
       const end = animator.advance(1000);
       expect(end.done).toBe(true);
       expect(animator.isActive()).toBe(false);
+      expect(animator.hasDirtyDryLayer()).toBe(false);
       expect(activeStrokes.size).toBe(0);
       expect(wetPool.getStrokeTiles(-9001)).toHaveLength(0);
       wetPool.disposeAll();
       expect(wetPool.getBackingStoreBytes()).toBe(0);
+
+      // Dry stroke (crayon without coloring page) marks hasDirtyDryLayer() mid-stroke and resets on dispose()
+      animator.begin(makeStroke(77), deps, 1, 1);
+      expect(animator.hasDirtyDryLayer()).toBe(false);
+      animator.advance(16);
+      expect(animator.hasDirtyDryLayer()).toBe(true);
+      animator.dispose();
+      expect(animator.hasDirtyDryLayer()).toBe(false);
     } finally {
       animator.dispose();
       globalThis.document = prevDoc;

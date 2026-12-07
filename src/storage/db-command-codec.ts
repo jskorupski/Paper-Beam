@@ -12,8 +12,12 @@ export type StoredCompactStroke = Omit<StrokeCommand, 'points'> & {
   encodedPoints: ArrayBuffer;
 };
 
+function isArrayBufferLike(val: unknown): val is ArrayBuffer {
+  return val instanceof ArrayBuffer || Object.prototype.toString.call(val) === '[object ArrayBuffer]';
+}
+
 function isCompactStroke(cmd: StudioCommand | StoredCompactStroke): cmd is StoredCompactStroke {
-  return cmd.kind === 'stroke' && 'encodedPoints' in cmd && cmd.encodedPoints instanceof ArrayBuffer;
+  return cmd.kind === 'stroke' && 'encodedPoints' in cmd && isArrayBufferLike(cmd.encodedPoints);
 }
 
 export function encodeStoredCommand(cmd: StudioCommand): StudioCommand | StoredCompactStroke {

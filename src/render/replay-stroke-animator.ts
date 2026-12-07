@@ -5,6 +5,7 @@ import { type SampledDab, sampleSplineDabs } from '../core/spline';
 import type {
   LayerBlendMode,
   PaperId,
+  PatternAsset,
   RleLayerCheckpoint,
   StickerInstance,
   StrokeCommand,
@@ -123,6 +124,7 @@ export interface ReplayStrokeAnimatorDeps {
   wetPool: WetTilePool;
   coloring: ColoringLayerController;
   customPatternTiles: Map<string, HTMLCanvasElement>;
+  customPatternAssets?: Map<string, PatternAsset>;
   activeStrokes: Map<number, ActiveStrokeState>;
   layerCtxs: readonly CanvasRenderingContext2D[];
   logicalWidth: number;
@@ -143,9 +145,14 @@ export class ReplayStrokeAnimator {
   private elapsedMs = 0;
   private durationMs = 200;
   private deps: ReplayStrokeAnimatorDeps | null = null;
+  private wroteDryDabs = false;
 
   isActive(): boolean {
     return this.stroke !== null;
+  }
+
+  hasDirtyDryLayer(): boolean {
+    return this.wroteDryDabs;
   }
 
   getCommand(): StrokeCommand | null {
@@ -169,9 +176,14 @@ export class ReplayStrokeAnimator {
     const isWet = spec.isWetComposite || clipMask !== null;
     if (isWet) deps.wetPool.beginStroke(REPLAY_ANIM_POINTER_ID);
 
-    const patternTile = cmd.patternId
-      ? resolvePatternTileCanvas(cmd.patternId, deps.customPatternTiles)
-      : null;
+    const patternTile =
+      cmd.tool === 'pattern_brush' || cmd.patternId
+        ? (resolvePatternTileCanvas(
+            cmd.patternId ?? 'pat-polka',
+            deps.customPatternTiles,
+            deps.customPatternAssets
+          ) ?? resolvePatternTileCanvas('pat-polka', deps.customPatternTiles))
+        : null;
 
     this.cmd = cmd;
     this.dabs = dabs;
@@ -280,12 +292,13 @@ export class ReplayStrokeAnimator {
         symmetryCenter: this.stroke.symmetryCenter,
       });
       this.nextDabIdx += 1;
+      if (!this.stroke.isWet) this.wroteDryDabs = true;
       this.stroke.dabIndex = this.nextDabIdx;
       this.stroke.prevX = dab.x;
       this.stroke.prevY = dab.y;
     }
 
-    const pad = Math.ceil(this.cmd.size * 1.6 + 18);
+    const pad = Math.ceil(this.cmd.size * 2.6 + 24);
     const dirtyBounds: LogicalDirtyBounds | null =
       trackBounds && Number.isFinite(minX)
         ? {
@@ -339,5 +352,6 @@ export class ReplayStrokeAnimator {
     this.nextDabIdx = 0;
     this.elapsedMs = 0;
     this.deps = null;
+    this.wroteDryDabs = false;
   }
 }

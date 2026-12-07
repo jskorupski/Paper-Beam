@@ -324,6 +324,10 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     gap: 6px;
   }
 
+  #app-shell[data-tier="play"] .color-tray-head {
+    display: none;
+  }
+
   #app-shell .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: 152px;
   }
@@ -425,6 +429,10 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 
 /* --- Phones & Phone Landscape --- */
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  #app-shell[data-tier="play"] .color-tray-play-title {
+    display: inline-flex;
+  }
+
   .paper-mat {
     padding: 0;
   }

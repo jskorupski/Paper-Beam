@@ -143,6 +143,7 @@ export class StudioDatabase {
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('saveArtworkThumbnail failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('saveArtworkThumbnail aborted'));
     });
   }
 
@@ -322,6 +323,7 @@ export class StudioDatabase {
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('saveArtworkSnapshot failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('saveArtworkSnapshot aborted'));
     });
   }
 
@@ -488,6 +490,7 @@ export class StudioDatabase {
         });
       };
       tx.onerror = () => reject(tx.error ?? new Error('getReplay failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('getReplay aborted'));
     });
   }
 
@@ -521,6 +524,7 @@ export class StudioDatabase {
       tx.objectStore('stickers').put(asset);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('saveStickerAsset failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('saveStickerAsset aborted'));
     });
   }
 
@@ -569,6 +573,7 @@ export class StudioDatabase {
       tx.objectStore('patterns').put(asset);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('savePatternAsset failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('savePatternAsset aborted'));
     });
   }
 

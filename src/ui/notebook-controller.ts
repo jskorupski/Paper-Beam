@@ -127,27 +127,35 @@ export class NotebookController {
   }
 
   private async stashActiveForSwitch(): Promise<void> {
-    const hasMarks = hasUserSheetMarks(this.host.stack) || this.host.getStoredCommandCount() > 0;
+    await this.host.session.flushPendingPersistence();
+    const activeId = this.host.getActiveArtworkId();
+    const cmdCount = Math.max(
+      this.host.getStoredCommandCount(),
+      this.host.session.getArtworkCommandCursor(activeId)
+    );
+    const hasMarks = hasUserSheetMarks(this.host.stack) || cmdCount > 0;
     if (!hasMarks) {
       this.host.session.cancelPendingSnapshot();
       return;
     }
     this.rememberActivePointer();
-    await this.host.session.stashActiveToWarmCache(
-      this.host.getActiveArtworkId(),
-      this.host.getPrefs(),
-      this.host.getStoredCommandCount()
-    );
+    await this.host.session.stashActiveToWarmCache(activeId, this.host.getPrefs(), cmdCount);
   }
 
   async flushIfDirty(): Promise<void> {
-    const hasMarks = hasUserSheetMarks(this.host.stack) || this.host.getStoredCommandCount() > 0;
+    await this.host.session.flushPendingPersistence();
+    const activeId = this.host.getActiveArtworkId();
+    const cmdCount = Math.max(
+      this.host.getStoredCommandCount(),
+      this.host.session.getArtworkCommandCursor(activeId)
+    );
+    const hasMarks = hasUserSheetMarks(this.host.stack) || cmdCount > 0;
     if (!hasMarks) {
       this.host.session.cancelPendingSnapshot();
       return;
     }
     this.rememberActivePointer();
-    await this.host.session.flushSnapshotNow(this.host.getActiveArtworkId(), this.host.getPrefs());
+    await this.host.session.flushSnapshotNow(activeId, this.host.getPrefs());
   }
 
   async restoreLatestOnBoot(): Promise<void> {
@@ -510,7 +518,7 @@ export class NotebookController {
       rgbaBytes: extracted.rgbaBytes,
     };
     this.host.stack.registerCustomColoringAsset(asset);
-    void this.host.db.saveStickerAsset(asset).catch(() => undefined);
+    this.host.session.trackAssetSave(this.host.db.saveStickerAsset(asset));
 
     const newId = this.allocateArtworkId('art');
     this.draftColorArtworkId = newId;

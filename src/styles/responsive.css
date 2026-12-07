@@ -460,15 +460,23 @@
   .pattern-studio-card,
   .tier-dialog-card,
   .gallery-dialog-card,
-  .replay-dialog-card,
   .parent-gate-card {
     padding: 10px;
     gap: 8px;
     border-radius: 20px;
   }
 
-  .replay-canvas {
-    max-height: min(50dvh, calc(var(--app-height, 100dvh) - 160px));
+  .replay-dialog-card {
+    width: calc(100vw - 16px);
+    height: calc(var(--app-height, 100dvh) - 16px);
+    padding: 10px;
+    gap: 8px;
+    border-radius: 20px;
+  }
+
+  .replay-canvas-stage {
+    padding: 6px;
+    border-radius: 14px;
   }
 }
 
@@ -668,5 +676,20 @@
   #pattern-tiled-preview {
     width: clamp(124px, 34dvh, 150px);
     height: clamp(124px, 34dvh, 150px);
+  }
+
+  .replay-dialog-card {
+    padding: 6px 10px;
+    gap: 6px;
+  }
+
+  .replay-header {
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+
+  .replay-header .clay-btn {
+    min-height: 44px;
+    height: 44px;
   }
 }

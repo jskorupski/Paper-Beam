@@ -485,11 +485,12 @@
 
 /* --- Movie Replay Modal --- */
 .replay-dialog-card {
-  width: min(760px, calc(100vw - 16px));
-  max-width: 100%;
+  width: clamp(520px, calc(var(--replay-canvas-w, 860px) + 52px), calc(100vw - 24px));
+  height: clamp(440px, calc(var(--replay-canvas-h, 640px) + 152px), calc(var(--app-height, 100dvh) - 24px));
+  max-width: calc(100vw - 16px);
   max-height: calc(var(--app-height, 100dvh) - 16px);
-  padding: 18px;
-  border-radius: 28px;
+  padding: 14px 16px;
+  border-radius: 26px;
   border: 2.5px solid var(--walnut-outline);
   background: var(--ceramic-cream);
   box-shadow:
@@ -497,11 +498,12 @@
     0 22px 48px rgba(45, 35, 27, 0.25);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   overflow: hidden;
 }
 
 .replay-header {
+  flex-shrink: 0;
   flex-wrap: wrap;
 }
 
@@ -516,23 +518,32 @@
 }
 
 .replay-canvas-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  container-type: size;
   display: flex;
   justify-content: center;
   align-items: center;
   background: var(--birch-oat);
   border-radius: 18px;
-  padding: 10px;
+  padding: 8px;
+  overflow: hidden;
 }
 
 .replay-canvas {
+  width: min(100cqw, calc(100cqh * var(--replay-aspect, 1.333333)));
+  height: min(100cqh, calc(100cqw / var(--replay-aspect, 1.333333)));
   max-width: 100%;
-  max-height: 55vh;
+  max-height: 100%;
   border-radius: 12px;
   background: var(--paper-ivory);
   box-shadow: 0 8px 20px rgba(58, 43, 28, 0.14);
 }
 
 .replay-scrubber-row {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   padding: 0 4px;

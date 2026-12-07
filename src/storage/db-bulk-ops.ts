@@ -77,6 +77,7 @@ export function runPurgeExpiredDeletedArtworksOp(
     };
     tx.oncomplete = () => resolve(purged);
     tx.onerror = () => reject(tx.error ?? new Error('purgeExpiredDeletedArtworks failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('purgeExpiredDeletedArtworks aborted'));
   });
 }
 
@@ -131,6 +132,7 @@ export function runDuplicateArtworkOp(params: {
     }
     tx.oncomplete = () => resolve(newId);
     tx.onerror = () => reject(tx.error ?? new Error('duplicateArtwork failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('duplicateArtwork aborted'));
   });
 }
 
@@ -193,6 +195,7 @@ export function runExportAllRecordsOp(db: IDBDatabase): Promise<{
       });
     };
     tx.onerror = () => reject(tx.error ?? new Error('exportAllRecords failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('exportAllRecords aborted'));
   });
 }
 
@@ -271,5 +274,6 @@ export function runReplaceAllRecordsAtomicOp(
     if (records.preferences) prefStore.put({ key: 'prefs', value: records.preferences });
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('replaceAllRecordsAtomic failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('replaceAllRecordsAtomic aborted'));
   });
 }

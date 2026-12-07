@@ -3,7 +3,6 @@ import { SoundEngine } from '../audio/sound-engine';
 import type {
   BrushToolId,
   ShapeKind,
-  StoredArtworkReplay,
   StudioCommand,
   StudioMode,
   StudioPreferences,
@@ -254,7 +253,8 @@ export class StudioApp {
         this.closePopovers();
         const activeLayerIdx = this.stack.getActiveLayerIndex();
         if (this.stack.getLayerVisibility()[activeLayerIdx] === false) {
-          this.stack.toggleLayerVisibility(activeLayerIdx);
+          const visCmd = this.stack.toggleLayerVisibility(activeLayerIdx);
+          if (visCmd) void this.persistCommand(visCmd);
           this.tierController.renderLayersPopover();
           this.syncColoringUi();
         }
@@ -472,8 +472,11 @@ export class StudioApp {
   }
 
   private async persistCommand(cmd: StudioCommand): Promise<void> {
+    const targetId = this.activeArtworkId;
     try {
-      this.storedCommandCount = await this.session.persistCommand(this.activeArtworkId, cmd, this.prefs);
+      const nextCount = await this.session.persistCommand(targetId, cmd, this.prefs);
+      if (this.activeArtworkId !== targetId) return;
+      this.storedCommandCount = nextCount;
       this.notebooks.markActiveNotebookPersisted();
       if (!this.persistenceRequested) {
         this.persistenceRequested = true;
@@ -485,8 +488,11 @@ export class StudioApp {
   }
 
   private async persistUndoRedo(): Promise<void> {
+    const targetId = this.activeArtworkId;
     try {
-      this.storedCommandCount = await this.session.persistUndoRedoOrReorder(this.activeArtworkId, this.prefs);
+      const nextCount = await this.session.persistUndoRedoOrReorder(targetId, this.prefs);
+      if (this.activeArtworkId !== targetId) return;
+      this.storedCommandCount = nextCount;
       this.notebooks.markActiveNotebookPersisted();
     } catch {
       // Non-fatal in private browsing without IDB
@@ -533,30 +539,13 @@ export class StudioApp {
   private async openCurrentReplay(): Promise<void> {
     await this.notebooks.flushIfDirty();
     this.stack.releaseTransientCaches();
-    const payload = await this.session.loadReplayPayload(this.activeArtworkId);
-    if (payload) {
-      await this.replayPlayer.open(payload.replay, payload.meta, { speed: 1, autoPlay: true });
-      return;
-    }
-    const cmds = this.stack.history.getActiveCommands();
-    if (cmds.length === 0) return;
-    const dims = this.stack.getDimensions();
-    const fallbackReplay: StoredArtworkReplay = {
-      artworkId: this.activeArtworkId,
-      seed: 1337,
-      commands: [...cmds],
-    };
-    await this.replayPlayer.open(
-      fallbackReplay,
-      {
-        width: dims.width,
-        height: dims.height,
-        paperId: this.stack.getActivePaper(),
-        coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
-        layerCount: this.stack.getLayerCount(),
-      },
-      { speed: 1, autoPlay: true }
+    const payload = await this.session.buildReplayForOpen(
+      this.activeArtworkId,
+      this.stack.history.getActiveCommands(),
+      this.stack.isRestoredFromTileBundle()
     );
+    if (!payload) return;
+    await this.replayPlayer.open(payload.replay, payload.meta, { speed: 1, autoPlay: true });
   }
 
   private async launchReplayForArtwork(id: string, speed?: 1 | 2 | 4): Promise<void> {

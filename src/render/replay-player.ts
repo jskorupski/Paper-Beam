@@ -8,6 +8,7 @@ import type {
   StoredArtworkReplay,
   StudioCommand,
 } from '../core/types';
+import { resetSmudgeCache } from './advanced-brushes';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
 import { executeStudioCommand, resolvePatternTileCanvas } from './command-runner';
@@ -37,7 +38,7 @@ export {
   REPLAY_MIN_DURATION_MS,
 };
 
-const REPLAY_MAX_DISPLAY_DIM = 800;
+const REPLAY_MAX_DISPLAY_DIM = 1200;
 
 export type ReplaySpeed = 1 | 2 | 4;
 
@@ -90,6 +91,7 @@ export class ReplayPlayer {
   private readonly coloring = new ColoringLayerController();
   private readonly stickers = new StickerLayerManager();
   private readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
+  private readonly customPatternAssets = new Map<string, PatternAsset>();
   private readonly liveActiveStrokes = new Map<number, ActiveStrokeState>();
   private readonly strokeAnimator = new ReplayStrokeAnimator();
   private readonly ripples: RippleEffect[] = [];
@@ -207,6 +209,13 @@ export class ReplayPlayer {
     this.replayCanvas.width = this.displayWidth;
     this.replayCanvas.height = this.displayHeight;
     this.replayCanvas.style.setProperty('aspect-ratio', `${this.logicalWidth} / ${this.logicalHeight}`);
+    this.replayCanvas.style.setProperty('--replay-aspect', String(this.logicalWidth / this.logicalHeight));
+    const stageEl = document.getElementById('canvas-stage');
+    const stageRect = stageEl?.getBoundingClientRect();
+    const targetW = stageRect && stageRect.width > 120 ? stageRect.width : this.displayWidth;
+    const targetH = stageRect && stageRect.height > 120 ? stageRect.height : this.displayHeight;
+    this.card.style.setProperty('--replay-canvas-w', `${Math.round(targetW)}px`);
+    this.card.style.setProperty('--replay-canvas-h', `${Math.round(targetH)}px`);
     this.registry.trackExistingDisplayCanvas('replay-display', this.replayCanvas);
 
     for (let i = 0; i < layerCount; i++) {
@@ -232,11 +241,12 @@ export class ReplayPlayer {
       }
     }
     if (meta.customPatterns && meta.customPatterns.length > 0) {
-      const patMap = new Map<string, PatternAsset>(meta.customPatterns.map((p) => [p.id, p]));
       for (const pat of meta.customPatterns) {
-        resolvePatternTileCanvas(pat.id, this.customPatternTiles, patMap);
+        this.customPatternAssets.set(pat.id, pat);
+        resolvePatternTileCanvas(pat.id, this.customPatternTiles, this.customPatternAssets);
       }
     }
+    resetSmudgeCache();
 
     const hasSetPaper = replay.commands.some((cmd) => cmd.kind === 'set_paper');
     const hasSetColoring = replay.commands.some((cmd) => cmd.kind === 'set_coloring');
@@ -374,14 +384,16 @@ export class ReplayPlayer {
 
   private async performSeek(targetCursor: number): Promise<void> {
     const seq = this.openSeq;
+    const dirtyDry = this.strokeAnimator.hasDirtyDryLayer();
     this.strokeAnimator.dispose();
-    if (targetCursor === this.cursor) {
+    if (!dirtyDry && targetCursor === this.cursor) {
       this.renderFrame();
       this.syncControlsUi();
       return;
     }
 
-    if (targetCursor < this.cursor) {
+    if (dirtyDry || targetCursor < this.cursor) {
+      resetSmudgeCache();
       const cp = this.findNearestCheckpoint(targetCursor);
       for (const ctx of this.layerCtxs) ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
       this.stickers.clearInstances();
@@ -445,6 +457,7 @@ export class ReplayPlayer {
         coloring: this.coloring,
         stickers: this.stickers,
         customPatternTiles: this.customPatternTiles,
+        customPatternAssets: this.customPatternAssets,
         getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
         getLayerCtx: (idx) => this.layerCtxs[idx],
         getAllLayerCtxs: () => this.layerCtxs,
@@ -578,6 +591,7 @@ export class ReplayPlayer {
             wetPool: this.wetPool,
             coloring: this.coloring,
             customPatternTiles: this.customPatternTiles,
+            customPatternAssets: this.customPatternAssets,
             activeStrokes: this.liveActiveStrokes,
             layerCtxs: this.layerCtxs,
             logicalWidth: this.logicalWidth,
@@ -600,8 +614,9 @@ export class ReplayPlayer {
           break;
         }
       }
-      if (this.stepAccumMs < intervalMs) break;
-      this.stepAccumMs -= intervalMs;
+      const stepWaitMs = Math.min(intervalMs, 420 / Math.max(1, this.speed));
+      if (this.stepAccumMs < stepWaitMs) break;
+      this.stepAccumMs -= stepWaitMs;
       mergeDirty(null);
       if (nextCmd.kind === 'set_coloring') {
         this.steppingAsync = true;
@@ -689,6 +704,7 @@ export class ReplayPlayer {
 
   private teardownSurfaces(): void {
     this.strokeAnimator.dispose();
+    resetSmudgeCache();
     this.coloring.clear(this.registry);
     this.stickers.dispose();
     for (const tile of this.customPatternTiles.values()) {
@@ -696,6 +712,7 @@ export class ReplayPlayer {
       tile.height = 0;
     }
     this.customPatternTiles.clear();
+    this.customPatternAssets.clear();
     this.wetPool.disposeAll();
     this.registry.releaseAllExcept(new Set());
     this.layers = [];

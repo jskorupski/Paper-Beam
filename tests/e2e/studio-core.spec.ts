@@ -557,4 +557,71 @@ test.describe('Paperbeam Studio Core Flows', () => {
 
     expect(externalRequests).toEqual([]);
   });
+
+  test('Play tier hides lone Brights tab; Replay preserves crayon+marker+eraser strokes and scales cleanly', async ({
+    page,
+  }) => {
+    await waitForStudioReady(page);
+
+    // 1. Play tier hides stranded #palette-tabs (Brights); Create tier restores Brights + Softs
+    const potBtn = page.locator('#btn-color-pot');
+    const wasPhone = await potBtn.isVisible();
+    if (wasPhone) await potBtn.click();
+    await expect(page.locator('#palette-tabs')).toBeHidden();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await expect(page.locator('#btn-palette-softs')).toBeVisible();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
+    await expect(page.locator('#palette-tabs')).toBeHidden();
+    if (wasPhone && (await page.locator('#btn-close-color-tray').isVisible())) {
+      await page.locator('#btn-close-color-tray').click();
+    }
+
+    // 2. Draw with crayon -> switch to marker -> switch to eraser -> immediate Movie Replay
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    const cx = canvasBox.x + canvasBox.width * 0.5;
+    const cy = canvasBox.y + canvasBox.height * 0.5;
+    await selectToolIfInactive(page, 'crayon');
+    await selectSwatch(page, 'vermilion');
+    await dragStroke(page, cx - 90, cy - 40, cx + 90, cy - 40);
+
+    await selectToolIfInactive(page, 'marker');
+    await selectSwatch(page, 'cyan');
+    await dragStroke(page, cx - 90, cy + 40, cx + 90, cy + 40);
+
+    await selectToolIfInactive(page, 'eraser');
+    await dragStroke(page, cx - 20, cy - 50, cx - 20, cy + 50);
+
+    const replayBtn = page.locator('#btn-top-replay');
+    if (await replayBtn.isVisible()) {
+      await replayBtn.click();
+    } else {
+      await page.locator('#btn-desk-menu').click();
+      await page.locator('#btn-desk-replay').click();
+    }
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+
+    const replayMetrics = await page.evaluate(() => {
+      const scrub = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+      const rc = document.getElementById('replay-canvas')?.getBoundingClientRect();
+      const stage = document.getElementById('canvas-stage')?.getBoundingClientRect();
+      return {
+        maxOps: Number(scrub?.max ?? '0'),
+        replayW: rc?.width ?? 0,
+        replayH: rc?.height ?? 0,
+        stageW: stage?.width ?? 0,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+      };
+    });
+    expect(replayMetrics.maxOps).toBeGreaterThanOrEqual(3);
+    if (replayMetrics.vw < 700) {
+      expect(replayMetrics.replayW).toBeGreaterThanOrEqual(replayMetrics.vw * 0.8);
+    } else {
+      expect(replayMetrics.replayW).toBeGreaterThanOrEqual(replayMetrics.stageW * 0.8);
+    }
+    await page.locator('#btn-close-replay').click();
+  });
 });

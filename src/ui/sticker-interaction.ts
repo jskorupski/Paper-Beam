@@ -3,6 +3,8 @@ import type { SoundEngine } from '../audio/sound-engine';
 import type { StudioCommand, StudioPreferences } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 
+import type { UndoSceneSnapshot } from '../render/tile-undo';
+
 export type StickerPointerResult =
   | 'handled'
   | 'deselected'
@@ -30,6 +32,7 @@ interface ActiveDragState {
   startRotationRad: number;
   startDist: number;
   startAngle: number;
+  beforeScene: UndoSceneSnapshot;
   moved: boolean;
 }
 
@@ -69,6 +72,7 @@ export function createStickerInteractionController(ctx: {
       startRotationRad: inst.rotationRad,
       startDist: Math.max(18, Math.hypot(pt.x - inst.cx, pt.y - inst.cy)),
       startAngle: Math.atan2(pt.y - inst.cy, pt.x - inst.cx),
+      beforeScene: ctx.stack.captureSceneSnapshot(),
       moved: false,
     };
     ctx.sound.playButtonTap();
@@ -179,6 +183,7 @@ export function createStickerInteractionController(ctx: {
         rotationRad: inst.rotationRad,
         tier: ctx.getPrefs().tier,
         recordCommand: true,
+        beforeScene: current.beforeScene,
       });
       if (cmd) {
         ctx.syncUndoRedoUi();

@@ -204,7 +204,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       const cutoutAsset = buildCutoutStickerAsset(foldMode, paperColor, ops);
       if (cutoutAsset) {
         ctx.stack.registerCustomSticker(cutoutAsset);
-        void ctx.db.saveStickerAsset(cutoutAsset).catch(() => undefined);
+        ctx.session.trackAssetSave(ctx.db.saveStickerAsset(cutoutAsset));
         const cmd = ctx.stack.placeSticker(
           cutoutAsset.id,
           ctx.getPrefs().tier,
@@ -244,7 +244,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     },
     onCreateCustomSticker: (asset) => {
       ctx.stack.registerCustomSticker(asset);
-      void ctx.db.saveStickerAsset(asset).catch(() => undefined);
+      ctx.session.trackAssetSave(ctx.db.saveStickerAsset(asset));
       const cmd = ctx.stack.placeSticker(asset.id, ctx.getPrefs().tier, undefined, undefined, asset.finish);
       bucketPop();
       ctx.syncUndoRedoUi();
@@ -269,7 +269,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       const p = ctx.getPrefs();
       ctx.stack.setActivePattern(result.patternId, result.starterId ? undefined : result.asset);
       if (!result.starterId) {
-        void ctx.db.savePatternAsset(result.asset).catch(() => undefined);
+        ctx.session.trackAssetSave(ctx.db.savePatternAsset(result.asset), result.asset);
       }
       p.activeTool = 'bucket';
       savePreferences(p);
@@ -419,6 +419,7 @@ export function bindAppDebugApi(
     },
     getGalleryCount: async () => (await ctx.db.listArtworks()).length,
     openGallery: async () => {
+      await ctx.session.flushPendingPersistence();
       await ctx.session.flushSnapshotNow(extra.getActiveArtworkId(), ctx.getPrefs());
       await modals.galleryView.open();
     },

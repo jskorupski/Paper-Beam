@@ -5,6 +5,7 @@ import { type DirtyFillBounds, freehandFloodFill } from '../../src/core/flood-fi
 import { decodeQuantizedPoints, encodeQuantizedPoints } from '../../src/core/point-codec';
 import { compressRgba32, decompressRgba32, decompressRgba32Into } from '../../src/core/rle-codec';
 import { quantizePoint } from '../../src/core/spline';
+import type { StudioCommand } from '../../src/core/types';
 import { renderAdvancedBrushDab } from '../../src/render/advanced-brushes';
 import type { CanvasStack } from '../../src/render/canvas-stack';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
@@ -271,6 +272,8 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
       // 1. Start persistCommand while user navigates to Gallery & invokes flushSnapshotNow
       const persistPromise = session.persistCommand('art-1', dummyCmd, prefs);
       const flushPromise = session.flushSnapshotNow('art-1', prefs);
+      await Promise.resolve();
+      await Promise.resolve();
 
       // 2. Background delta commit resolves BEFORE captureSnapshotBuffers finishes
       resolveAppend();
@@ -646,6 +649,100 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
       expect([layerPixels[sample], layerPixels[sample + 1], layerPixels[sample + 2]]).toEqual([0, 114, 178]);
     } finally {
       globalThis.document = prevDoc;
+    }
+  });
+
+  it('serializes concurrent persistCommand calls so slow Mark 1 never truncates fast Mark 2 Eraser', async () => {
+    const restoreDoc = makeMockCanvasEnv();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window: unknown }).window = {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+    try {
+      const committed: Array<{ seq: number; truncateFromSeq?: number; commandCursor: number }> = [];
+      let callCount = 0;
+      const mockDb = {
+        commitArtworkDelta: async (p: {
+          commandCursor: number;
+          truncateFromSeq?: number;
+          appendCmd?: { seq: number };
+        }) => {
+          callCount += 1;
+          // Slow down first IDB commit to try to invert order if unserialized
+          await new Promise((r) => setTimeout(r, callCount === 1 ? 35 : 2));
+          committed.push({
+            seq: p.appendCmd?.seq ?? -1,
+            truncateFromSeq: p.truncateFromSeq,
+            commandCursor: p.commandCursor,
+          });
+        },
+        saveArtworkThumbnail: async () => undefined,
+        saveArtworkSnapshot: async () => undefined,
+      } as unknown as StudioDatabase;
+
+      let deltaCall = 0;
+      const mockStack = {
+        getDimensions: () => ({ width: 32, height: 32 }),
+        getActiveColoringPageId: () => null,
+        getActivePaper: () => 'warm_ivory' as const,
+        getActiveStrokeCount: () => 0,
+        getActivePatternId: () => null,
+        getLayerCount: () => 1,
+        getLayerCanvases: () => [document.createElement('canvas')],
+        getActiveLayerIndex: () => 0,
+        getLayerMetaSnapshots: () => [{ visible: true, opacity: 1, blendMode: 'normal' as const }],
+        isLineArtVisible: () => true,
+        stickers: { getInstances: () => [], getCustomAsset: () => undefined },
+        consumeLastMutationDelta: () => {
+          deltaCall += 1;
+          return deltaCall === 1
+            ? {
+                dirtyPersistTiles: [{ layer: 0, tx: 0, ty: 0 }],
+                replaceAllTiles: false,
+                commandCursorDelta: 1,
+              }
+            : { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 1 };
+        },
+        captureSnapshotBuffers: async () => null,
+        captureAllPersistTiles: async () => [],
+      } as unknown as CanvasStack;
+
+      const session = new ArtworkSessionManager(mockDb, mockStack);
+      const prefs = createDefaultPreferences();
+      const mkCmd = (id: number, tool: 'crayon' | 'eraser'): StudioCommand => ({
+        kind: 'stroke',
+        id,
+        layerIndex: 0,
+        tool,
+        color: '#EE3233',
+        size: 20,
+        opacity: 1,
+        symmetry: 'none',
+        slotIndex: 0,
+        seed: id,
+        points: [
+          { x: 4, y: 4, p: 0.5, t: 0, a: 0, dt: 0 },
+          { x: 12, y: 12, p: 0.5, t: 0, a: 0, dt: 10 },
+        ],
+      });
+
+      const p1 = session.persistCommand('art-race', mkCmd(1, 'crayon'), prefs);
+      const p2 = session.persistCommand('art-race', mkCmd(2, 'eraser'), prefs);
+      const p3 = session.persistCommand('art-race', mkCmd(3, 'crayon'), prefs);
+      const cursors = await Promise.all([p1, p2, p3]);
+      await session.flushPendingPersistence();
+
+      expect(cursors).toEqual([1, 2, 3]);
+      expect(committed).toEqual([
+        { seq: 0, truncateFromSeq: 0, commandCursor: 1 },
+        { seq: 1, truncateFromSeq: 1, commandCursor: 2 },
+        { seq: 2, truncateFromSeq: 2, commandCursor: 3 },
+      ]);
+      expect(session.getArtworkCommandCursor('art-race')).toBe(3);
+    } finally {
+      restoreDoc();
+      (globalThis as { window: unknown }).window = prevWindow;
     }
   });
 });

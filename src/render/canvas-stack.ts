@@ -55,6 +55,7 @@ import {
   type StackMutationCtx,
   stackBeginStrokeWithUndo,
   stackBucketFillWithUndo,
+  stackCancelStrokeWithUndo,
   stackClearActiveWithUndo,
   stackClearAllWithUndo,
   stackDeleteStickerWithUndo,
@@ -120,6 +121,7 @@ export class CanvasStack {
   private currentTier: T.StudioTier = 'play';
   private selectedStickerId: string | null = null;
   private activePatternId: string | null = null;
+  private restoredFromTileBundle = false;
   private previewClipTileCanvas: HTMLCanvasElement | null = null;
   private previewClipTileCtx: CanvasRenderingContext2D | null = null;
   private previewScratchCanvas: HTMLCanvasElement | null = null;
@@ -185,10 +187,13 @@ export class CanvasStack {
     this.cachedCanvasRect = null;
   };
   setColoringCacheStore = (store: ColoringCacheStore | null) => this.coloring.setCacheStore(store);
-  canUndo = () => this.tileUndo.canUndo() || this.history.canUndo();
-  canRedo = () => this.tileUndo.canRedo() || this.history.canRedo();
-  getUndoDepth = () => this.tileUndo.getUndoDepth() || this.history.getCursor();
-  getRedoDepth = () => this.tileUndo.getRedoDepth() || this.history.getRedoDepth();
+  isRestoredFromTileBundle = () => this.restoredFromTileBundle;
+  canUndo = () => this.tileUndo.canUndo() || (!this.restoredFromTileBundle && this.history.canUndo());
+  canRedo = () => this.tileUndo.canRedo() || (!this.restoredFromTileBundle && this.history.canRedo());
+  getUndoDepth = () =>
+    this.tileUndo.getUndoDepth() || (!this.restoredFromTileBundle ? this.history.getCursor() : 0);
+  getRedoDepth = () =>
+    this.tileUndo.getRedoDepth() || (!this.restoredFromTileBundle ? this.history.getRedoDepth() : 0);
   hasVisualMarks = () =>
     this.layerHasPixels.some(Boolean) ||
     this.stickers.getInstances().length > 0 ||
@@ -262,7 +267,13 @@ export class CanvasStack {
   transformSelectedSticker(
     cx: number,
     cy: number,
-    options?: { scale?: number; rotationRad?: number; tier?: T.StudioTier; recordCommand?: boolean }
+    options?: {
+      scale?: number;
+      rotationRad?: number;
+      tier?: T.StudioTier;
+      recordCommand?: boolean;
+      beforeScene?: UndoSceneSnapshot;
+    }
   ): T.StudioCommand | null {
     return stackTransformStickerWithUndo(this.getMutationCtx(), this.selectedStickerId, cx, cy, options);
   }
@@ -492,9 +503,9 @@ export class CanvasStack {
     return cmd;
   }
 
-  toggleLayerVisibility(index: number): void {
-    if (index < 0 || index >= this.layers.length) return;
-    this.setLayerStyle(index, { visible: !this.layerVisible[index] }, true);
+  toggleLayerVisibility(index: number): T.SetLayerStyleCommand | null {
+    if (index < 0 || index >= this.layers.length) return null;
+    return this.setLayerStyle(index, { visible: !this.layerVisible[index] }, true);
   }
 
   reorderLayer(fromIndex: number, toIndex: number): boolean {
@@ -668,13 +679,7 @@ export class CanvasStack {
   }
 
   cancelStroke(pointerId: number): void {
-    this.activeStrokeUndo.delete(pointerId);
-    const stroke = this.activeStrokes.get(pointerId);
-    if (!stroke) return;
-    this.activeStrokes.delete(pointerId);
-    if (stroke.isWet) this.wetPool.rollbackStroke(pointerId);
-    this.dirtyTracker.clearTailAndMarkFull();
-    this.markDirty();
+    stackCancelStrokeWithUndo(this.getMutationCtx(), pointerId);
   }
 
   clearActiveLayer(tier: T.StudioTier): T.StudioCommand {
@@ -686,18 +691,28 @@ export class CanvasStack {
   }
 
   undo(): boolean {
-    return stackPerformUndoWithFallback(this.getMutationCtx(), this.getRunnerHost(), this.history);
+    return stackPerformUndoWithFallback(
+      this.getMutationCtx(),
+      this.getRunnerHost(),
+      this.history,
+      !this.restoredFromTileBundle
+    );
   }
 
   redo(): boolean {
-    return stackPerformRedoWithFallback(this.getMutationCtx(), this.getRunnerHost(), this.history, (cmd) =>
-      this.executeCommand(cmd)
+    return stackPerformRedoWithFallback(
+      this.getMutationCtx(),
+      this.getRunnerHost(),
+      this.history,
+      (cmd) => this.executeCommand(cmd),
+      !this.restoredFromTileBundle
     );
   }
 
   resetBlankArtboard(tier: T.StudioTier): void {
     this.symmetryMode = 'none';
     this.activePatternId = null;
+    this.restoredFromTileBundle = false;
     stackPerformResetBlankWithCtx(this.getMutationCtx(), this.getInternalState(), tier);
   }
 
@@ -706,6 +721,7 @@ export class CanvasStack {
     tiles: readonly T.StoredTileRecord[],
     tier: T.StudioTier
   ): Promise<void> {
+    this.restoredFromTileBundle = true;
     return stackRestoreTileBundleWithCtx(this.getMutationCtx(), meta, tiles, tier);
   }
 

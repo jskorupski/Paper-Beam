@@ -101,6 +101,9 @@ export async function runPatternMakerWrapAndFill(ctx: {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+  );
   const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   await openModeTab(page, '#btn-mode-pattern', '#pattern-studio-dialog[open]');

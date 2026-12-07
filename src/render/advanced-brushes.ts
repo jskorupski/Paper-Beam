@@ -49,6 +49,10 @@ let lastSmudgeKey = '';
 
 export { compositePatternWetTile, compositePatternWetTiles };
 
+export function resetSmudgeCache(): void {
+  lastSmudgeKey = '';
+}
+
 export function disposeAdvancedBrushCaches(): void {
   for (const c of [advScratchCanvas, smudgePickupCanvas, smudgeMaskCanvas, ...sprayVariants]) {
     if (c) {

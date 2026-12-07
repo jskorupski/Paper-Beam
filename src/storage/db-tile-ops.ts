@@ -144,6 +144,7 @@ export function runGetArtworkFastBundleOp(
       });
     };
     tx.onerror = () => reject(tx.error ?? new Error('getArtworkFastBundle failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('getArtworkFastBundle aborted'));
   });
 }
 
@@ -161,9 +162,10 @@ export function runCommitArtworkDeltaOp(
     applyDeltaMetaOnStore(artStore, p);
     applyTileChangesOnStore(tileStore, p.artworkId, p.upserts, p.deletes, p.replaceAllTiles);
 
+    let nextSeq = p.commandCursor;
     if (typeof p.truncateFromSeq === 'number' && p.truncateFromSeq >= 0) {
       cmdStore.delete(artworkCommandRange(p.artworkId, p.truncateFromSeq));
-      nextSeqByArtwork.set(p.artworkId, p.truncateFromSeq);
+      nextSeq = p.truncateFromSeq;
     }
     if (p.appendCmd && p.appendCmd.seq < REPLAY_MAX_OPS) {
       cmdStore.put({
@@ -172,13 +174,15 @@ export function runCommitArtworkDeltaOp(
         seed: p.appendCmd.seed,
         cmd: encodeStoredCommand(p.appendCmd.cmd),
       } satisfies StoredCommandEnvelope);
-      nextSeqByArtwork.set(p.artworkId, p.appendCmd.seq + 1);
-    } else if (!p.appendCmd) {
-      nextSeqByArtwork.set(p.artworkId, p.commandCursor);
+      nextSeq = p.appendCmd.seq + 1;
     }
 
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => {
+      nextSeqByArtwork.set(p.artworkId, nextSeq);
+      resolve();
+    };
     tx.onerror = () => reject(tx.error ?? new Error('commitArtworkDelta failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('commitArtworkDelta aborted'));
   });
 }
 
@@ -195,6 +199,7 @@ export function runCommitUndoDeltaOp(db: IDBDatabase, p: CommitUndoDeltaParams):
     );
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error ?? new Error('commitUndoDelta failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('commitUndoDelta aborted'));
   });
 }
 
@@ -216,5 +221,6 @@ export function runFindArtworkByColoringSheetIdOp(
       resolve({ ...rows[0], compositeBytes: emptyArrayBuffer() });
     };
     req.onerror = () => reject(req.error ?? new Error('findArtworkByColoringSheetId failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('findArtworkByColoringSheetId aborted'));
   });
 }
