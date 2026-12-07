@@ -294,11 +294,11 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     display: none;
   }
 
-  #app-shell:not([data-tier="play"]) .desk-workspace {
+  #app-shell .desk-workspace {
     grid-template-columns: 144px minmax(0, 1fr);
   }
 
-  #app-shell:not([data-tier="play"]) .tool-rail {
+  #app-shell .tool-rail {
     display: grid;
     grid-template-columns: repeat(2, 62px);
     gap: 12px;
@@ -308,24 +308,32 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     overflow-x: hidden;
   }
 
-  #app-shell:not([data-tier="play"]) .tool-rail > .clay-btn {
+  #app-shell .tool-rail > .clay-btn {
     width: 62px;
     height: 56px;
     min-width: 56px;
     min-height: 56px;
   }
 
-  #app-shell:not([data-tier="play"])
-    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
+  #app-shell .tool-rail > #btn-paper-sheet {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: 56px;
+    min-height: 56px;
+    flex-direction: row;
+    gap: 6px;
+  }
+
+  #app-shell .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: 152px;
   }
 
-  body.left-handed #app-shell:not([data-tier="play"]) .desk-workspace {
+  body.left-handed #app-shell .desk-workspace {
     grid-template-columns: minmax(0, 1fr) 144px;
   }
 
   body.left-handed
-    #app-shell:not([data-tier="play"])
+    #app-shell
     .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: auto;
     right: 152px;
@@ -408,6 +416,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   }
 
   .folio-status-label,
+  .tablet-craft-pills #btn-tablet-shapes,
   #app-shell:not([data-tier="play"]) .tablet-craft-pills .create-only-tool,
   #app-shell[data-tier="studio"] .tablet-craft-pills .studio-only-tool {
     display: none;

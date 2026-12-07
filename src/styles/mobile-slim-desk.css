@@ -362,35 +362,34 @@
 }
 
 @media (min-width: 700px) and (min-height: 451px) and (max-height: 860px) {
-  #app-shell:not([data-tier="play"]) .desk-workspace {
+  #app-shell .desk-workspace {
     grid-template-columns: 136px minmax(0, 1fr);
   }
 
-  #app-shell:not([data-tier="play"]) .tool-rail {
+  #app-shell .tool-rail {
     display: grid;
     grid-template-columns: repeat(2, 62px);
     gap: 12px;
     align-content: center;
   }
 
-  #app-shell:not([data-tier="play"]) .tool-rail > .clay-btn {
+  #app-shell .tool-rail > .clay-btn {
     width: 62px;
     height: 56px;
     min-width: 56px;
     min-height: 56px;
   }
 
-  #app-shell:not([data-tier="play"])
-    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
+  #app-shell .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: 144px;
   }
 
-  body.left-handed #app-shell:not([data-tier="play"]) .desk-workspace {
+  body.left-handed #app-shell .desk-workspace {
     grid-template-columns: minmax(0, 1fr) 136px;
   }
 
   body.left-handed
-    #app-shell:not([data-tier="play"])
+    #app-shell
     .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: auto;
     right: 144px;

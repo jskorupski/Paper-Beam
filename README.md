@@ -6,9 +6,9 @@
 
 - **100% Private & Offline-First:** Zero ads, zero analytics, zero tracking, zero external fonts or scripts. Everything saves locally on-device in IndexedDB (`DrawingStudioDB`) and works seamlessly in Airplane Mode after install.
 - **Grows From Age 5.5 to 9 (3 Non-Destructive Studio Tiers):**
-  - **Play (5–6):** Serene zero-text desk with Crayon, Marker, Watercolor, Rainbow/Glitter, Magic Bucket, Soft Eraser, 10 CVD-safe colors + Paper White, multi-finger co-drawing, Stay-Inside-Lines smart coloring, Paper Fold-Cutouts, Stickers, and Movie Replay.
-  - **Create (6–7):** Unlocks Chalk, Airbrush/Spray, Eyedropper, Pattern Brush, Shapes & Scene Stamps, Pattern Maker (`Grid`, `Brick`, `Kaleidoscope`), Live Symmetry (`2/4/6-way`), `8-fold` & Accordion Fold-Cuts, 2 Paint Layers, and Pinch-Zoom/Pan.
-  - **Studio (8–9):** Unlocks Fine Liner Ink, Smudge/Blend, continuous Size & Opacity sliders, Hue Ring + Saturation/Brightness Square, 3 Reorderable Paint Layers, `8/12-way` Mandala/Pinwheel/Spiral Symmetry, `Half-Drop` patterns, and *"Turn My Drawing into a Coloring Page"*.
+  - **Play (5–6):** Expressive starter art desk with 8 primary tools (Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, Airbrush/Spray, Magic Bucket, Soft Eraser), 10 CVD-safe colors + Paper White, Live Mirror (`2/4/6-way`), Basic Shapes, multi-finger co-drawing, Stay-Inside-Lines smart coloring, Paper Fold-Cutouts, Stickers, and Movie Replay.
+  - **Create (6–7):** Unlocks Eyedropper, Pattern Brush, Pattern Maker (`Grid`, `Brick`, `Kaleidoscope`), all Shapes & Scene Stamps, deeper Live Symmetry (`Mirror Y`, `8-way`), `8-fold` & Accordion Fold-Cuts, 2 Paint Layers, and Pinch-Zoom/Pan.
+  - **Studio (8–9):** Unlocks Fine Liner Ink, Smudge/Blend, continuous Size & Opacity sliders, Hue Ring + Saturation/Brightness Square, 3 Reorderable Paint Layers, `12-way` Kaleidoscope / Pinwheel / Spiral Symmetry, `Half-Drop` patterns, and *"Turn My Drawing into a Coloring Page"*.
 - **6 Switchable Creative Themes:** Animals & Pets, Magical Fantasy, Nature & Seasons, Space & Robots, Dinosaurs/Vehicles/Underwater, and Everyday Life & Storytelling Scenes (36 procedural coloring pages, 72 die-cut stickers, 24 scene stamps, 12 starter patterns).
 - **Parent Hold-Gate (2.0s Continuous Press):** Export high-res PNGs, print-ready sheets, atomic JSON backup/restore, Tier Lock, Left-Handed Layout Mirror, Accessibility toggles (High Contrast, Reduced Motion, Color-Shape Helpers), and Storage Meter.
 

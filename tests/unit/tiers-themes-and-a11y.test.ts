@@ -9,6 +9,7 @@ import {
   sampleCanvasHexColor,
 } from '../../src/render/advanced-brushes';
 import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
+import { resolveToolForTier } from '../../src/ui/studio-viewport-sync';
 import { resolveTheme } from '../../src/ui/theme-controller';
 import { getSafeDowngradedLayerIndex, TIER_HOLD_MS } from '../../src/ui/tier-controller';
 
@@ -213,5 +214,29 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(resolveTheme('system', 'dark')).toBe('dark');
     expect(resolveTheme('light', 'dark')).toBe('light');
     expect(resolveTheme('dark', 'light')).toBe('dark');
+  });
+
+  it('unlocks Chalk and Spray in Play while gating Pattern/Eyedropper to Create and Ink/Smudge to Studio', () => {
+    for (const tool of [
+      'crayon',
+      'marker',
+      'watercolor',
+      'rainbow_glitter',
+      'chalk',
+      'spray',
+      'bucket',
+      'eraser',
+    ] as const) {
+      expect(resolveToolForTier('play', tool)).toBe(tool);
+    }
+    for (const tool of ['eyedropper', 'pattern_brush', 'fineliner', 'smudge'] as const) {
+      expect(resolveToolForTier('play', tool)).toBe('crayon');
+    }
+    expect(resolveToolForTier('create', 'eyedropper')).toBe('eyedropper');
+    expect(resolveToolForTier('create', 'pattern_brush')).toBe('pattern_brush');
+    expect(resolveToolForTier('create', 'fineliner')).toBe('crayon');
+    expect(resolveToolForTier('create', 'smudge')).toBe('crayon');
+    expect(resolveToolForTier('studio', 'fineliner')).toBe('fineliner');
+    expect(resolveToolForTier('studio', 'smudge')).toBe('smudge');
   });
 });

@@ -474,7 +474,9 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   const statusLabel = document.getElementById('folio-status-label');
   if (statusLabel) {
     const symName = SYMMETRY_SHORT_NAMES[symmetryMode];
-    let nextStatus = PAPER_SHORT_NAMES[prefs.activePaper];
+    let nextStatus = symName
+      ? `${PAPER_SHORT_NAMES[prefs.activePaper]} \u00b7 ${symName}`
+      : PAPER_SHORT_NAMES[prefs.activePaper];
     if (coloringPageId) {
       const title = getColoringPageById(coloringPageId)?.title ?? 'My Coloring Page';
       nextStatus = symName ? `${title} \u00b7 ${symName}` : title;
@@ -636,7 +638,7 @@ export function renderShapesPopoverGrid(
   onStampShape: (kind: ShapeKind, stampPath?: string) => void
 ): void {
   const grid = document.getElementById('shapes-popover-grid');
-  if (!grid || tier === 'play') return;
+  if (!grid) return;
   grid.innerHTML = '';
 
   const baseShapes: ReadonlyArray<{ kind: ShapeKind; icon: string; label: string }> = [
@@ -660,7 +662,8 @@ export function renderShapesPopoverGrid(
     grid.appendChild(btn);
   }
 
-  const stamps = tier === 'studio' ? SCENE_STAMPS.slice(0, 7) : SCENE_STAMPS.slice(0, 3);
+  const stamps =
+    tier === 'play' ? [] : tier === 'studio' ? SCENE_STAMPS.slice(0, 7) : SCENE_STAMPS.slice(0, 3);
   for (const st of stamps) {
     const btn = document.createElement('button');
     btn.type = 'button';

@@ -9,8 +9,8 @@ export const FOLD_MODES_BY_TIER: Record<StudioTier, readonly FoldMode[]> = {
 };
 
 export const SYMMETRY_MODES_BY_TIER: Record<StudioTier, readonly SymmetryMode[]> = {
-  play: ['none'],
-  create: ['none', 'mirror_x', 'mirror_y', 'quad', 'radial_6'],
+  play: ['none', 'mirror_x', 'quad', 'radial_6'],
+  create: ['none', 'mirror_x', 'mirror_y', 'quad', 'radial_6', 'radial_8'],
   studio: [
     'none',
     'mirror_x',

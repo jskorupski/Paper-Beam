@@ -93,6 +93,37 @@ export async function runSymmetryMandalaLive(ctx: {
 }): Promise<FlowResult> {
   const { browser, page, preset, outDir } = ctx;
 
+  // Verify Play tier unlocks Mirror X / 4-Way / 6-Way (while keeping radial_8 & spiral gated)
+  await openBoxControl(page, '#btn-symmetry');
+  const playSymModes = await page
+    .locator('#symmetry-popover-grid [data-symmetry-mode]')
+    .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.symmetryMode ?? ''));
+  const playSymGateOk =
+    playSymModes.includes('mirror_x') &&
+    playSymModes.includes('quad') &&
+    playSymModes.includes('radial_6') &&
+    !playSymModes.includes('radial_8') &&
+    !playSymModes.includes('spiral');
+
+  await page.locator('[data-symmetry-mode="mirror_x"]').click();
+  await page.waitForTimeout(40);
+  const playSheetBox = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!playSheetBox) throw new Error('Missing getSheetClientRect for Play mirror check');
+  await selectSwatch(page, 'vermilion');
+  await selectTool(page, 'marker');
+  await dragStroke(
+    page,
+    playSheetBox.left + playSheetBox.width * 0.62,
+    playSheetBox.top + playSheetBox.height * 0.36,
+    playSheetBox.left + playSheetBox.width * 0.7,
+    playSheetBox.top + playSheetBox.height * 0.44,
+    8
+  );
+  const playMirroredUndo = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
+  await page.locator('#btn-undo').click();
+  await page.waitForTimeout(40);
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));
+
   await page.evaluate(() => {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
@@ -102,6 +133,13 @@ export async function runSymmetryMandalaLive(ctx: {
   const initialBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   await openBoxControl(page, '#btn-symmetry');
+  const createSymModes = await page
+    .locator('#symmetry-popover-grid [data-symmetry-mode]')
+    .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.symmetryMode ?? ''));
+  const createSymExpanded =
+    createSymModes.includes('mirror_y') &&
+    createSymModes.includes('radial_8') &&
+    !createSymModes.includes('spiral');
   await page.locator('[data-symmetry-mode="radial_6"]').click();
   await page.waitForTimeout(40);
   const beforeDrawHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -196,6 +234,9 @@ export async function runSymmetryMandalaLive(ctx: {
     finalBlankHash === initialBlankHash;
 
   const passed =
+    playSymGateOk &&
+    playMirroredUndo >= 1 &&
+    createSymExpanded &&
     Boolean(probe?.rightInk) &&
     Boolean(probe?.leftMirrorInk) &&
     probe?.symMode === 'radial_6' &&
@@ -206,7 +247,7 @@ export async function runSymmetryMandalaLive(ctx: {
     flow: 'symmetry-mandala-live',
     viewport: preset.name,
     passed,
-    details: `sym=${symBefore}->${probe?.symMode}, right=${probe?.rightInk}, left=${probe?.leftMirrorInk}, remViolet=${afterUndoInfo.remainingVioletPixels}, exactBlank=${finalBlankHash === initialBlankHash}, d=${afterUndoInfo.undoDepth}/${afterUndoInfo.redoDepth}`,
+    details: `playSym=${playSymGateOk}(u=${playMirroredUndo}), createSym=${createSymExpanded}, sym=${symBefore}->${probe?.symMode}, right=${probe?.rightInk}, left=${probe?.leftMirrorInk}, remViolet=${afterUndoInfo.remainingVioletPixels}, exactBlank=${finalBlankHash === initialBlankHash}, d=${afterUndoInfo.undoDepth}/${afterUndoInfo.redoDepth}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

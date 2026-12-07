@@ -231,6 +231,27 @@ export async function runFreehandAndLatency(ctx: {
     box.y + box.height * 0.82
   );
 
+  // Verify Chalk & Spray are directly usable in Play tier on both tablets and phones
+  await selectTool(page, 'chalk');
+  await selectSwatch(page, 'sunshine');
+  await dragStroke(
+    page,
+    box.x + box.width * 0.26,
+    box.y + box.height * 0.16,
+    box.x + box.width * 0.46,
+    box.y + box.height * 0.2
+  );
+
+  await selectTool(page, 'spray');
+  await selectSwatch(page, 'vermilion');
+  await dragStroke(
+    page,
+    box.x + box.width * 0.54,
+    box.y + box.height * 0.16,
+    box.x + box.width * 0.74,
+    box.y + box.height * 0.2
+  );
+
   const metrics = await page.evaluate(() => ({
     hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
     bytes: window.__STUDIO_DEBUG__?.getBackingStoreBytes() ?? 0,
@@ -244,7 +265,7 @@ export async function runFreehandAndLatency(ctx: {
     [
       { label: 'Blank Paper', png: beforePng },
       { label: 'Crayon + Marker + Watercolor', png: duringPng },
-      { label: 'After Glitter Sparkle', png: afterPng },
+      { label: 'After Glitter + Chalk + Spray', png: afterPng },
     ],
     join(outDir, `filmstrip-freehand-${preset.name}.jpg`)
   );
@@ -263,7 +284,7 @@ export async function runFreehandAndLatency(ctx: {
     beforeHash !== metrics.hash &&
     metrics.bytes <= MAX_BACKING_STORE_BYTES &&
     metrics.tiles <= WET_TILE_POOL_CAP &&
-    metrics.undoDepth >= 4 &&
+    metrics.undoDepth >= 6 &&
     geom.passed &&
     flickerOk &&
     zOrder.passed;

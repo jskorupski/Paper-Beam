@@ -84,21 +84,21 @@ const TIER_CARD_SPECS: ReadonlyArray<{
     pips: 1,
     ageText: '5\u20136',
     ariaLabel: 'Play Studio Level (Ages 5 to 6)',
-    icons: ['#icon-tool-crayon', '#icon-tool-bucket', '#icon-tool-sparkle'],
+    icons: ['#icon-tool-crayon', '#icon-tool-spray', '#icon-symmetry'],
   },
   {
     tier: 'create',
     pips: 2,
     ageText: '6\u20137',
     ariaLabel: 'Create Studio Level (Ages 6 to 7)',
-    icons: ['#icon-tool-chalk', '#icon-symmetry', '#icon-mode-pattern'],
+    icons: ['#icon-tool-pattern-brush', '#icon-mode-pattern', '#icon-layers'],
   },
   {
     tier: 'studio',
     pips: 3,
     ageText: '8\u20139',
     ariaLabel: 'Studio Level (Ages 8 to 9)',
-    icons: ['#icon-tool-fineliner', '#icon-tool-smudge', '#icon-layers'],
+    icons: ['#icon-tool-fineliner', '#icon-tool-smudge', '#icon-drawing-to-coloring'],
   },
 ];
 

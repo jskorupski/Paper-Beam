@@ -37,6 +37,20 @@ const POPOVER_BRUSH_SPECS: ReadonlyArray<{
     extraClass: 'phone-only-brush',
   },
   {
+    tool: 'chalk',
+    icon: '#icon-tool-chalk',
+    label: 'Chalk',
+    aria: 'Dusty Chalk',
+    extraClass: 'phone-only-brush',
+  },
+  {
+    tool: 'spray',
+    icon: '#icon-tool-spray',
+    label: 'Spray',
+    aria: 'Airbrush Spray',
+    extraClass: 'phone-only-brush',
+  },
+  {
     tool: 'bucket',
     icon: '#icon-tool-bucket',
     label: 'Fill',
@@ -49,20 +63,6 @@ const POPOVER_BRUSH_SPECS: ReadonlyArray<{
     label: 'Eraser',
     aria: 'Soft Eraser',
     extraClass: 'phone-only-brush',
-  },
-  {
-    tool: 'chalk',
-    icon: '#icon-tool-chalk',
-    label: 'Chalk',
-    aria: 'Dusty Chalk',
-    extraClass: 'create-only-tool',
-  },
-  {
-    tool: 'spray',
-    icon: '#icon-tool-spray',
-    label: 'Spray',
-    aria: 'Airbrush Spray',
-    extraClass: 'create-only-tool',
   },
   {
     tool: 'eyedropper',
@@ -184,19 +184,23 @@ export function renderDynamicDeskControls(): void {
   }
 
   const toolRail = document.getElementById('tool-rail');
+  const bucketBtn = toolRail?.querySelector('[data-tool="bucket"]') ?? null;
   const mobileStickersBtn = document.getElementById('btn-mode-stickers');
   if (toolRail && !toolRail.querySelector('[data-tool="chalk"]')) {
     for (const s of POPOVER_BRUSH_SPECS) {
-      if (s.extraClass.includes('phone-only-brush')) continue;
+      const isPlayExtra = s.tool === 'chalk' || s.tool === 'spray';
+      if (s.extraClass.includes('phone-only-brush') && !isPlayExtra) continue;
+      const railClass = isPlayExtra ? '' : ` ${s.extraClass}`;
       const btn = makeIconUseBtn({
-        className: `clay-btn tool-btn tablet-rail-tool ${s.extraClass}`,
+        className: `clay-btn tool-btn tablet-rail-tool${railClass}`,
         icon: s.icon,
         label: s.label,
         aria: s.aria,
         pressed: false,
         tool: s.tool,
       });
-      if (mobileStickersBtn) toolRail.insertBefore(btn, mobileStickersBtn);
+      if (isPlayExtra && bucketBtn) toolRail.insertBefore(btn, bucketBtn);
+      else if (mobileStickersBtn) toolRail.insertBefore(btn, mobileStickersBtn);
       else toolRail.appendChild(btn);
     }
   }

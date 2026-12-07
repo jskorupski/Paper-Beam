@@ -12,10 +12,12 @@ const PLAY_TOOLS = new Set<BrushToolId>([
   'marker',
   'watercolor',
   'rainbow_glitter',
+  'chalk',
+  'spray',
   'bucket',
   'eraser',
 ]);
-const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'chalk', 'spray', 'eyedropper', 'pattern_brush']);
+const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'eyedropper', 'pattern_brush']);
 
 export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushToolId {
   if (tier === 'play' && !PLAY_TOOLS.has(tool)) return 'crayon';

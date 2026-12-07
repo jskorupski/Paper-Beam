@@ -18,8 +18,15 @@ describe('Symmetry Transforms & Studio Tier Isolation', () => {
     expect(getFoldModesForTier('create')).toContain('accordion_4');
     expect(getFoldModesForTier('studio')).toContain('accordion_6');
 
-    expect(getSymmetryModesForTier('play')).toEqual(['none']);
-    expect(getSymmetryModesForTier('create')).toEqual(['none', 'mirror_x', 'mirror_y', 'quad', 'radial_6']);
+    expect(getSymmetryModesForTier('play')).toEqual(['none', 'mirror_x', 'quad', 'radial_6']);
+    expect(getSymmetryModesForTier('create')).toEqual([
+      'none',
+      'mirror_x',
+      'mirror_y',
+      'quad',
+      'radial_6',
+      'radial_8',
+    ]);
     expect(getSymmetryModesForTier('studio')).toHaveLength(10);
     expect(getSymmetryModesForTier('studio')).toContain('pinwheel_8');
     expect(getSymmetryModesForTier('studio')).toContain('spiral');
