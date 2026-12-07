@@ -17,7 +17,12 @@ import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry'
 import { ColoringLayerController, type RegionClipMask } from '../../src/render/coloring-layer-controller';
 import { executeStudioCommand, restoreCommandsWithCheckpoint } from '../../src/render/command-runner';
 import { StickerLayerManager } from '../../src/render/sticker-layer';
-import { getWetCommitAlpha, getWetCompositeOp, stampStrokeDab } from '../../src/render/stroke-executor';
+import {
+  getMarkerGlazePasses,
+  getWetCommitAlpha,
+  getWetCompositeOp,
+  stampStrokeDab,
+} from '../../src/render/stroke-executor';
 import {
   compositeWatercolorTiles,
   disposeWatercolorWorkScratches,
@@ -118,6 +123,45 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
     expect(canvasStackSrc).toContain("getContext('2d', { alpha: false, desynchronized: false })");
     expect(canvasStackSrc).not.toContain('desynchronized: true');
     expect(canvasStackSrc).not.toContain('!isWebKit');
+  });
+
+  it('uses hybrid non-commutative marker glaze passes for colors and source-over for near-white', () => {
+    expect(getMarkerGlazePasses('#EE3233', 1)).toEqual([
+      { op: 'multiply', alpha: 0.22 },
+      { op: 'source-over', alpha: 0.72 },
+    ]);
+    expect(getMarkerGlazePasses('#EE3233', 0.5)).toEqual([
+      { op: 'multiply', alpha: 0.11 },
+      { op: 'source-over', alpha: 0.36 },
+    ]);
+    expect(getMarkerGlazePasses('#FFFFFF', 1)).toEqual([
+      { op: 'source-over', alpha: BRUSH_SPECS.marker.defaultAlpha },
+    ]);
+
+    // Verify multiply+source-over stacking is non-commutative and later bright pigment shows on top of charcoal
+    const applyGlaze = (
+      dst: [number, number, number],
+      src: [number, number, number],
+      passes: ReadonlyArray<{ op: string; alpha: number }>
+    ): [number, number, number] => {
+      let out: [number, number, number] = [...dst];
+      for (const p of passes) {
+        out = [0, 1, 2].map((i) => {
+          const blended = p.op === 'multiply' ? (out[i] * src[i]) / 255 : src[i];
+          return Math.round(out[i] * (1 - p.alpha) + blended * p.alpha);
+        }) as [number, number, number];
+      }
+      return out;
+    };
+    const passes = getMarkerGlazePasses('#FF0000', 1);
+    const redThenCyan = applyGlaze(applyGlaze([252, 249, 242], [238, 50, 51], passes), [0, 174, 239], passes);
+    const cyanThenRed = applyGlaze(applyGlaze([252, 249, 242], [0, 174, 239], passes), [238, 50, 51], passes);
+    expect(redThenCyan[2]).toBeGreaterThan(cyanThenRed[2] + 60);
+    expect(cyanThenRed[0]).toBeGreaterThan(redThenCyan[0] + 60);
+
+    const yellowOverCharcoal = applyGlaze([43, 36, 29], [252, 209, 22], passes);
+    expect(yellowOverCharcoal[0]).toBeGreaterThan(180);
+    expect(yellowOverCharcoal[1]).toBeGreaterThan(145);
   });
 
   it('computes single-application wet commit alpha and eraser/rainbow opacity parity', () => {
@@ -545,12 +589,26 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
         compositeOp: 'multiply',
         opacity: 1,
       });
-      // Wash pass + rim pass both composite in target multiply mode at exact tile origin (128, 256)
-      expect(ops).toHaveLength(2);
-      expect(ops[0]).toEqual({ op: 'multiply', alpha: 0.42, dx: 128, dy: 256 });
-      expect(ops[1]).toEqual({ op: 'multiply', alpha: 0.48, dx: 128, dy: 256 });
+      // Non-commutative hybrid glaze wash (multiply 0.18 + source-over 0.30) + source-over rim (0.42)
+      expect(ops).toHaveLength(3);
+      expect(ops[0]).toEqual({ op: 'multiply', alpha: 0.18, dx: 128, dy: 256 });
+      expect(ops[1]).toEqual({ op: 'source-over', alpha: 0.3, dx: 128, dy: 256 });
+      expect(ops[2]).toEqual({ op: 'source-over', alpha: 0.42, dx: 128, dy: 256 });
       // Queries all 8 surrounding neighbors around (1,2)
       expect(neighborQueries).toHaveLength(8);
+
+      ops.length = 0;
+      compositeWatercolorTiles({
+        tiles: [{ tx: 0, ty: 0, tile: { canvas: tileCanvas, ctx: {} as CanvasRenderingContext2D } }],
+        getNeighborCanvas: () => null,
+        targetCtx,
+        compositeOp: 'source-over',
+        opacity: 1,
+      });
+      expect(ops).toEqual([
+        { op: 'source-over', alpha: 0.42, dx: 0, dy: 0 },
+        { op: 'source-over', alpha: 0.42, dx: 0, dy: 0 },
+      ]);
     } finally {
       disposeWatercolorWorkScratches();
       globalThis.document = prevDoc;

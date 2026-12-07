@@ -34,6 +34,7 @@ let advScratchCtx: CanvasRenderingContext2D | null = null;
 let smudgePickupCanvas: HTMLCanvasElement | null = null;
 let smudgePickupCtx: CanvasRenderingContext2D | null = null;
 let smudgeMaskCanvas: HTMLCanvasElement | null = null;
+let lastSmudgeKey = '';
 const patternBrushCache = new WeakMap<CanvasRenderingContext2D, Map<HTMLCanvasElement, CanvasPattern>>();
 
 function getSmudgeMaskCanvas(): HTMLCanvasElement | null {
@@ -98,6 +99,7 @@ export function disposeAdvancedBrushCaches(): void {
   smudgePickupCanvas = null;
   smudgePickupCtx = null;
   smudgeMaskCanvas = null;
+  lastSmudgeKey = '';
 }
 
 function toHexByte(v: number): string {
@@ -356,13 +358,53 @@ function renderSmudgeDab(
   const sw = sx1 - sx0;
   const sh = sy1 - sy0;
 
+  const dabKey = `${params.strokeSeed}:${params.dabIndex}`;
+  const shouldUpdatePickup = dabKey !== lastSmudgeKey;
+
   if (params.dabIndex === 0) {
+    if (shouldUpdatePickup) {
+      lastSmudgeKey = dabKey;
+      pickup.ctx.save();
+      pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
+      pickup.ctx.clearRect(0, 0, pickup.canvas.width, pickup.canvas.height);
+      if (sw > 0 && sh > 0) {
+        pickup.ctx.globalCompositeOperation = 'source-over';
+        pickup.ctx.globalAlpha = 1;
+        pickup.ctx.drawImage(
+          srcCtx.canvas,
+          sx0,
+          sy0,
+          sw,
+          sh,
+          r - (sxCenter - sx0),
+          r - (syCenter - sy0),
+          sw,
+          sh
+        );
+      }
+      pickup.ctx.restore();
+    }
+    return;
+  }
+
+  const dist = Math.hypot(dab.x - prevGlobalX, dab.y - prevGlobalY);
+  if (dist < 0.4) return;
+  const moveAngle = Math.atan2(dab.y - prevGlobalY, dab.x - prevGlobalX);
+
+  // Deduplicate pickup sampling per dab (multi-tile wet strokes) and fade carried paint over blank paper
+  if (shouldUpdatePickup) {
+    lastSmudgeKey = dabKey;
     pickup.ctx.save();
     pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    pickup.ctx.clearRect(0, 0, pickup.canvas.width, pickup.canvas.height);
+    if (typeof pickup.ctx.fillRect === 'function') {
+      pickup.ctx.globalCompositeOperation = 'destination-out';
+      pickup.ctx.globalAlpha = 1;
+      pickup.ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      pickup.ctx.fillRect(0, 0, diam, diam);
+    }
     if (sw > 0 && sh > 0) {
       pickup.ctx.globalCompositeOperation = 'source-over';
-      pickup.ctx.globalAlpha = 1;
+      pickup.ctx.globalAlpha = 0.35;
       pickup.ctx.drawImage(
         srcCtx.canvas,
         sx0,
@@ -375,21 +417,6 @@ function renderSmudgeDab(
         sh
       );
     }
-    pickup.ctx.restore();
-    return;
-  }
-
-  const dist = Math.hypot(dab.x - prevGlobalX, dab.y - prevGlobalY);
-  if (dist < 0.4) return;
-  const moveAngle = Math.atan2(dab.y - prevGlobalY, dab.x - prevGlobalX);
-
-  // Blend 35% newly sampled pixels beneath cursor into GPU pickup buffer for smooth paint carry
-  if (sw > 0 && sh > 0) {
-    pickup.ctx.save();
-    pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    pickup.ctx.globalCompositeOperation = 'source-over';
-    pickup.ctx.globalAlpha = 0.35;
-    pickup.ctx.drawImage(srcCtx.canvas, sx0, sy0, sw, sh, r - (sxCenter - sx0), r - (syCenter - sy0), sw, sh);
     pickup.ctx.restore();
   }
 

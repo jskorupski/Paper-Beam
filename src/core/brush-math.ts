@@ -1,3 +1,4 @@
+import { hexToRgba } from './prng';
 import type { BrushSizePreset, BrushToolId } from './types';
 
 export interface BrushSpec {
@@ -170,4 +171,40 @@ export function computeRainbowHue(slotIndex: number, arcDist: number, baseSeed: 
 export function getDabStepPx(tool: BrushToolId, sizePx: number): number {
   const spec = BRUSH_SPECS[tool];
   return Math.max(1.25, Math.min(18, sizePx * 0.5 * spec.spacingFactor));
+}
+
+function isNearWhiteInk(color?: string): boolean {
+  if (!color) return false;
+  const [r, g, b] = hexToRgba(color);
+  return Math.min(r, g, b) > 220;
+}
+
+export function getWetCompositeOp(tool: BrushToolId, color?: string): GlobalCompositeOperation {
+  if (tool === 'eraser') return 'destination-out';
+  if ((tool === 'marker' || tool === 'watercolor') && !isNearWhiteInk(color)) {
+    return 'multiply';
+  }
+  return 'source-over';
+}
+
+export function getWetCommitAlpha(tool: BrushToolId, opacity: number): number {
+  const spec = BRUSH_SPECS[tool];
+  return spec.isWetComposite ? spec.defaultAlpha * opacity : 1;
+}
+
+/**
+ * Two-pass hybrid glaze sequence for Marker so later strokes visually layer on top of earlier ones
+ * with translucent vibrancy instead of purely commutative `multiply` darkening (`FLICKER-ZERO-01`).
+ */
+export function getMarkerGlazePasses(
+  color: string | undefined,
+  opacity: number
+): Array<{ op: GlobalCompositeOperation; alpha: number }> {
+  if (!isNearWhiteInk(color)) {
+    return [
+      { op: 'multiply', alpha: Math.max(0.04, Math.min(0.95, 0.22 * opacity)) },
+      { op: 'source-over', alpha: Math.max(0.06, Math.min(0.96, 0.72 * opacity)) },
+    ];
+  }
+  return [{ op: 'source-over', alpha: getWetCommitAlpha('marker', opacity) }];
 }

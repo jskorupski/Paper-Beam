@@ -92,10 +92,11 @@ export function disposeWatercolorWorkScratches(): void {
 }
 
 /**
- * Composites watercolor tiles seamlessly in two GPU passes:
- * 1) Cold-press granulated translucent wash (`0.42 * opacity`)
- * 2) Seamless 2px capillary wet-edge backrun rim across adjacent tiles (`0.48 * opacity`)
- * Shared by both live stroke previews and committed tile strokes (`FLICKER-ZERO-01`).
+ * Composites watercolor tiles seamlessly in GPU passes:
+ * - Colored wash (`compositeOp === 'multiply'`): 2-pass non-commutative hybrid glaze (`multiply` 0.18 +
+ *   `source-over` 0.30) + `source-over` capillary backrun rim (0.42) so later strokes layer on top cleanly.
+ * - Near-white wash (`compositeOp === 'source-over'`): single wash (`0.42`) + capillary rim (`0.42`).
+ * Shared identically by live stroke previews, commits, and replay (`FLICKER-ZERO-01`).
  */
 export function compositeWatercolorTiles(params: {
   tiles: Iterable<StrokeTileEntry>;
@@ -111,8 +112,10 @@ export function compositeWatercolorTiles(params: {
 
   const { rim, pad, erode } = scratches;
   const granulation = getWatercolorGranulationPattern(rim.ctx);
-  const washAlpha = Math.max(0.06, Math.min(0.95, 0.42 * opacity));
-  const rimAlpha = Math.max(0.06, Math.min(0.95, 0.48 * opacity));
+  const useHybridGlaze = compositeOp === 'multiply';
+  const glazeAlpha = Math.max(0.04, Math.min(0.95, 0.18 * opacity));
+  const washTopAlpha = Math.max(0.06, Math.min(0.95, (useHybridGlaze ? 0.3 : 0.42) * opacity));
+  const rimAlpha = Math.max(0.06, Math.min(0.95, 0.42 * opacity));
 
   for (const entry of tiles) {
     const destX = entry.tx * WET_TILE_SIZE;
@@ -206,9 +209,18 @@ export function compositeWatercolorTiles(params: {
     erode.ctx.restore();
 
     targetCtx.save();
-    targetCtx.globalCompositeOperation = compositeOp;
-    targetCtx.globalAlpha = washAlpha;
-    targetCtx.drawImage(rim.canvas, destX, destY);
+    if (useHybridGlaze) {
+      targetCtx.globalCompositeOperation = 'multiply';
+      targetCtx.globalAlpha = glazeAlpha;
+      targetCtx.drawImage(rim.canvas, destX, destY);
+      targetCtx.globalCompositeOperation = 'source-over';
+      targetCtx.globalAlpha = washTopAlpha;
+      targetCtx.drawImage(rim.canvas, destX, destY);
+    } else {
+      targetCtx.globalCompositeOperation = compositeOp;
+      targetCtx.globalAlpha = washTopAlpha;
+      targetCtx.drawImage(rim.canvas, destX, destY);
+    }
 
     // Isolate outer capillary backrun rim onto rim.canvas
     rim.ctx.save();
@@ -242,6 +254,7 @@ export function compositeWatercolorTiles(params: {
     );
     rim.ctx.restore();
 
+    targetCtx.globalCompositeOperation = useHybridGlaze ? 'source-over' : compositeOp;
     targetCtx.globalAlpha = rimAlpha;
     targetCtx.drawImage(rim.canvas, destX, destY);
     targetCtx.restore();

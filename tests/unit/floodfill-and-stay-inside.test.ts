@@ -229,4 +229,40 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
     expect(rgba[15]).toBeGreaterThan(20);
     expect(rgba[15]).toBeLessThan(200);
   });
+
+  it('re-fills an already opaque freehand shape cleanly on top while keeping destination-over fringes on blank fills', () => {
+    const width = 40;
+    const height = 40;
+    const rgba = new Uint8ClampedArray(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const p = (y * width + x) * 4;
+        if (x >= 8 && x < 32 && y >= 8 && y < 32) {
+          // Existing opaque red fill inside outline
+          rgba[p] = 238;
+          rgba[p + 1] = 50;
+          rgba[p + 2] = 51;
+          rgba[p + 3] = 255;
+        } else if (x >= 6 && x < 34 && y >= 6 && y < 34) {
+          // Dark border outline
+          rgba[p] = 43;
+          rgba[p + 1] = 36;
+          rgba[p + 2] = 29;
+          rgba[p + 3] = 255;
+        }
+      }
+    }
+
+    // Re-fill existing opaque red region with cobalt blue
+    const changed = freehandFloodFill(rgba, width, height, 20, 20, [0, 90, 200, 255]);
+    expect(changed).toBe(true);
+    const centerIdx = (20 * width + 20) * 4;
+    expect(rgba[centerIdx]).toBe(0);
+    expect(rgba[centerIdx + 1]).toBe(90);
+    expect(rgba[centerIdx + 2]).toBe(200);
+    expect(rgba[centerIdx + 3]).toBe(255);
+    // Border ink remains intact
+    const borderIdx = (7 * width + 20) * 4;
+    expect(rgba[borderIdx]).toBe(43);
+  });
 });

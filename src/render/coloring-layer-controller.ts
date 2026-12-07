@@ -384,6 +384,23 @@ export class ColoringLayerController {
         if (!cmd.glitter && fillRgba[3] === 255) {
           const clipImg = sCtx.createImageData(rw, rh);
           populateTightRegionClipAlpha(clipImg.data, this.regionMap, rid, ox, oy, rw, rh);
+          const curData = fullImg.data;
+          const clipData = clipImg.data;
+          const [fr, fg, fb] = fillRgba;
+          let changed = false;
+          for (let p = 0; p < clipData.length; p += 4) {
+            if (clipData[p + 3] === 0) continue;
+            if (
+              curData[p] !== fr ||
+              curData[p + 1] !== fg ||
+              curData[p + 2] !== fb ||
+              curData[p + 3] !== 255
+            ) {
+              changed = true;
+              break;
+            }
+          }
+          if (!changed) return false;
           sCtx.putImageData(clipImg, 0, 0);
           sCtx.save();
           sCtx.globalCompositeOperation = 'source-in';
@@ -392,7 +409,7 @@ export class ColoringLayerController {
           sCtx.restore();
           layerCtx.save();
           layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-          layerCtx.globalCompositeOperation = 'destination-over';
+          layerCtx.globalCompositeOperation = 'source-over';
           layerCtx.globalAlpha = 1;
           layerCtx.drawImage(staging, 0, 0, rw, rh, ox, oy, rw, rh);
           layerCtx.restore();

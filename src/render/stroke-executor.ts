@@ -1,7 +1,12 @@
-import { BRUSH_SPECS, getDabStepPx } from '../core/brush-math';
+import {
+  BRUSH_SPECS,
+  getDabStepPx,
+  getMarkerGlazePasses,
+  getWetCommitAlpha,
+  getWetCompositeOp,
+} from '../core/brush-math';
 import { ARTBOARD_LANDSCAPE, WET_TILE_SIZE } from '../core/constants';
 import { expandSymmetryPoint } from '../core/fold-math';
-import { hexToRgba } from '../core/prng';
 import { sampleSegmentDabs, sampleSplineDabs } from '../core/spline';
 import type { BrushToolId, QuantizedPoint, RainbowSubMode, StrokeCommand, SymmetryMode } from '../core/types';
 import { renderBrushDab } from './brush-renderer';
@@ -164,23 +169,52 @@ export function buildStrokeCommandFromActive(id: number, stroke: ActiveStrokeSta
   };
 }
 
-function isNearWhiteInk(color?: string): boolean {
-  if (!color) return false;
-  const [r, g, b] = hexToRgba(color);
-  return Math.min(r, g, b) > 220;
-}
+export { getMarkerGlazePasses, getWetCommitAlpha, getWetCompositeOp };
 
-export function getWetCompositeOp(tool: BrushToolId, color?: string): GlobalCompositeOperation {
-  if (tool === 'eraser') return 'destination-out';
-  if ((tool === 'marker' || tool === 'watercolor') && !isNearWhiteInk(color)) {
-    return 'multiply';
+function commitWetToolStroke(params: {
+  wetPool: WetTilePool;
+  pointerId: number;
+  tool: BrushToolId;
+  color: string;
+  opacity: number;
+  targetCtx: CanvasRenderingContext2D;
+  allLayerCtxs?: readonly CanvasRenderingContext2D[];
+  clipMask: RegionClipMask | null;
+}): void {
+  const { wetPool, pointerId, tool, color, opacity, targetCtx, allLayerCtxs, clipMask } = params;
+  if (tool === 'watercolor') {
+    compositeWatercolorTiles({
+      tiles: wetPool.getStrokeTiles(pointerId),
+      getNeighborCanvas: (tx, ty) => wetPool.getStrokeTile(pointerId, tx, ty)?.tile.canvas ?? null,
+      targetCtx,
+      compositeOp: getWetCompositeOp(tool, color),
+      opacity,
+      clipMask,
+    });
+    wetPool.rollbackStroke(pointerId);
+    return;
   }
-  return 'source-over';
-}
-
-export function getWetCommitAlpha(tool: BrushToolId, opacity: number): number {
-  const spec = BRUSH_SPECS[tool];
-  return spec.isWetComposite ? spec.defaultAlpha * opacity : 1;
+  if (tool === 'marker') {
+    const passes = getMarkerGlazePasses(color, opacity);
+    for (let pi = 0; pi < passes.length; pi++) {
+      const pass = passes[pi];
+      wetPool.commitStroke(
+        pointerId,
+        targetCtx,
+        pass.op,
+        pass.alpha,
+        pi === 0 ? clipMask : null,
+        pi < passes.length - 1
+      );
+    }
+    return;
+  }
+  const compositeOp = getWetCompositeOp(tool, color);
+  const targets = tool === 'eraser' && allLayerCtxs && allLayerCtxs.length > 0 ? allLayerCtxs : [targetCtx];
+  const alpha = getWetCommitAlpha(tool, opacity);
+  for (let i = 0; i < targets.length; i++) {
+    wetPool.commitStroke(pointerId, targets[i], compositeOp, alpha, clipMask, i < targets.length - 1);
+  }
 }
 
 export function commitActiveStrokeWetTiles(params: {
@@ -193,26 +227,16 @@ export function commitActiveStrokeWetTiles(params: {
   if (!stroke.isWet) return;
   const layerCtx = layerCtxs[stroke.layerIndex];
   if (!layerCtx) return;
-  const compositeOp = getWetCompositeOp(stroke.tool, stroke.color);
-  if (stroke.tool === 'watercolor') {
-    const tiles = wetPool.getStrokeTiles(pointerId);
-    compositeWatercolorTiles({
-      tiles,
-      getNeighborCanvas: (tx, ty) => wetPool.getStrokeTile(pointerId, tx, ty)?.tile.canvas ?? null,
-      targetCtx: layerCtx,
-      compositeOp,
-      opacity: stroke.opacity,
-      clipMask: stroke.clipMask,
-    });
-    wetPool.rollbackStroke(pointerId);
-    return;
-  }
-  const targets =
-    stroke.tool === 'eraser' && stroke.eraseAllLayers && layerCtxs.length > 0 ? layerCtxs : [layerCtx];
-  const alpha = getWetCommitAlpha(stroke.tool, stroke.opacity);
-  for (let i = 0; i < targets.length; i++) {
-    wetPool.commitStroke(pointerId, targets[i], compositeOp, alpha, stroke.clipMask, i < targets.length - 1);
-  }
+  commitWetToolStroke({
+    wetPool,
+    pointerId,
+    tool: stroke.tool,
+    color: stroke.color,
+    opacity: stroke.opacity,
+    targetCtx: layerCtx,
+    allLayerCtxs: stroke.eraseAllLayers ? layerCtxs : undefined,
+    clipMask: stroke.clipMask,
+  });
 }
 
 export function stampStrokeDab(params: {
@@ -443,33 +467,16 @@ export function replayStrokeCommand(params: {
     });
   }
   if (useWet) {
-    const compositeOp = getWetCompositeOp(cmd.tool, cmd.color);
-    if (cmd.tool === 'watercolor') {
-      compositeWatercolorTiles({
-        tiles: wetPool.getStrokeTiles(tempId),
-        getNeighborCanvas: (tx, ty) => wetPool.getStrokeTile(tempId, tx, ty)?.tile.canvas ?? null,
-        targetCtx,
-        compositeOp,
-        opacity: cmd.opacity,
-        clipMask,
-      });
-      wetPool.rollbackStroke(tempId);
-      return;
-    }
-    const targets =
-      cmd.tool === 'eraser' && cmd.eraseAllLayers && allLayerCtxs && allLayerCtxs.length > 0
-        ? allLayerCtxs
-        : [targetCtx];
-    for (let t = 0; t < targets.length; t++) {
-      wetPool.commitStroke(
-        tempId,
-        targets[t],
-        compositeOp,
-        getWetCommitAlpha(cmd.tool, cmd.opacity),
-        clipMask,
-        t < targets.length - 1
-      );
-    }
+    commitWetToolStroke({
+      wetPool,
+      pointerId: tempId,
+      tool: cmd.tool,
+      color: cmd.color,
+      opacity: cmd.opacity,
+      targetCtx,
+      allLayerCtxs: cmd.eraseAllLayers ? allLayerCtxs : undefined,
+      clipMask,
+    });
   }
 }
 
@@ -647,9 +654,19 @@ export function renderLiveStrokePreview(params: {
       return;
     }
 
+    const passes =
+      stroke.tool === 'marker'
+        ? getMarkerGlazePasses(stroke.color, stroke.opacity)
+        : [{ op: wetOp, alpha: getWetCommitAlpha(stroke.tool, stroke.opacity) }];
+    const drawWithPasses = (srcCanvas: HTMLCanvasElement, dx: number, dy: number) => {
+      for (const pass of passes) {
+        ctx.globalCompositeOperation = pass.op;
+        ctx.globalAlpha = pass.alpha;
+        ctx.drawImage(srcCanvas, dx, dy);
+      }
+    };
+
     ctx.save();
-    ctx.globalCompositeOperation = wetOp;
-    ctx.globalAlpha = getWetCommitAlpha(stroke.tool, stroke.opacity);
 
     if (committedByKey) {
       for (const [key, entry] of committedByKey.entries()) {
@@ -661,10 +678,10 @@ export function renderLiveStrokePreview(params: {
           previewClipTileCtx.globalAlpha = 1;
           previewClipTileCtx.drawImage(entry.tile.canvas, 0, 0);
           if (maskTileCtxWithClip(previewClipTileCtx, entry.tx, entry.ty, stroke.clipMask)) {
-            ctx.drawImage(previewClipTileCanvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
+            drawWithPasses(previewClipTileCanvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
           }
         } else {
-          ctx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
+          drawWithPasses(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
         }
       }
     }
@@ -708,7 +725,7 @@ export function renderLiveStrokePreview(params: {
           !stroke.clipMask ||
           maskTileCtxWithClip(previewClipTileCtx, bucket.tx, bucket.ty, stroke.clipMask)
         ) {
-          ctx.drawImage(previewClipTileCanvas, originX, originY);
+          drawWithPasses(previewClipTileCanvas, originX, originY);
         }
       }
     }

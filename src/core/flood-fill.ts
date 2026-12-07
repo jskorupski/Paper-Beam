@@ -101,6 +101,7 @@ export function freehandFloodFill(
   visited[startIdx] = 1;
   stack[sp++] = startIdx;
   const rng = glitterSeed !== undefined ? createPrng(glitterSeed) : null;
+  const replaceOpaque = startAlpha >= FREEHAND_GAP_CLOSE_ALPHA;
   let filledCount = 0;
   let bMinX = sx;
   let bMaxX = sx;
@@ -164,8 +165,9 @@ export function freehandFloodFill(
         gg = Math.min(255, fg + 90);
         bb = Math.min(255, fb + 90);
       }
-      // destination-over: tuck fill behind anti-aliased stroke fringes without eroding them
-      if (dstA === 0) {
+      // Over empty paper, tuck behind anti-aliased stroke fringes (`destination-over`); over existing
+      // solid fills (`replaceOpaque`), stack cleanly on top (`source-over`).
+      if (replaceOpaque || dstA === 0) {
         rgba[p] = rr;
         rgba[p + 1] = gg;
         rgba[p + 2] = bb;
