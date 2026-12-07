@@ -92,6 +92,92 @@ async function checkMarkerAntiFlicker(
   return { paper: paperId, maxDelta, paperDelta, liveRgb, committedRgb };
 }
 
+async function checkMarkerZOrderNonCommutative(page: Page): Promise<{
+  passed: boolean;
+  redOverBlue: number[];
+  blueOverRed: number[];
+  channelDiff: number;
+}> {
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+  await page.locator('#btn-paper-sheet').click();
+  await page.locator('[data-paper-stock="warm_ivory"]').click();
+  await page.locator('#btn-close-paper-popover').click();
+
+  const box = await page.locator('#studio-canvas').boundingBox();
+  if (!box) throw new Error('Missing #studio-canvas boundingBox for ZORDER-BLEND-01');
+
+  await selectTool(page, 'marker');
+
+  // Left band (x = 0.35, y = 0.5): Cobalt first, Vermilion on top
+  await selectSwatch(page, 'cobalt');
+  await dragStroke(
+    page,
+    box.x + box.width * 0.25,
+    box.y + box.height * 0.5,
+    box.x + box.width * 0.45,
+    box.y + box.height * 0.5,
+    8
+  );
+  await selectSwatch(page, 'vermilion');
+  await dragStroke(
+    page,
+    box.x + box.width * 0.35,
+    box.y + box.height * 0.38,
+    box.x + box.width * 0.35,
+    box.y + box.height * 0.62,
+    8
+  );
+
+  // Right band (x = 0.65, y = 0.5): Vermilion first, Cobalt on top
+  await dragStroke(
+    page,
+    box.x + box.width * 0.65,
+    box.y + box.height * 0.38,
+    box.x + box.width * 0.65,
+    box.y + box.height * 0.62,
+    8
+  );
+  await selectSwatch(page, 'cobalt');
+  await dragStroke(
+    page,
+    box.x + box.width * 0.55,
+    box.y + box.height * 0.5,
+    box.x + box.width * 0.75,
+    box.y + box.height * 0.5,
+    8
+  );
+
+  await page.waitForTimeout(30);
+  const { redOverBlue, blueOverRed } = await page.evaluate(
+    () =>
+      new Promise<{ redOverBlue: number[]; blueOverRed: number[] }>((resolve) => {
+        requestAnimationFrame(() => {
+          const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+          const ctx = c?.getContext('2d');
+          if (!c || !ctx) {
+            return resolve({ redOverBlue: [0, 0, 0], blueOverRed: [0, 0, 0] });
+          }
+          const ly = Math.round(c.height * 0.5);
+          const pLeft = ctx.getImageData(Math.round(c.width * 0.35), ly, 1, 1).data;
+          const pRight = ctx.getImageData(Math.round(c.width * 0.65), ly, 1, 1).data;
+          resolve({
+            redOverBlue: [pLeft[0], pLeft[1], pLeft[2]],
+            blueOverRed: [pRight[0], pRight[1], pRight[2]],
+          });
+        });
+      })
+  );
+
+  const channelDiff = Math.max(
+    Math.abs(redOverBlue[0] - blueOverRed[0]),
+    Math.abs(redOverBlue[1] - blueOverRed[1]),
+    Math.abs(redOverBlue[2] - blueOverRed[2])
+  );
+  const passed =
+    redOverBlue[0] > redOverBlue[2] + 15 && blueOverRed[2] > blueOverRed[0] + 15 && channelDiff >= 30;
+  return { passed, redOverBlue, blueOverRed, channelDiff };
+}
+
 export async function runFreehandAndLatency(ctx: {
   browser: Browser;
   page: Page;
@@ -171,6 +257,7 @@ export async function runFreehandAndLatency(ctx: {
     flickerIvory.maxDelta <= 3 &&
     flickerMidnight.paperDelta > 20 &&
     flickerMidnight.maxDelta <= 3;
+  const zOrder = await checkMarkerZOrderNonCommutative(page);
 
   const passed =
     beforeHash !== metrics.hash &&
@@ -178,13 +265,14 @@ export async function runFreehandAndLatency(ctx: {
     metrics.tiles <= WET_TILE_POOL_CAP &&
     metrics.undoDepth >= 4 &&
     geom.passed &&
-    flickerOk;
+    flickerOk &&
+    zOrder.passed;
 
   return {
     flow: 'freehand-brushes-and-latency',
     viewport: preset.name,
     passed,
-    details: `undo=${metrics.undoDepth}, strokeMs=${strokeMs}, memMB=${Math.round(metrics.bytes / 1048576)}, tiles=${metrics.tiles}, geom=${geom.passed}, flickerIvory=${flickerIvory.maxDelta}, flickerNight=${flickerMidnight.maxDelta}`,
+    details: `undo=${metrics.undoDepth}, strokeMs=${strokeMs}, memMB=${Math.round(metrics.bytes / 1048576)}, tiles=${metrics.tiles}, geom=${geom.passed}, flickerIvory=${flickerIvory.maxDelta}, flickerNight=${flickerMidnight.maxDelta}, zOrder=${zOrder.passed}(diff=${zOrder.channelDiff})`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

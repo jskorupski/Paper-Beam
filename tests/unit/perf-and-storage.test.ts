@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { CURATED_STICKERS } from '../../src/content/starter-stickers';
-import { WET_TILE_SIZE } from '../../src/core/constants';
+import { ARTBOARD_LANDSCAPE, WET_TILE_SIZE } from '../../src/core/constants';
 import { type DirtyFillBounds, freehandFloodFill } from '../../src/core/flood-fill';
 import { decodeQuantizedPoints, encodeQuantizedPoints } from '../../src/core/point-codec';
 import { compressRgba32, decompressRgba32, decompressRgba32Into } from '../../src/core/rle-codec';
 import { quantizePoint } from '../../src/core/spline';
+import { renderAdvancedBrushDab } from '../../src/render/advanced-brushes';
+import type { CanvasStack } from '../../src/render/canvas-stack';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
+import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import { getTintedCrayonToothPattern } from '../../src/render/paper-textures';
 import { StickerLayerManager } from '../../src/render/sticker-layer';
 import { WetTilePool } from '../../src/render/wet-tile-pool';
+import { createDefaultPreferences } from '../../src/storage/prefs-store';
+import type { StudioDatabase } from '../../src/storage/studio-db';
+import { ArtworkSessionManager } from '../../src/ui/artwork-session';
 
 function makeMockCanvasEnv(): () => void {
   const prevDoc = globalThis.document;
@@ -205,6 +213,426 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
       expect(pool.getBackingStoreBytes()).toBe(32 * oneTileBytes);
     } finally {
       restoreDoc();
+    }
+  });
+
+  it('prevents persistCommand completion from cancelling an in-flight flushSnapshotNow (snapshotEpoch race)', async () => {
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window: unknown }).window = {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+
+    try {
+      let resolveAppend!: (val: number) => void;
+      const savedSnapshots: string[] = [];
+      let resolveCapture!: (val: { thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null) => void;
+
+      const mockDb = {
+        appendReplayCommand: () =>
+          new Promise<number>((resolve) => {
+            resolveAppend = resolve;
+          }),
+        saveArtworkSnapshot: async (id: string) => {
+          savedSnapshots.push(id);
+        },
+      } as unknown as StudioDatabase;
+
+      const mockStack = {
+        getDimensions: () => ARTBOARD_LANDSCAPE,
+        getActiveColoringPageId: () => null,
+        getActivePaper: () => 'warm_ivory' as const,
+        getActiveStrokeCount: () => 0,
+        getActivePatternId: () => null,
+        stickers: { getInstances: () => [] },
+        captureSnapshotBuffers: () =>
+          new Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null>((resolve) => {
+            resolveCapture = resolve;
+          }),
+      } as unknown as CanvasStack;
+
+      const session = new ArtworkSessionManager(mockDb, mockStack);
+      const dummyCmd = { kind: 'set_paper' as const, id: 1, paperId: 'warm_ivory' as const };
+      const prefs = createDefaultPreferences();
+
+      // 1. Start persistCommand while user navigates to Gallery & invokes flushSnapshotNow
+      const persistPromise = session.persistCommand('art-1', dummyCmd, prefs);
+      const flushPromise = session.flushSnapshotNow('art-1', prefs);
+
+      // 2. Background append resolves BEFORE captureSnapshotBuffers finishes
+      resolveAppend(1);
+      await persistPromise;
+      resolveCapture({
+        thumbnailBytes: new Uint8Array([1, 2, 3]).buffer,
+        compositeBytes: new Uint8Array([4, 5, 6]).buffer,
+      });
+      await flushPromise;
+
+      expect(savedSnapshots).toEqual(['art-1']);
+
+      // 3. Explicit cancelPendingSnapshot mid-flush still aborts stale snapshot write
+      const staleFlush = session.flushSnapshotNow('art-2', prefs);
+      session.cancelPendingSnapshot();
+      resolveCapture({
+        thumbnailBytes: new Uint8Array([7]).buffer,
+        compositeBytes: new Uint8Array([8]).buffer,
+      });
+      await staleFlush;
+      expect(savedSnapshots).toEqual(['art-1']);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as { window?: unknown }).window;
+      } else {
+        (globalThis as { window?: unknown }).window = prevWindow;
+      }
+    }
+  });
+
+  it('bounds pre-tinted Crayon tooth cache to <= 8 world-space tiles and zeroes evicted canvases (GPU-FBO-01)', () => {
+    const prevDoc = globalThis.document;
+    const createdCanvases: Array<{ width: number; height: number; getContext: () => unknown }> = [];
+    globalThis.document = {
+      createElement: () => {
+        const c = {
+          width: 256,
+          height: 256,
+          getContext: () => ({
+            save: () => undefined,
+            restore: () => undefined,
+            fillRect: () => undefined,
+            drawImage: () => undefined,
+            createPattern: () => ({}),
+            createImageData: (w: number, h: number) => ({
+              width: w,
+              height: h,
+              data: new Uint8ClampedArray(w * h * 4),
+            }),
+            putImageData: () => undefined,
+            globalCompositeOperation: 'source-over',
+            fillStyle: '#000',
+          }),
+        };
+        createdCanvases.push(c);
+        return c;
+      },
+    } as unknown as Document;
+
+    try {
+      const targetCtx = document.createElement('canvas').getContext('2d') as CanvasRenderingContext2D;
+      const baseIndexBeforeColors = createdCanvases.length;
+
+      // Populate 8 distinct colors (slot 0..7)
+      for (let i = 0; i < 8; i++) {
+        expect(getTintedCrayonToothPattern(targetCtx, 10 + i * 25, 40, 80)).not.toBeNull();
+      }
+      // Re-touch color 0 so color 1 becomes the LRU victim, then add 2 more distinct colors
+      expect(getTintedCrayonToothPattern(targetCtx, 10, 40, 80)).not.toBeNull();
+      expect(getTintedCrayonToothPattern(targetCtx, 230, 40, 80)).not.toBeNull();
+      expect(getTintedCrayonToothPattern(targetCtx, 250, 40, 80)).not.toBeNull();
+
+      const tintedTiles = createdCanvases.slice(baseIndexBeforeColors).filter((c, idx) => {
+        // Skip the lazy shared 256x256 base crayon mask canvas created on first call
+        return !(idx === 0 && c.width === 256 && c.height === 256);
+      });
+      const zeroedEvictions = tintedTiles.filter((c) => c.width === 0 && c.height === 0);
+      const activeNonZero = tintedTiles.filter((c) => c.width === 256 && c.height === 256);
+
+      expect(zeroedEvictions.length).toBeGreaterThanOrEqual(2);
+      expect(activeNonZero.length).toBeLessThanOrEqual(8);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('deduplicates Smudge pickup updates per dab across wet tiles and applies blank-paper fade-out', () => {
+    const prevDoc = globalThis.document;
+    let pickupFadeCount = 0;
+    let targetDrawCount = 0;
+
+    globalThis.document = {
+      createElement: () => {
+        const c = {
+          width: 128,
+          height: 128,
+          getContext: () => {
+            const ctxObj = {
+              canvas: c,
+              globalCompositeOperation: 'source-over',
+              globalAlpha: 1,
+              fillStyle: '#000',
+              save: () => undefined,
+              restore: () => undefined,
+              setTransform: () => undefined,
+              clearRect: () => undefined,
+              translate: () => undefined,
+              rotate: () => undefined,
+              scale: () => undefined,
+              beginPath: () => undefined,
+              arc: () => undefined,
+              fill: () => undefined,
+              drawImage: () => undefined,
+              createRadialGradient: () => ({ addColorStop: () => undefined }),
+              fillRect: () => {
+                if (
+                  c.width === 96 &&
+                  c.height === 96 &&
+                  ctxObj.globalCompositeOperation === 'destination-out'
+                ) {
+                  pickupFadeCount += 1;
+                }
+              },
+            };
+            return ctxObj;
+          },
+        };
+        return c;
+      },
+    } as unknown as Document;
+
+    try {
+      const makeLayerCtx = () =>
+        ({
+          canvas: { width: 128, height: 128 },
+          globalCompositeOperation: 'source-over',
+          globalAlpha: 1,
+          save: () => undefined,
+          restore: () => undefined,
+          drawImage: () => {
+            targetDrawCount += 1;
+          },
+        }) as unknown as CanvasRenderingContext2D;
+
+      const tileCtxA = makeLayerCtx();
+      const tileCtxB = makeLayerCtx();
+      const srcCtx = { canvas: { width: 1600, height: 1200 } } as unknown as CanvasRenderingContext2D;
+
+      const common = {
+        tool: 'smudge' as const,
+        color: '#EE3233',
+        sizePx: 24,
+        opacity: 1,
+        strokeSeed: 777123,
+        sourceLayerCtx: srcCtx,
+      };
+      const dab0 = { ...quantizePoint(100, 100, 0.5, 0, 0, 0), arcDist: 0, velocityPxPerMs: 0 };
+      renderAdvancedBrushDab(tileCtxA, dab0, { ...common, dabIndex: 0 });
+      // Dab 1 spans two concurrent wet tiles with identical (strokeSeed, dabIndex)
+      const dab1 = { ...quantizePoint(116, 100, 0.5, 0, 0, 16), arcDist: 16, velocityPxPerMs: 1 };
+      renderAdvancedBrushDab(tileCtxA, dab1, { ...common, dabIndex: 1, prevX: 100, prevY: 100 });
+      renderAdvancedBrushDab(tileCtxB, dab1, { ...common, dabIndex: 1, prevX: 100, prevY: 100 });
+
+      expect(targetDrawCount).toBe(2);
+      expect(pickupFadeCount).toBe(1);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('uses source-over re-fill and suppresses no-op repeat taps in ColoringLayerController.executeFillCommand', async () => {
+    const prevDoc = globalThis.document;
+    const W = 16;
+    const H = 16;
+    const layerPixels = new Uint8ClampedArray(W * H * 4);
+    const drawOps: string[] = [];
+
+    const compositeOver = (
+      dst: Uint8ClampedArray,
+      src: Uint8ClampedArray,
+      sx0: number,
+      sy0: number,
+      sw: number,
+      sh: number,
+      dx0: number,
+      dy0: number,
+      dstW: number,
+      srcW: number
+    ) => {
+      for (let y = 0; y < sh; y++) {
+        for (let x = 0; x < sw; x++) {
+          const sp = ((sy0 + y) * srcW + (sx0 + x)) * 4;
+          const dp = ((dy0 + y) * dstW + (dx0 + x)) * 4;
+          if (src[sp + 3] === 255) {
+            dst[dp] = src[sp];
+            dst[dp + 1] = src[sp + 1];
+            dst[dp + 2] = src[sp + 2];
+            dst[dp + 3] = 255;
+          }
+        }
+      }
+    };
+
+    const attachPixelCtx = (canvas: { width: number; height: number; _pixels?: Uint8ClampedArray }) => {
+      const ctxObj = {
+        canvas,
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '#000000',
+        save: () => undefined,
+        restore: () => undefined,
+        setTransform: () => undefined,
+        clearRect: () => {
+          canvas._pixels?.fill(0);
+        },
+        fillRect: (x: number, y: number, w: number, h: number) => {
+          const px = canvas._pixels;
+          if (!px) return;
+          const hex = String(ctxObj.fillStyle).replace('#', '');
+          const r = Number.parseInt(hex.slice(0, 2), 16) || 0;
+          const g = Number.parseInt(hex.slice(2, 4), 16) || 0;
+          const b = Number.parseInt(hex.slice(4, 6), 16) || 0;
+          for (let py = y; py < Math.min(canvas.height, y + h); py++) {
+            for (let pxX = x; pxX < Math.min(canvas.width, x + w); pxX++) {
+              const p = (py * canvas.width + pxX) * 4;
+              if (ctxObj.globalCompositeOperation === 'source-in') {
+                if (px[p + 3] > 0) {
+                  px[p] = r;
+                  px[p + 1] = g;
+                  px[p + 2] = b;
+                }
+              } else {
+                px[p] = r;
+                px[p + 1] = g;
+                px[p + 2] = b;
+                px[p + 3] = 255;
+              }
+            }
+          }
+        },
+        createImageData: (w: number, h: number) => ({
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+        }),
+        getImageData: (x: number, y: number, w: number, h: number) => {
+          const out = new Uint8ClampedArray(w * h * 4);
+          const px = canvas._pixels;
+          if (px) {
+            for (let row = 0; row < h; row++) {
+              const srcOff = ((y + row) * canvas.width + x) * 4;
+              out.set(px.subarray(srcOff, srcOff + w * 4), row * w * 4);
+            }
+          }
+          return { width: w, height: h, data: out };
+        },
+        putImageData: (img: ImageData, dx: number, dy: number) => {
+          canvas._pixels = new Uint8ClampedArray(canvas.width * canvas.height * 4);
+          for (let row = 0; row < img.height; row++) {
+            const srcOff = row * img.width * 4;
+            const dstOff = ((dy + row) * canvas.width + dx) * 4;
+            canvas._pixels.set(img.data.subarray(srcOff, srcOff + img.width * 4), dstOff);
+          }
+        },
+        drawImage: (
+          srcCanvas: { width: number; height: number; _pixels?: Uint8ClampedArray },
+          sx: number,
+          sy: number,
+          sw: number,
+          sh: number,
+          dx: number,
+          dy: number
+        ) => {
+          if (canvas._pixels && srcCanvas._pixels) {
+            if (canvas._pixels === layerPixels) {
+              drawOps.push(ctxObj.globalCompositeOperation);
+            }
+            compositeOver(
+              canvas._pixels,
+              srcCanvas._pixels,
+              sx,
+              sy,
+              sw,
+              sh,
+              dx,
+              dy,
+              canvas.width,
+              srcCanvas.width
+            );
+          }
+        },
+      };
+      return ctxObj;
+    };
+
+    globalThis.document = {
+      createElement: () => {
+        const c: { width: number; height: number; _pixels?: Uint8ClampedArray; getContext: () => unknown } = {
+          width: W,
+          height: H,
+          _pixels: new Uint8ClampedArray(W * H * 4),
+          getContext: () => attachPixelCtx(c),
+        };
+        return c;
+      },
+    } as unknown as Document;
+
+    try {
+      const inkBytes = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y++) {
+        const p = (y * W + 8) * 4;
+        inkBytes[p] = 43;
+        inkBytes[p + 1] = 36;
+        inkBytes[p + 2] = 29;
+        inkBytes[p + 3] = 255;
+      }
+
+      const registry = new CanvasSurfaceRegistry();
+      const ctrl = new ColoringLayerController();
+      ctrl.registerCustomAsset({
+        id: 'custom-coloring-split',
+        createdAt: 1,
+        trayVisible: true,
+        width: W,
+        height: H,
+        finish: 'matte',
+        rgbaBytes: inkBytes.buffer,
+      });
+      await ctrl.loadPage('custom-coloring-split', registry);
+      ctrl.setStayInsideLines(true);
+
+      const layerCanvas = { width: W, height: H, _pixels: layerPixels };
+      const layerCtx = attachPixelCtx(layerCanvas) as unknown as CanvasRenderingContext2D;
+
+      expect(
+        ctrl.executeFillCommand(layerCtx, W, H, {
+          kind: 'fill',
+          id: 1,
+          layerIndex: 0,
+          x: 3,
+          y: 8,
+          color: '#EE3233',
+          seed: 1,
+        })
+      ).toBe(true);
+      expect(drawOps[0]).toBe('source-over');
+      // Identical color repeat tap returns false (no duplicate undo)
+      expect(
+        ctrl.executeFillCommand(layerCtx, W, H, {
+          kind: 'fill',
+          id: 2,
+          layerIndex: 0,
+          x: 3,
+          y: 8,
+          color: '#EE3233',
+          seed: 2,
+        })
+      ).toBe(false);
+      // Different color re-fill returns true and stacks on top via source-over
+      expect(
+        ctrl.executeFillCommand(layerCtx, W, H, {
+          kind: 'fill',
+          id: 3,
+          layerIndex: 0,
+          x: 3,
+          y: 8,
+          color: '#0072B2',
+          seed: 3,
+        })
+      ).toBe(true);
+      expect(drawOps).toEqual(['source-over', 'source-over']);
+      const sample = (8 * W + 3) * 4;
+      expect([layerPixels[sample], layerPixels[sample + 1], layerPixels[sample + 2]]).toEqual([0, 114, 178]);
+    } finally {
+      globalThis.document = prevDoc;
     }
   });
 });

@@ -109,6 +109,23 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     { x: regions.bx, y: regions.by }
   );
   const regionBBucketFilled = afterBucketB[2] > afterBucketB[0] + 30;
+
+  // Verify identical repeat tap does not push duplicate undo entry (ZORDER-BLEND-01)
+  const undoBeforeRepeat = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
+  await page.mouse.click(bxClient, byClient);
+  await page.waitForTimeout(40);
+  const undoAfterRepeat = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
+  const noOpRepeatClean = undoAfterRepeat === undoBeforeRepeat;
+
+  // Verify re-filling existing Cobalt region with Vermilion replaces top fill cleanly beneath L2 ink
+  await selectSwatch(page, 'vermilion');
+  await page.mouse.click(bxClient, byClient);
+  await page.waitForTimeout(40);
+  const afterRefillB = await page.evaluate(
+    ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+    { x: regions.bx, y: regions.by }
+  );
+  const regionBRefilled = afterRefillB[0] > afterRefillB[2] + 30;
   const coloredPng = await page.screenshot({ type: 'png' });
 
   await page.locator('#btn-stay-inside').click();
@@ -119,20 +136,26 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     browser,
     [
       { label: 'Coloring Picker', png: pickerPng },
-      { label: 'Stay-Inside + Bucket', png: coloredPng },
+      { label: 'Stay-Inside + Refill', png: coloredPng },
       { label: 'Stay-Inside Toggled', png: toggledPng },
     ],
     join(outDir, `filmstrip-coloring-${preset.name}.jpg`)
   );
 
   const passed =
-    topBarNoOverflow && regionAPainted && regionBUnchanged && regionBBucketFilled && stayInsideOff;
+    topBarNoOverflow &&
+    regionAPainted &&
+    regionBUnchanged &&
+    regionBBucketFilled &&
+    noOpRepeatClean &&
+    regionBRefilled &&
+    stayInsideOff;
 
   return {
     flow: 'smart-coloring-stay-inside-and-bucket',
     viewport: preset.name,
     passed,
-    details: `topBarOK=${topBarNoOverflow}, aPainted=${regionAPainted}, bClean=${regionBUnchanged}, bBucket=${regionBBucketFilled}, toggleOff=${stayInsideOff}`,
+    details: `topBarOK=${topBarNoOverflow}, aPainted=${regionAPainted}, bClean=${regionBUnchanged}, bBucket=${regionBBucketFilled}, noOpClean=${noOpRepeatClean}, bRefill=${regionBRefilled}, toggleOff=${stayInsideOff}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

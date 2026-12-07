@@ -25,7 +25,7 @@ Authoritative engineering entrypoint for autonomous coding agents and contributo
 4. **Autonomous Self-Auditing & Live Visual Verification (`SELF-AUDIT-01`, `LIVE-VISUAL-VERIFY-01`, `ARTWORK-AUDIT-01`)**:
    - **NEVER** declare a feature, fix, or milestone complete without running autonomous live-browser verification (`npm run audit:self`) AND visually inspecting generated `<= 1.4 MB` filmstrips/contact sheets via `read_file` across BOTH tablets and phones plus `--high-contrast`.
    - Every new feature, brush, mode, modal, or gesture MUST add/update its real-gesture CDP interaction flow in `scripts/ux-interaction-audit.ts` (pixel diffs, latency `< 16ms`, Android 0ms post-stroke taps, Active-Stroke Toolbar Lock, audio/haptics spies, `0` external requests).
-   - **Artwork Audit (`ARTWORK-AUDIT-01`)**: Run `npm run audit:artwork` (`scripts/artwork-audit.ts`, port `4182`; auto-run in `self-audit --mode milestone|full`) after vector/UI/craft changes. Verifies all 36 Coloring Pages (`<= 0.5%` edge clip, `>= 4` fillable regions, healthy ink fraction, white-fill occlusion keying), 24 Scene Stamps, UI `<symbol>` icons, and 6 Fold-Cut modes (plus M4 Stickers/Patterns once added), emitting `<= 1.4 MB` JPEG contact sheets that agents MUST inspect via `read_file` for visual flaws, X-ray wireframes, clipping, or age-appropriate quality.
+   - **Artwork Audit (`ARTWORK-AUDIT-01`)**: Run `npm run audit:artwork` (`scripts/artwork-audit.ts`, port `4182`; auto-run in `self-audit --mode milestone|full`) after vector/UI/craft changes. Verifies all 36 Coloring Pages (`<= 0.5%` edge clip, `>= 4` fillable regions, healthy ink fraction, white-fill occlusion keying), 24 Scene Stamps, UI `<symbol>` icons, 6 Fold-Cut modes, 72 Stickers, and 12 Patterns, emitting `<= 1.4 MB` JPEG contact sheets that agents MUST inspect via `read_file`.
 5. **Local Process, Port, Git & Sandbox SOP (`SANDBOX-SOP-01`, `GIT-COMMIT-SOP-01`, `REPO-PORTABILITY-01`)**:
    - Invoke `./node_modules/.bin/*` directly (`vite`, `tsx`, `playwright`, `biome`). Never leak Vite/Chrome processes.
    - Ports: `4173` dev/preview · `4178` Playwright E2E & Visual Goldens (never concurrent) · `4179` `visual-harness.ts` · `4180` `ui-probe.ts` · `4181` `ux-interaction-audit.ts` · `4182` `artwork-audit.ts` · `8443` `vite.lan.config.ts`.
@@ -44,7 +44,7 @@ Authoritative engineering entrypoint for autonomous coding agents and contributo
 | **[`docs/CHILD_UX_AND_STUDIO_TIERS.md`](docs/CHILD_UX_AND_STUDIO_TIERS.md)** | `src/ui/*`, `src/styles/*`, `src/audio/*` | Option 1 Slim Bar & Tablet Atelier tokens, 3 Studio Tiers, 15-viewport responsive rules, safety, A11y, Web Audio/Haptics |
 | **[`docs/INTERACTION_PHILOSOPHY.md`](docs/INTERACTION_PHILOSOPHY.md)** | Cross-feature tools, IA, Eraser, Stickers, Cutouts | `IA-MODE-PURITY-01`, `MOBILE-CHROME-BUDGET-01`, `INTERACT-01..14`, and Cross-Feature Interaction Matrix |
 | **[`docs/STORAGE_PWA_AND_PRIVACY.md`](docs/STORAGE_PWA_AND_PRIVACY.md)** | `src/storage/*`, `public/*`, `vite*.config.ts`, `wrangler.jsonc` | `DrawingStudioDB` ArrayBuffer schema, ref-counted assets, iOS ITP defense, JSON backup, PNG/Print export, SW lifecycle, Cloudflare |
-| **[`docs/AGENT_VERIFICATION_PLAYBOOK.md`](docs/AGENT_VERIFICATION_PLAYBOOK.md)** | `scripts/*`, `tests/*`, or running audits | 5-layer verification stack, 14-viewport × 10-state probe, 13 UX flows, `self-audit` CLI, `:8443` LAN QA, repo gotchas |
+| **[`docs/AGENT_VERIFICATION_PLAYBOOK.md`](docs/AGENT_VERIFICATION_PLAYBOOK.md)** | `scripts/*`, `tests/*`, or running audits | 5-layer verification stack, 15-viewport × 10-state probe, 17 UX flows, `self-audit` CLI, `:8443` LAN QA, repo gotchas & lessons |
 
 ---
 
@@ -53,13 +53,13 @@ Authoritative engineering entrypoint for autonomous coding agents and contributo
 | Path | Responsibility |
 | :--- | :--- |
 | `index.html`, `src/main.ts` | SPA shell, strict CSP, preloaded `.woff2` fonts, `StudioApp` bootstrap |
-| `src/core/` | Pure headless TS (zero DOM/Canvas): `constants`, `types`, `prng`, `spline`, `brush-math`, `rle-codec`, `command-log`, `color-palettes`, `flood-fill`, `region-mask`, `shapes`, `fold-math`, `die-cut`, `pattern-math` |
+| `src/core/` | Pure headless TS (zero DOM/Canvas): `constants`, `types`, `prng`, `spline`, `brush-math`, `rle-codec`, `point-codec`, `command-log`, `color-palettes`, `flood-fill`, `region-mask`, `shapes`, `fold-math`, `die-cut`, `pattern-math`, `viewport-canvas-math` |
 | `src/content/` | Procedural SVG coloring themes (12 files, 36 pages), `coloring-registry`, `scene-stamps` (24), `starter-stickers` (72), `starter-patterns` (12), `ui-icons`, `ui-tool-icons` |
-| `src/render/` | `canvas-surface-registry`, `wet-tile-pool`, `paper-textures`, `brush-renderer`, `canvas-stack`, `fold-renderer`, `sticker-layer`, `pattern-renderer`, `coloring-converter`, `replay-player` |
+| `src/render/` | `canvas-surface-registry`, `wet-tile-pool`, `paper-textures`, `brush-renderer`, `watercolor-compositor`, `canvas-stack`, `stack-dirty-rect`, `replay-player`, `replay-stroke-animator`, `fold-renderer`, `sticker-layer`, `pattern-renderer`, `coloring-converter` |
 | `src/input/` | `touch-state-machine` (pure testable), `pointer-controller` (Android 0ms tap & Safari edge defense), `viewport-guard` |
-| `src/storage/` | `studio-db` (`DrawingStudioDB`), `prefs-store`, `backup-codec`, `export-media` |
+| `src/storage/` | `studio-db` (`DrawingStudioDB`), `db-command-codec`, `prefs-store`, `backup-codec`, `export-media` |
 | `src/audio/` | `sound-engine` (`-6 dBFS` limiter, 2 foley + 6 chime voices), `brush-foley`, `haptics` |
-| `src/ui/` & `src/styles/` | Zero-framework UI views (`studio-app`, `desk-toolbar`, `tier-controller`, `coloring-picker`, `fold-studio-ui`, `sticker-maker-ui`, `pattern-maker-ui`, `gallery-view`, `parent-gate-modal`, `pwa-update-lifecycle`) + ordered CSS |
+| `src/ui/` & `src/styles/` | Zero-framework UI views (`studio-app`, `artwork-session`, `notebook-controller`, `studio-viewport-sync`, `pan-rail-controller`, `desk-toolbar`, `layers-popover-view`, `tier-controller`, `coloring-picker`, `fold-studio-ui`, `sticker-maker-ui`, `pattern-maker-ui`, `gallery-view`, `parent-gate-modal`, `pwa-update-lifecycle`) + ordered CSS |
 | `scripts/` & `tests/` | `agent-harness.ts`, `viewport-matrix.ts`, `ui-probe.ts`, `ux-interaction-audit.ts`, `artwork-audit.ts`, `self-audit.ts`, `visual-harness.ts`, `generate-icons.ts`, Vitest unit suites, Playwright E2E + SwiftShader visual goldens |
 
 ---

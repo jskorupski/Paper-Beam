@@ -164,6 +164,20 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     expect(WET_TILE_POOL_CAP * WET_TILE_SIZE * WET_TILE_SIZE * 4).toBeLessThanOrEqual(13_000_000);
     expect(MAX_BACKING_STORE_BYTES).toBe(96 * 1024 * 1024);
 
+    // DOC-TEST-SYNC-01: keep architecture & playbook docs aligned with locked WetTilePool and matrix counts
+    const archDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'ARCHITECTURE_AND_RULES.md'), 'utf8');
+    expect(archDoc).toContain(`${WET_TILE_SIZE}×${WET_TILE_SIZE}`);
+    expect(archDoc).toContain(`${WET_TILE_POOL_CAP}`);
+    expect(archDoc).not.toContain('256×256` cap `48`');
+    expect(archDoc).not.toContain('cap 48 tiles');
+
+    const playbookDoc = fs.readFileSync(
+      path.join(repoRoot, 'docs', 'AGENT_VERIFICATION_PLAYBOOK.md'),
+      'utf8'
+    );
+    expect(playbookDoc).not.toContain('18-shot');
+    expect(playbookDoc).not.toContain('14 viewports');
+
     const matrix = parseViewportSpec('matrix');
     expect(matrix).toHaveLength(15);
     expect(VIEWPORT_PRESETS['android-phone'].width).toBe(360);
