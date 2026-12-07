@@ -14,12 +14,25 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
   const repoRoot = path.resolve(process.cwd());
 
   it('ARCH-ERGONOMICS-01 & RULE-BUDGET-01: enforces <= 800 lines, <= 45 KB file caps, AGENTS.md <= 23.5 KB, and REPO-PORTABILITY-01', () => {
-    const trackedExtensions = new Set(['.ts', '.css', '.html', '.md', '.js', '.json', '.jsonc', '.svg']);
+    const trackedExtensions = new Set([
+      '.ts',
+      '.mts',
+      '.css',
+      '.html',
+      '.md',
+      '.js',
+      '.json',
+      '.jsonc',
+      '.svg',
+      '.xml',
+      '.txt',
+    ]);
     const ignoredDirs = new Set([
       'node_modules',
       'dist',
       '.git',
       '.certs',
+      '.wrangler',
       'test-results',
       'playwright-report',
     ]);
@@ -44,7 +57,7 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
 
     const violations: string[] = [];
     const portabilityViolations: string[] = [];
-    const forbiddenPatterns: Array<{ label: string; regex: RegExp }> = [
+    const forbiddenPatterns: Array<{ label: string; regex: RegExp; skipSelf?: boolean }> = [
       { label: 'macOS user home path', regex: /\/Users\/[A-Za-z0-9][A-Za-z0-9._-]*/ },
       { label: 'Linux user home path', regex: /\/home\/[A-Za-z0-9][A-Za-z0-9._-]*/ },
       { label: 'Windows user home path', regex: /[A-Za-z]:\\Users\\[A-Za-z0-9][A-Za-z0-9._-]*/ },
@@ -55,6 +68,25 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
         regex:
           /\b(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/,
       },
+      {
+        label: 'Personal email address',
+        regex: /\b[A-Za-z0-9._%+-]+@(gmail|yahoo|hotmail|outlook|icloud|protonmail|proton)\.[A-Za-z]{2,}\b/i,
+      },
+      {
+        label: 'Private LAN IPv4 address',
+        regex: /\b(192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/,
+      },
+      {
+        label: 'Hardcoded personal domain or surname',
+        regex: new RegExp(['sko', 'rupski'].join(''), 'i'),
+      },
+      {
+        label: 'Host-specific agent harness term',
+        regex: new RegExp(
+          `${['Anti', 'gravity'].join('')}|${['Bypass', 'Sandbox'].join('')}|${['remote', 'preview-images'].join('-')}|${['compress', 'preview-images'].join('-')}`,
+          'i'
+        ),
+      },
     ];
 
     for (const filePath of files) {
@@ -63,10 +95,11 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
       const text = buf.toString('utf8');
       const lineCount = text.split('\n').length;
       const byteCount = buf.byteLength;
-      const maxBytes = rel === 'AGENTS.md' || rel === 'GEMINI.md' ? 23_500 : 45_000;
+      const maxBytes = rel === 'AGENTS.md' ? 23_500 : 45_000;
       if (lineCount > 800 || byteCount > maxBytes) {
         violations.push(`${rel} (${lineCount} lines, ${byteCount} bytes, max ${maxBytes})`);
       }
+      if (rel === 'tests/unit/architecture-and-guardrails.test.ts') continue;
       for (const { label, regex } of forbiddenPatterns) {
         const match = text.match(regex);
         if (match) {
@@ -249,16 +282,14 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
 
   it('SEO, Social Metadata, Manifest, License, Human README, and Zero Design-Option Metacommentary', () => {
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
-    expect(indexHtml).toContain('<link rel="canonical" href="https://paperbeam.skorupski.org/" />');
+    expect(indexHtml).toContain('<link rel="canonical" href="https://paperbeam.example.com/" />');
     expect(indexHtml).toContain('property="og:title"');
     expect(indexHtml).toContain('property="og:description"');
-    expect(indexHtml).toContain('property="og:image" content="https://paperbeam.skorupski.org/og-image.png"');
+    expect(indexHtml).toContain('property="og:image" content="https://paperbeam.example.com/og-image.png"');
     expect(indexHtml).toContain('property="og:image:width" content="1200"');
     expect(indexHtml).toContain('property="og:image:height" content="630"');
     expect(indexHtml).toContain('name="twitter:card" content="summary_large_image"');
-    expect(indexHtml).toContain(
-      'name="twitter:image" content="https://paperbeam.skorupski.org/og-image.png"'
-    );
+    expect(indexHtml).toContain('name="twitter:image" content="https://paperbeam.example.com/og-image.png"');
 
     const manifestRaw = fs.readFileSync(path.join(repoRoot, 'public', 'manifest.webmanifest'), 'utf8');
     const manifest = JSON.parse(manifestRaw) as {
@@ -276,10 +307,13 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
 
     const sitemap = fs.readFileSync(path.join(repoRoot, 'public', 'sitemap.xml'), 'utf8');
     expect(sitemap).toContain('<urlset');
-    expect(sitemap).toContain('<loc>https://paperbeam.skorupski.org/</loc>');
+    expect(sitemap).toContain('<loc>https://paperbeam.example.com/</loc>');
 
     const robots = fs.readFileSync(path.join(repoRoot, 'public', 'robots.txt'), 'utf8');
-    expect(robots).toContain('Sitemap: https://paperbeam.skorupski.org/sitemap.xml');
+    expect(robots).toContain('Sitemap: https://paperbeam.example.com/sitemap.xml');
+
+    const envExample = fs.readFileSync(path.join(repoRoot, '.env.example'), 'utf8');
+    expect(envExample).toContain('VITE_SITE_URL=');
 
     const license = fs.readFileSync(path.join(repoRoot, 'LICENSE'), 'utf8');
     expect(license).toContain('MIT License');

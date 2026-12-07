@@ -8,26 +8,26 @@ Operational playbook for Paperbeam's autonomous 5-layer testing, visual inspecti
 
 Always build fresh `dist/` (`npm run verify:fast`) before running any preview-based browser tool:
 
-| Step | Command | Sandbox | Port | Purpose |
+| Step | Command | Mode | Port | Purpose |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Fast Preflight** | `npm run verify:fast` | `BypassSandbox: false` | None | `biome check` + `vitest run tests/unit` + `tsc --noEmit && vite build` |
-| **2. Multi-Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | `BypassSandbox: true` | `4180` | 15-viewport × 10-state iOS/Android/Desktop geometry, hitboxes, `BEZEL-GUARD-01`, `MOBILE-CHROME-BUDGET-01` |
-| **3. Live UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | `BypassSandbox: true` | `4181` | 17 real CDP touch/pen/hold/pinch/keyboard flows (`FLICKER-ZERO-01`, `INTERACT-01..14`, `<= 1.4 MB` filmstrips) |
-| **4. Artwork Contact Audit** | `npm run audit:artwork` (`scripts/artwork-audit.ts`) | `BypassSandbox: true` | `4182` | `ARTWORK-AUDIT-01`: 36 Coloring Pages, 24 Stamps, UI `<symbol>`s, 6 Folds, 72 Stickers, 12 Patterns |
-| **5. Unified Self-Audit Gate** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | `BypassSandbox: true` | `4178–4182` | Autonomous `--mode quick \| milestone \| full` orchestrator (`milestone`/`full` auto-runs `artwork-audit`) |
-| **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | `BypassSandbox: true` | `4178` | 23 SwiftShader-pinned deterministic goldens (never concurrent with E2E) |
-| **7. Cross-Platform E2E** | `./node_modules/.bin/playwright test` | `BypassSandbox: true` | `4178` | 3 deep Chromium specs (core, responsive, offline/PWA) + `webkit-ipad` WebKit smoke |
-| **8. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts` | `BypassSandbox: true` | `4179` | 23-shot multi-theme/tier/viewport golden gallery (`visual-goldens-*.jpg`, `<= 1.4 MB`) |
-| **9. LAN HTTPS Device QA** | `./node_modules/.bin/vite --config vite.lan.config.ts` | `BypassSandbox: false` (`IsDaemon: true`) | `8443` | Real iPad, iPhone, Android tablet & phone over Wi-Fi (`LAN-SW-BYPASS-01`) |
+| **1. Fast Preflight** | `npm run verify:fast` | Offline | None | `biome check` + `vitest run tests/unit` + `tsc --noEmit && vite build` |
+| **2. Multi-Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | Loopback Browser | `4180` | 15-viewport × 10-state iOS/Android/Desktop geometry, hitboxes, `BEZEL-GUARD-01`, `MOBILE-CHROME-BUDGET-01` |
+| **3. Live UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | Loopback Browser | `4181` | 17 real CDP touch/pen/hold/pinch/keyboard flows (`FLICKER-ZERO-01`, `INTERACT-01..14`, `<= 1.4 MB` filmstrips) |
+| **4. Artwork Contact Audit** | `npm run audit:artwork` (`scripts/artwork-audit.ts`) | Loopback Browser | `4182` | `ARTWORK-AUDIT-01`: 36 Coloring Pages, 24 Stamps, UI `<symbol>`s, 6 Folds, 72 Stickers, 12 Patterns |
+| **5. Unified Self-Audit Gate** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | Loopback Browser | `4178–4182` | Autonomous `--mode quick \| milestone \| full` orchestrator (`milestone`/`full` auto-runs `artwork-audit`) |
+| **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | Loopback Browser | `4178` | 23 SwiftShader-pinned deterministic goldens (never concurrent with E2E) |
+| **7. Cross-Platform E2E** | `./node_modules/.bin/playwright test` | Loopback Browser | `4178` | 3 deep Chromium specs (core, responsive, offline/PWA) + `webkit-ipad` WebKit smoke |
+| **8. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts` | Loopback Browser | `4179` | 23-shot multi-theme/tier/viewport golden gallery (`visual-goldens-*.jpg`, `<= 1.4 MB`) |
+| **9. LAN HTTPS Device QA** | `./node_modules/.bin/vite --config vite.lan.config.ts` | Daemon / LAN | `8443` | Real iPad, iPhone, Android tablet & phone over Wi-Fi (`LAN-SW-BYPASS-01`) |
 
 ---
 
-## 2. Sandbox & Prefix-Matchable Command Rules (`SANDBOX-SOP-01`)
+## 2. Command Hygiene Rules (`SANDBOX-SOP-01`)
 
 1. Invoke `./node_modules/.bin/*` directly (`vite`, `tsx`, `playwright`, `biome`) — never `npx`, `env`, `timeout`, or `&`.
 2. Pass output folders via `--out-dir <path>`, never `VAR=val` env prefixes.
-3. Never chain `BypassSandbox: true` commands with `&&`, `;`, or `$()`. Run `npm run verify:fast` (`BypassSandbox: false`) first, then run `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build ...` (`BypassSandbox: true`) standalone.
-4. Mutating `git` (`git add -A`, `git commit -m "..."`) uses `BypassSandbox: true` as standalone commands. **Never run `git push` unless explicitly instructed.**
+3. Run standalone commands without `&&`, `;`, or `$()` when targeting restricted sandboxes (`npm run verify:fast` first, then standalone `--skip-build` self-audit commands).
+4. Mutating `git` (`git add -A`, `git commit -m "..."`) runs standalone; **never run `git push` unless explicitly instructed.**
 
 ---
 
@@ -69,15 +69,15 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 ./node_modules/.bin/tsx scripts/artwork-audit.ts --out-dir <artifact-dir>
 ```
 
-- Every UX flow writes a compressed `before → during → after` JPEG filmstrip (`<= 1.4 MB`). Inspect via `read_file` before declaring done; if any standalone PNG exceeds `1.4 MB`, compress via the `remote-preview-images` script (`compress-preview-images.mjs <dir>`) before linking to the user.
-- **Artwork Audit (`ARTWORK-AUDIT-01`)**: `npm run audit:artwork` (`scripts/artwork-audit.ts`, port `4182`) runs automatically in `self-audit --mode milestone` and `--mode full`. It verifies all **36 Coloring Pages** (edge clip `<= 0.5%`, `>= 4` closed fillable regions, healthy ink fraction `0.006..0.25`, white-fill occlusion keying `lum >= 238 -> alpha = 0`), all **24 Scene Stamps**, all **UI SVG `<symbol>` icons**, all **6 Fold-Cut modes**, all **72 Starter Stickers**, and all **12 Patterns**, emitting `<= 1.4 MB` JPEG contact sheets (`artwork-coloring-1.jpg`, `artwork-coloring-2.jpg`, `artwork-stamps-and-folds.jpg`, `artwork-ui-icons.jpg`, `artwork-stickers.jpg`, `artwork-patterns.jpg`). Agents **MUST** inspect these contact sheets via `read_file` for visual flaws, X-ray wireframes, clipping, or age-appropriate quality for ages 5.5–9.
-- **Custom `.mts` scratch scripts** in `<scratch-dir>`: import `scripts/lib/agent-harness.ts` via `pathToFileURL(path.resolve(process.cwd(), 'scripts/lib/agent-harness.ts'))`.
+- Every UX flow writes a compressed `before → during → after` JPEG filmstrip (`<= 1.4 MB`). Visually inspect every generated preview image before declaring done, and keep any PNG/JPEG previews `<= 1.4 MB` before linking.
+- **Artwork Audit (`ARTWORK-AUDIT-01`)**: `npm run audit:artwork` (`scripts/artwork-audit.ts`, port `4182`) runs automatically in `self-audit --mode milestone` and `--mode full`. It verifies all **36 Coloring Pages** (edge clip `<= 0.5%`, `>= 4` closed fillable regions, healthy ink fraction `0.006..0.25`, white-fill occlusion keying `lum >= 238 -> alpha = 0`), all **24 Scene Stamps**, all **UI SVG `<symbol>` icons**, all **6 Fold-Cut modes**, all **72 Starter Stickers**, and all **12 Patterns**, emitting `<= 1.4 MB` JPEG contact sheets (`artwork-coloring-1.jpg`, `artwork-coloring-2.jpg`, `artwork-stamps-and-folds.jpg`, `artwork-ui-icons.jpg`, `artwork-stickers.jpg`, `artwork-patterns.jpg`). Visually inspect these contact sheets for visual flaws, X-ray wireframes, clipping, or age-appropriate quality for ages 5.5–9.
+- **Custom `.mts` temporary scripts**: import `scripts/lib/agent-harness.ts` via `pathToFileURL(path.resolve(process.cwd(), 'scripts/lib/agent-harness.ts'))`.
 
 ---
 
 ## 5. Repo Pitfalls, Hard-Won Lessons & Real-Device `:8443` QA Checklist
 
-- **Core Hygiene Pitfalls:** Never use postfix `!` (`noNonNullAssertion`); never store `Blob` in IDB; always check `wc -l <= 800` after `biome check --write`; use `grep -rn` (not `rg`); keep `AGENTS.md <= 23,500 bytes`; use `playwright test <spec> --update-snapshots=all` (spec path before flag); never use `touch-action: manipulation` in CSS; note `scripts/ui-probe.ts` does NOT accept `--skip-build` (only `self-audit.ts` does).
+- **Core Hygiene & Public-Repo Pitfalls:** Never use postfix `!` (`noNonNullAssertion`); never store `Blob` in IDB; always check `wc -l <= 800` after `biome check --write`; use `grep -rn` (not `rg`); keep `AGENTS.md <= 23,500 bytes`; never hardcode personal domains, personal emails, LAN IPs, `.certs/` artifacts, or host-specific tool identifiers in tracked files (use `.env.example` / `VITE_SITE_URL` + `.env.local`); use `playwright test <spec> --update-snapshots=all` (spec path before flag); never use `touch-action: manipulation` in CSS; note `scripts/ui-probe.ts` does NOT accept `--skip-build` (only `self-audit.ts` does).
 - **Zero-FBO-Switch Brushes (`GPU-FBO-01`):** Never use a shared scratch canvas + `destination-in` + `drawImage(scratch)` per dab on hot brushes (causes ~700 FBO switches/stroke and real mobile/SwiftShader lag); stamp bounded pre-tinted world-space pattern tiles (`MAX_TINTED_TOOTH_TILES = 16`), never attach `{ willReadFrequently: true }` to GPU-composited L1 canvases (isolate `getImageData` onto temporary staging canvases), and guard newly added 2D context methods (`typeof ctx.fillRect === 'function'`) in `src/render/*` for Node Vitest mock contexts.
 - **Downsampled Anti-Flicker Clipping (`FLICKER-ZERO-01`):** Never downgrade `imageSmoothingQuality` dynamically during live strokes vs committed frames, and always compute integer display dirty bounds first and inverse-project outward (`+4px` logical) for `dirtyLogicalRect` so Skia's bicubic filter never introduces 30–55 RGB seam drift on `scaleX < 1` high-DPR phones.
 - **SwiftShader `toHaveScreenshot` Timeouts & Replay Backlog:** Inspect Playwright `trace.zip` `screencast-frame` `timestamp` vs `frameSwapWallTime`; monotonic divergence proves GPU command-queue saturation (not CSS animation hangs). Keep `ReplayPlayer` intermediate frames lightweight (`dirtyLogicalRect` + `fastPreview: true`) and always render one final settled `renderFrame(null, false)` on pause/finish/seek.

@@ -9,6 +9,11 @@ const ARTIFACT_SCRATCH_DIR =
   process.env.VISUAL_OUT_DIR ||
   resolve(process.cwd(), 'test-results', 'visual');
 
+const siteUrlArgIdx = process.argv.indexOf('--site-url');
+const RAW_SITE_URL =
+  (siteUrlArgIdx >= 0 && process.argv[siteUrlArgIdx + 1]) || process.env.VITE_SITE_URL || '';
+const DISPLAY_DOMAIN = RAW_SITE_URL.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+
 /**
  * Packs multiple RGBA PNG buffers (16x16, 32x32, 48x48) into a standard multi-resolution `.ico` binary.
  */
@@ -225,7 +230,7 @@ async function main(): Promise<void> {
                 <span class="pill">Offline PWA</span>
                 <span class="pill">Draw &middot; Color &middot; Craft</span>
               </div>
-              <div class="domain">paperbeam.skorupski.org</div>
+              ${DISPLAY_DOMAIN ? `<div class="domain">${DISPLAY_DOMAIN}</div>` : ''}
             </div>
           </div>
         </body>

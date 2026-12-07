@@ -98,14 +98,15 @@ npm run icons:generate
 Paperbeam builds static assets into `dist/` and ships with Cloudflare Workers Static Assets configuration (`wrangler.jsonc`) and security/cache headers (`public/_headers`):
 
 ```bash
-# Default canonical domain (https://paperbeam.skorupski.org)
+# Default placeholder build (dist/index.html, dist/sitemap.xml & dist/robots.txt)
 npm run build
 
-# Override canonical domain in dist/index.html, dist/sitemap.xml & dist/robots.txt
-VITE_SITE_URL=https://art.example.org npm run build
+# Stamp your own canonical domain into dist/index.html, dist/sitemap.xml & dist/robots.txt
+# (also supported via `.env.local` — see `.env.example`)
+VITE_SITE_URL=https://your-domain.example npm run build
 ```
 
-When publishing under a different domain and regenerating social cards, pass `--site-url` or update `scripts/generate-icons.ts` before committing `public/og-image.png`. Keep `public/_headers` active so `/`, `/index.html`, `/sw.js`, `/manifest.webmanifest`, and `/version.json` stay `no-cache, no-store, must-revalidate` while hashed `/assets/*` bundles stay cached (`immutable`).
+When publishing under a custom domain and regenerating social cards, pass `--site-url` (or `VITE_SITE_URL`) before committing `public/og-image.png`: `VITE_SITE_URL=https://your-domain.example npm run icons:generate`. Keep `public/_headers` active so `/`, `/index.html`, `/sw.js`, `/manifest.webmanifest`, and `/version.json` stay `no-cache, no-store, must-revalidate` while hashed `/assets/*` bundles stay cached (`immutable`).
 
 ### Repository Layout
 

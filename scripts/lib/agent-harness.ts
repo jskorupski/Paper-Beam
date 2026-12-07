@@ -88,7 +88,9 @@ async function waitForHttpReady(url: string, proc: SpawnedChildProcess, timeoutM
           err
       );
       if (code.includes('EPERM') || code.includes('EACCES')) {
-        throw new Error(`Loopback socket blocked by sandbox (${code}). Re-run with BypassSandbox: true.`);
+        throw new Error(
+          `Loopback socket blocked by restricted sandbox (${code}). Re-run outside the network sandbox.`
+        );
       }
     }
     await new Promise((r) => setTimeout(r, 100));

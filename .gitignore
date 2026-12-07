@@ -1,9 +1,11 @@
 node_modules
 dist
 .certs
+.wrangler
 test-results
 playwright-report
 .env
 .env.*
+!.env.example
 .DS_Store
 *.log

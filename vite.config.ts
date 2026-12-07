@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin } from 'vite';
 
 /**
  * Automatically stamps a deterministic SHA-256 build hash and hashed bundle asset list
  * into `dist/sw.js` and `dist/version.json` on every `vite build`.
  * Guarantees installed PWAs detect updates reliably without manual `CACHE_VERSION` edits.
  */
-function pwaAutoVersionPlugin(): Plugin {
+function pwaAutoVersionPlugin(configuredSiteUrl?: string): Plugin {
   return {
     name: 'paperbeam-pwa-auto-version',
     apply: 'build',
@@ -24,8 +24,8 @@ function pwaAutoVersionPlugin(): Plugin {
 
       if (!existsSync(swPath) || !existsSync(indexHtmlPath)) return;
 
-      const defaultSiteUrl = 'https://paperbeam.skorupski.org';
-      const siteUrl = (process.env.VITE_SITE_URL || defaultSiteUrl).replace(/\/+$/, '');
+      const defaultSiteUrl = 'https://paperbeam.example.com';
+      const siteUrl = (configuredSiteUrl || defaultSiteUrl).replace(/\/+$/, '');
       if (siteUrl !== defaultSiteUrl) {
         for (const p of [indexHtmlPath, sitemapPath, robotsPath]) {
           if (!existsSync(p)) continue;
@@ -136,30 +136,33 @@ export const SECURITY_HEADERS = {
  */
 export const SINGLE_BUNDLE_WARNING_LIMIT_KB = 1000;
 
-export default defineConfig(() => ({
-  base: '/',
-  define: {
-    __PAPERBEAM_LAN_DEVTOOLS__: 'false',
-  },
-  plugins: [pwaAutoVersionPlugin()],
-  build: {
-    target: 'es2022',
-    outDir: 'dist',
-    assetsDir: 'assets',
-    sourcemap: false,
-    minify: 'esbuild' as const,
-    chunkSizeWarningLimit: SINGLE_BUNDLE_WARNING_LIMIT_KB,
-  },
-  server: {
-    host: '127.0.0.1',
-    port: 4173,
-    strictPort: true,
-    headers: SECURITY_HEADERS,
-  },
-  preview: {
-    host: '127.0.0.1',
-    port: 4173,
-    strictPort: true,
-    headers: SECURITY_HEADERS,
-  },
-}));
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+  return {
+    base: '/',
+    define: {
+      __PAPERBEAM_LAN_DEVTOOLS__: 'false',
+    },
+    plugins: [pwaAutoVersionPlugin(process.env.VITE_SITE_URL || env.VITE_SITE_URL)],
+    build: {
+      target: 'es2022',
+      outDir: 'dist',
+      assetsDir: 'assets',
+      sourcemap: false,
+      minify: 'esbuild' as const,
+      chunkSizeWarningLimit: SINGLE_BUNDLE_WARNING_LIMIT_KB,
+    },
+    server: {
+      host: '127.0.0.1',
+      port: 4173,
+      strictPort: true,
+      headers: SECURITY_HEADERS,
+    },
+    preview: {
+      host: '127.0.0.1',
+      port: 4173,
+      strictPort: true,
+      headers: SECURITY_HEADERS,
+    },
+  };
+});

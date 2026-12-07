@@ -182,7 +182,7 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
       detectInstalledState({
         userAgent: 'Android Chrome',
         maxTouchPoints: 5,
-        referrer: 'android-app://org.skorupski.paperbeam',
+        referrer: 'android-app://com.example.paperbeam',
       })
     ).toBe(true);
     expect(
