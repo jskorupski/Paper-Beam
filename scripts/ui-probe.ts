@@ -221,6 +221,13 @@ async function runAllStatesForViewport(
     await page.locator('#btn-close-desk-menu').click();
   }
 
+  // 4d. Peek Sketchbook Ribbon Open (Recent Sheets + Quick New + All Gallery)
+  await page.locator('#btn-sheets-ribbon').click();
+  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
+  await page.locator('.sheets-ribbon-card').first().waitFor({ state: 'visible' });
+  await record('4d-sheets-ribbon', { stateKind: 'popover', capture: true });
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
+
   // 5. Paper Box Drawer + Confirm Clear
   await page.locator('#btn-paper-sheet').click();
   await record('5a-paper-box', { stateKind: 'popover' });

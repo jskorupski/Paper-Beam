@@ -49,6 +49,7 @@ export interface DeskToolbarActions {
   onConfirmClear: () => void;
   onTogglePhoneZoom: () => void;
   onOpenGallery: () => void;
+  onToggleSheetsRibbon: () => void;
   onDeleteSelectedSticker?: () => void;
   onQuickOpacityTap?: () => void;
   onOpenCurrentReplay?: () => void;
@@ -168,6 +169,7 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-quick-layers', 'layers-popover'],
     ['btn-active-brush', 'brush-popover'],
     ['btn-desk-menu', 'desk-menu-popover'],
+    ['btn-sheets-ribbon', 'sheets-ribbon-popover'],
   ];
   const phone = isPhoneViewport();
   for (const [btnId, popId] of map) {
@@ -176,6 +178,9 @@ export function syncDeskPopoverTriggers(): void {
     if (btn && pop) {
       const isOpen = !pop.hidden;
       setAttrIfChanged(btn, 'aria-pressed', isOpen ? 'true' : 'false');
+      if (btnId === 'btn-sheets-ribbon') {
+        setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
+      }
       if (btnId === 'btn-active-brush') {
         const isEraser = btn.dataset.eraserActive === 'true';
         const isExtra = btn.dataset.extraBrushActive === 'true';
@@ -733,9 +738,10 @@ export function bindDeskToolbarEvents(
     ['btn-mute', actions.onToggleMute],
     ['btn-paper-sheet', actions.onTogglePaperPopover],
     ['btn-new-sheet', actions.onNewSheet],
+    ['btn-quick-new-sheet', actions.onNewSheet],
+    ['btn-sheets-ribbon', actions.onToggleSheetsRibbon],
     ['btn-drawing-to-coloring', actions.onConvertDrawingToColoring],
     ['btn-phone-zoom', actions.onTogglePhoneZoom],
-    ['btn-gallery', actions.onOpenGallery],
     ['btn-sticker-delete', () => actions.onDeleteSelectedSticker?.()],
   ];
   for (const [id, fn] of idBindings) bindById(id, fn);

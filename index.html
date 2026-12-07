@@ -66,10 +66,17 @@
       <!-- Top Utility Bar -->
       <header id="top-calm-bar" class="top-calm-bar">
         <div class="top-group-left">
-          <button type="button" id="btn-gallery" class="clay-btn util-btn" data-touch-role="primary" aria-label="Open Gallery">
-            <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-gallery"/></svg>
-            <span class="cta-label">Gallery</span>
-          </button>
+          <div id="sheets-nav-pill" class="sheets-nav-pill" role="group" aria-label="Sheets">
+            <button type="button" id="btn-sheets-ribbon" class="clay-btn sheets-pill-btn" data-touch-role="primary" aria-label="Recent Sheets" aria-expanded="false" aria-controls="sheets-ribbon-popover">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-gallery"/></svg>
+              <span class="cta-label">Sheets</span>
+              <span class="sheets-caret" aria-hidden="true">▾</span>
+            </button>
+            <button type="button" id="btn-quick-new-sheet" class="clay-btn sheets-pill-btn sheets-new-btn" data-touch-role="primary" aria-label="New Fresh Sheet">
+              <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-new-sheet"/></svg>
+              <span class="cta-label">New</span>
+            </button>
+          </div>
           <button type="button" id="btn-top-replay" class="clay-btn util-btn top-replay-btn is-disabled" data-touch-role="primary" aria-label="Replay Drawing Movie" disabled>
             <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-play"/></svg>
             <span class="cta-label">Replay</span>
@@ -155,6 +162,9 @@
             </button>
           </div>
         </div>
+        <section id="sheets-ribbon-popover" class="desk-popover sheets-ribbon-popover" aria-label="Quick Sheet Switcher" hidden>
+          <div id="sheets-ribbon-strip" class="sheets-ribbon-strip" role="list"></div>
+        </section>
       </header>
 
       <main id="desk-workspace" class="desk-workspace">
@@ -593,46 +603,25 @@
         <div id="parent-gate-card" class="dialog-card parent-gate-card"></div>
       </dialog>
 
-      <!-- Install / iOS Add-to-Home-Screen Visual Guide -->
-      <dialog id="install-help-dialog" class="visual-dialog" aria-label="Install Paperbeam on Your Device">
-        <div class="dialog-card install-help-card" data-allow-scroll="y">
-          <div class="picker-header">
-            <div class="parent-gate-heading-wrap">
-              <h2 class="parent-gate-title">Add Paperbeam to Home Screen</h2>
-              <p class="parent-gate-subtitle">Runs full-screen offline with on-device saves.</p>
-            </div>
-            <button type="button" id="btn-close-install-help" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Install Guide">
-              <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
-            </button>
-          </div>
-          <ol id="install-help-steps" class="install-help-steps">
-            <li class="install-help-step">
-              <span class="install-step-badge" aria-hidden="true">1</span>
-              <div class="install-step-copy">
-                <strong>Tap the Share button</strong>
-                <span>Look for the square with an up arrow (<svg class="inline-share-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-ios-share"/></svg>) in Safari&apos;s toolbar.</span>
-              </div>
-            </li>
-            <li class="install-help-step">
-              <span class="install-step-badge" aria-hidden="true">2</span>
-              <div class="install-step-copy">
-                <strong>Choose &ldquo;Add to Home Screen&rdquo;</strong>
-                <span>Scroll down in the share sheet and tap <em>Add to Home Screen</em>.</span>
-              </div>
-            </li>
-            <li class="install-help-step">
-              <span class="install-step-badge" aria-hidden="true">3</span>
-              <div class="install-step-copy">
-                <strong>Open from your Home Screen</strong>
-                <span>Launches without browser bars and keeps saved artwork safe beyond 7-day tab cleanup.</span>
-              </div>
-            </li>
-          </ol>
-          <p id="install-help-alt-browser" class="install-help-alt-note" hidden>
-            Using another browser on iPhone or iPad? Copy this page&apos;s link and open it in <strong>Safari</strong> first to install Paperbeam onto your Home Screen.
-          </p>
-        </div>
-      </dialog>
+<dialog id="install-help-dialog" class="visual-dialog" aria-label="Install Paperbeam on Your Device">
+<div class="dialog-card install-help-card" data-allow-scroll="y">
+<div class="picker-header">
+<div class="parent-gate-heading-wrap">
+<h2 class="parent-gate-title">Add Paperbeam to Home Screen</h2>
+<p class="parent-gate-subtitle">Runs full-screen offline with on-device saves.</p>
+</div>
+<button type="button" id="btn-close-install-help" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Install Guide">
+<svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
+</button>
+</div>
+<ol id="install-help-steps" class="install-help-steps">
+<li class="install-help-step"><span class="install-step-badge" aria-hidden="true">1</span><div class="install-step-copy"><strong>Tap the Share button</strong><span>Look for the square with an up arrow (<svg class="inline-share-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-ios-share"/></svg>) in Safari&apos;s toolbar.</span></div></li>
+<li class="install-help-step"><span class="install-step-badge" aria-hidden="true">2</span><div class="install-step-copy"><strong>Choose &ldquo;Add to Home Screen&rdquo;</strong><span>Scroll down in the share sheet and tap <em>Add to Home Screen</em>.</span></div></li>
+<li class="install-help-step"><span class="install-step-badge" aria-hidden="true">3</span><div class="install-step-copy"><strong>Open from your Home Screen</strong><span>Launches without browser bars and keeps saved artwork safe beyond 7-day tab cleanup.</span></div></li>
+</ol>
+<p id="install-help-alt-browser" class="install-help-alt-note" hidden>Using another browser on iPhone or iPad? Copy this page&apos;s link and open it in <strong>Safari</strong> first to install Paperbeam onto your Home Screen.</p>
+</div>
+</dialog>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

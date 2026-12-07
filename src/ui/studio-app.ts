@@ -43,6 +43,7 @@ import type { ParentGateModal } from './parent-gate-modal';
 import type { PatternStudioModal } from './pattern-maker-ui';
 import { bindDeskInstallUi } from './pwa-install-controller';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
+import type { SheetsRibbonController } from './sheets-ribbon-controller';
 import type { StickerStudioModal } from './sticker-maker-ui';
 import { createStudioToolbarActions } from './studio-app-bindings';
 import {
@@ -85,6 +86,7 @@ export class StudioApp {
   readonly galleryView: GalleryView;
   readonly replayPlayer: ReplayPlayer;
   readonly parentGate: ParentGateModal;
+  readonly sheetsRibbon: SheetsRibbonController;
   readonly session: ArtworkSessionManager;
   readonly notebooks: NotebookController;
   readonly panRailCtrl: PanRailController;
@@ -202,6 +204,12 @@ export class StudioApp {
       applyBodyPrefs: () => this.applyBodyPrefs(),
       closePopovers: () => this.closePopovers(),
       openArtworkById: (id) => this.openArtworkById(id),
+      getActiveArtworkId: () => this.activeArtworkId,
+      flushIfDirty: () => this.notebooks.flushIfDirty(),
+      openGalleryModal: async () => {
+        await this.notebooks.flushIfDirty();
+        await this.galleryView.open();
+      },
       launchReplayForArtwork: (id, speed) => this.launchReplayForArtwork(id, speed),
       startFreshSheet: () => this.startFreshSheet(),
       restoreLatestArtwork: () => this.restoreLatestArtwork(),
@@ -223,6 +231,7 @@ export class StudioApp {
     this.galleryView = modals.galleryView;
     this.replayPlayer = modals.replayPlayer;
     this.parentGate = modals.parentGate;
+    this.sheetsRibbon = modals.sheetsRibbon;
     this.stickerInteraction = createStickerInteractionController({
       stack: this.stack,
       sound: this.sound,
@@ -646,6 +655,7 @@ export class StudioApp {
       openPopover: (id) => this.openPopover(id),
       togglePopover: (id) => this.togglePopover(id),
       closePopovers: () => this.closePopovers(),
+      toggleSheetsRibbon: () => this.toggleSheetsRibbon(),
       handleSelectColoringPage: (p) => this.handleSelectColoringPage(p),
       handleStampShape: (k, sp) => this.handleStampShape(k, sp),
       startFreshSheet: () => this.startFreshSheet(),
@@ -753,7 +763,14 @@ export class StudioApp {
     syncDeskPopoverTriggers();
   }
 
+  private toggleSheetsRibbon(): void {
+    const reopen = !this.sheetsRibbon.isOpen();
+    this.closePopovers();
+    if (reopen) void this.sheetsRibbon.open();
+  }
+
   private closePopovers(): void {
+    this.sheetsRibbon.revokeUrls();
     closeDeskPopovers();
   }
 

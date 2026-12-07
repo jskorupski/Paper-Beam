@@ -216,7 +216,8 @@ export type TopBarRects = Record<string, { left: number; top: number; width: num
 export async function captureTopBarRects(page: Page): Promise<TopBarRects> {
   return page.evaluate(() => {
     const ids = [
-      'btn-gallery',
+      'btn-sheets-ribbon',
+      'btn-quick-new-sheet',
       'btn-top-replay',
       'btn-tier',
       'btn-undo',

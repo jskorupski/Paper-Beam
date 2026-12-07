@@ -21,6 +21,7 @@ import { FoldStudioModal } from './fold-studio-ui';
 import { GalleryView } from './gallery-view';
 import { ParentGateModal } from './parent-gate-modal';
 import { PatternStudioModal } from './pattern-maker-ui';
+import { SheetsRibbonController } from './sheets-ribbon-controller';
 import { StickerStudioModal } from './sticker-maker-ui';
 import { installStudioDebugApi } from './studio-debug-api';
 import { SymmetryPopover } from './symmetry-popover';
@@ -36,6 +37,7 @@ export interface StudioModalsBundle {
   galleryView: GalleryView;
   replayPlayer: ReplayPlayer;
   parentGate: ParentGateModal;
+  sheetsRibbon: SheetsRibbonController;
 }
 
 export interface StudioModalsContext {
@@ -64,6 +66,9 @@ export interface StudioModalsContext {
   applyBodyPrefs: () => void;
   closePopovers: () => void;
   openArtworkById: (id: string) => Promise<void>;
+  getActiveArtworkId: () => string;
+  flushIfDirty: () => Promise<void>;
+  openGalleryModal: () => Promise<void>;
   launchReplayForArtwork: (id: string, speed?: 1 | 2 | 4) => Promise<void>;
   startFreshSheet: () => void;
   restoreLatestArtwork: () => Promise<void>;
@@ -98,6 +103,17 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.haptics.trigger('undo');
     },
     onRestoredArtwork: tap,
+  });
+
+  const sheetsRibbon = new SheetsRibbonController(ctx.shell, {
+    db: ctx.db,
+    getActiveArtworkId: ctx.getActiveArtworkId,
+    flushIfDirty: ctx.flushIfDirty,
+    onOpenArtwork: ctx.openArtworkById,
+    onNewSheet: async () => ctx.startFreshSheet(),
+    onOpenGallery: ctx.openGalleryModal,
+    onTapFeedback: tap,
+    closePopovers: ctx.closePopovers,
   });
 
   const tierController = new TierController(ctx.shell, {
@@ -292,11 +308,13 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     galleryView,
     replayPlayer,
     parentGate,
+    sheetsRibbon,
   };
 }
 
 export function closeAllStudioDialogs(modals: StudioModalsBundle, closePopovers: () => void): void {
   closePopovers();
+  modals.sheetsRibbon.close();
   modals.coloringPicker.close();
   modals.foldStudio.close();
   modals.stickerStudio.close();
@@ -446,7 +464,13 @@ export function bindAppDebugApi(
 }
 
 export function dismissOpenDeskPopoverIfAny(): boolean {
-  for (const id of ['paper-popover', 'shapes-popover', 'symmetry-popover', 'layers-popover']) {
+  for (const id of [
+    'sheets-ribbon-popover',
+    'paper-popover',
+    'shapes-popover',
+    'symmetry-popover',
+    'layers-popover',
+  ]) {
     const el = document.getElementById(id);
     if (el && !el.hidden) {
       closeDeskPopovers();
@@ -467,6 +491,7 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
 
 export function findActiveDeskPopoverTrigger(): HTMLElement | null {
   const candidates: ReadonlyArray<readonly [string, () => HTMLElement | null]> = [
+    ['sheets-ribbon-popover', () => document.getElementById('btn-sheets-ribbon')],
     ['paper-popover', () => document.getElementById('btn-paper-sheet')],
     ['desk-menu-popover', () => document.getElementById('btn-desk-menu')],
     [

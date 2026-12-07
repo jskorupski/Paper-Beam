@@ -661,24 +661,35 @@
   }
 }
 
-/* --- Compact Portrait Phones (<= 384px): Replay inside Desk Menu; (<= 359px): Gallery too --- */
-@media (max-width: 384px) and (orientation: portrait) {
-  .top-replay-btn {
-    display: none;
-  }
-}
-
+/* --- Compact Portrait Phones (<= 359px): compact layout guards --- */
 @media (max-width: 359px) {
-  #btn-gallery {
-    display: none;
-  }
-
-  .desk-menu-popover .compact-gallery-btn {
-    display: inline-flex;
-  }
-
   .top-calm-bar {
     gap: 4px;
+  }
+
+  .sheets-pill-btn,
+  .mode-pill,
+  .rocker-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 2px 2px;
+  }
+
+  #btn-desk-menu {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+
+  #desk-menu-tier-label,
+  #desk-menu-tier-pips,
+  .rocker-divider {
+    display: none;
+  }
+
+  .mode-switch-pill,
+  .history-rocker {
+    padding: 1px;
   }
 
   .parent-theme-btn {
@@ -771,4 +782,16 @@ body.high-contrast .tool-btn.pattern-active {
   box-shadow:
     0 0 0 2.5px var(--terracotta),
     0 3px 0 var(--terracotta-deep);
+}
+
+@media (max-width: 359px) {
+  .mode-switch-pill,
+  .history-rocker,
+  body.high-contrast .mode-switch-pill,
+  body.high-contrast .history-rocker {
+    border: none;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
 }

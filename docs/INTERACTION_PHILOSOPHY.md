@@ -16,7 +16,7 @@ Authoritative interaction contract for **Paperbeam**, synthesized from industry 
 
 ### `IA-BUCKET-SEPARATION-01`: Strict 4-Bucket Mental Model
 Every control belongs to exactly one of four child-understandable buckets:
-1. **Sheet Mode (`Draw | Color`)**: Top bar segmented pill.
+1. **Sheet Navigation & Mode (`[Sheets ▾ | + New]` + `[Draw | Color]`)**: Top-left **Peek Sketchbook Ribbon (`#sheets-nav-pill`)** offers 1-tap `+ New` sheet creation (`> 384px` phones + all tablets) and a quick `Sheets ▾` dropdown showing `"Now"` and `"Last"` thumbnails plus `All (N)` Gallery access, paired with the 2-way `[Draw | Color]` segmented pill.
 2. **Paint & Transform Dock (`Color`, `Active Brush ▾`, `Eraser`, `Stickers`, `Craft`)**:
    - Phones (`<= 699px` portrait or `<= 450px` landscape height) render a **1-row 5-button Slim Dock** (`>= 44×44px`, `>= 6px` gap).
    - Tablets (`>= 700px` width & `>= 451px` height) keep the spacious left Tool Rail + bottom Ceramic Paint Dish.
@@ -24,7 +24,7 @@ Every control belongs to exactly one of four child-understandable buckets:
    - **Stickers** (`#sticker-studio-drawer`): 1-tap docked half-sheet drawer (`Pack` / `Make Own`) keeping the live canvas visible & interactive above/beside it (`>= 41%` canvas visibility on portrait phones).
    - **Craft (`#paper-popover`)**: Opens Cutout (`#fold-studio-dialog` guided dual-preview), Shapes/Stamps (`Create+`), Mirror Symmetry (`Create+`), Pattern Maker (`Create+`), To Coloring Page (`Studio`), Paper Stock (`Ivory`, `Cotton`, `Kraft`, `Midnight`), Tall/Wide Page Orientation, `+ New`, and `Clear`. Tablets also mirror quick-access Cutout/Shapes/Mirror/Patterns pills inside `#folio-header`.
 4. **Desk Utilities (`#desk-menu-popover`)**:
-   - Tier switcher (`0.8s` hold / modal), Zoom (`1× / 1.35× / 2×`), Layers (`Create+`), Sound toggle, Parent Lock (`2.0s` hold), inline Replay (`>= 385px` phones + all tablets, or inside Desk below `385px`), and Gallery (moved inside Desk menu at `<= 359px` so compact `320px` iPhone SE and `360px` Android fit cleanly on 1 top row).
+   - Tier switcher (`0.8s` hold / modal), Zoom (`1× / 1.35× / 2×`), Layers (`Create+`), Sound toggle, Parent Lock (`2.0s` hold), inline Replay (`> 430px` phones + all tablets, or inside Desk `<= 430px`), and Gallery fallback (`#btn-desk-gallery` on phones + `#btn-gallery` inside `#sheets-ribbon-popover`).
 
 ### `IA-EARLY-READER-01` & `UI-ICON-STD-01`: Standard Action Icons + Dual Visual Signposting
 - Primary controls pair crisp multicolor craft SVG silhouettes (`src/content/ui-tool-icons.ts`, `src/content/ui-icons.ts`) with calm 1–2 word labels (`Draw`, `Color`, `Undo`, `Redo`, `Desk`, `Stickers`, `Craft`, `Add to Page!`) plus complete `aria-label` accessibility metadata.

@@ -141,6 +141,35 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     8
   );
 
+  // Create a 2nd sheet via 1-tap Quick New (or inside Sheets ribbon on narrow <=384px phones)
+  const quickNew = page.locator('#btn-quick-new-sheet');
+  if (await quickNew.isVisible()) {
+    await quickNew.click();
+  } else {
+    await page.locator('#btn-sheets-ribbon').click();
+    await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
+    await page.locator('#btn-ribbon-new-sheet').click();
+  }
+  await page.waitForTimeout(180);
+  await dragStroke(
+    page,
+    box.x + box.width * 0.35,
+    box.y + box.height * 0.35,
+    box.x + box.width * 0.65,
+    box.y + box.height * 0.72,
+    8
+  );
+
+  // Open Peek Sketchbook Ribbon -> verify Now/Last cards -> switch back to Last sheet
+  await page.locator('#btn-sheets-ribbon').click();
+  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
+  const ribbonThumbCards = page.locator('.sheets-ribbon-card[data-artwork-id]');
+  await ribbonThumbCards.nth(1).waitFor({ state: 'visible' });
+  const ribbonCardCount = await ribbonThumbCards.count();
+  const ribbonPng = await page.screenshot({ type: 'png' });
+  await ribbonThumbCards.nth(1).click();
+  await page.locator('#sheets-ribbon-popover').waitFor({ state: 'hidden' });
+
   // Open Gallery via UI trigger (after snapshot flush settles via click)
   const galleryTrigger = await openDeskMenuForControl(page, '#btn-gallery');
   await page.locator(galleryTrigger).click();
@@ -195,6 +224,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   const film = await saveActionFilmstrip(
     browser,
     [
+      { label: 'Sheets Ribbon', png: ribbonPng },
       { label: 'Gallery Cards', png: galleryPng },
       { label: 'Movie Replay 4x', png: replayPng },
       { label: 'Hold Delete -> Undo', png: restoredPng },
@@ -203,7 +233,8 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   );
 
   const passed =
-    initialCards >= 1 &&
+    ribbonCardCount >= 2 &&
+    initialCards >= 2 &&
     replayNonBlank &&
     cardsAfterEarlyRelease === initialCards &&
     cardsAfterDelete === initialCards - 1 &&

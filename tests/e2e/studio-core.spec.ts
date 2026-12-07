@@ -90,8 +90,14 @@ async function openBoxControl(page: Page, selector: string): Promise<void> {
 
 async function openDeskMenuTrigger(page: Page, selector: string): Promise<string> {
   if (await page.locator(selector).first().isVisible()) return selector;
-  if (selector === '#btn-gallery' && (await page.locator('#btn-desk-gallery').isVisible())) {
-    return '#btn-desk-gallery';
+  if (selector === '#btn-gallery') {
+    if (await page.locator('#btn-desk-gallery').isVisible()) return '#btn-desk-gallery';
+    const sheetsBtn = page.locator('#btn-sheets-ribbon').first();
+    if (await sheetsBtn.isVisible()) {
+      await sheetsBtn.click();
+      await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
+      if (await page.locator(selector).first().isVisible()) return selector;
+    }
   }
   if (await page.locator('#btn-desk-menu').isVisible()) {
     await page.locator('#btn-desk-menu').click();
@@ -623,5 +629,73 @@ test.describe('Paperbeam Studio Core Flows', () => {
       expect(replayMetrics.replayW).toBeGreaterThanOrEqual(replayMetrics.stageW * 0.8);
     }
     await page.locator('#btn-close-replay').click();
+  });
+
+  test('Peek Sketchbook Ribbon creates a new sheet in 1 tap and switches back to the last sheet', async ({
+    page,
+  }) => {
+    await waitForStudioReady(page);
+
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+    const cx = canvasBox.x + canvasBox.width * 0.5;
+    const cy = canvasBox.y + canvasBox.height * 0.5;
+
+    // 1. Draw Sheet 1 (horizontal stroke)
+    await selectToolIfInactive(page, 'crayon');
+    await selectSwatch(page, 'vermilion');
+    await dragStroke(page, cx - 80, cy - 35, cx + 80, cy - 35);
+    const sheet1State = await page.evaluate(async () => ({
+      id: window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '',
+      hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
+      cmds: (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0,
+    }));
+    expect(sheet1State.cmds).toBeGreaterThanOrEqual(1);
+
+    // 2. Tap Quick + New (or + New inside Sheets ribbon on <= 384px phones) -> Sheet 2 starts clean
+    const quickNew = page.locator('#btn-quick-new-sheet');
+    if (await quickNew.isVisible()) {
+      await quickNew.click();
+    } else {
+      await page.locator('#btn-sheets-ribbon').click();
+      await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
+      await page.locator('#btn-ribbon-new-sheet').click();
+    }
+    await page.waitForFunction(
+      (prevId) => (window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '') !== prevId,
+      sheet1State.id
+    );
+
+    // 3. Draw two marks on Sheet 2 so both sheets have distinct thumbnails & pixel hashes
+    await selectSwatch(page, 'cobalt');
+    await dragStroke(page, cx - 50, cy + 25, cx + 50, cy + 25);
+    await dragStroke(page, cx, cy - 55, cx, cy + 55);
+    const sheet2Hash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(sheet2Hash).not.toBe(sheet1State.hash);
+
+    // 4. Open Peek Sketchbook Ribbon -> verify Now + Last badges -> click Last to jump back to Sheet 1
+    await page.locator('#btn-sheets-ribbon').click();
+    await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
+    const sheetCards = page.locator('.sheets-ribbon-card[data-artwork-id]');
+    await expect(sheetCards.nth(1)).toBeVisible();
+    await expect(sheetCards.nth(0).locator('.sheets-ribbon-label')).toHaveText('Now');
+    await expect(sheetCards.nth(1).locator('.sheets-ribbon-label')).toHaveText('Last');
+    await sheetCards.nth(1).click();
+    await expect(page.locator('#sheets-ribbon-popover')).toBeHidden();
+    await page.waitForFunction(
+      (expectedId) => (window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '') === expectedId,
+      sheet1State.id
+    );
+    const restoredHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(restoredHash).toBe(sheet1State.hash);
+
+    // 5. Gallery remains accessible inside the open Sheets ribbon (and Desk menu on phone)
+    await page.locator('#btn-sheets-ribbon').click();
+    await expect(page.locator('#btn-gallery')).toBeVisible();
+    await page.locator('#btn-gallery').click();
+    await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
+    await expect(page.locator('.gallery-card').nth(1)).toBeVisible();
+    await page.locator('#btn-close-gallery').click();
   });
 });

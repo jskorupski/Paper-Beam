@@ -25,7 +25,7 @@ Paperbeam feels like a calm art tabletop on paper cardstock: zero accounts, subs
 - **36 Smart Coloring Pages:** Six illustrated collections with optional **Stay-Inside-Lines** masking, plus drawing-to-coloring conversion for older kids.
 - **Paper Craft Studios:** Folded **Paper Cutout Studio** (`2–8` folds & Accordion), **Sticker Maker** (`72` starters + draw-your-own die-cut shapes), and seamless **Pattern Maker**.
 - **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides alongside up to 3 layers and 5-finger simultaneous painting with palm rejection.
-- **Gallery & Movie Replay:** Automatic on-device saves with `1×/2×/4×` stroke playback, PNG export, and printable sheets.
+- **Peek Sketchbook, Gallery & Movie Replay:** 1-tap **+ New** sheet creation, a visual **Sheets ▾** switcher ribbon showing recent **Now / Last** sheets, full **Gallery** browsing with automatic on-device saves, `1×/2×/4×` stroke playback, PNG export, and printable sheets.
 - **Parent Settings:** Hold the top-right **Lock** button for 2 seconds to lock age stages, switch themes/accessibility modes, apply offline updates, or export/restore `.json` studio backups.
 
 ### Three Growth Stages

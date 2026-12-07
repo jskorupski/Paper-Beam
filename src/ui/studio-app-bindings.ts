@@ -50,6 +50,7 @@ export interface StudioAppActionHost {
   openPopover: (id: string) => void;
   togglePopover: (id: string) => void;
   closePopovers: () => void;
+  toggleSheetsRibbon: () => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
   handleStampShape: (kind: ShapeKind, stampPath?: string) => void;
   startFreshSheet: () => Promise<void>;
@@ -260,6 +261,8 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
     },
     onNewSheet: () => {
+      h.closePopovers();
+      h.stickerStudio.close();
       void h.startFreshSheet();
     },
     onConvertDrawingToColoring: () => {
@@ -309,6 +312,11 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.stickerStudio.close();
       void h.flushIfDirty().then(() => h.galleryView.open());
       tapFeedback();
+    },
+    onToggleSheetsRibbon: () => {
+      h.stickerStudio.close();
+      tapFeedback();
+      h.toggleSheetsRibbon();
     },
     onOpenCurrentReplay: () => {
       h.closePopovers();

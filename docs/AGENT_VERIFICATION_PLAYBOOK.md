@@ -51,7 +51,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | `android-tablet` | `1280×800` | 2 | `24px` T / `24px` B | Primary Android tablet |
 | `desktop` | `1280×800` | 2 | `0` | Desktop Chrome / Safari |
 
-- `scripts/ui-probe.ts --viewports matrix --all-states` verifies all 15 viewports across 10+ live states (`1` Play default, `2` Undo/Redo, `3` Coloring Stay-Inside, `4` Color Tray / Brush Popover / Desk Menu Popup, `5` Craft Popover / Confirm Clear, `6` Tier Switcher, `7` Create + Softs, `8` Studio + Mix / Craft / Layers / Symmetry / Shapes, `9` all modals w/ 3-card Gallery & Live Sticker Drawer, `10` Left-Handed + High-Contrast + `emulateMedia({ reducedMotion: 'reduce' })` + Color-Shape Helpers, `11` Light/Dark/Desk Menu) plus `TOPBAR-STABILITY-01`, `CANVAS-AREA-01`, `MOBILE-CHROME-BUDGET-01`, `PANEL-OVERFLOW-01`, and `SCROLL-THEME-01`.
+- `scripts/ui-probe.ts --viewports matrix --all-states` verifies all 15 viewports across 10+ live states (`1` Play default, `2` Undo/Redo, `3` Coloring Stay-Inside, `4a–4d` Color Tray / Brush Popover / Desk Menu Popup / Peek Sketchbook Ribbon, `5` Craft Popover / Confirm Clear, `6` Tier Switcher, `7` Create + Softs, `8` Studio + Mix / Craft / Layers / Symmetry / Shapes, `9` all modals w/ 3-card Gallery & Live Sticker Drawer, `10` Left-Handed + High-Contrast + `emulateMedia({ reducedMotion: 'reduce' })` + Color-Shape Helpers, `11` Light/Dark/Desk Menu) plus `TOPBAR-STABILITY-01`, `CANVAS-AREA-01`, `MOBILE-CHROME-BUDGET-01`, `PANEL-OVERFLOW-01`, and `SCROLL-THEME-01`.
 - `FLICKER-ZERO-01` (inside `scripts/ux-flows/core-flows.ts`): samples Marker live-stroke vs post-`pointerup` committed RGB on both `warm_ivory` and `starry_midnight` (`maxDelta === 0`).
 
 ---

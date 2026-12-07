@@ -3,9 +3,10 @@ import { BRUSH_SPECS } from '../../src/core/brush-math';
 import { CommandHistory } from '../../src/core/command-log';
 import { UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
-import type { FillCommand, PatternFillCommand, StrokeCommand } from '../../src/core/types';
+import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand } from '../../src/core/types';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
+import { selectRibbonArtworks } from '../../src/ui/sheets-ribbon-controller';
 
 function makeStroke(id: number, layerIndex = 0, tool: 'crayon' | 'eraser' = 'crayon'): StrokeCommand {
   return {
@@ -139,5 +140,46 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
     });
     expect(sanitized.activeDrawArtworkId).toBe('art-draw-1');
     expect(sanitized.activeColorArtworkId).toBeUndefined();
+  });
+});
+
+function makeArtworkStub(id: string, updatedAt: number, deletedAt?: number): StoredArtworkMeta {
+  return {
+    id,
+    createdAt: updatedAt,
+    updatedAt,
+    width: 1600,
+    height: 1200,
+    layerCount: 1,
+    paperId: 'warm_ivory',
+    deletedAt,
+    referencedAssetIds: [],
+    thumbnailBytes: new ArrayBuffer(0),
+    compositeBytes: new ArrayBuffer(0),
+  };
+}
+
+describe('Peek Sketchbook Ribbon ordering (selectRibbonArtworks)', () => {
+  const sample = [
+    makeArtworkStub('sheet-old', 100),
+    makeArtworkStub('sheet-trashed', 999, 888),
+    makeArtworkStub('sheet-active', 200),
+    makeArtworkStub('sheet-prev', 500),
+    makeArtworkStub('sheet-third', 350),
+  ];
+
+  it('excludes deleted sheets and places active first (Now) then newest previous (Last)', () => {
+    const tabletPick = selectRibbonArtworks(sample, 'sheet-active', 3);
+    expect(tabletPick.map((a) => a.id)).toEqual(['sheet-active', 'sheet-prev', 'sheet-third']);
+
+    const phonePick = selectRibbonArtworks(sample, 'sheet-active', 2);
+    expect(phonePick.map((a) => a.id)).toEqual(['sheet-active', 'sheet-prev']);
+  });
+
+  it('orders strictly by updatedAt desc when active sheet is unsaved or empty', () => {
+    const pick = selectRibbonArtworks(sample, 'unsaved-draft', 3);
+    expect(pick.map((a) => a.id)).toEqual(['sheet-prev', 'sheet-third', 'sheet-active']);
+    expect(selectRibbonArtworks(sample, '', 2).map((a) => a.id)).toEqual(['sheet-prev', 'sheet-third']);
+    expect(selectRibbonArtworks([], 'sheet-active', 3)).toEqual([]);
   });
 });

@@ -94,7 +94,7 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
     };
 
     const containerSelector =
-      '.desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .parent-theme-card, .layer-row, .gallery-card, .mode-switch-pill, .history-rocker, .fold-canvas-mat, .folio-card, .palette-tabs';
+      '.desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .parent-theme-card, .layer-row, .gallery-card, .mode-switch-pill, .history-rocker, .sheets-nav-pill, .fold-canvas-mat, .folio-card, .palette-tabs';
     const containers = Array.from(document.querySelectorAll<HTMLElement>(containerSelector)).filter((el) => {
       if (!isVisible(el)) return false;
       if (el.id === 'desk-menu-popover' && !phoneMode) return false;

@@ -19,12 +19,14 @@
   border-radius: 14px;
 }
 
-.history-rocker {
+.history-rocker,
+.sheets-nav-pill {
   border-radius: 16px;
   padding: 2px;
 }
 
-.rocker-btn {
+.rocker-btn,
+.sheets-pill-btn {
   border-radius: 14px;
 }
 
@@ -178,13 +180,15 @@
   }
 
   .mode-switch-pill,
-  .history-rocker {
+  .history-rocker,
+  .sheets-nav-pill {
     border-radius: 14px;
     padding: 2px;
   }
 
   .mode-pill,
-  .rocker-btn {
+  .rocker-btn,
+  .sheets-pill-btn {
     border-radius: 12px;
   }
 

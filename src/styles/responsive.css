@@ -158,16 +158,34 @@
     order: 3;
     row-gap: 18px;
   }
+
+  #btn-tier {
+    min-width: 56px;
+    padding: 0 8px;
+  }
+
+  #tier-label {
+    display: none;
+  }
+}
+
+@media (min-width: 700px) and (max-width: 1120px) and (min-height: 451px) {
+  .util-btn {
+    width: 56px;
+    padding: 0;
+  }
+
+  .util-btn .cta-label {
+    display: none;
+  }
 }
 
 @media (min-width: 700px) and (max-width: 860px) and (min-height: 451px) {
-  .util-btn,
   .rocker-btn {
     width: 56px;
     padding: 0;
   }
 
-  .util-btn .cta-label,
   .rocker-btn .cta-label {
     display: none;
   }

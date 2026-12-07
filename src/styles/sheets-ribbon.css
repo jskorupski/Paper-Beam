@@ -1,0 +1,259 @@
+/* Peek Sketchbook Ribbon (`#sheets-nav-pill` & `#sheets-ribbon-popover`) */
+
+.sheets-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--touch-gap);
+  padding: 2px;
+  border-radius: 16px;
+  background: var(--palette-tabs-bg);
+  border: 1.5px solid var(--walnut-outline);
+  box-shadow: inset 0 1px 2px rgba(45, 35, 27, 0.12);
+  flex-shrink: 0;
+}
+
+.sheets-pill-btn {
+  width: auto;
+  min-width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0 10px;
+  border-radius: 14px;
+  box-shadow: 0 2px 0 var(--clay-bevel);
+}
+
+.sheets-caret {
+  font-size: 11px;
+  line-height: 1;
+  opacity: 0.78;
+}
+
+.sheets-new-btn {
+  border-color: var(--terracotta);
+  color: var(--espresso-ink);
+  background: linear-gradient(180deg, #fff6ea 0%, #fde6cf 100%);
+}
+
+html[data-theme="dark"] .sheets-new-btn {
+  background: linear-gradient(180deg, #4b3227 0%, #37241c 100%);
+  color: #f6ede2;
+}
+
+.sheets-ribbon-popover {
+  position: fixed;
+  top: calc(max(6px, var(--safe-top)) + 66px);
+  left: var(--bezel-inline);
+  right: auto;
+  width: min(560px, calc(100vw - var(--bezel-inline) * 2));
+  max-width: calc(100vw - var(--bezel-inline) * 2);
+  max-height: calc(100dvh - 100px);
+  z-index: 28;
+  padding: 10px;
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.sheets-ribbon-popover[hidden] {
+  display: none;
+}
+
+.sheets-ribbon-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: var(--touch-gap);
+  width: 100%;
+  align-items: stretch;
+}
+
+.sheets-ribbon-card {
+  width: 100%;
+  min-width: 56px;
+  min-height: 76px;
+  height: 82px;
+  padding: 5px;
+  border-radius: 12px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.sheets-ribbon-card.sheets-ribbon-new-btn {
+  border-style: dashed;
+  border-color: var(--terracotta);
+  color: var(--terracotta);
+  background: linear-gradient(180deg, #fff6ea 0%, #fde6cf 100%);
+}
+
+html[data-theme="dark"] .sheets-ribbon-card.sheets-ribbon-new-btn {
+  background: linear-gradient(180deg, #4b3227 0%, #37241c 100%);
+  color: #f6ede2;
+}
+
+.sheets-ribbon-card.is-current {
+  border-color: var(--terracotta);
+  border-width: 2px;
+  background: linear-gradient(180deg, var(--btn-active-top) 0%, var(--btn-active-bottom) 100%);
+  box-shadow:
+    0 0 0 2px var(--terracotta),
+    0 3px 0 var(--terracotta-deep);
+}
+
+.sheets-ribbon-thumb {
+  width: 100%;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1.5px solid rgba(45, 35, 27, 0.16);
+  background: var(--canvas-ivory, #fcf9f2);
+  pointer-events: none;
+}
+
+.sheets-ribbon-icon {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.sheets-ribbon-label {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* Tablet & Compact Tablet Width Guards */
+@media (min-width: 700px) and (max-width: 1160px) and (min-height: 451px) {
+  .sheets-new-btn {
+    width: 56px;
+    padding: 0;
+  }
+
+  .sheets-new-btn .cta-label {
+    display: none;
+  }
+}
+
+@media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) {
+  #btn-sheets-ribbon {
+    width: 56px;
+    padding: 0;
+  }
+
+  #btn-sheets-ribbon .cta-label,
+  .sheets-caret {
+    display: none;
+  }
+}
+
+/* Phones & Phone Landscape */
+@media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  .sheets-nav-pill {
+    gap: var(--touch-gap);
+    padding: 2px;
+    border-radius: 14px;
+  }
+
+  .sheets-pill-btn {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 2px 5px;
+    border-radius: 12px;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .sheets-pill-btn .btn-svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .sheets-caret {
+    display: none;
+  }
+
+  .sheets-ribbon-popover {
+    top: calc(max(4px, var(--safe-top)) + 52px);
+    left: var(--bezel-inline);
+    right: var(--bezel-inline);
+    width: auto;
+    max-width: calc(100vw - var(--bezel-inline) * 2);
+    padding: 8px;
+    border-radius: 20px;
+  }
+
+  .sheets-ribbon-card {
+    min-width: 44px;
+    min-height: 64px;
+    height: 68px;
+    padding: 4px;
+    border-radius: 10px;
+    gap: 3px;
+  }
+
+  .sheets-ribbon-thumb {
+    height: 38px;
+    flex: 0 0 38px;
+    border-radius: 6px;
+  }
+
+  .sheets-ribbon-icon {
+    width: 22px;
+    height: 22px;
+  }
+
+  .sheets-ribbon-label {
+    font-size: 10px;
+  }
+}
+
+/* Portrait phones <= 430px: tuck Replay inside Desk Menu so Sheets + New sit upfront */
+@media (max-width: 430px) and (orientation: portrait) {
+  .top-replay-btn {
+    display: none;
+  }
+}
+
+/* Narrow phones <= 384px (360px Android Phone & 320px iPhone SE): single Sheets trigger in bar */
+@media (max-width: 384px) and (orientation: portrait) {
+  .sheets-nav-pill {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  #btn-quick-new-sheet {
+    display: none;
+  }
+}
+
+body.high-contrast .sheets-nav-pill {
+  border: 2.5px solid var(--walnut-outline);
+}
+
+body.high-contrast .sheets-pill-btn.active,
+body.high-contrast .sheets-ribbon-card.is-current {
+  border-color: var(--terracotta);
+  box-shadow: 0 3px 0 var(--terracotta-deep);
+}
+
+@media (max-width: 384px) and (orientation: portrait) {
+  body.high-contrast .sheets-nav-pill {
+    border: none;
+  }
+}
+
+@media (max-width: 359px) and (orientation: portrait) {
+  .sheets-pill-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 2px 2px;
+  }
+}
