@@ -326,6 +326,8 @@ export async function captureCleanSnapshotBuffersOp(
     | 'displayWidth'
     | 'displayHeight'
     | 'matBgColor'
+    | 'isDarkTheme'
+    | 'displayScale'
     | 'zoom'
     | 'panX'
     | 'panY'

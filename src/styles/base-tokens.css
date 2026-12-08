@@ -104,8 +104,8 @@
   --box-cta-bottom-dark: #4e453d;
   --palette-tabs-bg-light: #e7dac6;
   --palette-tabs-bg-dark: #473f38;
-  --folio-card-bg-light: #fcf9f2;
-  --folio-card-bg-dark: #484039;
+  --folio-card-bg-light: #f5f0e7;
+  --folio-card-bg-dark: #3b342e;
   --folio-card-border-light: #e2d6c3;
   --folio-card-border-dark: #786a5c;
   --folio-card-shine-light: rgba(255, 255, 255, 0.8);
@@ -116,6 +116,12 @@
   --folio-header-bottom-dark: #473f38;
   --folio-header-border-light: #e5d9c4;
   --folio-header-border-dark: #75675a;
+  --paper-sheet-edge-light: rgba(128, 108, 84, 0.28);
+  --paper-sheet-edge-dark: rgba(255, 246, 232, 0.34);
+  --paper-sheet-lip-light: #dfd5c3;
+  --paper-sheet-lip-dark: #c9bea9;
+  --paper-sheet-shadow-light: rgba(68, 50, 32, 0.12);
+  --paper-sheet-shadow-dark: rgba(8, 5, 3, 0.42);
 
   /* Tier Pills & Binder Tabs Pairs */
   --tier-play-top-light: #edf8f3;
@@ -282,6 +288,9 @@
   --folio-header-top: var(--folio-header-top-light);
   --folio-header-bottom: var(--folio-header-bottom-light);
   --folio-header-border: var(--folio-header-border-light);
+  --paper-sheet-edge: var(--paper-sheet-edge-light);
+  --paper-sheet-lip: var(--paper-sheet-lip-light);
+  --paper-sheet-shadow: var(--paper-sheet-shadow-light);
   --tier-play-top: var(--tier-play-top-light);
   --tier-play-bottom: var(--tier-play-bottom-light);
   --tier-play-border: var(--tier-play-border-light);
@@ -427,6 +436,9 @@
     --folio-header-top: var(--folio-header-top-dark);
     --folio-header-bottom: var(--folio-header-bottom-dark);
     --folio-header-border: var(--folio-header-border-dark);
+    --paper-sheet-edge: var(--paper-sheet-edge-dark);
+    --paper-sheet-lip: var(--paper-sheet-lip-dark);
+    --paper-sheet-shadow: var(--paper-sheet-shadow-dark);
     --tier-play-top: var(--tier-play-top-dark);
     --tier-play-bottom: var(--tier-play-bottom-dark);
     --tier-play-border: var(--tier-play-border-dark);
@@ -535,6 +547,9 @@
   --folio-header-top: var(--folio-header-top-dark);
   --folio-header-bottom: var(--folio-header-bottom-dark);
   --folio-header-border: var(--folio-header-border-dark);
+  --paper-sheet-edge: var(--paper-sheet-edge-dark);
+  --paper-sheet-lip: var(--paper-sheet-lip-dark);
+  --paper-sheet-shadow: var(--paper-sheet-shadow-dark);
   --tier-play-top: var(--tier-play-top-dark);
   --tier-play-bottom: var(--tier-play-bottom-dark);
   --tier-play-border: var(--tier-play-border-dark);
@@ -644,6 +659,9 @@
     --folio-header-top: light-dark(var(--folio-header-top-light), var(--folio-header-top-dark));
     --folio-header-bottom: light-dark(var(--folio-header-bottom-light), var(--folio-header-bottom-dark));
     --folio-header-border: light-dark(var(--folio-header-border-light), var(--folio-header-border-dark));
+    --paper-sheet-edge: light-dark(var(--paper-sheet-edge-light), var(--paper-sheet-edge-dark));
+    --paper-sheet-lip: light-dark(var(--paper-sheet-lip-light), var(--paper-sheet-lip-dark));
+    --paper-sheet-shadow: light-dark(var(--paper-sheet-shadow-light), var(--paper-sheet-shadow-dark));
     --tier-play-top: light-dark(var(--tier-play-top-light), var(--tier-play-top-dark));
     --tier-play-bottom: light-dark(var(--tier-play-bottom-light), var(--tier-play-bottom-dark));
     --tier-play-border: light-dark(var(--tier-play-border-light), var(--tier-play-border-dark));

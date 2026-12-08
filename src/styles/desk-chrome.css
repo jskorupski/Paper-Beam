@@ -562,6 +562,13 @@ body.left-handed .sticker-floating-delete {
   touch-action: none;
 }
 
+#studio-canvas:not([data-sheet-inset="true"]) {
+  box-shadow:
+    0 0 0 1px var(--paper-sheet-edge),
+    0 2px 0 var(--paper-sheet-lip),
+    0 5px 14px var(--paper-sheet-shadow);
+}
+
 /* --- Ceramic Paint Wells & Color Tray --- */
 .color-tray-popover {
   grid-area: colors;

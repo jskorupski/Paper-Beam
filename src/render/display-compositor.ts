@@ -8,6 +8,9 @@ import type { StickerLayerManager } from './sticker-layer';
 import { type ActiveStrokeState, getWetCompositeOp, renderLiveStrokePreview } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
 
+export const MAT_BG_LIGHT = '#F5F0E7';
+export const MAT_BG_DARK = '#3B342E';
+
 export interface RippleEffect {
   x: number;
   y: number;
@@ -30,6 +33,8 @@ export interface DisplayCompositeInput {
   displayWidth?: number;
   displayHeight?: number;
   matBgColor?: string;
+  isDarkTheme?: boolean;
+  displayScale?: number;
   outputWidth?: number;
   outputHeight?: number;
   activePaper: PaperId;
@@ -132,12 +137,94 @@ function getCachedPaperPattern(ctx: CanvasRenderingContext2D, paperId: PaperId):
   return pattern;
 }
 
+function drawInsetPaperBackdrop(
+  ctx: CanvasRenderingContext2D,
+  sheetLeft: number,
+  sheetTop: number,
+  sheetWidth: number,
+  sheetHeight: number,
+  radius: number,
+  scale: number,
+  activePaper: PaperId,
+  isDarkTheme: boolean
+): void {
+  ctx.save();
+  ctx.fillStyle = isDarkTheme ? 'rgba(8, 5, 3, 0.28)' : 'rgba(76, 58, 38, 0.055)';
+  ctx.beginPath();
+  ctx.roundRect(
+    sheetLeft - (isDarkTheme ? 2 : 1.5) * scale,
+    sheetTop + (isDarkTheme ? 4.5 : 3.5) * scale,
+    sheetWidth + (isDarkTheme ? 4 : 3) * scale,
+    sheetHeight + (isDarkTheme ? 3 : 2.5) * scale,
+    radius + 2 * scale
+  );
+  ctx.fill();
+
+  ctx.fillStyle = isDarkTheme ? 'rgba(6, 4, 2, 0.42)' : 'rgba(60, 44, 28, 0.11)';
+  ctx.beginPath();
+  ctx.roundRect(
+    sheetLeft,
+    sheetTop + (isDarkTheme ? 2.5 : 2) * scale,
+    sheetWidth,
+    sheetHeight + (isDarkTheme ? 1.5 : 1) * scale,
+    radius
+  );
+  ctx.fill();
+
+  let lipColor = isDarkTheme ? '#C9BEA9' : '#DFD5C3';
+  if (activePaper === 'starry_midnight') {
+    lipColor = isDarkTheme ? '#141B2D' : '#161E31';
+  } else if (activePaper === 'kraft_tan') {
+    lipColor = isDarkTheme ? '#A68E6C' : '#BFA682';
+  }
+  ctx.fillStyle = lipColor;
+  ctx.beginPath();
+  ctx.roundRect(sheetLeft, sheetTop + 1.5 * scale, sheetWidth, sheetHeight, radius);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawInsetPaperBorder(
+  ctx: CanvasRenderingContext2D,
+  sheetLeft: number,
+  sheetTop: number,
+  sheetWidth: number,
+  sheetHeight: number,
+  radius: number,
+  scale: number,
+  activePaper: PaperId,
+  isDarkTheme: boolean
+): void {
+  const isNightPaper = activePaper === 'starry_midnight';
+  let strokeColor = isDarkTheme ? 'rgba(255, 246, 232, 0.34)' : 'rgba(128, 108, 84, 0.28)';
+  if (isNightPaper) {
+    strokeColor = isDarkTheme ? 'rgba(218, 206, 188, 0.36)' : 'rgba(45, 35, 27, 0.34)';
+  }
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.strokeStyle = strokeColor;
+  ctx.lineWidth = 1.25 * scale;
+  ctx.beginPath();
+  ctx.roundRect(
+    sheetLeft - 0.5 * scale,
+    sheetTop - 0.5 * scale,
+    sheetWidth + scale,
+    sheetHeight + scale,
+    radius + 0.5 * scale
+  );
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
  * Composites Paper (L0), Paint Layers + Wet Stroke Previews (L1), Coloring Ink (L2),
  * Vector/Vinyl Stickers (L3), Symmetry Guide Overlay, and Fill Ripples onto Display Canvas.
- * Returns `true` if ripples are animating and another rAF frame should be scheduled.
+ * Returns `hasActiveRipples` plus whether the paper sheet is inset on the mat.
  */
-export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActiveRipples: boolean } {
+export function compositeDisplayFrame(input: DisplayCompositeInput): {
+  hasActiveRipples: boolean;
+  isInset: boolean;
+} {
   const { ctx, logicalWidth, logicalHeight } = input;
   const hasViewport =
     typeof input.displayWidth === 'number' &&
@@ -213,26 +300,34 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     { minX: 0, minY: 0, maxX: logicalWidth, maxY: logicalHeight },
   ];
 
+  const displayScale = Math.max(1, Math.min(2, input.displayScale ?? 1));
+  const insetRadius = Math.round(10 * displayScale);
+  const isDarkTheme = Boolean(input.isDarkTheme);
+
   ctx.save();
   if (hasViewport && cam) {
     if (!displayDirtyClips) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = input.matBgColor ?? '#EDE5D8';
+      ctx.fillStyle = input.matBgColor ?? MAT_BG_LIGHT;
       ctx.fillRect(0, 0, targetW, targetH);
       if (isInset) {
-        const radius = 12;
-        ctx.save();
-        ctx.fillStyle = 'rgba(45, 35, 27, 0.14)';
-        ctx.beginPath();
-        ctx.roundRect(cam.sheetLeft, cam.sheetTop + 3, cam.sheetWidth, cam.sheetHeight, radius);
-        ctx.fill();
-        ctx.restore();
+        drawInsetPaperBackdrop(
+          ctx,
+          cam.sheetLeft,
+          cam.sheetTop,
+          cam.sheetWidth,
+          cam.sheetHeight,
+          insetRadius,
+          displayScale,
+          input.activePaper,
+          isDarkTheme
+        );
       }
     }
     if (isInset) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.beginPath();
-      ctx.roundRect(cam.sheetLeft, cam.sheetTop, cam.sheetWidth, cam.sheetHeight, 12);
+      ctx.roundRect(cam.sheetLeft, cam.sheetTop, cam.sheetWidth, cam.sheetHeight, insetRadius);
       ctx.clip();
     }
   }
@@ -429,7 +524,20 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
   }
 
   ctx.restore();
-  return { hasActiveRipples: input.ripples.length > 0 };
+  if (hasViewport && cam && isInset && !displayDirtyClips) {
+    drawInsetPaperBorder(
+      ctx,
+      cam.sheetLeft,
+      cam.sheetTop,
+      cam.sheetWidth,
+      cam.sheetHeight,
+      insetRadius,
+      displayScale,
+      input.activePaper,
+      isDarkTheme
+    );
+  }
+  return { hasActiveRipples: input.ripples.length > 0, isInset };
 }
 
 export function computeCanvasFnvHash(ctx: CanvasRenderingContext2D, width: number, height: number): string {

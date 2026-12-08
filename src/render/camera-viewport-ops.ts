@@ -16,6 +16,8 @@ import {
   computeCanvasFnvHash,
   type DisplayCompositeInput,
   type LogicalDirtyBounds,
+  MAT_BG_DARK,
+  MAT_BG_LIGHT,
   type RippleEffect,
 } from './display-compositor';
 import type { StickerLayerManager } from './sticker-layer';
@@ -157,6 +159,14 @@ export function readPixelWithCameraOp(
  * debug pixel checks remain 100% deterministic across calls without triggering GPU-to-CPU
  * canvas demotion on `#studio-canvas`.
  */
+function resolveDisplayBackingScale(h: ViewportCameraHost): number {
+  const cw = h.displayCanvas.clientWidth;
+  if (cw > 0 && h.vp.width > 0) {
+    return Math.max(1, Math.min(2, h.vp.width / cw));
+  }
+  return 1;
+}
+
 export function computeDisplayPixelHashOp(
   h: ViewportCameraHost,
   baseInput: Omit<DisplayCompositeInput, 'ctx'>
@@ -174,7 +184,9 @@ export function computeDisplayPixelHashOp(
       ctx: rCtx,
       displayWidth: h.vp.width || undefined,
       displayHeight: h.vp.height || undefined,
-      matBgColor: '#EDE5D8',
+      matBgColor: MAT_BG_LIGHT,
+      isDarkTheme: false,
+      displayScale: resolveDisplayBackingScale(h),
       includeTransientOverlays: true,
     });
     return computeCanvasFnvHash(rCtx, dw, dh);
@@ -191,15 +203,22 @@ export function renderViewportCompositeOp(
   dirtyLogicalRects?: readonly LogicalDirtyBounds[] | null
 ): { hasActiveRipples: boolean } {
   const isDarkTheme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
-  return compositeDisplayFrame({
+  const result = compositeDisplayFrame({
     ...baseInput,
     ctx: h.displayCtx,
     displayWidth: h.vp.width || undefined,
     displayHeight: h.vp.height || undefined,
-    matBgColor: isDarkTheme ? '#443C35' : '#EDE5D8',
+    matBgColor: isDarkTheme ? MAT_BG_DARK : MAT_BG_LIGHT,
+    isDarkTheme,
+    displayScale: resolveDisplayBackingScale(h),
     includeTransientOverlays,
     dirtyLogicalRects: dirtyLogicalRects ?? null,
   });
+  const nextInset = result.isInset ? 'true' : 'false';
+  if (h.displayCanvas.dataset.sheetInset !== nextInset) {
+    h.displayCanvas.dataset.sheetInset = nextInset;
+  }
+  return { hasActiveRipples: result.hasActiveRipples };
 }
 
 export function renderCleanExportToCanvasOp(
