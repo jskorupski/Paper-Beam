@@ -81,8 +81,22 @@ export function computeSheetCameraTransform(
   const safeDispH = Math.max(1, displayHeight);
   const safeLogW = Math.max(1, logicalWidth);
   const safeLogH = Math.max(1, logicalHeight);
-  const fitScale = Math.min(safeDispW / safeLogW, safeDispH / safeLogH);
   const safeZoom = clamp(Number.isFinite(zoom) ? zoom : 1, 1, 4);
+  const dispAr = safeDispW / safeDispH;
+  const logAr = safeLogW / safeLogH;
+  const isLetterboxedAtFit = safeZoom <= 1.001 && Math.abs(logAr - dispAr) / Math.max(logAr, dispAr) > 0.04;
+  let padX = 0;
+  let padTop = 0;
+  let padBottom = 0;
+  let fitScale = Math.min(safeDispW / safeLogW, safeDispH / safeLogH);
+  if (isLetterboxedAtFit && safeDispW > 80 && safeDispH > 80) {
+    padX = Math.max(6, Math.min(16, Math.round(safeDispW * 0.016)));
+    padTop = Math.max(6, Math.min(14, Math.round(safeDispH * 0.016)));
+    padBottom = Math.max(8, Math.min(18, Math.round(safeDispH * 0.024)));
+    const availW = Math.max(1, safeDispW - padX * 2);
+    const availH = Math.max(1, safeDispH - padTop - padBottom);
+    fitScale = Math.min(availW / safeLogW, availH / safeLogH);
+  }
   const scale = fitScale * safeZoom;
   const sheetWidth = safeLogW * scale;
   const sheetHeight = safeLogH * scale;
@@ -94,7 +108,7 @@ export function computeSheetCameraTransform(
   const clampedPanY = safeZoom <= 1.001 ? 0 : clamp(panY, -maxPanY, maxPanY);
 
   const sheetLeft = (safeDispW - sheetWidth) * 0.5 + clampedPanX * scale;
-  const sheetTop = (safeDispH - sheetHeight) * 0.5 + clampedPanY * scale;
+  const sheetTop = padTop + (safeDispH - padTop - padBottom - sheetHeight) * 0.5 + clampedPanY * scale;
 
   return {
     fitScale,

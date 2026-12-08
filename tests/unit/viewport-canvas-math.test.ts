@@ -157,4 +157,23 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
       }
     }
   });
+
+  it('keeps tight unclipped craft-paper margins on letterboxed sheets while keeping matched blank sheets full-bleed', () => {
+    const desktopInset = computeSheetCameraTransform(1080, 545, 1600, 1200, 1, 0, 0);
+    expect(desktopInset.sheetLeft).toBeGreaterThanOrEqual(6);
+    expect(desktopInset.sheetTop).toBeGreaterThanOrEqual(6);
+    expect(desktopInset.sheetLeft + desktopInset.sheetWidth).toBeLessThanOrEqual(1080 - 6);
+    expect(desktopInset.sheetTop + desktopInset.sheetHeight).toBeLessThanOrEqual(545 - 8);
+
+    const phoneInset = computeSheetCameraTransform(760, 1240, 1600, 1200, 1, 0, 0);
+    expect(phoneInset.sheetLeft).toBeGreaterThanOrEqual(6);
+    expect(phoneInset.sheetTop).toBeGreaterThanOrEqual(6);
+    expect(phoneInset.sheetLeft + phoneInset.sheetWidth).toBeLessThanOrEqual(760 - 6);
+    expect(phoneInset.sheetTop + phoneInset.sheetHeight).toBeLessThanOrEqual(1240 - 8);
+
+    const matched = computeScreenMatchedArtboard(1080, 545);
+    const fullBleed = computeSheetCameraTransform(1080, 545, matched.width, matched.height, 1, 0, 0);
+    expect(fullBleed.sheetWidth / 1080).toBeGreaterThanOrEqual(0.98);
+    expect(fullBleed.sheetHeight / 545).toBeGreaterThanOrEqual(0.98);
+  });
 });
