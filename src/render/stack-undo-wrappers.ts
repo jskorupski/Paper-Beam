@@ -128,14 +128,26 @@ export function stackBucketFillWithUndo(
   return cmd;
 }
 
-export function stackPlaceShapeWithUndo(
-  c: StackMutationCtx,
-  args: [T.ShapeKind, number, number, number, number, string, T.ShapeStyleMode, number, T.StudioTier, string?]
-): T.ShapeCommand {
+export type PlaceShapeArgs = [
+  T.ShapeKind,
+  number,
+  number,
+  number,
+  number,
+  string,
+  T.ShapeStyleMode,
+  number,
+  T.StudioTier,
+  string?,
+  number?,
+  number?,
+];
+
+export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArgs): T.ShapeCommand {
   const { width, height } = c.getLogicalSize();
   const [, cx, cy, rx, ry, , , strokeWidth, tier] = args;
-  const pad = strokeWidth + 12;
-  const bounds = { minX: cx - rx - pad, minY: cy - ry - pad, maxX: cx + rx + pad, maxY: cy + ry + pad };
+  const maxR = Math.ceil(Math.hypot(rx, ry) * 1.15) + strokeWidth + 16;
+  const bounds = { minX: cx - maxR, minY: cy - maxR, maxX: cx + maxR, maxY: cy + maxR };
   const beforeScene = c.captureSceneSnapshot();
   const undoCoords = getTouchedUndoTileCoords(bounds, width, height, [c.getActiveLayerIndex()]);
   const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
@@ -263,6 +275,7 @@ export function stackExtendStrokeWithUndo(
       layerHasPixels: c.layerHasPixels,
       logicalWidth: width,
       logicalHeight: height,
+      startArcDist: stroke.arcDist,
     });
   }
   if (!stackExtendStrokeOp(c.getOpsHost(), pointerId, newPoints)) return;

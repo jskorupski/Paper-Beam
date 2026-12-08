@@ -1,7 +1,9 @@
 import { getSymmetryGuideLines } from '../core/fold-math';
-import type { LayerBlendMode, PaperId, SymmetryMode } from '../core/types';
+import { renderShapeCommand } from '../core/shapes';
+import type { LayerBlendMode, PaperId, ShapeCommand, SymmetryMode } from '../core/types';
 import { computeSheetCameraTransform } from '../core/viewport-canvas-math';
 import { getPaperEmbossPattern, getPaperTileCanvas } from './paper-textures';
+import { mergeDisjointDirtyRects } from './stack-dirty-rect';
 import type { StickerLayerManager } from './sticker-layer';
 import { type ActiveStrokeState, getWetCompositeOp, renderLiveStrokePreview } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
@@ -51,6 +53,8 @@ export interface DisplayCompositeInput {
   ripples: RippleEffect[];
   includeTransientOverlays?: boolean;
   dirtyLogicalRect?: LogicalDirtyBounds | null;
+  dirtyLogicalRects?: readonly LogicalDirtyBounds[] | null;
+  transientShapePreview?: ShapeCommand | null;
   fastPreview?: boolean;
 }
 
@@ -165,39 +169,53 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
       cam.sheetLeft + cam.sheetWidth < targetW - 2 ||
       cam.sheetTop + cam.sheetHeight < targetH - 2);
 
-  const rawDirtyClip =
-    input.dirtyLogicalRect &&
+  const rawRectList =
+    input.dirtyLogicalRects && input.dirtyLogicalRects.length > 0
+      ? input.dirtyLogicalRects
+      : input.dirtyLogicalRect
+        ? [input.dirtyLogicalRect]
+        : null;
+
+  const canPartialClip =
+    Boolean(rawRectList && rawRectList.length > 0) &&
     input.ripples.length === 0 &&
-    (input.activeStrokes.size > 0 || input.fastPreview === true)
-      ? {
-          minX: Math.max(0, Math.floor(input.dirtyLogicalRect.minX) - 6),
-          minY: Math.max(0, Math.floor(input.dirtyLogicalRect.minY) - 6),
-          maxX: Math.min(logicalWidth, Math.ceil(input.dirtyLogicalRect.maxX) + 6),
-          maxY: Math.min(logicalHeight, Math.ceil(input.dirtyLogicalRect.maxY) + 6),
-        }
+    !input.transientShapePreview &&
+    (input.activeStrokes.size > 0 || input.fastPreview === true);
+
+  const displayDirtyClips =
+    canPartialClip && rawRectList
+      ? rawRectList.map((r) => {
+          const minX = Math.max(0, Math.floor(r.minX) - 6);
+          const minY = Math.max(0, Math.floor(r.minY) - 6);
+          const maxX = Math.min(logicalWidth, Math.ceil(r.maxX) + 6);
+          const maxY = Math.min(logicalHeight, Math.ceil(r.maxY) + 6);
+          return {
+            dx0: Math.max(0, Math.floor(tx + minX * scaleX) - 4),
+            dy0: Math.max(0, Math.floor(ty + minY * scaleY) - 4),
+            dx1: Math.min(targetW, Math.ceil(tx + maxX * scaleX) + 4),
+            dy1: Math.min(targetH, Math.ceil(ty + maxY * scaleY) + 4),
+          };
+        })
       : null;
 
-  const displayDirtyClip = rawDirtyClip
-    ? {
-        dx0: Math.max(0, Math.floor(tx + rawDirtyClip.minX * scaleX) - 4),
-        dy0: Math.max(0, Math.floor(ty + rawDirtyClip.minY * scaleY) - 4),
-        dx1: Math.min(targetW, Math.ceil(tx + rawDirtyClip.maxX * scaleX) + 4),
-        dy1: Math.min(targetH, Math.ceil(ty + rawDirtyClip.maxY * scaleY) + 4),
-      }
+  const dirtyClips: LogicalDirtyBounds[] | null = displayDirtyClips
+    ? mergeDisjointDirtyRects(
+        displayDirtyClips.map((d) => ({
+          minX: Math.max(0, Math.floor((d.dx0 - tx) / Math.max(0.0001, scaleX)) - 4),
+          minY: Math.max(0, Math.floor((d.dy0 - ty) / Math.max(0.0001, scaleY)) - 4),
+          maxX: Math.min(logicalWidth, Math.ceil((d.dx1 - tx) / Math.max(0.0001, scaleX)) + 4),
+          maxY: Math.min(logicalHeight, Math.ceil((d.dy1 - ty) / Math.max(0.0001, scaleY)) + 4),
+        }))
+      )
     : null;
 
-  const dirtyClip = displayDirtyClip
-    ? {
-        minX: Math.max(0, Math.floor((displayDirtyClip.dx0 - tx) / Math.max(0.0001, scaleX)) - 4),
-        minY: Math.max(0, Math.floor((displayDirtyClip.dy0 - ty) / Math.max(0.0001, scaleY)) - 4),
-        maxX: Math.min(logicalWidth, Math.ceil((displayDirtyClip.dx1 - tx) / Math.max(0.0001, scaleX)) + 4),
-        maxY: Math.min(logicalHeight, Math.ceil((displayDirtyClip.dy1 - ty) / Math.max(0.0001, scaleY)) + 4),
-      }
-    : null;
+  const drawRegions: LogicalDirtyBounds[] = dirtyClips ?? [
+    { minX: 0, minY: 0, maxX: logicalWidth, maxY: logicalHeight },
+  ];
 
   ctx.save();
   if (hasViewport && cam) {
-    if (!displayDirtyClip) {
+    if (!displayDirtyClips) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.fillStyle = input.matBgColor ?? '#EDE5D8';
       ctx.fillRect(0, 0, targetW, targetH);
@@ -218,15 +236,12 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
       ctx.clip();
     }
   }
-  if (displayDirtyClip) {
+  if (displayDirtyClips && displayDirtyClips.length > 0) {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.beginPath();
-    ctx.rect(
-      displayDirtyClip.dx0,
-      displayDirtyClip.dy0,
-      Math.max(0, displayDirtyClip.dx1 - displayDirtyClip.dx0),
-      Math.max(0, displayDirtyClip.dy1 - displayDirtyClip.dy0)
-    );
+    for (const d of displayDirtyClips) {
+      ctx.rect(d.dx0, d.dy0, Math.max(0, d.dx1 - d.dx0), Math.max(0, d.dy1 - d.dy0));
+    }
     ctx.clip();
   }
 
@@ -236,14 +251,11 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     ctx.imageSmoothingQuality = input.fastPreview ? 'low' : 'high';
   }
 
-  const rx0 = dirtyClip ? dirtyClip.minX : 0;
-  const ry0 = dirtyClip ? dirtyClip.minY : 0;
-  const rw = dirtyClip ? Math.max(1, dirtyClip.maxX - dirtyClip.minX) : logicalWidth;
-  const rh = dirtyClip ? Math.max(1, dirtyClip.maxY - dirtyClip.minY) : logicalHeight;
-
   const pat = getCachedPaperPattern(ctx, input.activePaper);
   ctx.fillStyle = pat ?? '#FCF9F2';
-  ctx.fillRect(rx0, ry0, rw, rh);
+  for (const rc of drawRegions) {
+    ctx.fillRect(rc.minX, rc.minY, Math.max(1, rc.maxX - rc.minX), Math.max(1, rc.maxY - rc.minY));
+  }
 
   if (!hasViewport && (input.zoom !== 1 || input.panX !== 0 || input.panY !== 0)) {
     ctx.translate(logicalWidth * 0.5 + input.panX, logicalHeight * 0.5 + input.panY);
@@ -282,13 +294,19 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
       scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
       scratch.ctx.globalCompositeOperation = 'source-over';
       scratch.ctx.globalAlpha = 1;
-      if (dirtyClip) {
+      if (dirtyClips) {
         scratch.ctx.beginPath();
-        scratch.ctx.rect(rx0, ry0, rw, rh);
+        for (const rc of dirtyClips) {
+          scratch.ctx.rect(rc.minX, rc.minY, Math.max(1, rc.maxX - rc.minX), Math.max(1, rc.maxY - rc.minY));
+        }
         scratch.ctx.clip();
       }
-      scratch.ctx.clearRect(rx0, ry0, rw, rh);
-      scratch.ctx.drawImage(input.layers[i], rx0, ry0, rw, rh, rx0, ry0, rw, rh);
+      for (const rc of drawRegions) {
+        const rw = Math.max(1, rc.maxX - rc.minX);
+        const rh = Math.max(1, rc.maxY - rc.minY);
+        scratch.ctx.clearRect(rc.minX, rc.minY, rw, rh);
+        scratch.ctx.drawImage(input.layers[i], rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+      }
       for (const stroke of layerStrokes) {
         renderLiveStrokePreview({
           ctx: scratch.ctx,
@@ -298,20 +316,28 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
           previewClipTileCanvas: input.previewClipTileCanvas,
           logicalWidth,
           logicalHeight,
-          clipBounds: dirtyClip,
+          clipRects: dirtyClips,
         });
       }
       scratch.ctx.restore();
       ctx.save();
       ctx.globalCompositeOperation = layerBlendOp;
       ctx.globalAlpha = layerAlpha;
-      ctx.drawImage(scratch.canvas, rx0, ry0, rw, rh, rx0, ry0, rw, rh);
+      for (const rc of drawRegions) {
+        const rw = Math.max(1, rc.maxX - rc.minX);
+        const rh = Math.max(1, rc.maxY - rc.minY);
+        ctx.drawImage(scratch.canvas, rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+      }
       ctx.restore();
     } else {
       ctx.save();
       ctx.globalCompositeOperation = layerBlendOp;
       ctx.globalAlpha = layerAlpha;
-      ctx.drawImage(input.layers[i], rx0, ry0, rw, rh, rx0, ry0, rw, rh);
+      for (const rc of drawRegions) {
+        const rw = Math.max(1, rc.maxX - rc.minX);
+        const rh = Math.max(1, rc.maxY - rc.minY);
+        ctx.drawImage(input.layers[i], rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+      }
       ctx.restore();
       for (const stroke of layerStrokes) {
         renderLiveStrokePreview({
@@ -322,7 +348,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
           previewClipTileCanvas: input.previewClipTileCanvas,
           logicalWidth,
           logicalHeight,
-          clipBounds: dirtyClip,
+          clipRects: dirtyClips,
         });
       }
     }
@@ -334,18 +360,28 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     ctx.globalCompositeOperation = 'overlay';
     ctx.globalAlpha = input.activePaper === 'starry_midnight' ? 0.05 : 0.1;
     ctx.fillStyle = embossPattern;
-    ctx.fillRect(rx0, ry0, rw, rh);
+    for (const rc of drawRegions) {
+      ctx.fillRect(rc.minX, rc.minY, Math.max(1, rc.maxX - rc.minX), Math.max(1, rc.maxY - rc.minY));
+    }
     ctx.restore();
   }
 
   const showOverlays = input.includeTransientOverlays !== false;
+
+  if (showOverlays && input.transientShapePreview) {
+    renderShapeCommand(ctx, input.transientShapePreview);
+  }
 
   if (input.lineArtCanvas && input.showLineArt !== false) {
     const tinted =
       input.activePaper === 'starry_midnight'
         ? getStarryTintedLineArt(input.lineArtCanvas, logicalWidth, logicalHeight)
         : null;
-    ctx.drawImage(tinted ?? input.lineArtCanvas, rx0, ry0, rw, rh, rx0, ry0, rw, rh);
+    for (const rc of drawRegions) {
+      const rw = Math.max(1, rc.maxX - rc.minX);
+      const rh = Math.max(1, rc.maxY - rc.minY);
+      ctx.drawImage(tinted ?? input.lineArtCanvas, rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+    }
   }
 
   const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
@@ -360,12 +396,12 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): { hasActive
     ctx.strokeStyle = 'rgba(232, 106, 51, 0.34)';
     ctx.lineWidth = 3;
     ctx.setLineDash([12, 10]);
+    ctx.beginPath();
     for (const seg of guides) {
-      ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(232, 106, 51, 0.55)';
     ctx.beginPath();

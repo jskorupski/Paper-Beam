@@ -2,7 +2,6 @@ import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
 import type {
   BrushToolId,
-  ShapeKind,
   StudioCommand,
   StudioMode,
   StudioPreferences,
@@ -24,7 +23,6 @@ import {
   isPhoneViewport,
   type PaletteTabId,
   renderDeskSwatches,
-  renderShapesPopoverGrid,
   setElementHidden,
   syncActiveColorVar,
   syncContainerScrollCue,
@@ -43,6 +41,7 @@ import type { ParentGateModal } from './parent-gate-modal';
 import type { PatternStudioModal } from './pattern-maker-ui';
 import { bindDeskInstallUi } from './pwa-install-controller';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
+import { ShapeInteractionController } from './shape-interaction';
 import type { SheetsRibbonController } from './sheets-ribbon-controller';
 import type { StickerStudioModal } from './sticker-maker-ui';
 import { createStudioToolbarActions } from './studio-app-bindings';
@@ -107,6 +106,7 @@ export class StudioApp {
   private storedCommandCount = 0;
   private persistenceRequested = false;
   private stickerInteraction: StickerInteractionController;
+  private shapeInteraction: ShapeInteractionController;
   private cachedMetrics: CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
   private cameraUiRaf = 0;
 
@@ -172,7 +172,6 @@ export class StudioApp {
         this.sound.playClearWhoosh();
         this.haptics.trigger('tap');
       },
-      openColoringPicker: () => this.coloringPicker.open(),
     });
     this.notebooks.syncPointersFromPrefs();
 
@@ -218,7 +217,6 @@ export class StudioApp {
         this.syncColoringUi();
       },
       onArtworkDeleted: (id) => this.notebooks.handleArtworkDeleted(id),
-      getStartedColoringThumbnails: () => this.notebooks.getStartedColoringThumbnails(),
       convertDrawingToColoringPage: () => this.notebooks.convertDrawingToColoringSheet(),
     };
     const modals = createStudioModals(modalsCtx);
@@ -242,6 +240,17 @@ export class StudioApp {
       syncColoringUi: () => this.syncColoringUi(),
       isStickerDrawerOpen: () => this.stickerStudio.isOpen(),
     });
+    this.shapeInteraction = new ShapeInteractionController(
+      this.stack,
+      this.sound,
+      this.haptics,
+      () => this.prefs,
+      (cmd) => this.persistCommand(cmd),
+      () => {
+        this.syncUndoRedoUi();
+        this.syncColoringUi();
+      }
+    );
 
     this.pointerCtrl = new PointerController(canvas, stage, shell, this.stack, {
       getParams: () => ({
@@ -274,6 +283,10 @@ export class StudioApp {
         this.stickerInteraction.commitCandidateSelect(stickerId, pt, beginDrag),
       onStickerDragMove: (pt) => this.stickerInteraction.onDragMove(pt),
       onStickerDragEnd: () => this.stickerInteraction.onDragEnd(),
+      onShapePointerDown: (pt) => this.shapeInteraction.onPointerDown(pt),
+      onShapePointerMove: (pt) => this.shapeInteraction.onPointerMove(pt),
+      onShapePointerUp: (pt) => this.shapeInteraction.onPointerUp(pt),
+      onShapePointerCancel: () => this.shapeInteraction.cancelDrag(),
       onStrokeSample: (tool, velocity) => {
         this.sound.playBrushFoley(tool, velocity);
       },
@@ -333,7 +346,7 @@ export class StudioApp {
     this.renderSwatches();
     renderDynamicDeskControls();
     this.bindControls();
-    renderShapesPopoverGrid(this.shell, this.prefs.tier, (k, sp) => this.handleStampShape(k, sp));
+    this.renderShapesUi();
     this.syncToolUi();
     this.syncUndoRedoUi();
     this.syncColoringUi();
@@ -352,6 +365,7 @@ export class StudioApp {
     };
 
     const syncDisplayAndEmptySheet = () => {
+      const prevCover = this.cachedMetrics.coverRatio > 1.18;
       const { metrics, consumedAutoFill } = syncPaperMatAndEmptyArtboard({
         paperMat: this.paperMat,
         viewportGrid: this.viewportGrid,
@@ -367,6 +381,9 @@ export class StudioApp {
       this.cachedMetrics = metrics;
       if (consumedAutoFill) this.autoFillPending = false;
       this.panRailCtrl.sync();
+      if (metrics.coverRatio > 1.18 !== prevCover) {
+        this.syncColoringUi();
+      }
       onViewportChange();
     };
     const scheduleViewportSync = attachStudioViewportObservers({
@@ -461,9 +478,7 @@ export class StudioApp {
   }
 
   private syncPaletteTabsUi(): void {
-    if (this.prefs.tier === 'play') {
-      this.activePaletteTab = 'brights';
-    } else if (this.prefs.tier === 'create' && this.activePaletteTab === 'mix') {
+    if (this.prefs.tier !== 'studio' && this.activePaletteTab === 'mix') {
       this.activePaletteTab = 'brights';
     }
     const isMix = this.prefs.tier === 'studio' && this.activePaletteTab === 'mix';
@@ -476,8 +491,15 @@ export class StudioApp {
     this.tierController.renderColorControls(this.prefs, this.activePaletteTab);
   }
 
+  private renderShapesUi = () => this.shapeInteraction.renderPopover(this.shell, () => this.closePopovers());
+  private disarmShapes = () => {
+    this.shapeInteraction.disarm();
+    this.renderShapesUi();
+  };
+
   private async handleSelectColoringPage(pageId: string | null): Promise<void> {
-    await this.notebooks.selectColoringPage(pageId);
+    this.disarmShapes();
+    await this.notebooks.selectColoringPage(pageId, true);
   }
 
   private async persistCommand(cmd: StudioCommand): Promise<void> {
@@ -509,10 +531,14 @@ export class StudioApp {
   }
 
   private async startFreshSheet(): Promise<void> {
-    await this.notebooks.startFreshSheet();
+    this.disarmShapes();
+    this.closePopovers();
+    this.stickerStudio.close();
+    this.coloringPicker.open();
   }
 
   private async openArtworkById(id: string): Promise<void> {
+    this.disarmShapes();
     await this.notebooks.openArtworkById(id);
   }
 
@@ -545,24 +571,19 @@ export class StudioApp {
     this.panRailCtrl.sync();
   }
 
-  private async openCurrentReplay(): Promise<void> {
+  private openCurrentReplay = () => this.openReplayById(null, 1);
+  private launchReplayForArtwork = (id: string, speed?: 1 | 2 | 4) => this.openReplayById(id, speed);
+  private async openReplayById(artworkId: string | null, speed: 1 | 2 | 4 = 1): Promise<void> {
     await this.notebooks.flushIfDirty();
     this.stack.releaseTransientCaches();
-    const payload = await this.session.buildReplayForOpen(
-      this.activeArtworkId,
-      this.stack.history.getActiveCommands(),
-      this.stack.isRestoredFromTileBundle()
-    );
-    if (!payload) return;
-    await this.replayPlayer.open(payload.replay, payload.meta, { speed: 1, autoPlay: true });
-  }
-
-  private async launchReplayForArtwork(id: string, speed?: 1 | 2 | 4): Promise<void> {
-    await this.notebooks.flushIfDirty();
-    this.stack.releaseTransientCaches();
-    const payload = await this.session.loadReplayPayload(id);
-    if (!payload) return;
-    await this.replayPlayer.open(payload.replay, payload.meta, { speed, autoPlay: true });
+    const payload = artworkId
+      ? await this.session.loadReplayPayload(artworkId)
+      : await this.session.buildReplayForOpen(
+          this.activeArtworkId,
+          this.stack.history.getActiveCommands(),
+          this.stack.isRestoredFromTileBundle()
+        );
+    if (payload) await this.replayPlayer.open(payload.replay, payload.meta, { speed, autoPlay: true });
   }
 
   private async restoreLatestArtwork(force = false): Promise<void> {
@@ -657,10 +678,8 @@ export class StudioApp {
       closePopovers: () => this.closePopovers(),
       toggleSheetsRibbon: () => this.toggleSheetsRibbon(),
       handleSelectColoringPage: (p) => this.handleSelectColoringPage(p),
-      handleStampShape: (k, sp) => this.handleStampShape(k, sp),
+      disarmShapes: () => this.disarmShapes(),
       startFreshSheet: () => this.startFreshSheet(),
-      switchToDrawMode: () => this.notebooks.switchToDrawNotebook(),
-      switchToColorModeOrPicker: () => this.notebooks.switchToColorNotebookOrPicker(),
       convertDrawingToColoring: () => this.notebooks.convertDrawingToColoringSheet(),
       openCurrentReplay: () => this.openCurrentReplay(),
       flushIfDirty: () => this.notebooks.flushIfDirty(),
@@ -678,29 +697,6 @@ export class StudioApp {
     );
     this.syncMuteUi();
     this.syncPopoverUi();
-  }
-
-  private handleStampShape(kind: ShapeKind, stampPath?: string): void {
-    const dims = this.stack.getDimensions();
-    const r = Math.round(Math.min(dims.width, dims.height) * 0.11);
-    const cmd = this.stack.placeShape(
-      kind,
-      dims.width * 0.5,
-      dims.height * 0.5,
-      r,
-      r,
-      this.prefs.activeColor,
-      'fill',
-      6,
-      this.prefs.tier,
-      stampPath
-    );
-    void this.persistCommand(cmd);
-    this.closePopovers();
-    this.syncUndoRedoUi();
-    this.syncColoringUi();
-    this.sound.playBucketPop();
-    this.haptics.trigger('tap');
   }
 
   private syncColoringUi(): void {
@@ -731,19 +727,14 @@ export class StudioApp {
     this.symmetryPopover.render(this.prefs.tier, sym);
   }
 
-  private syncUndoRedoUi(): void {
-    syncUndoRedoButtons(this.stack.canUndo(), this.stack.canRedo());
-  }
-
-  private syncMuteUi(): void {
-    syncMuteButtonUi(this.prefs.sfxEnabled);
-  }
+  private syncUndoRedoUi = () => syncUndoRedoButtons(this.stack.canUndo(), this.stack.canRedo());
+  private syncMuteUi = () => syncMuteButtonUi(this.prefs.sfxEnabled);
 
   private openPopover(id: string): void {
     closeDeskPopovers(id);
     const el = document.getElementById(id);
     if (el) {
-      if (el.hidden) el.hidden = false;
+      el.hidden = false;
       if (id === 'layers-popover') this.tierController.renderLayersPopover();
     }
     syncDeskPopoverTriggers();
@@ -754,12 +745,9 @@ export class StudioApp {
     if (!el) return;
     const wasHidden = el.hidden;
     this.closePopovers();
-    if ((id === 'color-tray-popover' || id === 'desk-menu-popover') && !isPhoneViewport()) {
-      el.hidden = false;
-    } else {
-      el.hidden = !wasHidden;
-      if (!el.hidden && id === 'layers-popover') this.tierController.renderLayersPopover();
-    }
+    el.hidden =
+      (id === 'color-tray-popover' || id === 'desk-menu-popover') && !isPhoneViewport() ? false : !wasHidden;
+    if (!el.hidden && id === 'layers-popover') this.tierController.renderLayersPopover();
     syncDeskPopoverTriggers();
   }
 
@@ -769,10 +757,10 @@ export class StudioApp {
     if (reopen) void this.sheetsRibbon.open();
   }
 
-  private closePopovers(): void {
+  private closePopovers = () => {
     this.sheetsRibbon.revokeUrls();
     closeDeskPopovers();
-  }
+  };
 
   private setSymmetryMode(mode: SymmetryMode): void {
     this.stack.setSymmetryMode(mode);
@@ -785,10 +773,12 @@ export class StudioApp {
     this.prefs.activeTool = resolveToolForTier(tier, this.prefs.activeTool);
     savePreferences(this.prefs);
     this.stack.syncTier(tier);
+    this.stickerStudio.setTier(tier);
+    this.disarmShapes();
     this.applyBodyPrefs();
     this.syncPaletteTabsUi();
     this.renderSwatches();
-    renderShapesPopoverGrid(this.shell, tier, (k, sp) => this.handleStampShape(k, sp));
+    this.renderShapesUi();
     this.syncToolUi();
     this.syncColoringUi();
     this.tierController.sync(this.activePaletteTab);

@@ -1,16 +1,30 @@
 import { buildRegionIdMap, type RegionIdMap } from '../core/region-mask';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 
-export const EDGE_GRADIENT_THRESHOLD = 35;
+export const EDGE_GRADIENT_THRESHOLD = 28;
 
 const INK_R = 43;
 const INK_G = 36;
 const INK_B = 29;
 
+function sobelMag(
+  ch: Float32Array,
+  r0: number,
+  r1: number,
+  r2: number,
+  x0: number,
+  x1: number,
+  x2: number
+): number {
+  const gx = -ch[r0 + x0] + ch[r0 + x2] - 2 * ch[r1 + x0] + 2 * ch[r1 + x2] - ch[r2 + x0] + ch[r2 + x2];
+  const gy = -ch[r0 + x0] - 2 * ch[r0 + x1] - ch[r0 + x2] + ch[r2 + x0] + 2 * ch[r2 + x1] + ch[r2 + x2];
+  return (Math.abs(gx) + Math.abs(gy)) * 0.25;
+}
+
 /**
  * Converts an RGBA buffer into closed binary coloring-line edges (`0` = fillable, `1` = ink wall)
- * using 3x3 Sobel edge detection followed by 1 pass of 3x3 morphological closing (dilate -> erode)
- * so tiny 1px stroke gaps seal cleanly into fillable regions. Pure TS, zero DOM.
+ * using multi-channel RGBA Sobel edge detection followed by 1 pass of 3x3 morphological closing
+ * (dilate -> erode) so pastel/yellow/white strokes and color boundaries seal into crisp outlines.
  */
 export function computeSobelClosedEdgeMask(
   rgba: Uint8ClampedArray,
@@ -22,15 +36,27 @@ export function computeSobelClosedEdgeMask(
   const closed = new Uint8Array(total);
   if (width < 3 || height < 3 || rgba.length < total * 4) return closed;
 
-  const lum = new Float32Array(total);
+  const chR = new Float32Array(total);
+  const chG = new Float32Array(total);
+  const chB = new Float32Array(total);
+  const chA = new Float32Array(total);
   for (let i = 0; i < total; i++) {
     const p = i * 4;
     const a = rgba[p + 3];
+    chA[i] = a * 1.35;
     if (a === 0) {
-      lum[i] = 250;
+      chR[i] = 252;
+      chG[i] = 249;
+      chB[i] = 242;
+    } else if (a === 255) {
+      chR[i] = rgba[p];
+      chG[i] = rgba[p + 1];
+      chB[i] = rgba[p + 2];
     } else {
-      const rgbLum = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
-      lum[i] = a === 255 ? rgbLum : (rgbLum * a + 250 * (255 - a)) / 255;
+      const inv = 255 - a;
+      chR[i] = (rgba[p] * a + 252 * inv) / 255;
+      chG[i] = (rgba[p + 1] * a + 249 * inv) / 255;
+      chB[i] = (rgba[p + 2] * a + 242 * inv) / 255;
     }
   }
 
@@ -48,18 +74,12 @@ export function computeSobelClosedEdgeMask(
       const x1 = x;
       const x2 = x + 1 < width ? x + 1 : width - 1;
 
-      const p00 = lum[r0 + x0];
-      const p01 = lum[r0 + x1];
-      const p02 = lum[r0 + x2];
-      const p10 = lum[r1 + x0];
-      const p12 = lum[r1 + x2];
-      const p20 = lum[r2 + x0];
-      const p21 = lum[r2 + x1];
-      const p22 = lum[r2 + x2];
-
-      const gx = -p00 + p02 - 2 * p10 + 2 * p12 - p20 + p22;
-      const gy = -p00 - 2 * p01 - p02 + p20 + 2 * p21 + p22;
-      const mag = (Math.abs(gx) + Math.abs(gy)) >> 2;
+      const mag = Math.max(
+        sobelMag(chR, r0, r1, r2, x0, x1, x2),
+        sobelMag(chG, r0, r1, r2, x0, x1, x2),
+        sobelMag(chB, r0, r1, r2, x0, x1, x2),
+        sobelMag(chA, r0, r1, r2, x0, x1, x2)
+      );
       if (mag > threshold) {
         edges[r1 + x] = 1;
       }

@@ -514,12 +514,10 @@ export function executeBucketFillOp(params: {
   if (params.patternId) {
     const tile = params.resolvePatternTile(params.patternId);
     if (!tile) return null;
-    const respectLines = params.coloring.isStayInsideLinesEnabled();
-    const regionMap = respectLines ? params.coloring.getRegionMap() : null;
-    const clipMask =
-      respectLines && regionMap
-        ? params.coloring.getLockedStrokeRegion(params.x, params.y, params.registry).clipMask
-        : null;
+    const regionMap = params.coloring.getRegionMap();
+    const clipMask = regionMap
+      ? params.coloring.getLockedStrokeRegion(params.x, params.y, params.registry).clipMask
+      : null;
     const changed = applyPatternBucketFill(
       params.layerCtx,
       params.logicalWidth,
@@ -539,7 +537,7 @@ export function executeBucketFillOp(params: {
       patternId: params.patternId,
       x: Math.round(params.x),
       y: Math.round(params.y),
-      stayInsideLines: respectLines,
+      stayInsideLines: Boolean(regionMap),
     };
     params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
     params.ripples.push({
@@ -561,7 +559,7 @@ export function executeBucketFillOp(params: {
     y: Math.round(params.y),
     color: params.color,
     glitter: params.glitter,
-    stayInsideLines: params.coloring.isStayInsideLinesEnabled(),
+    stayInsideLines: Boolean(params.coloring.getRegionMap()),
     seed,
   };
   const changed = params.coloring.executeFillCommand(
@@ -593,9 +591,11 @@ export function buildShapeCommandOp(
   color: string,
   styleMode: ShapeStyleMode,
   strokeWidth: number,
-  stampPath?: string
+  stampPath?: string,
+  rotationRad = 0,
+  opacity?: number
 ): ShapeCommand {
-  return {
+  const cmd: ShapeCommand = {
     kind: 'shape',
     id,
     layerIndex,
@@ -605,11 +605,15 @@ export function buildShapeCommandOp(
     cy: Math.round(cy),
     rx: Math.round(rx),
     ry: Math.round(ry),
-    rotationRad: 0,
+    rotationRad,
     color,
     styleMode,
     strokeWidth,
   };
+  if (opacity !== undefined && opacity < 1) {
+    cmd.opacity = opacity;
+  }
+  return cmd;
 }
 
 export function executeShapeOp(params: {
@@ -623,6 +627,8 @@ export function executeShapeOp(params: {
   strokeWidth: number;
   tier: StudioTier;
   stampPath?: string;
+  rotationRad?: number;
+  opacity?: number;
   activeLayerIndex: number;
   history: CommandHistory;
   executeCommand: (cmd: StudioCommand) => void;
@@ -639,7 +645,9 @@ export function executeShapeOp(params: {
     params.color,
     params.styleMode,
     params.strokeWidth,
-    params.stampPath
+    params.stampPath,
+    params.rotationRad ?? 0,
+    params.opacity
   );
   params.executeCommand(cmd);
   params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);

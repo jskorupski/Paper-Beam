@@ -212,8 +212,10 @@ export class ReplayPlayer {
     this.replayCanvas.style.setProperty('--replay-aspect', String(this.logicalWidth / this.logicalHeight));
     const stageEl = document.getElementById('canvas-stage');
     const stageRect = stageEl?.getBoundingClientRect();
-    const targetW = stageRect && stageRect.width > 120 ? stageRect.width : this.displayWidth;
-    const targetH = stageRect && stageRect.height > 120 ? stageRect.height : this.displayHeight;
+    const rawW = stageRect && stageRect.width > 120 ? stageRect.width : this.displayWidth;
+    const rawH = stageRect && stageRect.height > 120 ? stageRect.height : this.displayHeight;
+    const targetH = Math.min(rawH, Math.round(rawW * (this.logicalHeight / this.logicalWidth)));
+    const targetW = Math.min(rawW, Math.round(targetH * (this.logicalWidth / this.logicalHeight)));
     this.card.style.setProperty('--replay-canvas-w', `${Math.round(targetW)}px`);
     this.card.style.setProperty('--replay-canvas-h', `${Math.round(targetH)}px`);
     this.registry.trackExistingDisplayCanvas('replay-display', this.replayCanvas);

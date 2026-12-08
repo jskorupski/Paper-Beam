@@ -214,8 +214,14 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <circle cx="33" cy="33" r="4" fill="#475896" stroke="none"/>
   </symbol>
   <symbol id="icon-stay-inside" viewBox="0 0 48 48" fill="none">
-    <rect x="6" y="6" width="36" height="36" rx="9" fill="#E3F2EC" stroke="#3E7C67" stroke-width="2.6" stroke-dasharray="5 3.5"/>
-    <path d="m16 29 14-14 4.5 4.5-14 14-6 1.5Z" fill="#D95D39" stroke="#2D231B" stroke-width="2.2" stroke-linejoin="round"/>
+    <rect x="6" y="8" width="28" height="32" rx="7" fill="#E3F2EC" stroke="#2D231B" stroke-width="2.6"/>
+    <path d="M12 20c4-5 8 5 13 0M12 29c4-5 8 5 13 0" stroke="#D95D39" stroke-width="3.6" stroke-linecap="round"/>
+    <path d="M39 9v30" stroke="#FCD116" stroke-width="5.6" stroke-linecap="round"/>
+    <path d="M39 9v30" stroke="#2D231B" stroke-width="1.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-stay-inside-off" viewBox="0 0 48 48" fill="none">
+    <rect x="6" y="8" width="28" height="32" rx="7" fill="#FCF9F2" stroke="#8A7462" stroke-width="2.4" stroke-dasharray="5 3.5"/>
+    <path d="M11 30c7-11 16-11 31-6" stroke="#D95D39" stroke-width="5" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-zoom" viewBox="0 0 48 48" fill="none">
     <circle cx="21" cy="21" r="12" fill="#E6F6FF" stroke="#2D231B" stroke-width="2.6"/>

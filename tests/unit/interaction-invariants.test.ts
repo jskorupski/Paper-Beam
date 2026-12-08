@@ -3,7 +3,9 @@ import { BRUSH_SPECS } from '../../src/core/brush-math';
 import { CommandHistory } from '../../src/core/command-log';
 import { UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
+import { computeShapeTrailStep, shiftHexColorHsl } from '../../src/core/shape-trail-math';
 import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand } from '../../src/core/types';
+import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
 import { selectRibbonArtworks } from '../../src/ui/sheets-ribbon-controller';
@@ -181,5 +183,104 @@ describe('Peek Sketchbook Ribbon ordering (selectRibbonArtworks)', () => {
     expect(pick.map((a) => a.id)).toEqual(['sheet-prev', 'sheet-third', 'sheet-active']);
     expect(selectRibbonArtworks(sample, '', 2).map((a) => a.id)).toEqual(['sheet-prev', 'sheet-third']);
     expect(selectRibbonArtworks([], 'sheet-active', 3)).toEqual([]);
+  });
+});
+
+describe('Magical deterministic shape trails (computeShapeTrailStep)', () => {
+  it('stays 100% deterministic for identical seeds, denser spacing (<1.3x), and varied size/opacity/tint', () => {
+    const stepsA = Array.from({ length: 8 }, (_, idx) =>
+      computeShapeTrailStep({
+        kind: 'star',
+        hasStampPath: false,
+        baseR: 32,
+        baseColor: '#EE3233',
+        isRainbowSwirl: false,
+        stepIndex: idx,
+        moveAngle: 0.4,
+        seed: 123456,
+      })
+    );
+    const stepsB = Array.from({ length: 8 }, (_, idx) =>
+      computeShapeTrailStep({
+        kind: 'star',
+        hasStampPath: false,
+        baseR: 32,
+        baseColor: '#EE3233',
+        isRainbowSwirl: false,
+        stepIndex: idx,
+        moveAngle: 0.4,
+        seed: 123456,
+      })
+    );
+    expect(stepsA).toEqual(stepsB);
+    expect(stepsA[0].spacingMul).toBeLessThan(1.3);
+    expect(new Set(stepsA.map((s) => s.rx)).size).toBeGreaterThan(2);
+    expect(new Set(stepsA.map((s) => s.opacity)).size).toBeGreaterThan(2);
+    expect(new Set(stepsA.map((s) => s.color)).size).toBeGreaterThan(2);
+    expect(new Set(stepsA.map((s) => s.rotationRad)).size).toBeGreaterThan(2);
+  });
+
+  it('gives distinct personalities per shape and preserves neutral grays/whites without rainbowing', () => {
+    const arrow = computeShapeTrailStep({
+      kind: 'arrow',
+      hasStampPath: false,
+      baseR: 30,
+      baseColor: '#00AEEF',
+      isRainbowSwirl: false,
+      stepIndex: 2,
+      moveAngle: 1.25,
+      seed: 99,
+    });
+    expect(Math.abs(arrow.rotationRad - 1.25)).toBeLessThan(0.15);
+
+    const cloud = computeShapeTrailStep({
+      kind: 'cloud',
+      hasStampPath: false,
+      baseR: 30,
+      baseColor: '#FFFFFF',
+      isRainbowSwirl: false,
+      stepIndex: 3,
+      moveAngle: 0,
+      seed: 42,
+    });
+    expect(cloud.spacingMul).toBeLessThan(1.0);
+    expect(cloud.opacity).toBeLessThan(0.85);
+
+    const neutralWhite = shiftHexColorHsl('#FFFFFF', 22, 0.08);
+    expect(neutralWhite.slice(1, 3)).toBe(neutralWhite.slice(3, 5));
+    expect(neutralWhite.slice(3, 5)).toBe(neutralWhite.slice(5, 7));
+
+    const neutralInk = shiftHexColorHsl('#23272F', -20, -0.05);
+    expect(neutralInk.slice(1, 3)).toBe(neutralInk.slice(3, 5));
+    expect(neutralInk.slice(3, 5)).toBe(neutralInk.slice(5, 7));
+  });
+});
+
+describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
+  it('detects yellow and pastel strokes cleanly against transparent backdrop without whiting out', () => {
+    const w = 24;
+    const h = 24;
+    const makeBoxBuffer = (r: number, g: number, b: number, a: number) => {
+      const buf = new Uint8ClampedArray(w * h * 4);
+      for (let y = 6; y < 18; y++) {
+        for (let x = 6; x < 18; x++) {
+          const p = (y * w + x) * 4;
+          buf[p] = r;
+          buf[p + 1] = g;
+          buf[p + 2] = b;
+          buf[p + 3] = a;
+        }
+      }
+      return buf;
+    };
+
+    const yellowMask = computeSobelClosedEdgeMask(makeBoxBuffer(252, 209, 22, 255), w, h);
+    const pastelMask = computeSobelClosedEdgeMask(makeBoxBuffer(255, 240, 153, 255), w, h);
+    const whiteMask = computeSobelClosedEdgeMask(makeBoxBuffer(255, 255, 255, 255), w, h);
+
+    const sum = (m: Uint8Array) => m.reduce((acc, v) => acc + v, 0);
+    expect(sum(yellowMask)).toBeGreaterThan(20);
+    expect(sum(pastelMask)).toBeGreaterThan(20);
+    expect(sum(whiteMask)).toBeGreaterThan(20);
   });
 });

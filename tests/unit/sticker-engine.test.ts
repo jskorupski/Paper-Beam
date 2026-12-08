@@ -208,15 +208,18 @@ describe('Felzenszwalb Exact EDT & Die-Cut Vinyl Contour (`src/core/die-cut.ts`)
 
     let holoDiffs = 0;
     let sparkleDiffs = 0;
+    let sparkVsHoloDiffs = 0;
     for (let x = 84; x < 98; x++) {
       for (let y = 100; y < 156; y++) {
         const p4 = (y * w + x) * 4;
         if (holo && holo.rgba[p4 + 1] !== matte.rgba[p4 + 1]) holoDiffs++;
         if (sparkle && sparkle.rgba[p4 + 2] !== matte.rgba[p4 + 2]) sparkleDiffs++;
+        if (holo && sparkle && holo.rgba[p4 + 2] !== sparkle.rgba[p4 + 2]) sparkVsHoloDiffs++;
       }
     }
-    expect(holoDiffs).toBeGreaterThan(20);
-    expect(sparkleDiffs).toBeGreaterThan(5);
+    expect(holoDiffs).toBeGreaterThan(200);
+    expect(sparkleDiffs).toBeGreaterThan(200);
+    expect(sparkVsHoloDiffs).toBeGreaterThan(200);
 
     const fitted = fitStickerDimensions(60, 60);
     expect(fitted.canvasWidth).toBeLessThanOrEqual(STICKER_MAX_DIM);

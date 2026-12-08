@@ -10,8 +10,6 @@ import { getSystemTheme } from './theme-controller';
 
 export const PARENT_HOLD_DURATION_MS = PARENT_GATE_HOLD_MS;
 const HOLD_MOVE_CANCEL_PX = 28;
-const HOLD_RING_RADIUS = 24;
-const HOLD_RING_CIRCUMFERENCE = 2 * Math.PI * HOLD_RING_RADIUS;
 
 export interface ParentGateCallbacks {
   db: StudioDatabase;
@@ -75,8 +73,6 @@ export class ParentGateModal {
   private dialog: HTMLDialogElement;
   private card: HTMLElement;
 
-  private ringSvg: SVGSVGElement | null = null;
-  private ringCircle: SVGCircleElement | null = null;
   private holdSession: HoldSession | null = null;
 
   private toggleInputs = new Map<BooleanPrefKey, HTMLInputElement>();
@@ -112,58 +108,22 @@ export class ParentGateModal {
   }
 
   private installHoldRing(): void {
+    this.gateBtn.style.setProperty('position', 'relative');
     const existing = this.gateBtn.querySelector('.parent-hold-ring');
-    if (existing instanceof SVGSVGElement) {
-      this.ringSvg = existing;
-      const circle = existing.querySelector('circle');
-      if (circle instanceof SVGCircleElement) {
-        this.ringCircle = circle;
-      }
+    if (existing) {
+      existing.className = 'hold-border-ring parent-hold-ring';
       return;
     }
 
-    this.gateBtn.style.setProperty('position', 'relative');
-
-    const svgNs = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNs, 'svg');
-    svg.setAttribute('viewBox', '0 0 56 56');
-    svg.setAttribute('aria-hidden', 'true');
-    svg.classList.add('parent-hold-ring');
-    svg.style.setProperty('position', 'absolute');
-    svg.style.setProperty('left', '50%');
-    svg.style.setProperty('top', '50%');
-    svg.style.setProperty('width', '44px');
-    svg.style.setProperty('height', '44px');
-    svg.style.setProperty('pointer-events', 'none');
-    svg.style.setProperty('transform', 'translate(-50%, -50%) rotate(-90deg)');
-    svg.style.setProperty('opacity', '0');
-
-    const circle = document.createElementNS(svgNs, 'circle');
-    circle.setAttribute('cx', '28');
-    circle.setAttribute('cy', '28');
-    circle.setAttribute('r', String(HOLD_RING_RADIUS));
-    circle.setAttribute('fill', 'none');
-    circle.setAttribute('stroke', 'var(--accent-coral)');
-    circle.setAttribute('stroke-width', '3.5');
-    circle.setAttribute('stroke-linecap', 'round');
-    circle.style.setProperty('stroke-dasharray', String(HOLD_RING_CIRCUMFERENCE));
-    circle.style.setProperty('stroke-dashoffset', String(HOLD_RING_CIRCUMFERENCE));
-
-    svg.appendChild(circle);
-    this.gateBtn.appendChild(svg);
-    this.ringSvg = svg;
-    this.ringCircle = circle;
+    const ring = document.createElement('span');
+    ring.className = 'hold-border-ring parent-hold-ring';
+    ring.setAttribute('aria-hidden', 'true');
+    this.gateBtn.appendChild(ring);
   }
 
   private updateRingProgress(progress: number): void {
     const clamped = Math.max(0, Math.min(1, progress));
-    if (this.ringSvg) {
-      this.ringSvg.style.setProperty('opacity', clamped > 0 ? '1' : '0');
-    }
-    if (this.ringCircle) {
-      const offset = HOLD_RING_CIRCUMFERENCE * (1 - clamped);
-      this.ringCircle.style.setProperty('stroke-dashoffset', String(offset));
-    }
+    this.gateBtn.style.setProperty('--hold-deg', `${Math.round(clamped * 360)}deg`);
   }
 
   private cancelHold(): void {
@@ -337,10 +297,10 @@ export class ParentGateModal {
     themeGroup.setAttribute('role', 'radiogroup');
     themeGroup.setAttribute('aria-label', 'Desk Appearance');
 
-    const themeOptions: readonly { pref: ThemePreference; label: string }[] = [
-      { pref: 'system', label: 'Auto' },
-      { pref: 'light', label: 'Light' },
-      { pref: 'dark', label: 'Dark' },
+    const themeOptions: readonly { pref: ThemePreference; label: string; icon: string }[] = [
+      { pref: 'system', label: 'Auto', icon: '#icon-theme-auto' },
+      { pref: 'light', label: 'Light', icon: '#icon-theme-light' },
+      { pref: 'dark', label: 'Dark', icon: '#icon-theme-dark' },
     ];
     for (const opt of themeOptions) {
       const btn = document.createElement('button');
@@ -349,7 +309,17 @@ export class ParentGateModal {
       btn.setAttribute('role', 'radio');
       btn.dataset.touchRole = 'primary';
       btn.dataset.themePref = opt.pref;
-      btn.textContent = opt.label;
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'btn-svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('aria-hidden', 'true');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', opt.icon);
+      svg.appendChild(use);
+      const span = document.createElement('span');
+      span.className = 'cta-label';
+      span.textContent = opt.label;
+      btn.append(svg, span);
       bindTactileButtonTap(btn, this.shell, () => {
         this.callbacks.onTapFeedback();
         this.callbacks.onUpdatePrefs({ themePreference: opt.pref });
@@ -680,7 +650,9 @@ export class ParentGateModal {
       const checked = prefs.themePreference === pref;
       btn.setAttribute('aria-checked', checked ? 'true' : 'false');
       if (pref === 'system') {
-        btn.textContent = 'Auto';
+        const lbl = btn.querySelector('.cta-label');
+        if (lbl) lbl.textContent = 'Auto';
+        else btn.textContent = 'Auto';
         btn.setAttribute('aria-label', `Automatic System Theme (${sysLabel})`);
       }
     }

@@ -11,8 +11,6 @@ import { detectInstallPlatform, getPwaInstallController } from './pwa-install-co
 export const GALLERY_DELETE_HOLD_MS = CONST_GALLERY_DELETE_HOLD_MS;
 export const GALLERY_UNDO_TOAST_MS = GALLERY_DELETE_UNDO_MS;
 
-const HOLD_RING_RADIUS = 20;
-const HOLD_RING_CIRCUMFERENCE = 2 * Math.PI * HOLD_RING_RADIUS;
 const HOLD_MOVE_CANCEL_PX = 28;
 const A2HS_MIN_ARTWORKS = 3;
 
@@ -103,32 +101,11 @@ function createPlaceholderThumb(art: StoredArtworkMeta): SVGSVGElement {
   return svg;
 }
 
-function createHoldProgressRing(): { svg: SVGSVGElement; circle: SVGCircleElement } {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'gallery-delete-ring-svg hold-ring-svg');
-  svg.setAttribute('viewBox', '0 0 48 48');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.style.setProperty('position', 'absolute');
-  svg.style.setProperty('inset', '0');
-  svg.style.setProperty('width', '100%');
-  svg.style.setProperty('height', '100%');
-  svg.style.setProperty('pointer-events', 'none');
-  svg.style.setProperty('transform', 'rotate(-90deg)');
-
-  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  circle.setAttribute('class', 'gallery-delete-ring-track hold-ring-arc');
-  circle.setAttribute('cx', '24');
-  circle.setAttribute('cy', '24');
-  circle.setAttribute('r', String(HOLD_RING_RADIUS));
-  circle.setAttribute('fill', 'none');
-  circle.setAttribute('stroke', 'var(--accent-coral)');
-  circle.setAttribute('stroke-width', '3.5');
-  circle.setAttribute('stroke-linecap', 'round');
-  circle.setAttribute('stroke-dasharray', HOLD_RING_CIRCUMFERENCE.toFixed(2));
-  circle.setAttribute('stroke-dashoffset', HOLD_RING_CIRCUMFERENCE.toFixed(2));
-  svg.appendChild(circle);
-
-  return { svg, circle };
+function createHoldProgressRing(): HTMLSpanElement {
+  const ring = document.createElement('span');
+  ring.className = 'hold-border-ring gallery-delete-ring';
+  ring.setAttribute('aria-hidden', 'true');
+  return ring;
 }
 
 /**
@@ -418,16 +395,15 @@ export class GalleryView {
     delBtn.setAttribute('aria-label', 'Hold to Delete Artwork');
     delBtn.style.setProperty('position', 'relative');
     delBtn.appendChild(createSvgIcon('#icon-trash'));
-    const ring = createHoldProgressRing();
-    delBtn.appendChild(ring.svg);
-    this.bindHoldToDelete(delBtn, ring.circle, art.id);
+    delBtn.appendChild(createHoldProgressRing());
+    this.bindHoldToDelete(delBtn, art.id);
     actions.appendChild(delBtn);
 
     cardEl.appendChild(actions);
     return cardEl;
   }
 
-  private bindHoldToDelete(button: HTMLButtonElement, ringCircle: SVGCircleElement, artworkId: string): void {
+  private bindHoldToDelete(button: HTMLButtonElement, artworkId: string): void {
     let holdPointerId: number | null = null;
     let holdMode: 'pointer' | 'keyboard' | null = null;
     let holdStartX = 0;
@@ -437,7 +413,7 @@ export class GalleryView {
 
     const resetRing = (): void => {
       button.classList.remove('is-holding');
-      ringCircle.setAttribute('stroke-dashoffset', HOLD_RING_CIRCUMFERENCE.toFixed(2));
+      button.style.setProperty('--hold-deg', '0deg');
     };
 
     const cancelHold = (): void => {
@@ -459,8 +435,7 @@ export class GalleryView {
       if (holdMode === null) return;
       const elapsed = now - holdStartedAt;
       const progress = Math.min(1, Math.max(0, elapsed / GALLERY_DELETE_HOLD_MS));
-      const offset = HOLD_RING_CIRCUMFERENCE * (1 - progress);
-      ringCircle.setAttribute('stroke-dashoffset', offset.toFixed(2));
+      button.style.setProperty('--hold-deg', `${Math.round(progress * 360)}deg`);
 
       if (progress >= 1) {
         cancelHold();
@@ -480,6 +455,7 @@ export class GalleryView {
       holdStartY = e.clientY;
       holdStartedAt = performance.now();
       this.activeHoldCancel = cancelHold;
+      button.style.setProperty('--hold-deg', '8deg');
       button.classList.add('is-holding');
       try {
         button.setPointerCapture(e.pointerId);
@@ -514,6 +490,7 @@ export class GalleryView {
       holdPointerId = null;
       holdStartedAt = performance.now();
       this.activeHoldCancel = cancelHold;
+      button.style.setProperty('--hold-deg', '8deg');
       button.classList.add('is-holding');
       rafId = requestAnimationFrame(stepHold);
     });

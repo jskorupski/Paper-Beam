@@ -32,17 +32,24 @@
   flex-shrink: 0;
 }
 
-.layer-num-badge {
+.layer-select-btn .layer-num-badge {
+  position: static;
+  bottom: auto;
+  right: auto;
   font-size: 0.9rem;
   font-weight: 800;
+}
+
+.sym-mode-badge {
+  font-size: 0.72rem;
 }
 
 .layer-style-strip {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px;
-  border-radius: 14px;
+  padding: 4px;
+  border-radius: 16px;
   background: var(--birch-light);
   border: 1.5px solid rgba(45, 35, 27, 0.12);
 }
@@ -324,11 +331,10 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     gap: 6px;
   }
 
-  #app-shell[data-tier="play"] .color-tray-head {
-    display: none;
-  }
-
-  #app-shell .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
+  #app-shell
+    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover):not(
+      .sheets-ribbon-popover
+    ) {
     left: 152px;
   }
 
@@ -338,7 +344,9 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 
   body.left-handed
     #app-shell
-    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
+    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover):not(
+      .sheets-ribbon-popover
+    ) {
     left: auto;
     right: 152px;
   }
@@ -359,9 +367,41 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   .folio-pill[hidden] {
     display: none;
   }
+
+  .shapes-popover {
+    width: min(432px, calc(100% - 164px));
+  }
+
+  .brush-popover {
+    width: fit-content;
+    min-width: 260px;
+    max-width: min(396px, calc(100% - 164px));
+  }
+
+  .brush-popover .box-brushes-grid {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  #app-shell[data-tier="play"] #brush-picker-grid {
+    display: none;
+  }
+
+  .symmetry-popover {
+    width: fit-content;
+    max-width: calc(100% - 164px);
+  }
+
+  .symmetry-popover-grid {
+    max-width: 328px;
+  }
+
+  #app-shell[data-tier="create"] .symmetry-popover-grid {
+    max-width: 204px;
+  }
 }
 
-@media (min-width: 700px) and (max-width: 1320px) and (min-height: 451px) {
+@media (min-width: 700px) and (max-width: 1440px) and (min-height: 451px) {
   .tablet-craft-pills .create-only-tool {
     display: inline-flex;
   }
@@ -392,15 +432,6 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     gap: 8px;
   }
 
-  .mode-pill {
-    width: 56px;
-    padding: 0;
-  }
-
-  .mode-pill .cta-label {
-    display: none;
-  }
-
   #btn-tier {
     min-width: 56px;
     padding: 0 8px;
@@ -427,10 +458,102 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   }
 }
 
+@media (min-width: 1441px) and (min-height: 451px) {
+  #btn-stay-inside {
+    min-width: 128px;
+  }
+}
+
 /* --- Phones & Phone Landscape --- */
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
-  #app-shell[data-tier="play"] .color-tray-play-title {
+  .rocker-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+
+  .rocker-btn .cta-label {
+    display: none;
+  }
+
+  .rocker-btn .btn-svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  #btn-phone-zoom {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+
+  #btn-phone-zoom .cta-label {
+    display: none;
+  }
+
+  #btn-phone-zoom .btn-svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  #btn-desk-menu {
+    width: 44px;
+    min-width: 44px;
+    padding: 3px 4px;
+    gap: 3px;
+  }
+
+  #desk-menu-tier-label {
+    display: none;
+  }
+
+  #desk-menu-tier-pips {
     display: inline-flex;
+  }
+
+  #btn-desk-menu .btn-svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  #btn-quick-mirror .cta-label,
+  #btn-quick-shapes .cta-label,
+  #btn-quick-pattern .cta-label {
+    display: none;
+  }
+
+  #btn-quick-mirror .btn-svg,
+  #btn-quick-shapes .btn-svg,
+  #btn-quick-pattern .btn-svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .shapes-items-row {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+
+  .sticker-floating-delete {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    top: 8px;
+    right: 8px;
+  }
+
+  body.left-handed .sticker-floating-delete {
+    right: auto;
+    left: 8px;
+  }
+
+  .shapes-mode-btn {
+    width: auto;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 9px;
+    gap: 4px;
   }
 
   .paper-mat {
@@ -467,6 +590,10 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 }
 
 @media (max-width: 699px) and (orientation: portrait) {
+  #btn-stay-inside {
+    min-width: 96px;
+  }
+
   .desk-workspace {
     grid-template-rows: minmax(0, 1fr) auto auto auto;
     grid-template-areas:
@@ -482,7 +609,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   }
 
   #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"])
-    .desk-popover:not(.desk-menu-popover):not(.layers-popover),
+    .desk-popover:not(.desk-menu-popover):not(.layers-popover):not(.sheets-ribbon-popover),
   #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"]) .color-tray-popover {
     bottom: 100px;
     max-height: calc(100% - 106px);
@@ -547,7 +674,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   }
 
   #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"])
-    .desk-popover:not(.desk-menu-popover):not(.layers-popover),
+    .desk-popover:not(.desk-menu-popover):not(.layers-popover):not(.sheets-ribbon-popover),
   #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"]) .color-tray-popover {
     left: 108px;
     max-width: calc(100% - 112px);
@@ -560,7 +687,9 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 
   body.left-handed
     #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"])
-    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover),
+    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover):not(
+      .sheets-ribbon-popover
+    ),
   body.left-handed
     #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"])
     .color-tray-popover {

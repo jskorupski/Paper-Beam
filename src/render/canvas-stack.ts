@@ -39,6 +39,12 @@ import {
   extractColoringLineArtBytesOp,
 } from './layer-ops';
 import { stackLoadColoringPageOp, stackReplaySequenceOp } from './stack-command-ops';
+import {
+  type ShapeTrailUndoSession,
+  stackBeginShapeTrail,
+  stackEndShapeTrail,
+  stackStampShapeTrailItem,
+} from './stack-craft-undo';
 import { DirtyRectTracker } from './stack-dirty-rect';
 import {
   buildCompositeBaseFromState,
@@ -51,6 +57,7 @@ import type { ActiveStrokeUndoSession, StackTileMutationDelta } from './stack-ti
 import {
   buildStackMutationCtxOp,
   markCommandLayerHasPixels,
+  type PlaceShapeArgs,
   recordSceneOnlyUndoWithCtx,
   type StackMutationCtx,
   stackBeginStrokeWithUndo,
@@ -122,6 +129,8 @@ export class CanvasStack {
   private selectedStickerId: string | null = null;
   private activePatternId: string | null = null;
   private restoredFromTileBundle = false;
+  private transientShapePreview: T.ShapeCommand | null = null;
+  private shapeTrailSession: ShapeTrailUndoSession | null = null;
   private previewClipTileCanvas: HTMLCanvasElement | null = null;
   private previewClipTileCtx: CanvasRenderingContext2D | null = null;
   private previewScratchCanvas: HTMLCanvasElement | null = null;
@@ -232,8 +241,15 @@ export class CanvasStack {
 
   setSymmetryMode(mode: T.SymmetryMode): void {
     this.symmetryMode = mode;
+    this.wetPool.setSymmetryWarmReserve(mode !== 'none');
     this.dirtyTracker.markFullDirty();
     this.renderImmediate();
+  }
+
+  setTransientShapePreview(cmd: T.ShapeCommand | null): void {
+    this.transientShapePreview = cmd;
+    this.dirtyTracker.markFullDirty();
+    this.markDirty();
   }
 
   setActivePattern(patternId: string | null, customAsset?: T.PatternAsset): void {
@@ -368,6 +384,7 @@ export class CanvasStack {
       selectedStickerId: this.selectedStickerId,
       activePatternId: this.activePatternId,
       cachedCanvasRect: this.getOrMeasureCanvasRect(),
+      transientShapePreview: this.transientShapePreview,
       setActivePaper: (p) => {
         this.activePaper = p;
       },
@@ -434,6 +451,7 @@ export class CanvasStack {
   releaseTransientCaches(): void {
     this.coloring.clearRegionMaskCache(this.registry);
     this.stickers.clearCache();
+    this.wetPool.setSymmetryWarmReserve(false);
     this.wetPool.disposeAll();
     this.releasePreviewScratch();
     disposeAllTransientRenderCaches();
@@ -461,7 +479,10 @@ export class CanvasStack {
     this.currentTier = tier;
     const needed = MAX_PAINT_LAYERS_BY_TIER[tier];
     if (needed > this.layers.length) this.ensureLayerCount(needed);
-    if (!SYMMETRY_MODES_BY_TIER[tier].includes(this.symmetryMode)) this.symmetryMode = 'none';
+    if (!SYMMETRY_MODES_BY_TIER[tier].includes(this.symmetryMode)) {
+      this.symmetryMode = 'none';
+      this.wetPool.setSymmetryWarmReserve(false);
+    }
     this.activeLayerIndex = resolveActiveLayerForTier(
       tier,
       this.layers.length,
@@ -594,26 +615,14 @@ export class CanvasStack {
       tileUndo: this.tileUndo,
       activeStrokeUndo: this.activeStrokeUndo,
       dirtyTracker: this.dirtyTracker,
-      setActiveLayerIndex: (idx) => {
-        this.activeLayerIndex = idx;
-      },
-      setInitialPaper: (p) => {
-        this.initialPaper = p;
-      },
-      setInitialColoringPageId: (p) => {
-        this.initialColoringPageId = p;
-      },
-      setLineArtVisible: (v) => {
-        this.lineArtVisible = v;
-      },
+      setActiveLayerIndex: (idx) => (this.activeLayerIndex = idx),
+      setInitialPaper: (p) => (this.initialPaper = p),
+      setInitialColoringPageId: (p) => (this.initialColoringPageId = p),
+      setLineArtVisible: (v) => (this.lineArtVisible = v),
       resizeArtboard: (w, h, t, p) => this.resizeArtboard(w, h, t, p),
       syncTier: (t) => this.syncTier(t),
-      setSelectedStickerId: (id) => {
-        this.selectedStickerId = id;
-      },
-      setDelta: (delta) => {
-        this.lastMutationDelta = delta;
-      },
+      setSelectedStickerId: (id) => (this.selectedStickerId = id),
+      setDelta: (delta) => (this.lastMutationDelta = delta),
       finishPixelMutation: (idx) => this.finishPixelMutation(idx),
       markDirty: () => this.markDirty(),
       renderFull: () => {
@@ -633,84 +642,73 @@ export class CanvasStack {
     return stackBucketFillWithUndo(this.getMutationCtx(), x, y, color, tier, glitter, forcedPatternId);
   }
 
-  placeShape(
-    ...args: [
-      T.ShapeKind,
-      number,
-      number,
-      number,
-      number,
-      string,
-      T.ShapeStyleMode,
-      number,
-      T.StudioTier,
-      string?,
-    ]
-  ): T.ShapeCommand {
+  placeShape(...args: PlaceShapeArgs): T.ShapeCommand {
     return stackPlaceShapeWithUndo(this.getMutationCtx(), args);
   }
 
-  stampFoldCutout(
+  beginShapeTrail = () => {
+    this.shapeTrailSession = stackBeginShapeTrail(this.getMutationCtx());
+  };
+
+  stampShapeTrailItem = (...args: PlaceShapeArgs): T.ShapeCommand | null => {
+    if (!this.shapeTrailSession) this.beginShapeTrail();
+    return this.shapeTrailSession
+      ? stackStampShapeTrailItem(this.getMutationCtx(), this.shapeTrailSession, args)
+      : null;
+  };
+
+  endShapeTrail = (tier: T.StudioTier): T.ShapeCommand[] => {
+    const sess = this.shapeTrailSession;
+    this.shapeTrailSession = null;
+    return sess ? stackEndShapeTrail(this.getMutationCtx(), sess, tier) : [];
+  };
+
+  stampFoldCutout = (
     ...args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]
-  ): T.StampCutoutCommand {
-    return stackStampCutoutWithUndo(this.getMutationCtx(), args);
-  }
+  ): T.StampCutoutCommand => stackStampCutoutWithUndo(this.getMutationCtx(), args);
 
   private finishPixelMutation(layerIndex: number): void {
-    if (layerIndex >= 0 && layerIndex < this.layerHasPixels.length) {
-      this.layerHasPixels[layerIndex] = true;
-    }
+    if (layerIndex >= 0 && layerIndex < this.layerHasPixels.length) this.layerHasPixels[layerIndex] = true;
     this.dirtyTracker.markFullDirty();
     this.renderImmediate();
   }
 
-  beginStroke(
+  beginStroke = (
     ...args: [number, number, T.BrushToolId, T.RainbowSubMode, string, number, number, T.QuantizedPoint]
-  ): void {
-    stackBeginStrokeWithUndo(this.getMutationCtx(), ...args);
-  }
+  ) => stackBeginStrokeWithUndo(this.getMutationCtx(), ...args);
 
-  extendStroke(pointerId: number, newPoints: readonly T.QuantizedPoint[]): void {
+  extendStroke = (pointerId: number, newPoints: readonly T.QuantizedPoint[]) =>
     stackExtendStrokeWithUndo(this.getMutationCtx(), pointerId, newPoints);
-  }
 
-  endStroke(pointerId: number, tier: T.StudioTier): T.StudioCommand | null {
-    return stackEndStrokeWithUndo(this.getMutationCtx(), pointerId, tier);
-  }
+  endStroke = (pointerId: number, tier: T.StudioTier): T.StudioCommand | null =>
+    stackEndStrokeWithUndo(this.getMutationCtx(), pointerId, tier);
 
-  cancelStroke(pointerId: number): void {
-    stackCancelStrokeWithUndo(this.getMutationCtx(), pointerId);
-  }
-
-  clearActiveLayer(tier: T.StudioTier): T.StudioCommand {
-    return stackClearActiveWithUndo(this.getMutationCtx(), tier);
-  }
-
-  clearAllLayersAndStickers(tier: T.StudioTier): T.StudioCommand[] {
-    return stackClearAllWithUndo(this.getMutationCtx(), tier);
-  }
-
-  undo(): boolean {
-    return stackPerformUndoWithFallback(
+  cancelStroke = (pointerId: number) => stackCancelStrokeWithUndo(this.getMutationCtx(), pointerId);
+  clearActiveLayer = (tier: T.StudioTier): T.StudioCommand =>
+    stackClearActiveWithUndo(this.getMutationCtx(), tier);
+  clearAllLayersAndStickers = (tier: T.StudioTier): T.StudioCommand[] =>
+    stackClearAllWithUndo(this.getMutationCtx(), tier);
+  undo = (): boolean =>
+    stackPerformUndoWithFallback(
       this.getMutationCtx(),
       this.getRunnerHost(),
       this.history,
       !this.restoredFromTileBundle
     );
-  }
-
-  redo(): boolean {
-    return stackPerformRedoWithFallback(
+  redo = (): boolean =>
+    stackPerformRedoWithFallback(
       this.getMutationCtx(),
       this.getRunnerHost(),
       this.history,
       (cmd) => this.executeCommand(cmd),
       !this.restoredFromTileBundle
     );
-  }
 
   resetBlankArtboard(tier: T.StudioTier): void {
     this.symmetryMode = 'none';
+    this.wetPool.setSymmetryWarmReserve(false);
+    this.transientShapePreview = null;
+    this.shapeTrailSession = null;
     this.activePatternId = null;
     this.restoredFromTileBundle = false;
     stackPerformResetBlankWithCtx(this.getMutationCtx(), this.getInternalState(), tier);
@@ -744,25 +742,24 @@ export class CanvasStack {
     this.renderImmediate();
   }
 
-  executeCommand(cmd: T.StudioCommand): void {
+  executeCommand = (cmd: T.StudioCommand) => {
     executeStudioCommand(this.getRunnerHost(), cmd);
     markCommandLayerHasPixels(this.layerHasPixels, cmd);
-  }
+  };
 
-  markDirty(): void {
+  markDirty = () => {
     this.dirty = true;
-    if (!this.rafScheduled) {
-      this.rafScheduled = true;
-      requestAnimationFrame(() => {
-        this.rafScheduled = false;
-        if (this.dirty) this.renderImmediate();
-      });
-    }
-  }
+    if (this.rafScheduled) return;
+    this.rafScheduled = true;
+    requestAnimationFrame(() => {
+      this.rafScheduled = false;
+      if (this.dirty) this.renderImmediate();
+    });
+  };
 
   renderImmediate(includeTransientOverlays = true): void {
     this.dirty = false;
-    const dirtyRect = this.dirtyTracker.consumeCompositeRect(
+    const dirtyRects = this.dirtyTracker.consumeCompositeRects(
       includeTransientOverlays,
       this.activeStrokes.size,
       this.symmetryMode,
@@ -772,19 +769,19 @@ export class CanvasStack {
       this.getCamHost(),
       this.buildCompositeBase(),
       includeTransientOverlays,
-      dirtyRect
+      dirtyRects
     );
     this.dirtyTracker.finishRender(hasActiveRipples);
     if (includeTransientOverlays && hasActiveRipples) this.markDirty();
   }
 
-  getPixelHash(): string {
+  getPixelHash = (): string => {
     if (this.dirty) this.renderImmediate();
     return computeDisplayPixelHashOp(this.getCamHost(), this.buildCompositeBase());
-  }
+  };
 
-  readPixel(x: number, y: number): [number, number, number, number] {
+  readPixel = (x: number, y: number): [number, number, number, number] => {
     if (this.dirty) this.renderImmediate();
     return readPixelWithCameraOp(this.getCamHost(), x, y);
-  }
+  };
 }

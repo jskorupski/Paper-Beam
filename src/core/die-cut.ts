@@ -296,37 +296,63 @@ export function applyDieCutBorderToRgba(
       const d = Math.sqrt(d2);
       const va = d <= borderPx ? 255 : Math.max(0, Math.round(255 * (1 - (d - borderPx) / 1.5)));
 
-      // Base warm vinyl `#FFFDF9`
+      // Base warm vinyl `#FFFDF9` + crisp outer edge outline on matte/plain
       let vr = 255;
       let vg = 253;
       let vb = 249;
 
-      if (d > 0.5 && options.finish === 'sparkle') {
-        const cellX = Math.floor(x / 5);
-        const cellY = Math.floor(y / 5);
-        const h = hash2d(cellX, cellY, seed);
-        if ((h & 0x07) === 0) {
-          const cx = cellX * 5 + 2;
-          const cy = cellY * 5 + 2;
-          const manhattan = Math.abs(x - cx) + Math.abs(y - cy);
-          if (manhattan === 0) {
-            vr = 255;
-            vg = 255;
-            vb = 255;
-          } else if (manhattan <= 2 && d >= 1.5 && d <= borderPx) {
-            // Warm gold twinkle speck
-            vr = 255;
-            vg = 216;
-            vb = 102;
+      if (d > 0.5 && options.finish === 'matte' && d > borderPx - 1.5) {
+        vr = 214;
+        vg = 201;
+        vb = 182;
+      } else if (d > 0.5 && options.finish === 'sparkle') {
+        if (d > borderPx - 1.4) {
+          vr = 214;
+          vg = 148;
+          vb = 34;
+        } else {
+          // Warm champagne-gold glitter vinyl base
+          vr = 255;
+          vg = 230;
+          vb = 148;
+          const speck = hash2d(x, y, seed ^ 0x474c) & 0x0f;
+          if (speck === 0) {
+            vr = 246;
+            vg = 188;
+            vb = 52;
+          }
+          const cellX = Math.floor(x / 5);
+          const cellY = Math.floor(y / 5);
+          const h = hash2d(cellX, cellY, seed);
+          if ((h & 0x03) === 0) {
+            const cx = cellX * 5 + 2;
+            const cy = cellY * 5 + 2;
+            const manhattan = Math.abs(x - cx) + Math.abs(y - cy);
+            if (manhattan === 0) {
+              vr = 255;
+              vg = 255;
+              vb = 255;
+            } else if (manhattan === 1) {
+              vr = 255;
+              vg = 244;
+              vb = 194;
+            }
           }
         }
       } else if (d > 0.5 && options.finish === 'holo') {
-        const hue = (x * 1.45 + y * 1.15 + d * 9 + (seed % 360)) % 360;
-        const [hr, hg, hb] = hslToRgbTuple(hue, 0.88, 0.82);
-        const mix = d <= borderPx ? 0.42 : 0.3;
-        vr = Math.round(vr * (1 - mix) + hr * mix);
-        vg = Math.round(vg * (1 - mix) + hg * mix);
-        vb = Math.round(vb * (1 - mix) + hb * mix);
+        if (d > borderPx - 1.4) {
+          vr = 122;
+          vg = 86;
+          vb = 184;
+        } else {
+          const hue = (x * 1.95 + y * 1.6 + d * 12 + (seed % 360)) % 360;
+          const [hr, hg, hb] = hslToRgbTuple(hue, 0.92, 0.68);
+          const sheen = Math.max(0, Math.sin((x - y) * 0.14));
+          const mix = 0.85;
+          vr = Math.min(255, Math.round(vr * (1 - mix) + hr * mix + sheen * 48));
+          vg = Math.min(255, Math.round(vg * (1 - mix) + hg * mix + sheen * 48));
+          vb = Math.min(255, Math.round(vb * (1 - mix) + hb * mix + sheen * 48));
+        }
       }
 
       const sr = srcRgba[p4] ?? 0;

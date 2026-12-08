@@ -488,8 +488,8 @@ export class ColoringLayerController {
     }
 
     try {
-      const respectLines = cmd.stayInsideLines ?? this.stayInsideLines;
-      if (this.regionMap && respectLines) {
+      // Paint Bucket always obeys active coloring template outlines even when brush No Spill is OFF
+      if (this.regionMap) {
         const rid = snapToNearestRegion(this.regionMap, cmd.x, cmd.y);
         if (rid <= 0) return false;
         const bounds = this.regionMap.regions[rid - 1];

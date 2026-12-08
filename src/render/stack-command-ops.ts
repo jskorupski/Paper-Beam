@@ -115,7 +115,9 @@ export function stackPlaceShapeOp(
   styleMode: ShapeStyleMode,
   strokeWidth: number,
   tier: StudioTier,
-  stampPath?: string
+  stampPath?: string,
+  rotationRad?: number,
+  opacity?: number
 ): ShapeCommand {
   return executeShapeOp({
     shapeKind,
@@ -128,6 +130,8 @@ export function stackPlaceShapeOp(
     strokeWidth,
     tier,
     stampPath,
+    rotationRad,
+    opacity,
     activeLayerIndex: h.activeLayerIndex,
     history: h.history,
     executeCommand: h.executeCommand,

@@ -12,6 +12,7 @@ export async function runStickerMakerRoundtrip(ctx: {
   const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
+  const ownHiddenInPlay = !(await page.locator('#btn-sticker-tab-own').isVisible());
 
   // Click first curated sticker card (live drawer stays open while placing)
   await page.locator('.sticker-card-btn').first().click();
@@ -19,7 +20,9 @@ export async function runStickerMakerRoundtrip(ctx: {
   const curatedPng = await page.screenshot({ type: 'png' });
   const countAfterCurated = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
-  // Switch live drawer to "Make Own" tab and draw custom sparkle die-cut sticker
+  // Graduate to Create tier so Make Own sticker maker tab unlocks
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+  await page.locator('#btn-sticker-tab-own').waitFor({ state: 'visible' });
   await page.locator('#btn-sticker-tab-own').click();
   await page.locator('#sticker-draw-canvas').waitFor({ state: 'visible' });
   const drawBox = await page.locator('#sticker-draw-canvas').boundingBox();
@@ -55,10 +58,11 @@ export async function runStickerMakerRoundtrip(ctx: {
   }));
   const placedBothPng = await page.screenshot({ type: 'png' });
 
-  // Verify Undo removes custom sticker -> 1 left -> Undo again -> blank
+  // Verify Undo removes custom sticker -> 1 left -> Undo again -> blank (restore Play tier so phone canvas dims match blankHash)
   await page.locator('#btn-undo').click();
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(40);
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
+  await page.waitForTimeout(80);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const afterUndoCount = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
@@ -73,6 +77,7 @@ export async function runStickerMakerRoundtrip(ctx: {
   );
 
   const passed =
+    ownHiddenInPlay &&
     countAfterCurated === 1 &&
     afterCommit.count === 2 &&
     afterCommit.hash !== blankHash &&
@@ -83,7 +88,7 @@ export async function runStickerMakerRoundtrip(ctx: {
     flow: 'sticker-maker-roundtrip',
     viewport: preset.name,
     passed,
-    details: `c1=${countAfterCurated}, c2=${afterCommit.count}, undoC=${afterUndoCount}, undoExact=${afterUndoHash === blankHash}`,
+    details: `ownHidden=${ownHiddenInPlay}, c1=${countAfterCurated}, c2=${afterCommit.count}, undoC=${afterUndoCount}, undoExact=${afterUndoHash === blankHash}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

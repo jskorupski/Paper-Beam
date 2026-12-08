@@ -26,19 +26,19 @@ Paperbeam feels like a calm art tabletop on paper cardstock: zero accounts, subs
 ## Features
 
 - **Tactile Brushes & Paper:** Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, Spray, Magic Flood-Fill Bucket, Fine Liner, Smudge, and Soft Eraser on **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper.
-- **36 Smart Coloring Pages:** Six illustrated collections with optional **Stay-Inside-Lines** masking, plus drawing-to-coloring conversion for older kids.
-- **Paper Craft Studios:** Folded **Paper Cutout Studio** (`2–8` folds & Accordion), **Sticker Maker** (`72` starters + draw-your-own die-cut shapes), and seamless **Pattern Maker**.
+- **36 Smart Coloring Pages:** Six illustrated collections with **No Spill** brush masking (Magic Bucket always obeys outlines cleanly), plus **Outline Page** conversion in Studio tier to re-color your own drawings.
+- **Paper Craft Studios:** Folded **Paper Cutout Studio** (`2–8` folds & Accordion), **Sticker Maker** (`72` curated stickers + **Make Own** die-cut studio in Create+ with distinct **Plain**, **Glitter**, and **Holo** borders), **Shapes** (`Drag` or dense swirling **Trail** modes), and seamless **Pattern Maker**.
 - **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides alongside up to 3 layers and 5-finger simultaneous painting with palm rejection.
-- **Peek Sketchbook, Gallery & Movie Replay:** 1-tap **+ New** sheet creation, a visual **Sheets ▾** switcher ribbon showing recent **Now / Last** sheets, full **Gallery** browsing with automatic on-device saves, `1×/2×/4×` stroke playback, PNG export, and printable sheets.
-- **Parent Settings:** Hold the top-right **Lock** button for 2 seconds to lock age stages, switch themes/accessibility modes, apply offline updates, or export/restore `.json` studio backups.
+- **Peek Sketchbook, Gallery & Movie Replay:** 1-tap **+ New** sheet chooser (**Blank**, **`?` Surprise**, and all 36 flat scrollable coloring templates), a compact **Sheets ▾** switcher ribbon showing recent **Now / Last** sheets, full **Gallery** browsing with automatic on-device saves, `1×/2×/4×` stroke playback, PNG export, and printable sheets.
+- **Parent Settings:** Smooth perimeter-glow timed holds on **Tier** (`0.8s`), **Gallery Delete** (`1.5s`), and **Lock** (`2.0s`) protect age locks, accessibility themes, offline updates, and `.json` backups.
 
 ### Three Growth Stages
 
 | Stage | Ages | Focus |
 | :--- | :---: | :--- |
-| **Play** | 5–6 | Curated brushes, bold colors, mirror symmetry, shapes, stickers, paper cutouts, and Stay-Inside-Lines |
-| **Create** | 6–7 | Adds Eyedropper, Pattern Maker, 2 paint layers, deeper folds, pinch-zoom/pan, and soft/bold opacity |
-| **Studio** | 8–9 | Unlocks Fine Liner ink, Smudge/Blend, custom color mixer + swatches, 3 layers, and drawing-to-coloring |
+| **Play** | 5–6 | Curated brushes, `Brights` & `Softs` colors, mirror symmetry, interactive `Drag`/`Trail` shapes, stickers with border styles, 4-fold cutouts, and **No Spill** |
+| **Create** | 6–7 | Adds Eyedropper, Pattern Maker, Make Own stickers, 2 paint layers, deeper folds + scissors, pinch-zoom/pan, and Soft/Bold opacity |
+| **Studio** | 8–9 | Unlocks Fine Liner ink, Smudge/Blend, custom color mixer + swatches, 3 blendable layers, and **Outline Page** coloring conversion |
 
 ---
 

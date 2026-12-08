@@ -141,7 +141,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     8
   );
 
-  // Create a 2nd sheet via 1-tap Quick New (or inside Sheets ribbon on narrow <=384px phones)
+  // Create a 2nd sheet via 1-tap Quick New -> Blank Paper (or inside Sheets ribbon)
   const quickNew = page.locator('#btn-quick-new-sheet');
   if (await quickNew.isVisible()) {
     await quickNew.click();
@@ -150,6 +150,8 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
     await page.locator('#btn-ribbon-new-sheet').click();
   }
+  await page.locator('[data-sheet-choice="blank"]').waitFor({ state: 'visible' });
+  await page.locator('[data-sheet-choice="blank"]').click();
   await page.waitForTimeout(180);
   await dragStroke(
     page,

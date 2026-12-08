@@ -124,11 +124,12 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     }
 
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
-    expect(indexHtml).toContain('id="studio-mode-switch"');
+    expect(indexHtml).toContain('id="sheets-nav-pill"');
+    expect(indexHtml).toContain('id="btn-sheets-ribbon"');
+    expect(indexHtml).toContain('id="btn-quick-new-sheet"');
+    expect(indexHtml).not.toContain('id="studio-mode-switch"');
     expect(indexHtml).not.toContain('id="studio-tabs"');
-    const modeSwitchMatch = indexHtml.match(/id="studio-mode-switch"[\s\S]*?<\/div>/);
-    const modeButtons = modeSwitchMatch?.[0].match(/class="[^"]*mode-pill/g) ?? [];
-    expect(modeButtons).toHaveLength(2);
+    expect(indexHtml).not.toContain('id="btn-coloring-pages"');
 
     const responsiveCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'responsive.css'), 'utf8');
     expect(responsiveCss).not.toMatch(/\.folio-header\s*\{\s*flex-wrap:\s*wrap/);

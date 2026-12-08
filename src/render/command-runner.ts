@@ -137,12 +137,10 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     const layerCtx = host.getLayerCtx(cmd.layerIndex);
     const tile = resolvePatternTileCanvas(cmd.patternId, host.customPatternTiles, host.customPatternAssets);
     if (layerCtx && tile) {
-      const respectLines = cmd.stayInsideLines ?? host.coloring.isStayInsideLinesEnabled();
-      const regionMap = respectLines ? host.coloring.getRegionMap() : null;
-      const clipMask =
-        respectLines && regionMap
-          ? host.coloring.getLockedStrokeRegion(cmd.x, cmd.y, host.registry).clipMask
-          : null;
+      const regionMap = host.coloring.getRegionMap();
+      const clipMask = regionMap
+        ? host.coloring.getLockedStrokeRegion(cmd.x, cmd.y, host.registry).clipMask
+        : null;
       applyPatternBucketFill(layerCtx, width, height, cmd.x, cmd.y, tile, regionMap, undefined, {
         layerIsBlank: host.isLayerBlank?.(cmd.layerIndex),
         clipMask,

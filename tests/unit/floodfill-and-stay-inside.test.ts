@@ -334,6 +334,23 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
       expect(dirtyY).toBeGreaterThanOrEqual(0);
       expect(dw).toBeGreaterThan(40);
       expect(dh).toBeGreaterThan(40);
+
+      // Paint Bucket must ALWAYS obey coloring region outlines even when brush No Spill (`stayInsideLines`) is false
+      ctrl.setStayInsideLines(false);
+      const okWithNoSpillOff = ctrl.executeFillCommand(fakeLayerCtx, width, height, {
+        kind: 'fill',
+        id: 2,
+        layerIndex: 0,
+        x: 90,
+        y: 40,
+        color: '#FF4F7A',
+        glitter: true,
+        seed: 11,
+        stayInsideLines: false,
+      });
+      expect(okWithNoSpillOff).toBe(true);
+      expect(putImageCalls).toHaveLength(2);
+      expect(putImageCalls[1]?.[2]).toBeGreaterThan(50);
       void layerCtx;
     } finally {
       globalThis.document = prevDoc;

@@ -1,7 +1,7 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { SIZE_PEBBLE_PX } from '../core/brush-math';
-import type { BrushToolId, ShapeKind, StudioCommand, StudioMode, StudioPreferences } from '../core/types';
+import type { BrushToolId, StudioCommand, StudioMode, StudioPreferences } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import { savePreferences } from '../storage/prefs-store';
 import type { ArtworkSessionManager } from './artwork-session';
@@ -52,16 +52,34 @@ export interface StudioAppActionHost {
   closePopovers: () => void;
   toggleSheetsRibbon: () => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
-  handleStampShape: (kind: ShapeKind, stampPath?: string) => void;
+  disarmShapes: () => void;
   startFreshSheet: () => Promise<void>;
-  switchToDrawMode: () => Promise<void>;
-  switchToColorModeOrPicker: () => Promise<void>;
   convertDrawingToColoring: () => Promise<number>;
   openCurrentReplay: () => Promise<void>;
   flushIfDirty: () => Promise<void>;
   persistCommand: (cmd: StudioCommand) => Promise<void>;
   persistUndoRedo: () => Promise<void>;
   clearAutoFillPending: () => void;
+}
+
+let infoToastTimerId = 0;
+
+function showInfoToast(shell: HTMLElement, message: string): void {
+  let toast = document.getElementById('studio-info-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.id = 'studio-info-toast';
+    toast.className = 'studio-info-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    shell.appendChild(toast);
+  }
+  toast.textContent = message;
+  toast.hidden = false;
+  if (infoToastTimerId) window.clearTimeout(infoToastTimerId);
+  infoToastTimerId = window.setTimeout(() => {
+    if (toast) toast.hidden = true;
+  }, 3500);
 }
 
 /**
@@ -118,6 +136,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onSelectTool: (toolId, alreadyActive) => {
       h.stickerStudio.close();
+      h.disarmShapes();
       const prefs = h.getPrefs();
       if (toolId === 'eyedropper' && prefs.activeTool !== 'eyedropper') {
         if (prefs.activeTool !== 'eraser' && prefs.activeTool !== 'rainbow_glitter') {
@@ -139,20 +158,6 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       } else {
         h.closePopovers();
       }
-    },
-    onOpenDrawMode: () => {
-      void h.switchToDrawMode();
-      tapFeedback();
-    },
-    onSwitchToColorMode: () => {
-      void h.switchToColorModeOrPicker();
-      tapFeedback();
-    },
-    onOpenColoringBookPicker: () => {
-      h.closePopovers();
-      h.stickerStudio.close();
-      tapFeedback();
-      h.coloringPicker.open();
     },
     onOpenFoldStudio: () => {
       h.closePopovers();
@@ -197,7 +202,6 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
       h.togglePopover('shapes-popover');
     },
-    onStampShape: (kind, stampPath) => h.handleStampShape(kind, stampPath),
     onSelectSizePreset: (preset) => {
       const prefs = h.getPrefs();
       prefs.brushSizePx = SIZE_PEBBLE_PX[preset];
@@ -263,6 +267,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onNewSheet: () => {
       h.closePopovers();
       h.stickerStudio.close();
+      tapFeedback();
       void h.startFreshSheet();
     },
     onConvertDrawingToColoring: () => {
@@ -273,8 +278,10 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         if (count > 0) {
           h.sound.playBucketPop();
           h.haptics.trigger('bucket');
+          showInfoToast(h.shell, 'Outline page ready — original saved in Sheets');
         } else {
           h.sound.playUndoCue(false);
+          showInfoToast(h.shell, 'Draw something first to make an Outline Page!');
         }
       });
     },

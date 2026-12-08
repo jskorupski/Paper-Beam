@@ -1,61 +1,6 @@
 /* Slim Desk Bar, Live Stickers Drawer & Guided Paper Cutout */
 
 /* --- Shared Slim Desk Controls (Tablets + Phones) --- */
-.mode-switch-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--touch-gap);
-  padding: 2px;
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--birch-grain) 72%, transparent);
-  border: none;
-  box-shadow: inset 0 1px 2px rgba(45, 35, 27, 0.12);
-  flex-shrink: 0;
-}
-
-.mode-pill {
-  width: auto;
-  min-width: 56px;
-  min-height: 56px;
-  height: 56px;
-  padding: 0 12px;
-  border-radius: 14px;
-  border: 1px solid transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--espresso-muted);
-}
-
-.mode-pill .btn-svg {
-  width: 22px;
-  height: 22px;
-}
-
-.mode-pill:active {
-  transform: translateY(1px);
-  box-shadow: none;
-}
-
-.mode-pill.active {
-  color: var(--espresso-ink);
-  box-shadow: 0 2px 0 var(--clay-bevel);
-  transform: none;
-}
-
-.mode-pill.active .cta-label {
-  color: var(--espresso-ink);
-}
-
-#btn-mode-draw.active {
-  background: linear-gradient(180deg, var(--tab-draw-top) 0%, var(--tab-draw-bottom) 100%);
-  border-color: var(--tab-draw-border);
-}
-
-#btn-mode-color.active {
-  background: linear-gradient(180deg, var(--tab-color-top) 0%, var(--tab-color-bottom) 100%);
-  border-color: var(--tab-color-border);
-}
-
 .phone-only-head,
 .compact-gallery-btn {
   display: none;
@@ -164,20 +109,46 @@
   display: inline-flex;
   align-items: center;
   gap: var(--touch-gap);
+  padding: 2px;
+  border-radius: 14px;
+  background: var(--palette-tabs-bg);
+  border: 1.5px solid var(--walnut-outline);
+  flex-shrink: 0;
+  order: 3;
+  flex-basis: 100%;
+  justify-content: center;
+}
+
+.sticker-card-btn {
+  box-shadow: 0 3px 0 var(--clay-bevel);
 }
 
 .sticker-drawer .finish-chip {
-  width: 56px;
+  width: auto;
   height: 56px;
   min-width: 56px;
   min-height: 56px;
-  padding: 0;
-  border-radius: 14px;
+  padding: 0 10px;
+  gap: 5px;
+  border-radius: 12px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  font-size: 11px;
+  color: var(--espresso-muted);
+  white-space: nowrap;
+}
+
+.sticker-drawer .finish-chip.active {
+  background: var(--ceramic-cream);
+  border-color: var(--terracotta);
+  color: var(--terracotta);
+  box-shadow: 0 2px 4px rgba(45, 35, 27, 0.14);
 }
 
 .sticker-drawer .finish-chip .btn-svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
 }
 
 .sticker-pack-pane {
@@ -204,76 +175,6 @@
   align-items: center;
   justify-content: center;
   gap: var(--touch-gap);
-}
-
-/* Guided Dual-Preview Paper Cutout Studio */
-.fold-previews-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  align-items: start;
-  width: 100%;
-}
-
-.fold-preview-col,
-.fold-live-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.fold-step-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--palette-tabs-bg);
-  border: 1.5px solid var(--walnut-outline);
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--espresso-ink);
-  white-space: nowrap;
-}
-
-#fold-live-unfolded-canvas {
-  width: clamp(112px, min(32vw, 24dvh), 210px);
-  height: clamp(112px, min(32vw, 24dvh), 210px);
-  border-radius: 18px;
-  border: 2px solid var(--walnut-outline);
-  background: radial-gradient(circle at 50% 45%, rgba(255, 252, 246, 0.9), rgba(226, 214, 195, 0.55));
-}
-
-.fold-controls-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.fold-tools-strip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--touch-gap);
-  width: 100%;
-}
-
-.fold-bottom-actions .clay-btn,
-#rainbow-sub-toggle .clay-btn,
-.fold-mode-btn,
-.fold-punch-btn,
-#btn-sticker-clear,
-#btn-sticker-commit {
-  width: auto;
-  min-width: 56px;
-  padding: 0 14px;
-  flex-direction: row;
-  gap: 6px;
-  white-space: nowrap;
 }
 
 .pattern-starter-btn {
@@ -349,15 +250,20 @@
     position: absolute;
     right: 12px;
     bottom: 112px;
-    width: min(390px, calc(100% - 114px));
-    max-height: min(410px, calc(100% - 124px));
+    width: min(372px, calc(100% - 164px));
+    max-height: min(390px, calc(100% - 124px));
     z-index: 28;
     overflow: hidden;
   }
 
+  #app-shell[data-tier="play"] .sticker-finish-strip {
+    order: 0;
+    flex-basis: auto;
+  }
+
   #fold-preview-canvas {
-    width: clamp(160px, min(28vw, 32dvh), 240px);
-    height: clamp(160px, min(28vw, 32dvh), 240px);
+    width: clamp(160px, min(28vw, 29dvh), 236px);
+    height: clamp(160px, min(28vw, 29dvh), 236px);
   }
 }
 
@@ -414,33 +320,18 @@
 
 /* --- Phones & Phone Landscape (<= 699px OR <= 450px height in landscape) --- */
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
-  .mode-pill {
-    width: 44px;
-    min-width: 44px;
-    min-height: 44px;
-    height: 44px;
-    padding: 2px 4px;
-    border-radius: 12px;
-    flex-direction: column;
-    gap: 1px;
-  }
-
   .sticker-drawer .finish-chip {
-    width: 44px;
+    width: auto;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
+    padding: 0 8px;
   }
 
   .orient-chip {
     min-width: 44px;
     min-height: 44px;
     height: 44px;
-  }
-
-  .mode-pill .btn-svg {
-    width: 19px;
-    height: 19px;
   }
 
   .desk-menu-popover {
@@ -491,6 +382,7 @@
   #rainbow-sub-toggle .clay-btn,
   #btn-fold-undo,
   #btn-fold-scissors,
+  #btn-pattern-clear,
   #btn-sticker-clear,
   #btn-sticker-commit {
     width: auto;
@@ -510,12 +402,6 @@
 
   .sticker-drawer-head {
     gap: var(--touch-gap);
-  }
-
-  .sticker-finish-strip {
-    order: 3;
-    flex-basis: 100%;
-    justify-content: center;
   }
 
   .tablet-rail-tool {
@@ -612,8 +498,8 @@
   }
 
   #fold-live-unfolded-canvas {
-    width: clamp(104px, min(32vw, 22dvh), 160px);
-    height: clamp(104px, min(32vw, 22dvh), 160px);
+    width: clamp(112px, min(35vw, 24dvh), 180px);
+    height: clamp(112px, min(35vw, 24dvh), 180px);
   }
 }
 
@@ -648,7 +534,7 @@
     grid-template-columns: repeat(5, minmax(44px, 1fr));
   }
 
-  .desk-popover:not(.desk-menu-popover):not(.layers-popover),
+  .desk-popover:not(.desk-menu-popover):not(.layers-popover):not(.sheets-ribbon-popover),
   .color-tray-popover {
     bottom: 52px;
     max-height: calc(100% - 58px);
@@ -667,27 +553,17 @@
     gap: 4px;
   }
 
-  .sheets-pill-btn,
-  .mode-pill,
   .rocker-btn {
-    width: 44px;
-    min-width: 44px;
-    padding: 2px 2px;
-  }
-
-  #btn-desk-menu {
     width: 44px;
     min-width: 44px;
     padding: 0;
   }
 
   #desk-menu-tier-label,
-  #desk-menu-tier-pips,
   .rocker-divider {
     display: none;
   }
 
-  .mode-switch-pill,
   .history-rocker {
     padding: 1px;
   }
@@ -736,7 +612,13 @@
     align-content: center;
   }
 
-  .desk-popover:not(.desk-menu-popover):not(.layers-popover),
+  .tool-rail .cta-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .desk-popover:not(.desk-menu-popover):not(.layers-popover):not(.sheets-ribbon-popover),
   .color-tray-popover {
     left: 54px;
     max-width: calc(100% - 58px);
@@ -764,17 +646,11 @@
 }
 
 /* --- High Contrast Overrides (Light & Dark) --- */
-body.high-contrast .mode-switch-pill,
 body.high-contrast .history-rocker,
 body.high-contrast .sticker-drawer,
 body.high-contrast .fold-step-badge,
 body.high-contrast #fold-live-unfolded-canvas {
   border: 2.5px solid var(--walnut-outline);
-}
-
-body.high-contrast .mode-pill.active {
-  border-color: var(--terracotta);
-  box-shadow: 0 3px 0 var(--terracotta-deep);
 }
 
 body.high-contrast .tool-btn.pattern-active {
@@ -785,9 +661,7 @@ body.high-contrast .tool-btn.pattern-active {
 }
 
 @media (max-width: 359px) {
-  .mode-switch-pill,
   .history-rocker,
-  body.high-contrast .mode-switch-pill,
   body.high-contrast .history-rocker {
     border: none;
     padding: 0;

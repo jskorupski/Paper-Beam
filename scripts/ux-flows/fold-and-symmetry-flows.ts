@@ -9,8 +9,16 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   outDir: string;
 }): Promise<FlowResult> {
   const { browser, page, preset, outDir } = ctx;
-  const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
+  await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
+
+  const playPunchOnly = !(await page.locator('#btn-fold-scissors').isVisible());
+  const hintShown = await page.locator('#fold-status-hint').isVisible();
+  await page.locator('#btn-close-fold-studio').click();
+
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+  await page.waitForTimeout(80);
+  const createBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
 
   const freshFoldBox = async () => {
@@ -34,7 +42,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   foldBox = await freshFoldBox();
   await page.mouse.click(foldBox.x + foldBox.width * 0.62, foldBox.y + foldBox.height * 0.36);
 
-  // Switch to Safety Scissors and snip across the wedge corner
+  // Switch to Safety Scissors in Create and snip across the wedge corner
   await page.locator('#btn-fold-scissors').click();
   foldBox = await freshFoldBox();
   await dragStroke(
@@ -46,13 +54,9 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
     8
   );
   const foldedPng = await page.screenshot({ type: 'png' });
+  const livePreviewVisible = await page.locator('#fold-live-unfolded-canvas').isVisible();
 
-  // Preview unfolded snowflake
-  await page.locator('#btn-fold-unfold').click();
-  await page.locator('#fold-preview-canvas[data-unfolded="true"]').waitFor({ state: 'attached' });
-  const unfoldedPng = await page.screenshot({ type: 'png' });
-
-  // Commit ("Put Cutout on Paper") onto main canvas
+  // Commit ("Add to Page!") onto main canvas
   await page.locator('#btn-fold-commit').click();
   await page.waitForTimeout(60);
   const stampedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -66,20 +70,25 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   const filmstrip = await saveActionFilmstrip(
     browser,
     [
-      { label: 'Folded Punches + Scissors', png: foldedPng },
-      { label: 'Unfolded Preview', png: unfoldedPng },
-      { label: 'Put on Paper', png: stampedPng },
+      { label: 'Play Punch + Live', png: foldedPng },
+      { label: 'Add to Page', png: stampedPng },
     ],
     join(outDir, `filmstrip-foldcut-${preset.name}.jpg`)
   );
 
-  const passed = fitsViewport && stampedHash !== blankHash && afterUndoHash === blankHash;
+  const passed =
+    playPunchOnly &&
+    hintShown &&
+    livePreviewVisible &&
+    fitsViewport &&
+    stampedHash !== createBlankHash &&
+    afterUndoHash === createBlankHash;
 
   return {
     flow: 'foldcut-snip-unfold-and-handoff',
     viewport: preset.name,
     passed,
-    details: `fitsVp=${fitsViewport}, stampedDiff=${stampedHash !== blankHash}, undoRestored=${afterUndoHash === blankHash}`,
+    details: `playPunch=${playPunchOnly}, hint=${hintShown}, fitsVp=${fitsViewport}, stampedDiff=${stampedHash !== createBlankHash}, undoRestored=${afterUndoHash === createBlankHash}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

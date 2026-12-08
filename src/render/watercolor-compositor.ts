@@ -259,4 +259,10 @@ export function compositeWatercolorTiles(params: {
     targetCtx.drawImage(rim.canvas, destX, destY);
     targetCtx.restore();
   }
+  while (tailTilePool.length > 12) {
+    const excess = tailTilePool.pop();
+    if (!excess) break;
+    excess.canvas.width = 0;
+    excess.canvas.height = 0;
+  }
 }

@@ -16,11 +16,21 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     return bar.scrollWidth <= bar.clientWidth + 2;
   });
 
-  await openModeTab(page, '#btn-mode-color', '#coloring-picker-dialog[open]');
+  await openModeTab(page, '#btn-quick-new-sheet', '#coloring-picker-dialog[open]');
+  const unifiedChooserOk = await page.evaluate(() => {
+    const hasBlank = document.querySelectorAll('[data-sheet-choice="blank"]').length === 1;
+    const hasRandom = document.querySelectorAll('[data-sheet-choice="random"]').length === 1;
+    const pageCount = document.querySelectorAll(
+      '#coloring-pages-grid .coloring-card-btn[data-page-id]'
+    ).length;
+    const noThemeTabs = document.getElementById('coloring-theme-tabs') === null;
+    return hasBlank && hasRandom && pageCount === 36 && noThemeTabs;
+  });
   const pickerPng = await page.screenshot({ type: 'png' });
 
   await page.locator('[data-page-id="animals-puppy"]').click();
   await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
+  const noSpillLabelOn = (await page.locator('#stay-inside-label').textContent()) === 'No Spill: ON';
   const zoomBtn = page.locator('#btn-phone-zoom');
   for (let i = 0; i < 3; i++) {
     if ((await zoomBtn.isVisible()) && (await zoomBtn.getAttribute('aria-pressed')) === 'true') {
@@ -204,20 +214,44 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
 
   await page.locator('#btn-stay-inside').click();
   const stayInsideOff = (await page.locator('#btn-stay-inside').getAttribute('aria-pressed')) === 'false';
+  const noSpillLabelOff = (await page.locator('#stay-inside-label').textContent()) === 'No Spill: OFF';
+  // Verify Paint Bucket STILL obeys coloring outlines even when brush No Spill is OFF
+  const bBeforeOffBucket = await page.evaluate(
+    ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+    { x: regions.bx, y: regions.by }
+  );
+  await selectTool(page, 'bucket');
+  await selectSwatch(page, 'cyan');
+  await page.mouse.click(axClient, ayClient);
+  await page.waitForTimeout(80);
+  const aAfterOffBucket = await page.evaluate(
+    ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+    { x: regions.ax, y: regions.ay }
+  );
+  const bAfterOffBucket = await page.evaluate(
+    ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+    { x: regions.bx, y: regions.by }
+  );
+  const bucketObeyedWithOff =
+    aAfterOffBucket[2] > aAfterOffBucket[0] + 30 &&
+    Math.abs(bAfterOffBucket[0] - bBeforeOffBucket[0]) <= 2 &&
+    Math.abs(bAfterOffBucket[2] - bBeforeOffBucket[2]) <= 2;
   const toggledPng = await page.screenshot({ type: 'png' });
 
   const filmstrip = await saveActionFilmstrip(
     browser,
     [
-      { label: 'Coloring Picker', png: pickerPng },
-      { label: 'Stay-Inside + Refill', png: coloredPng },
-      { label: 'Stay-Inside Toggled', png: toggledPng },
+      { label: 'New Sheet Chooser', png: pickerPng },
+      { label: 'No Spill + Refill', png: coloredPng },
+      { label: 'No Spill OFF + Bucket Neat', png: toggledPng },
     ],
     join(outDir, `filmstrip-coloring-${preset.name}.jpg`)
   );
 
   const passed =
     topBarNoOverflow &&
+    unifiedChooserOk &&
+    noSpillLabelOn &&
     regionAPainted &&
     regionBUnchanged &&
     magicActivatedOk &&
@@ -225,13 +259,15 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     regionBBucketFilled &&
     noOpRepeatClean &&
     regionBRefilled &&
-    stayInsideOff;
+    stayInsideOff &&
+    noSpillLabelOff &&
+    bucketObeyedWithOff;
 
   return {
     flow: 'smart-coloring-stay-inside-and-bucket',
     viewport: preset.name,
     passed,
-    details: `topBarOK=${topBarNoOverflow}, aPainted=${regionAPainted}, bClean=${regionBUnchanged}, magicOK=${magicActivatedOk}(${magicUiOk.activeTool}), swirl=${swirlActive}, bBucket=${regionBBucketFilled}, noOpClean=${noOpRepeatClean}, bRefill=${regionBRefilled}, toggleOff=${stayInsideOff}`,
+    details: `topBarOK=${topBarNoOverflow}, chooser=${unifiedChooserOk}, labels=${noSpillLabelOn}/${noSpillLabelOff}, aPainted=${regionAPainted}, bClean=${regionBUnchanged}, magicOK=${magicActivatedOk}(${magicUiOk.activeTool}), swirl=${swirlActive}, bBucket=${regionBBucketFilled}, noOpClean=${noOpRepeatClean}, bRefill=${regionBRefilled}, bucketObeyOff=${bucketObeyedWithOff}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };
@@ -251,46 +287,113 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const beforePng = await page.screenshot({ type: 'png' });
 
   await selectSwatch(page, 'sunshine');
   await openBoxControl(page, '#btn-shapes');
   await page.locator('[data-shape-stamp="star"]').waitFor({ state: 'visible' });
   await page.locator('[data-shape-stamp="star"]').click();
 
-  let afterStampHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  if (afterStampHash === beforeHash) {
-    const box = await page.locator('#studio-canvas').boundingBox();
-    if (!box) throw new Error('Missing #studio-canvas boundingBox');
-    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
-    await page.waitForTimeout(40);
-    afterStampHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  }
+  const canvasBox = await page.locator('#studio-canvas').boundingBox();
+  if (!canvasBox) throw new Error('Missing #studio-canvas boundingBox');
+  await page.mouse.click(canvasBox.x + canvasBox.width * 0.35, canvasBox.y + canvasBox.height * 0.45);
+  await page.waitForTimeout(50);
+  const afterTapHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  const tapPng = await page.screenshot({ type: 'png' });
+
+  // Switch to Outline + Drag-to-size circle
+  await openBoxControl(page, '#btn-shapes');
+  await page.locator('[data-shape-style="outline"]').click();
+  await page.locator('[data-shape-stamp="circle"]').click();
+  await dragStroke(
+    page,
+    canvasBox.x + canvasBox.width * 0.52,
+    canvasBox.y + canvasBox.height * 0.38,
+    canvasBox.x + canvasBox.width * 0.72,
+    canvasBox.y + canvasBox.height * 0.58,
+    8
+  );
+  await page.waitForTimeout(50);
+  const afterDragHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+  // Switch to Trail mode + Heart trail + single-step Undo restore
+  await openBoxControl(page, '#btn-shapes');
+  await page.locator('[data-shape-style="fill"]').click();
+  await page.locator('[data-shape-mode="trail"]').click();
+  await page.locator('[data-shape-stamp="heart"]').click();
+  await dragStroke(
+    page,
+    canvasBox.x + canvasBox.width * 0.25,
+    canvasBox.y + canvasBox.height * 0.72,
+    canvasBox.x + canvasBox.width * 0.75,
+    canvasBox.y + canvasBox.height * 0.72,
+    12
+  );
+  await page.waitForTimeout(50);
+  const afterTrailHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const midPng = await page.screenshot({ type: 'png' });
 
+  // Disarm Shapes, then Undo trail in ONE tap, then Undo circle & star back to blank
+  await selectTool(page, 'crayon');
+  await page.locator('#btn-undo').click();
+  await page.waitForTimeout(40);
+  const afterTrailUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  await page.locator('#btn-undo').click();
   await page.locator('#btn-undo').click();
   await page.waitForTimeout(40);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+  // Regression guard: active Shape Trail dragged right over a placed sticker must not hijack sticker
+  const isPhoneLayout = preset.width <= 699 || (preset.height <= 450 && preset.width > preset.height);
+  const stickersTrigger = isPhoneLayout ? '#btn-mode-stickers' : '#btn-tablet-stickers';
+  await page.locator(stickersTrigger).click();
+  await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
+  await page.locator('.sticker-card-btn').first().click();
+  await page.locator('#btn-close-sticker-studio').click();
+  await page.waitForTimeout(60);
+  const beforeOverStickerHash = await page.evaluate(
+    () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''
+  );
+  await openBoxControl(page, '#btn-shapes');
+  await page.locator('[data-shape-mode="trail"]').click();
+  await page.locator('[data-shape-stamp="star"]').click();
+  await dragStroke(
+    page,
+    canvasBox.x + canvasBox.width * 0.5,
+    canvasBox.y + canvasBox.height * 0.5,
+    canvasBox.x + canvasBox.width * 0.82,
+    canvasBox.y + canvasBox.height * 0.52,
+    10
+  );
+  await page.waitForTimeout(60);
+  const overStickerTrailOk = await page.evaluate((prev) => {
+    const curHash = window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '';
+    const deleteHidden = document.getElementById('btn-sticker-delete')?.hidden !== false;
+    return curHash !== prev && deleteHidden;
+  }, beforeOverStickerHash);
+  await selectTool(page, 'crayon');
+  await page.locator('#btn-undo').click();
   const afterPng = await page.screenshot({ type: 'png' });
 
   const filmstrip = await saveActionFilmstrip(
     browser,
     [
-      { label: 'Create Tier Ready', png: beforePng },
-      { label: 'Star Stamped', png: midPng },
-      { label: 'After Undo', png: afterPng },
+      { label: 'Tap Shape Stamp', png: tapPng },
+      { label: 'Drag + Shape Trail', png: midPng },
+      { label: 'Over-Sticker Trail', png: afterPng },
     ],
     join(outDir, `filmstrip-shapes-${preset.name}.jpg`)
   );
 
-  const stampedDiff = afterStampHash !== beforeHash;
+  const stampedDiff =
+    afterTapHash !== beforeHash && afterDragHash !== afterTapHash && afterTrailHash !== afterDragHash;
+  const trailSingleUndo = afterTrailUndoHash === afterDragHash;
   const undoRestored = afterUndoHash === beforeHash;
 
   return {
     flow: 'shapes-and-scene-stamps',
     viewport: preset.name,
-    passed: stampedDiff && undoRestored,
-    details: `stampedDiff=${stampedDiff}, undoRestored=${undoRestored}`,
+    passed: stampedDiff && trailSingleUndo && undoRestored && overStickerTrailOk,
+    details: `stampedDiff=${stampedDiff}, trailUndo=${trailSingleUndo}, undoRestored=${undoRestored}, overStickerTrail=${overStickerTrailOk}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

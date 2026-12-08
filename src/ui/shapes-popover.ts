@@ -1,0 +1,171 @@
+import { SCENE_STAMPS } from '../content/scene-stamps';
+import { getShapesForTier } from '../core/shapes';
+import type { ShapeKind, ShapeStyleMode, StudioTier } from '../core/types';
+import { bindTactileButtonTap } from '../input/pointer-controller';
+import type { ArmedShapeSpec, ShapeDragMode } from './shape-interaction';
+
+const SHAPE_META: Record<ShapeKind, { icon: string; label: string }> = {
+  circle: { icon: '#icon-shape-circle', label: 'Circle' },
+  rounded_square: { icon: '#icon-shape-square', label: 'Square' },
+  triangle: { icon: '#icon-shape-triangle', label: 'Triangle' },
+  heart: { icon: '#icon-shape-heart', label: 'Heart' },
+  star: { icon: '#icon-shape-star', label: 'Star' },
+  cloud: { icon: '#icon-shape-cloud', label: 'Cloud' },
+  moon: { icon: '#icon-shape-moon', label: 'Moon' },
+  flower: { icon: '#icon-shape-flower', label: 'Flower' },
+  rainbow_arc: { icon: '#icon-shape-rainbow', label: 'Rainbow' },
+  diamond: { icon: '#icon-shape-diamond', label: 'Diamond' },
+  arrow: { icon: '#icon-shape-arrow', label: 'Arrow' },
+  speech_bubble: { icon: '#icon-shape-speech', label: 'Speech Bubble' },
+  polygon: { icon: '#icon-shape-polygon', label: 'Hexagon' },
+};
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  return node;
+}
+
+function makeToggleBtn(
+  shell: HTMLElement,
+  label: string,
+  iconHref: string,
+  active: boolean,
+  dataset: Record<string, string>,
+  onTap: () => void
+): HTMLButtonElement {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = active ? 'clay-btn shapes-mode-btn active' : 'clay-btn shapes-mode-btn';
+  btn.dataset.touchRole = 'primary';
+  for (const [k, v] of Object.entries(dataset)) btn.dataset[k] = v;
+  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  btn.setAttribute('aria-label', label);
+  const svg = svgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  svg.appendChild(svgEl('use', { href: iconHref }));
+  const span = document.createElement('span');
+  span.className = 'cta-label';
+  span.textContent = label;
+  btn.append(svg, span);
+  bindTactileButtonTap(btn, shell, onTap);
+  return btn;
+}
+
+/**
+ * Renders the Shapes & Stamps popover with Fill/Outline + Drag/Trail mode controls
+ * and all tier-unlocked geometric shapes & vector scene stamps.
+ */
+export function renderShapesPopover(params: {
+  shell: HTMLElement;
+  tier: StudioTier;
+  styleMode: ShapeStyleMode;
+  dragMode: ShapeDragMode;
+  armed: ArmedShapeSpec | null;
+  onChangeStyle: (style: ShapeStyleMode) => void;
+  onChangeDragMode: (mode: ShapeDragMode) => void;
+  onSelectShape: (spec: ArmedShapeSpec) => void;
+}): void {
+  const grid = document.getElementById('shapes-popover-grid');
+  if (!grid) return;
+  grid.innerHTML = '';
+
+  const controlsBar = document.createElement('div');
+  controlsBar.className = 'shapes-controls-bar';
+
+  const styleGroup = document.createElement('div');
+  styleGroup.className = 'shapes-toggle-group';
+  styleGroup.setAttribute('role', 'group');
+  styleGroup.setAttribute('aria-label', 'Shape Style');
+  styleGroup.appendChild(
+    makeToggleBtn(
+      params.shell,
+      'Fill',
+      '#icon-shape-mode-fill',
+      params.styleMode === 'fill',
+      { shapeStyle: 'fill' },
+      () => params.onChangeStyle('fill')
+    )
+  );
+  styleGroup.appendChild(
+    makeToggleBtn(
+      params.shell,
+      'Outline',
+      '#icon-shape-mode-outline',
+      params.styleMode === 'outline',
+      { shapeStyle: 'outline' },
+      () => params.onChangeStyle('outline')
+    )
+  );
+  controlsBar.appendChild(styleGroup);
+
+  const modeGroup = document.createElement('div');
+  modeGroup.className = 'shapes-toggle-group';
+  modeGroup.setAttribute('role', 'group');
+  modeGroup.setAttribute('aria-label', 'Shape Draw Mode');
+  modeGroup.appendChild(
+    makeToggleBtn(
+      params.shell,
+      'Drag',
+      '#icon-shape-mode-drag',
+      params.dragMode === 'drag',
+      { shapeMode: 'drag' },
+      () => params.onChangeDragMode('drag')
+    )
+  );
+  modeGroup.appendChild(
+    makeToggleBtn(
+      params.shell,
+      'Trail',
+      '#icon-shape-mode-trail',
+      params.dragMode === 'trail',
+      { shapeMode: 'trail' },
+      () => params.onChangeDragMode('trail')
+    )
+  );
+  controlsBar.appendChild(modeGroup);
+  grid.appendChild(controlsBar);
+
+  const itemsRow = document.createElement('div');
+  itemsRow.className = 'shapes-items-row';
+
+  for (const kind of getShapesForTier(params.tier)) {
+    const meta = SHAPE_META[kind];
+    const isArmed = params.armed?.kind === kind && !params.armed.stampPath;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = isArmed ? 'clay-btn active' : 'clay-btn';
+    btn.dataset.shapeStamp = kind;
+    btn.dataset.touchRole = 'primary';
+    btn.setAttribute('aria-label', `${meta.label} Shape Tool`);
+    btn.setAttribute('aria-pressed', isArmed ? 'true' : 'false');
+    const svg = svgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    svg.appendChild(svgEl('use', { href: meta.icon }));
+    btn.appendChild(svg);
+    bindTactileButtonTap(btn, params.shell, () => params.onSelectShape({ kind, label: meta.label }));
+    itemsRow.appendChild(btn);
+  }
+
+  const stampLimit = params.tier === 'play' ? 0 : params.tier === 'studio' ? 12 : 6;
+  for (const st of SCENE_STAMPS.slice(0, stampLimit)) {
+    const isArmed = params.armed?.stampPath === st.pathData;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = isArmed ? 'clay-btn active' : 'clay-btn';
+    btn.dataset.sceneStampId = st.id;
+    btn.dataset.touchRole = 'primary';
+    btn.setAttribute('aria-label', `${st.label} Stamp Tool`);
+    btn.setAttribute('aria-pressed', isArmed ? 'true' : 'false');
+    const svg = svgEl('svg', { class: 'btn-svg', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+    svg.appendChild(svgEl('path', { d: st.pathData, fill: 'currentColor' }));
+    btn.appendChild(svg);
+    bindTactileButtonTap(btn, params.shell, () =>
+      params.onSelectShape({ kind: 'circle', stampPath: st.pathData, label: st.label })
+    );
+    itemsRow.appendChild(btn);
+  }
+
+  grid.appendChild(itemsRow);
+}

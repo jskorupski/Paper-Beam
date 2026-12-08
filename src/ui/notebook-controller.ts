@@ -37,7 +37,6 @@ export interface NotebookHost {
   applySmartInitialCamera: () => void;
   syncAllUi: () => void;
   playClearFeedback: () => void;
-  openColoringPicker: () => void;
 }
 
 /**
@@ -104,26 +103,6 @@ export class NotebookController {
 
   markActiveNotebookPersisted(): void {
     this.rememberActivePointer();
-  }
-
-  async getStartedColoringThumbnails(): Promise<Map<string, ArrayBuffer>> {
-    const map = new Map<string, ArrayBuffer>();
-    try {
-      const arts = await this.host.db.listArtworks();
-      for (const art of arts) {
-        if (
-          art.coloringSheetId &&
-          !art.deletedAt &&
-          art.thumbnailBytes.byteLength > 0 &&
-          !map.has(art.coloringSheetId)
-        ) {
-          map.set(art.coloringSheetId, art.thumbnailBytes);
-        }
-      }
-    } catch {
-      // IndexedDB unavailable in restricted contexts
-    }
-    return map;
   }
 
   private async stashActiveForSwitch(): Promise<void> {
@@ -360,68 +339,13 @@ export class NotebookController {
     this.host.syncAllUi();
   }
 
-  async switchToDrawNotebook(): Promise<void> {
-    const epoch = ++this.switchEpoch;
-    this.host.closePopovers();
-    this.host.closeStickerDrawer();
-    if (this.host.getMode() === 'draw' && !this.host.stack.getActiveColoringPageId()) {
-      return;
-    }
-    await this.stashActiveForSwitch();
-    if (epoch !== this.switchEpoch) return;
-
-    const candidateId = this.draftDrawArtworkId ?? this.host.getPrefs().activeDrawArtworkId;
-    if (candidateId && candidateId !== this.host.getActiveArtworkId()) {
-      if (this.host.session.warmCache.get(candidateId)) {
-        await this.openArtworkById(candidateId, { keepStickerDrawer: true, epoch });
-        return;
-      }
-      const bundle = await this.host.db.getArtworkFastBundle(candidateId);
-      if (epoch !== this.switchEpoch) return;
-      if (bundle) {
-        await this.openArtworkById(candidateId, { keepStickerDrawer: true, epoch });
-        return;
-      }
-    }
-    await this.openBlankDrawSheet(false, { keepStickerDrawer: true, epoch });
-  }
-
-  async switchToColorNotebookOrPicker(): Promise<void> {
-    const epoch = ++this.switchEpoch;
-    this.host.closePopovers();
-    this.host.closeStickerDrawer();
-    if (this.host.getMode() === 'color' && this.host.stack.getActiveColoringPageId()) {
-      this.host.openColoringPicker();
-      return;
-    }
-    const candidateId = this.draftColorArtworkId ?? this.host.getPrefs().activeColorArtworkId;
-    if (candidateId && candidateId !== this.host.getActiveArtworkId()) {
-      if (
-        this.host.session.warmCache.get(candidateId) ||
-        (await this.host.db.getArtworkFastBundle(candidateId))
-      ) {
-        if (epoch !== this.switchEpoch) return;
-        await this.stashActiveForSwitch();
-        if (epoch !== this.switchEpoch) return;
-        await this.openArtworkById(candidateId, { keepStickerDrawer: true, epoch });
-        return;
-      }
-      const pendingPageId = this.colorPageByDraftId.get(candidateId);
-      if (pendingPageId) {
-        await this.selectColoringPage(pendingPageId, true, { keepStickerDrawer: true, epoch });
-        return;
-      }
-    }
-    this.host.openColoringPicker();
-  }
-
   async selectColoringPage(
     pageId: string | null,
-    forceFresh = false,
+    forceFresh = true,
     opts?: { keepStickerDrawer?: boolean; epoch?: number }
   ): Promise<void> {
     if (pageId === null) {
-      await this.switchToDrawNotebook();
+      await this.openBlankDrawSheet(true, opts);
       return;
     }
     const epoch = opts?.epoch ?? ++this.switchEpoch;

@@ -76,7 +76,8 @@ export function maskTileCtxWithClip(
   return true;
 }
 
-const WARM_FREE_TILE_RESERVE = 32;
+const DEFAULT_WARM_FREE_TILE_RESERVE = 32;
+const SYMMETRY_WARM_FREE_TILE_RESERVE = 96;
 
 /**
  * Sparse `128x128` tile-backed per-stroke scratch pool (`CANVAS-MEM-01`, soft cap 192 tiles = 12.58 MB).
@@ -85,9 +86,17 @@ const WARM_FREE_TILE_RESERVE = 32;
 export class WetTilePool {
   private freeTiles: PoolTile[] = [];
   private allocatedCount = 0;
+  private warmReserve = DEFAULT_WARM_FREE_TILE_RESERVE;
   private sessions = new Map<number, Map<string, StrokeTileEntry>>();
 
   constructor(private readonly getExternalBytes: () => number = () => 0) {}
+
+  setSymmetryWarmReserve(active: boolean): void {
+    this.warmReserve = active ? SYMMETRY_WARM_FREE_TILE_RESERVE : DEFAULT_WARM_FREE_TILE_RESERVE;
+    if (!active) {
+      this.trimExcessFreeTiles();
+    }
+  }
 
   private borrowTile(): PoolTile | null {
     const recycled = this.freeTiles.pop();
@@ -112,7 +121,7 @@ export class WetTilePool {
 
   private trimExcessFreeTiles(): void {
     while (
-      this.freeTiles.length > WARM_FREE_TILE_RESERVE ||
+      this.freeTiles.length > this.warmReserve ||
       (this.allocatedCount > WET_TILE_POOL_CAP && this.freeTiles.length > 0)
     ) {
       const excess = this.freeTiles.pop();

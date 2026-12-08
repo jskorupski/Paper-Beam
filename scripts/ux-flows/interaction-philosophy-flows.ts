@@ -184,12 +184,17 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   }));
   const drawPng = await page.screenshot({ type: 'png' });
 
-  // 2. Switch to Color mode -> picker (no Blank Paper card), choose animals-puppy -> verify independent notebook & Zoom
-  await page.locator('#btn-mode-color').click();
+  // 2. Open Unified "+ New" Sheet Chooser (Blank + ? Surprise + 36 flat templates) -> choose animals-puppy
+  await page.locator('#btn-quick-new-sheet').click();
   await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
-  const hasBlankCard = (await page.locator('.coloring-card-btn.blank-card').count()) > 0;
+  const hasBlankAndRandom = await page.evaluate(
+    () =>
+      document.querySelectorAll('[data-sheet-choice="blank"]').length === 1 &&
+      document.querySelectorAll('[data-sheet-choice="random"]').length === 1 &&
+      document.querySelectorAll('#coloring-pages-grid .coloring-card-btn[data-page-id]').length === 36
+  );
   await page.locator('[data-page-id="animals-puppy"]').click();
-  await page.locator('#btn-coloring-pages').waitFor({ state: 'visible' });
+  await page.locator('#btn-stay-inside').waitFor({ state: 'visible' });
 
   let zoomToggleOk = true;
   let panRailOk = true;
@@ -274,8 +279,14 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   const colorArtId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   const colorPng = await page.screenshot({ type: 'png' });
 
-  // 3. Flip back to Draw -> lossless Draw sheet restored! Then flip to Color -> skips picker directly!
-  await page.locator('#btn-mode-draw').click();
+  // 3. Switch back to Sheet 1 via Sheets Ribbon -> lossless Sheet 1 restored! Then test Surprise (?)
+  await page.locator('#btn-sheets-ribbon').click();
+  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
+  await page.locator(`.sheets-ribbon-card[data-artwork-id="${drawState.artId}"]`).click();
+  await page.waitForFunction(
+    (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
+    drawState.artId
+  );
   await page.waitForTimeout(80);
   const drawAfterRoundtrip = await page.evaluate(() => ({
     artId: window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '',
@@ -283,14 +294,13 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     dims: window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 0, height: 0 },
   }));
 
-  await page.locator('#btn-mode-color').click();
-  await page.waitForTimeout(80);
-  const skippedPickerDirectly = !(await page.locator('#coloring-picker-dialog[open]').isVisible());
-  await page.locator('#btn-coloring-pages').click();
+  await page.locator('#btn-quick-new-sheet').click();
   await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
   const puppyMarkedActive =
-    (await page.locator('.coloring-card-btn.active[data-page-id="animals-puppy"]').count()) === 1;
-  await page.locator('#btn-close-coloring-picker').click();
+    (await page.locator('.coloring-card-btn.active[data-page-id="animals-puppy"]').count()) === 0;
+  await page.locator('[data-sheet-choice="random"]').click();
+  await page.locator('#btn-stay-inside').waitFor({ state: 'visible' });
+  const randomOpenedColoring = await page.locator('#btn-stay-inside').isVisible();
 
   // 4. Studio Quick-Strip + Layer Thumbnails + Ink Lines eye toggle + 1-Tap Replay
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
@@ -316,8 +326,14 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     window.__STUDIO_DEBUG__?.setTier('play');
   });
 
-  // Return cleanly to Draw notebook and verify 1-tap front-and-center Replay opens when marks exist
-  await page.locator('#btn-mode-draw').click();
+  // Return cleanly to Sheet 1 via Sheets ribbon and verify 1-tap front-and-center Replay opens when marks exist
+  await page.locator('#btn-sheets-ribbon').click();
+  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
+  await page.locator(`.sheets-ribbon-card[data-artwork-id="${drawState.artId}"]`).click();
+  await page.waitForFunction(
+    (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
+    drawState.artId
+  );
   await page.waitForTimeout(60);
   const backDrawPng = await page.screenshot({ type: 'png' });
   let directReplayOk = true;
@@ -350,7 +366,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   const passed =
     noLegacyOrient &&
     drawCoverage >= 0.98 &&
-    !hasBlankCard &&
+    hasBlankAndRandom &&
     zoomToggleOk &&
     panRailOk &&
     quickStripMatchesViewport &&
@@ -360,7 +376,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     colorArtId !== drawState.artId &&
     drawAfterRoundtrip.artId === drawState.artId &&
     drawAfterRoundtrip.hash === drawState.hash &&
-    skippedPickerDirectly &&
+    randomOpenedColoring &&
     puppyMarkedActive &&
     inkHiddenPressed === 'false';
 
@@ -368,7 +384,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     flow: 'two-notebooks-and-camera-viewport',
     viewport: preset.name,
     passed,
-    details: `coverage=${drawCoverage.toFixed(2)}, zoomOk=${zoomToggleOk}, panRail=${panRailOk}(${panDiag}), thumbs=${layerThumbCount}, directReplay=${directReplayOk}, drawLossless=${drawAfterRoundtrip.hash === drawState.hash}, skipPicker=${skippedPickerDirectly}, inkToggle=${inkHiddenPressed}`,
+    details: `coverage=${drawCoverage.toFixed(2)}, chooser=${hasBlankAndRandom}, random=${randomOpenedColoring}, zoomOk=${zoomToggleOk}, panRail=${panRailOk}(${panDiag}), thumbs=${layerThumbCount}, directReplay=${directReplayOk}, drawLossless=${drawAfterRoundtrip.hash === drawState.hash}, inkToggle=${inkHiddenPressed}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };
@@ -428,15 +444,14 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   const undoAfterTapDraw = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   const drawTapNoStrayPaint = undoAfterTapDraw === undoBeforeTapDraw;
 
-  // Deselect Draw sticker, switch to separate Color notebook, place a sticker there, and verify quick tap selects it cleanly
+  // Deselect sheet sticker, open a new coloring sheet via + New, place a sticker, and verify tap selects cleanly
+  const firstSheetId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   await page.mouse.click(cornerPt.x, cornerPt.y);
   await page.waitForTimeout(40);
-  await page.locator('#btn-mode-color').click();
-  await page.waitForTimeout(80);
-  if (await page.locator('#coloring-picker-dialog[open]').isVisible()) {
-    await page.locator('#coloring-picker-dialog .coloring-card-btn').first().click();
-    await page.waitForTimeout(100);
-  }
+  await page.locator('#btn-quick-new-sheet').click();
+  await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator('#coloring-picker-dialog .coloring-card-btn[data-page-id]').first().click();
+  await page.locator('#btn-stay-inside').waitFor({ state: 'visible' });
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
   await page.locator('.sticker-card-btn').first().click();
   await page.waitForTimeout(60);
@@ -461,8 +476,13 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   const undoAfterTapColor = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   const colorTapNoStrayPaint = undoAfterTapColor === undoBeforeTapColor;
 
-  await page.locator('#btn-mode-draw').click();
-  await page.waitForFunction(() => document.getElementById('app-shell')?.dataset.mode === 'draw');
+  await page.locator('#btn-sheets-ribbon').click();
+  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
+  await page.locator(`.sheets-ribbon-card[data-artwork-id="${firstSheetId}"]`).click();
+  await page.waitForFunction(
+    (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
+    firstSheetId
+  );
   const noBrushHijack =
     noDragHijack && drawTapSelected && drawTapNoStrayPaint && colorTapSelected && colorTapNoStrayPaint;
 
@@ -524,10 +544,14 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
     join(outDir, `filmstrip-live-stickers-${preset.name}.jpg`)
   );
 
+  const zeroCanvasShift =
+    Math.abs(postSelectRect.top - drawerSheetRect.top) <= 1 &&
+    Math.abs(postSelectRect.height - drawerSheetRect.height) <= 1;
   const canvasRemainedVisible = Boolean(stageBox && stageBox.height >= 120);
   const deselectedCleanly = !deleteVisibleAfterDeselect && undoAfterDeselect === undoAfterPlace;
   const passed =
     canvasRemainedVisible &&
+    zeroCanvasShift &&
     deselectedCleanly &&
     noBrushHijack &&
     deleteVisibleOnSelect &&
@@ -538,7 +562,7 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
     flow: 'sticker-live-placement-and-handoff',
     viewport: preset.name,
     passed,
-    details: `canvasH=${Math.round(stageBox?.height ?? 0)}, deselectClean=${deselectedCleanly}, noHijack=${noBrushHijack}(drag=${noDragHijack},dTap=${drawTapSelected}/${drawTapNoStrayPaint},cTap=${colorTapSelected}/${colorTapNoStrayPaint}), reselect=${deleteVisibleOnSelect}, livePreview=${liveCutoutValid}, count=${stickerCountWithCutout}`,
+    details: `canvasH=${Math.round(stageBox?.height ?? 0)}, zeroShift=${zeroCanvasShift}, deselectClean=${deselectedCleanly}, noHijack=${noBrushHijack}(drag=${noDragHijack},dTap=${drawTapSelected}/${drawTapNoStrayPaint},cTap=${colorTapSelected}/${colorTapNoStrayPaint}), reselect=${deleteVisibleOnSelect}, livePreview=${liveCutoutValid}, count=${stickerCountWithCutout}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };
@@ -555,6 +579,7 @@ export async function runIaModePurityAndSinglePopover(ctx: {
   const isPhonePortrait = preset.width <= 699 && preset.height > preset.width;
   const iaCheck = await page.evaluate(() => {
     const modeBtns = document.querySelectorAll('#studio-mode-switch .mode-pill').length;
+    const sheetsBtns = document.querySelectorAll('#sheets-nav-pill .sheets-pill-btn').length;
     const legacyTabs = document.getElementById('studio-tabs');
     const folioHeader = document.getElementById('folio-header');
     const stageRect = document.getElementById('canvas-stage')?.getBoundingClientRect();
@@ -562,6 +587,7 @@ export async function runIaModePurityAndSinglePopover(ctx: {
       Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0;
     return {
       modeBtns,
+      sheetsBtns,
       hasLegacyTabs: Boolean(legacyTabs),
       hasPhoneHud: folioHeader?.dataset.hasPhoneHud ?? '',
       canvasTopOffset: stageRect ? Math.round(stageRect.top - safeTop) : 999,
@@ -592,14 +618,9 @@ export async function runIaModePurityAndSinglePopover(ctx: {
   const craftOpenPng = await page.screenshot({ type: 'png' });
   await page.locator('#btn-close-paper-popover').click();
 
-  await page.locator('#btn-mode-color').click();
-  await page.waitForTimeout(60);
-  if (!(await page.locator('#coloring-picker-dialog[open]').isVisible())) {
-    await page.locator('#btn-coloring-pages').click();
-  }
+  await page.locator('#btn-quick-new-sheet').click();
   await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('#btn-close-coloring-picker').click();
-  await page.locator('#btn-mode-draw').click();
   await page.waitForTimeout(60);
   const stickersAfterModeRoundtrip = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0
@@ -609,7 +630,7 @@ export async function runIaModePurityAndSinglePopover(ctx: {
   const film = await saveActionFilmstrip(
     browser,
     [
-      { label: `Clean 2-Mode (${iaCheck.canvasTopOffset}px)`, png: cleanPng },
+      { label: `Unified Top (${iaCheck.canvasTopOffset}px)`, png: cleanPng },
       { label: 'Single Craft Popover', png: craftOpenPng },
       { label: 'Sticker Preserved', png: afterModePng },
     ],
@@ -619,7 +640,8 @@ export async function runIaModePurityAndSinglePopover(ctx: {
   const phoneBudgetOk =
     !isPhonePortrait || (iaCheck.hasPhoneHud === 'false' && iaCheck.canvasTopOffset <= 72);
   const passed =
-    iaCheck.modeBtns === 2 &&
+    iaCheck.modeBtns === 0 &&
+    iaCheck.sheetsBtns === 2 &&
     !iaCheck.hasLegacyTabs &&
     phoneBudgetOk &&
     popoverCountWithCraft <= 1 &&
@@ -629,7 +651,7 @@ export async function runIaModePurityAndSinglePopover(ctx: {
     flow: 'ia-mode-purity-and-single-popover',
     viewport: preset.name,
     passed,
-    details: `modes=${iaCheck.modeBtns}, topPx=${iaCheck.canvasTopOffset}, phoneBudget=${phoneBudgetOk}, openPopovers=${popoverCountWithCraft}, stickers=${stickersAfterModeRoundtrip}`,
+    details: `sheets=${iaCheck.sheetsBtns}, modeSwitch=${iaCheck.modeBtns}, topPx=${iaCheck.canvasTopOffset}, phoneBudget=${phoneBudgetOk}, openPopovers=${popoverCountWithCraft}, stickers=${stickersAfterModeRoundtrip}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };

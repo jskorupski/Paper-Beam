@@ -78,8 +78,8 @@ export function captureSceneSnapshotFromFields(params: {
 }
 
 /**
- * Captures untouched `128x128` CoW pre-stroke tiles covering `pts` (plus symmetry mirrors)
- * before a dry brush or unclipped eraser stamps onto paint layers.
+ * Captures untouched `128x128` CoW pre-stroke tiles per symmetry arm covering `pts`
+ * before a dry brush or unclipped eraser stamps onto paint layers (avoids giant union BBox stalls).
  */
 export function snapshotDryStrokeUndoArea(params: {
   session: ActiveStrokeUndoSession;
@@ -92,53 +92,64 @@ export function snapshotDryStrokeUndoArea(params: {
   layerHasPixels: readonly boolean[];
   logicalWidth: number;
   logicalHeight: number;
+  startArcDist?: number;
 }): void {
   const { session, pts, layerIndex, sizePx, symmetry, layers, logicalWidth, logicalHeight } = params;
   if (pts.length === 0 || logicalWidth <= 0 || logicalHeight <= 0) return;
 
-  const margin = getBrushDabMarginPx(params.tool ?? 'crayon', sizePx);
+  const baseMargin = getBrushDabMarginPx(params.tool ?? 'crayon', sizePx);
+  const margin = symmetry === 'spiral' ? baseMargin + 12 : baseMargin;
   const cx = Math.round(logicalWidth * 0.5);
   const cy = Math.round(logicalHeight * 0.5);
-  let minX = logicalWidth;
-  let minY = logicalHeight;
-  let maxX = 0;
-  let maxY = 0;
-
-  for (const pt of pts) {
-    if (symmetry === 'spiral') {
-      const r = Math.hypot(pt.x - cx, pt.y - cy) + margin;
-      if (cx - r < minX) minX = cx - r;
-      if (cy - r < minY) minY = cy - r;
-      if (cx + r > maxX) maxX = cx + r;
-      if (cy + r > maxY) maxY = cy + r;
-      continue;
-    }
-    const copies = expandSymmetryPoint(pt.x, pt.y, cx, cy, symmetry, 0);
-    for (const copy of copies) {
-      if (copy.x - margin < minX) minX = copy.x - margin;
-      if (copy.y - margin < minY) minY = copy.y - margin;
-      if (copy.x + margin > maxX) maxX = copy.x + margin;
-      if (copy.y + margin > maxY) maxY = copy.y + margin;
-    }
-  }
-
   const targetLayers = session.eraseAllLayers ? layers.map((_, idx) => idx) : [layerIndex];
-  const coords = getTouchedUndoTileCoords(
-    { minX, minY, maxX, maxY },
-    logicalWidth,
-    logicalHeight,
-    targetLayers
-  );
-  const missing: TileCoord[] = [];
-  for (const c of coords) {
-    const key = `${c.layer}:${c.tx}:${c.ty}`;
-    if (!session.beforeTilesByKey.has(key)) missing.push(c);
+  const missingByKey = new Map<string, TileCoord>();
+
+  const collectBox = (minX: number, minY: number, maxX: number, maxY: number) => {
+    const coords = getTouchedUndoTileCoords(
+      { minX, minY, maxX, maxY },
+      logicalWidth,
+      logicalHeight,
+      targetLayers
+    );
+    for (const c of coords) {
+      const key = `${c.layer}:${c.tx}:${c.ty}`;
+      if (!session.beforeTilesByKey.has(key) && !missingByKey.has(key)) {
+        missingByKey.set(key, c);
+      }
+    }
+  };
+
+  let arcDist = params.startArcDist ?? 0;
+  let prevCopies = expandSymmetryPoint(pts[0].x, pts[0].y, cx, cy, symmetry, arcDist);
+  if (pts.length === 1) {
+    for (const cp of prevCopies) {
+      collectBox(cp.x - margin, cp.y - margin, cp.x + margin, cp.y + margin);
+    }
+  } else {
+    for (let i = 1; i < pts.length; i++) {
+      const p0 = pts[i - 1];
+      const p1 = pts[i];
+      arcDist += Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      const currCopies = expandSymmetryPoint(p1.x, p1.y, cx, cy, symmetry, arcDist);
+      for (let c = 0; c < currCopies.length; c++) {
+        const a = prevCopies[c] ?? currCopies[c];
+        const b = currCopies[c];
+        collectBox(
+          Math.min(a.x, b.x) - margin,
+          Math.min(a.y, b.y) - margin,
+          Math.max(a.x, b.x) + margin,
+          Math.max(a.y, b.y) + margin
+        );
+      }
+      prevCopies = currCopies;
+    }
   }
-  if (missing.length === 0) return;
+
+  if (missingByKey.size === 0) return;
 
   const captured = captureCompressedUndoTiles(
     layers,
-    missing,
+    Array.from(missingByKey.values()),
     logicalWidth,
     logicalHeight,
     params.layerHasPixels

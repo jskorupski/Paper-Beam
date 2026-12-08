@@ -10,6 +10,9 @@ import {
   pruneDetachedCutoutScraps,
 } from '../../src/core/fold-math';
 import type { SymmetryMode } from '../../src/core/types';
+import { trackStrokeBeginDirty, trackStrokeExtendDirty } from '../../src/render/stack-dirty-rect';
+import type { ActiveStrokeUndoSession } from '../../src/render/stack-tile-ops';
+import { snapshotDryStrokeUndoArea } from '../../src/render/stack-tile-ops';
 
 describe('Symmetry Transforms & Studio Tier Isolation', () => {
   it('enforces exact tier progression for Fold-Cut and Symmetry modes', () => {
@@ -136,5 +139,101 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     expect(res.prunedPixels).toBe(18);
     expect(rgba[(5 * w + 5) * 4 + 3]).toBe(0);
     expect(rgba[(30 * w + 30) * 4 + 3]).toBe(255);
+  });
+
+  it('captures per-arm dry CoW Undo tiles and multi-rect symmetry dirty bounds without full-canvas stalls', () => {
+    const mockCtx = {
+      save: () => undefined,
+      restore: () => undefined,
+      setTransform: () => undefined,
+      clearRect: () => undefined,
+      drawImage: () => undefined,
+      getImageData: () => ({ data: new Uint8ClampedArray(128 * 128 * 4), width: 128, height: 128 }),
+    };
+    const layer = { width: 1600, height: 1200, getContext: () => mockCtx } as unknown as HTMLCanvasElement;
+    const sess: ActiveStrokeUndoSession = {
+      beforeScene: {
+        paperId: 'warm_ivory',
+        coloringPageId: null,
+        lineArtVisible: true,
+        activeLayerIndex: 0,
+        layers: [{ visible: true, opacity: 1, blendMode: 'normal' }],
+        stickers: [],
+      },
+      beforeTilesByKey: new Map(),
+      eraseAllLayers: false,
+    };
+    snapshotDryStrokeUndoArea({
+      session: sess,
+      pts: [
+        { x: 200, y: 200, p: 0.7, t: 0, a: 0, dt: 0 },
+        { x: 230, y: 220, p: 0.7, t: 16, a: 0, dt: 16 },
+      ],
+      tool: 'crayon',
+      layerIndex: 0,
+      sizePx: 24,
+      symmetry: 'mirror_x',
+      layers: [layer],
+      layerHasPixels: [false],
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+    });
+    // Per-arm tile capture touches local tiles around x=200 and x=1400 only (far fewer than full 130-tile union bbox)
+    expect(sess.beforeTilesByKey.size).toBeGreaterThanOrEqual(2);
+    expect(sess.beforeTilesByKey.size).toBeLessThan(16);
+
+    const p0 = { x: 200, y: 200, p: 0.7, t: 0, a: 0, dt: 0 };
+    const p1 = { x: 225, y: 215, p: 0.7, t: 16, a: 0, dt: 16 };
+    const beginDirty = trackStrokeBeginDirty({
+      dirtyRects: [],
+      prevTailRects: [],
+      fullFrameDirty: false,
+      stroke: undefined,
+      activeStrokeCount: 1,
+      symmetryMode: 'quad',
+      rippleCount: 0,
+      sizePx: 24,
+      pt: p0,
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+    });
+    expect(beginDirty.fullFrameDirty).toBe(false);
+    expect(beginDirty.dirtyRects).toHaveLength(4);
+
+    const extDirty = trackStrokeExtendDirty({
+      dirtyRects: beginDirty.dirtyRects,
+      prevTailRects: beginDirty.prevTailRects,
+      fullFrameDirty: false,
+      stroke: {
+        pointerId: 1,
+        slotIndex: 0,
+        tool: 'marker',
+        subMode: 'rainbow',
+        color: '#EE3233',
+        sizePx: 24,
+        opacity: 1,
+        layerIndex: 0,
+        symmetry: 'quad',
+        symmetryCenter: { x: 800, y: 600 },
+        seed: 42,
+        dabIndex: 1,
+        carry: 0,
+        arcDist: 0,
+        committedSegIdx: 0,
+        points: [p0, p1],
+        isWet: true,
+        clipMask: null,
+        lockedRegionId: 0,
+      },
+      prevLast: p0,
+      newPoints: [p1],
+      activeStrokeCount: 1,
+      symmetryMode: 'quad',
+      rippleCount: 0,
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+    });
+    expect(extDirty.fullFrameDirty).toBe(false);
+    expect(extDirty.dirtyRects).toHaveLength(4);
   });
 });

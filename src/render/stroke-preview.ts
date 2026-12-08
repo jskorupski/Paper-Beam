@@ -36,6 +36,23 @@ function collectPendingTailDabs(stroke: ActiveStrokeState): DabSample[] {
   return out;
 }
 
+function tileIntersectsClipRects(
+  tx: number,
+  ty: number,
+  clipRects: readonly { minX: number; minY: number; maxX: number; maxY: number }[],
+  padTiles: number
+): boolean {
+  for (let i = 0; i < clipRects.length; i++) {
+    const r = clipRects[i];
+    const tx0 = Math.floor(r.minX / WET_TILE_SIZE) - padTiles;
+    const ty0 = Math.floor(r.minY / WET_TILE_SIZE) - padTiles;
+    const tx1 = Math.floor(r.maxX / WET_TILE_SIZE) + padTiles;
+    const ty1 = Math.floor(r.maxY / WET_TILE_SIZE) + padTiles;
+    if (tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1) return true;
+  }
+  return false;
+}
+
 /**
  * Renders an in-flight active stroke onto the display canvas cleanly with zero live vs committed
  * alpha mismatch (using wet tiles or direct tail dabs).
@@ -49,18 +66,16 @@ export function renderLiveStrokePreview(params: {
   logicalWidth?: number;
   logicalHeight?: number;
   clipBounds?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+  clipRects?: readonly { minX: number; minY: number; maxX: number; maxY: number }[] | null;
 }): void {
-  const { ctx, stroke, wetPool, previewClipTileCtx, previewClipTileCanvas, clipBounds } = params;
+  const { ctx, stroke, wetPool, previewClipTileCtx, previewClipTileCanvas, clipBounds, clipRects } = params;
   const logicalW = params.logicalWidth ?? ARTBOARD_LANDSCAPE.width;
   const logicalH = params.logicalHeight ?? ARTBOARD_LANDSCAPE.height;
   const tailDabs = collectPendingTailDabs(stroke);
+  const activeClipRects = clipRects && clipRects.length > 0 ? clipRects : clipBounds ? [clipBounds] : null;
 
   if (stroke.isWet) {
     const committedByKey = wetPool.getStrokeTileMap(stroke.pointerId);
-    const clipTx0 = clipBounds ? Math.floor(clipBounds.minX / WET_TILE_SIZE) : 0;
-    const clipTy0 = clipBounds ? Math.floor(clipBounds.minY / WET_TILE_SIZE) : 0;
-    const clipTx1 = clipBounds ? Math.floor(clipBounds.maxX / WET_TILE_SIZE) : 0x7fff;
-    const clipTy1 = clipBounds ? Math.floor(clipBounds.maxY / WET_TILE_SIZE) : 0x7fff;
 
     const tailByTile = new Map<
       string,
@@ -134,20 +149,16 @@ export function renderLiveStrokePreview(params: {
     if (stroke.tool === 'watercolor') {
       const clonedTailTiles = new Map<string, HTMLCanvasElement>();
       const allEntries: StrokeTileEntry[] = [];
-      const wcTx0 = clipTx0 - 1;
-      const wcTy0 = clipTy0 - 1;
-      const wcTx1 = clipTx1 + 1;
-      const wcTy1 = clipTy1 + 1;
       if (committedByKey) {
         for (const [key, entry] of committedByKey.entries()) {
           if (tailByTile.has(key)) continue;
-          if (entry.tx < wcTx0 || entry.tx > wcTx1 || entry.ty < wcTy0 || entry.ty > wcTy1) continue;
+          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 1)) continue;
           allEntries.push(entry);
         }
       }
       let pooledIdx = 0;
       for (const [key, bucket] of tailByTile.entries()) {
-        if (bucket.tx < wcTx0 || bucket.tx > wcTx1 || bucket.ty < wcTy0 || bucket.ty > wcTy1) continue;
+        if (activeClipRects && !tileIntersectsClipRects(bucket.tx, bucket.ty, activeClipRects, 1)) continue;
         const slot = acquireWatercolorTailTile(pooledIdx++);
         if (!slot) continue;
         const committed = committedByKey?.get(key);
@@ -222,7 +233,7 @@ export function renderLiveStrokePreview(params: {
     if (committedByKey) {
       for (const [key, entry] of committedByKey.entries()) {
         if (tailByTile.has(key)) continue;
-        if (entry.tx < clipTx0 || entry.tx > clipTx1 || entry.ty < clipTy0 || entry.ty > clipTy1) continue;
+        if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
         if (stroke.clipMask && previewClipTileCtx && previewClipTileCanvas) {
           previewClipTileCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
           previewClipTileCtx.globalCompositeOperation = 'source-over';
@@ -239,8 +250,7 @@ export function renderLiveStrokePreview(params: {
 
     if (previewClipTileCtx && previewClipTileCanvas) {
       for (const [key, bucket] of tailByTile.entries()) {
-        if (bucket.tx < clipTx0 || bucket.tx > clipTx1 || bucket.ty < clipTy0 || bucket.ty > clipTy1)
-          continue;
+        if (activeClipRects && !tileIntersectsClipRects(bucket.tx, bucket.ty, activeClipRects, 0)) continue;
         previewClipTileCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
         previewClipTileCtx.globalCompositeOperation = 'source-over';
         previewClipTileCtx.globalAlpha = 1;

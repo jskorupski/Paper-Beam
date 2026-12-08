@@ -1,5 +1,12 @@
 import type { CommandHistory } from '../core/command-log';
-import type { LayerBlendMode, PaperId, StudioCommand, StudioTier, SymmetryMode } from '../core/types';
+import type {
+  LayerBlendMode,
+  PaperId,
+  ShapeCommand,
+  StudioCommand,
+  StudioTier,
+  SymmetryMode,
+} from '../core/types';
 import {
   buildStackCompositeBaseOp,
   type CachedCanvasRect,
@@ -53,6 +60,7 @@ export interface StackInternalState {
   selectedStickerId: string | null;
   activePatternId: string | null;
   cachedCanvasRect: CachedCanvasRect | null;
+  transientShapePreview?: ShapeCommand | null;
   setActivePaper: (p: PaperId) => void;
   clearSelectedSticker: () => void;
   executeCommand: (cmd: StudioCommand) => void;
@@ -141,6 +149,7 @@ export function buildCompositeBaseFromState(s: StackInternalState) {
     selectedStickerId: s.selectedStickerId,
     symmetryMode: s.symmetryMode,
     ripples: s.ripples,
+    transientShapePreview: s.transientShapePreview ?? null,
   });
 }
 

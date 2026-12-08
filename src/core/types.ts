@@ -132,6 +132,7 @@ export interface ShapeCommand {
   ry: number;
   rotationRad: number;
   color: string;
+  opacity?: number;
   styleMode: ShapeStyleMode;
   strokeWidth: number;
 }

@@ -1,5 +1,6 @@
 import { getBrushDabMarginPx } from '../core/brush-math';
 import type { CommandHistory } from '../core/command-log';
+import { expandSymmetryPoint } from '../core/fold-math';
 import type { QuantizedPoint, SymmetryMode } from '../core/types';
 import type { LogicalDirtyBounds } from './display-compositor';
 import { captureDirtyLayersRleCheckpoint } from './layer-ops';
@@ -76,8 +77,8 @@ export class DeferredCheckpointScheduler {
 }
 
 export class DirtyRectTracker {
-  dirtyBounds: LogicalDirtyBounds | null = null;
-  prevTailBounds: LogicalDirtyBounds | null = null;
+  dirtyRects: LogicalDirtyBounds[] = [];
+  prevTailRects: LogicalDirtyBounds[] = [];
   fullFrameDirty = true;
 
   markFullDirty(): void {
@@ -85,7 +86,7 @@ export class DirtyRectTracker {
   }
 
   clearTailAndMarkFull(): void {
-    this.prevTailBounds = null;
+    this.prevTailRects = [];
     this.fullFrameDirty = true;
   }
 
@@ -100,8 +101,8 @@ export class DirtyRectTracker {
     logicalHeight: number
   ): void {
     const next = trackStrokeBeginDirty({
-      dirtyBounds: this.dirtyBounds,
-      prevTailBounds: this.prevTailBounds,
+      dirtyRects: this.dirtyRects,
+      prevTailRects: this.prevTailRects,
       fullFrameDirty: this.fullFrameDirty,
       stroke,
       activeStrokeCount,
@@ -112,8 +113,8 @@ export class DirtyRectTracker {
       logicalWidth,
       logicalHeight,
     });
-    this.dirtyBounds = next.dirtyBounds;
-    this.prevTailBounds = next.prevTailBounds;
+    this.dirtyRects = next.dirtyRects;
+    this.prevTailRects = next.prevTailRects;
     this.fullFrameDirty = next.fullFrameDirty;
   }
 
@@ -128,8 +129,8 @@ export class DirtyRectTracker {
     logicalHeight: number
   ): void {
     const next = trackStrokeExtendDirty({
-      dirtyBounds: this.dirtyBounds,
-      prevTailBounds: this.prevTailBounds,
+      dirtyRects: this.dirtyRects,
+      prevTailRects: this.prevTailRects,
       fullFrameDirty: this.fullFrameDirty,
       stroke,
       prevLast,
@@ -140,29 +141,29 @@ export class DirtyRectTracker {
       logicalWidth,
       logicalHeight,
     });
-    this.dirtyBounds = next.dirtyBounds;
-    this.prevTailBounds = next.prevTailBounds;
+    this.dirtyRects = next.dirtyRects;
+    this.prevTailRects = next.prevTailRects;
     this.fullFrameDirty = next.fullFrameDirty;
   }
 
-  consumeCompositeRect(
+  consumeCompositeRects(
     includeTransientOverlays: boolean,
     activeStrokeCount: number,
     symmetryMode: SymmetryMode,
     rippleCount: number
-  ): LogicalDirtyBounds | null {
-    return resolveDirtyCompositeRect({
+  ): LogicalDirtyBounds[] | null {
+    return resolveDirtyCompositeRects({
       fullFrameDirty: this.fullFrameDirty,
       includeTransientOverlays,
       activeStrokeCount,
       symmetryMode,
       rippleCount,
-      dirtyBounds: this.dirtyBounds,
+      dirtyRects: this.dirtyRects,
     });
   }
 
   finishRender(hasActiveRipples: boolean): void {
-    this.dirtyBounds = null;
+    this.dirtyRects = [];
     this.fullFrameDirty = hasActiveRipples;
   }
 }
@@ -231,20 +232,101 @@ export function computePointSpanBounds(
   };
 }
 
-export function computeActiveStrokeTailBounds(
+function rectsOverlap(a: LogicalDirtyBounds, b: LogicalDirtyBounds): boolean {
+  return a.minX <= b.maxX + 2 && a.maxX + 2 >= b.minX && a.minY <= b.maxY + 2 && a.maxY + 2 >= b.minY;
+}
+
+export function mergeDisjointDirtyRects(rects: readonly LogicalDirtyBounds[]): LogicalDirtyBounds[] {
+  const out = rects.map((r) => ({ ...r }));
+  let changed = true;
+  while (changed && out.length > 1) {
+    changed = false;
+    for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        if (rectsOverlap(out[i], out[j])) {
+          out[i] = {
+            minX: Math.min(out[i].minX, out[j].minX),
+            minY: Math.min(out[i].minY, out[j].minY),
+            maxX: Math.max(out[i].maxX, out[j].maxX),
+            maxY: Math.max(out[i].maxY, out[j].maxY),
+          };
+          out.splice(j, 1);
+          changed = true;
+          break;
+        }
+      }
+      if (changed) break;
+    }
+  }
+  return out;
+}
+
+function computeSymmetryArmRects(
+  points: readonly QuantizedPoint[],
+  padPx: number,
+  symmetry: SymmetryMode,
+  cx: number,
+  cy: number,
+  logicalWidth: number,
+  logicalHeight: number,
+  startArcDist = 0
+): LogicalDirtyBounds[] {
+  if (points.length === 0) return [];
+  let arcDist = startArcDist;
+  const copyBoxes: Array<LogicalDirtyBounds | null> = [];
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    if (i > 0) {
+      arcDist += Math.hypot(pt.x - points[i - 1].x, pt.y - points[i - 1].y);
+    }
+    const copies = expandSymmetryPoint(pt.x, pt.y, cx, cy, symmetry, arcDist);
+    for (let c = 0; c < copies.length; c++) {
+      const cp = copies[c];
+      copyBoxes[c] = expandDirtyBounds(
+        copyBoxes[c] ?? null,
+        cp.x - padPx,
+        cp.y - padPx,
+        cp.x + padPx,
+        cp.y + padPx,
+        logicalWidth,
+        logicalHeight
+      );
+    }
+  }
+  return mergeDisjointDirtyRects(copyBoxes.filter((b): b is LogicalDirtyBounds => b !== null));
+}
+
+function computeTotalRectArea(rects: readonly LogicalDirtyBounds[]): number {
+  let area = 0;
+  for (const r of rects) {
+    area += Math.max(0, r.maxX - r.minX) * Math.max(0, r.maxY - r.minY);
+  }
+  return area;
+}
+
+export function computeActiveStrokeTailRects(
   stroke: ActiveStrokeState,
   logicalWidth: number,
   logicalHeight: number
-): LogicalDirtyBounds | null {
+): LogicalDirtyBounds[] {
   const start = Math.max(0, stroke.committedSegIdx - 1);
   const tail = stroke.points.slice(start);
-  const pad = getBrushDabMarginPx(stroke.tool, stroke.sizePx) + 6;
-  return computePointSpanBounds(tail, pad, logicalWidth, logicalHeight);
+  const pad = getBrushDabMarginPx(stroke.tool, stroke.sizePx) + (stroke.symmetry === 'spiral' ? 18 : 6);
+  return computeSymmetryArmRects(
+    tail,
+    pad,
+    stroke.symmetry,
+    stroke.symmetryCenter.x,
+    stroke.symmetryCenter.y,
+    logicalWidth,
+    logicalHeight,
+    stroke.arcDist
+  );
 }
 
 export function trackStrokeBeginDirty(state: {
-  dirtyBounds: LogicalDirtyBounds | null;
-  prevTailBounds: LogicalDirtyBounds | null;
+  dirtyRects: LogicalDirtyBounds[];
+  prevTailRects: LogicalDirtyBounds[];
   fullFrameDirty: boolean;
   stroke: ActiveStrokeState | undefined;
   activeStrokeCount: number;
@@ -255,32 +337,43 @@ export function trackStrokeBeginDirty(state: {
   logicalWidth: number;
   logicalHeight: number;
 }): {
-  dirtyBounds: LogicalDirtyBounds | null;
-  prevTailBounds: LogicalDirtyBounds | null;
+  dirtyRects: LogicalDirtyBounds[];
+  prevTailRects: LogicalDirtyBounds[];
   fullFrameDirty: boolean;
 } {
-  if (state.activeStrokeCount > 1 || state.symmetryMode !== 'none' || state.rippleCount > 0) {
-    return { dirtyBounds: state.dirtyBounds, prevTailBounds: state.prevTailBounds, fullFrameDirty: true };
+  if (state.activeStrokeCount > 1 || state.rippleCount > 0) {
+    return { dirtyRects: state.dirtyRects, prevTailRects: state.prevTailRects, fullFrameDirty: true };
   }
-  const b = computePointSpanBounds(
+  const symmetry = state.stroke?.symmetry ?? state.symmetryMode;
+  const cx = state.stroke?.symmetryCenter.x ?? state.logicalWidth * 0.5;
+  const cy = state.stroke?.symmetryCenter.y ?? state.logicalHeight * 0.5;
+  const pad =
+    getBrushDabMarginPx(state.stroke?.tool ?? 'crayon', state.sizePx) + (symmetry === 'spiral' ? 18 : 6);
+  const pointRects = computeSymmetryArmRects(
     [state.pt],
-    getBrushDabMarginPx(state.stroke?.tool ?? 'crayon', state.sizePx) + 6,
+    pad,
+    symmetry,
+    cx,
+    cy,
     state.logicalWidth,
-    state.logicalHeight
+    state.logicalHeight,
+    0
   );
-  const prevTailBounds = state.stroke
-    ? computeActiveStrokeTailBounds(state.stroke, state.logicalWidth, state.logicalHeight)
-    : b;
+  const prevTailRects = state.stroke
+    ? computeActiveStrokeTailRects(state.stroke, state.logicalWidth, state.logicalHeight)
+    : pointRects;
+  const merged = mergeDisjointDirtyRects([...state.dirtyRects, ...pointRects]);
+  const tooLarge = computeTotalRectArea(merged) > state.logicalWidth * state.logicalHeight * 0.55;
   return {
-    dirtyBounds: unionDirtyBounds(state.dirtyBounds, b),
-    prevTailBounds,
-    fullFrameDirty: state.fullFrameDirty,
+    dirtyRects: tooLarge ? [] : merged,
+    prevTailRects,
+    fullFrameDirty: state.fullFrameDirty || tooLarge,
   };
 }
 
 export function trackStrokeExtendDirty(state: {
-  dirtyBounds: LogicalDirtyBounds | null;
-  prevTailBounds: LogicalDirtyBounds | null;
+  dirtyRects: LogicalDirtyBounds[];
+  prevTailRects: LogicalDirtyBounds[];
   fullFrameDirty: boolean;
   stroke: ActiveStrokeState | undefined;
   prevLast: QuantizedPoint | null;
@@ -291,50 +384,65 @@ export function trackStrokeExtendDirty(state: {
   logicalWidth: number;
   logicalHeight: number;
 }): {
-  dirtyBounds: LogicalDirtyBounds | null;
-  prevTailBounds: LogicalDirtyBounds | null;
+  dirtyRects: LogicalDirtyBounds[];
+  prevTailRects: LogicalDirtyBounds[];
   fullFrameDirty: boolean;
 } {
-  if (state.activeStrokeCount > 1 || state.symmetryMode !== 'none' || state.rippleCount > 0) {
-    return { dirtyBounds: state.dirtyBounds, prevTailBounds: state.prevTailBounds, fullFrameDirty: true };
+  if (state.activeStrokeCount > 1 || state.rippleCount > 0) {
+    return { dirtyRects: state.dirtyRects, prevTailRects: state.prevTailRects, fullFrameDirty: true };
   }
   if (!state.stroke) {
     return {
-      dirtyBounds: state.dirtyBounds,
-      prevTailBounds: state.prevTailBounds,
+      dirtyRects: state.dirtyRects,
+      prevTailRects: state.prevTailRects,
       fullFrameDirty: state.fullFrameDirty,
     };
   }
-  const pad = getBrushDabMarginPx(state.stroke.tool, state.stroke.sizePx) + 6;
+  const pad =
+    getBrushDabMarginPx(state.stroke.tool, state.stroke.sizePx) +
+    (state.stroke.symmetry === 'spiral' ? 18 : 6);
   const spanPts = state.prevLast ? [state.prevLast, ...state.newPoints] : state.newPoints;
-  const nextSpan = computePointSpanBounds(spanPts, pad, state.logicalWidth, state.logicalHeight);
-  const nextTail = computeActiveStrokeTailBounds(state.stroke, state.logicalWidth, state.logicalHeight);
+  const nextSpan = computeSymmetryArmRects(
+    spanPts,
+    pad,
+    state.stroke.symmetry,
+    state.stroke.symmetryCenter.x,
+    state.stroke.symmetryCenter.y,
+    state.logicalWidth,
+    state.logicalHeight,
+    state.stroke.arcDist
+  );
+  const nextTail = computeActiveStrokeTailRects(state.stroke, state.logicalWidth, state.logicalHeight);
+  const merged = mergeDisjointDirtyRects([
+    ...state.dirtyRects,
+    ...state.prevTailRects,
+    ...nextSpan,
+    ...nextTail,
+  ]);
+  const tooLarge = computeTotalRectArea(merged) > state.logicalWidth * state.logicalHeight * 0.55;
   return {
-    dirtyBounds: unionDirtyBounds(
-      state.dirtyBounds,
-      unionDirtyBounds(state.prevTailBounds, unionDirtyBounds(nextSpan, nextTail))
-    ),
-    prevTailBounds: nextTail,
-    fullFrameDirty: state.fullFrameDirty,
+    dirtyRects: tooLarge ? [] : merged,
+    prevTailRects: nextTail,
+    fullFrameDirty: state.fullFrameDirty || tooLarge,
   };
 }
 
-export function resolveDirtyCompositeRect(params: {
+export function resolveDirtyCompositeRects(params: {
   fullFrameDirty: boolean;
   includeTransientOverlays: boolean;
   activeStrokeCount: number;
   symmetryMode: SymmetryMode;
   rippleCount: number;
-  dirtyBounds: LogicalDirtyBounds | null;
-}): LogicalDirtyBounds | null {
+  dirtyRects: readonly LogicalDirtyBounds[];
+}): LogicalDirtyBounds[] | null {
   if (
     params.fullFrameDirty ||
     !params.includeTransientOverlays ||
     params.activeStrokeCount > 1 ||
-    params.symmetryMode !== 'none' ||
-    params.rippleCount > 0
+    params.rippleCount > 0 ||
+    params.dirtyRects.length === 0
   ) {
     return null;
   }
-  return params.dirtyBounds;
+  return [...params.dirtyRects];
 }

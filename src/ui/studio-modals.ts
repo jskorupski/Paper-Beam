@@ -74,7 +74,6 @@ export interface StudioModalsContext {
   restoreLatestArtwork: (force?: boolean) => Promise<void>;
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
   onArtworkDeleted?: (id: string) => void;
-  getStartedColoringThumbnails?: () => Promise<Map<string, ArrayBuffer>>;
   convertDrawingToColoringPage?: () => Promise<number>;
 }
 
@@ -211,7 +210,6 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     tap,
     {
       getActivePageId: () => ctx.stack.getActiveColoringPageId(),
-      getStartedThumbnails: ctx.getStartedColoringThumbnails,
     }
   );
 
@@ -683,8 +681,6 @@ export function renderStudioColorMixer(
   saveBtn.className = 'clay-btn studio-save-swatch-btn';
   saveBtn.dataset.touchRole = 'primary';
   saveBtn.setAttribute('aria-label', 'Save Current Color Swatch');
-  if (!isPhoneViewport())
-    setCssProps(saveBtn, { width: '56px', height: '56px', 'min-width': '56px', 'min-height': '56px' });
   const plusSvg = svgNode('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', class: 'btn-svg' });
   plusSvg.appendChild(svgNode('use', { href: '#icon-plus' }));
   saveBtn.appendChild(plusSvg);

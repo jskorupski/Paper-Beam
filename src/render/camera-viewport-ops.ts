@@ -1,4 +1,4 @@
-import type { LayerBlendMode, PaperId, SymmetryMode } from '../core/types';
+import type { LayerBlendMode, PaperId, ShapeCommand, SymmetryMode } from '../core/types';
 import {
   computeCoverFillZoom,
   computeDisplayBackingSize,
@@ -188,7 +188,7 @@ export function renderViewportCompositeOp(
   h: ViewportCameraHost,
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
   includeTransientOverlays: boolean,
-  dirtyLogicalRect?: LogicalDirtyBounds | null
+  dirtyLogicalRects?: readonly LogicalDirtyBounds[] | null
 ): { hasActiveRipples: boolean } {
   const isDarkTheme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
   return compositeDisplayFrame({
@@ -198,7 +198,7 @@ export function renderViewportCompositeOp(
     displayHeight: h.vp.height || undefined,
     matBgColor: isDarkTheme ? '#443C35' : '#EDE5D8',
     includeTransientOverlays,
-    dirtyLogicalRect: dirtyLogicalRect ?? null,
+    dirtyLogicalRects: dirtyLogicalRects ?? null,
   });
 }
 
@@ -276,6 +276,7 @@ export function buildStackCompositeBaseOp(state: {
   selectedStickerId: string | null;
   symmetryMode: SymmetryMode;
   ripples: RippleEffect[];
+  transientShapePreview?: ShapeCommand | null;
 }): Omit<DisplayCompositeInput, 'ctx'> {
   return {
     logicalWidth: state.logicalWidth,
@@ -299,6 +300,7 @@ export function buildStackCompositeBaseOp(state: {
     selectedStickerId: state.selectedStickerId,
     symmetryMode: state.symmetryMode,
     ripples: state.ripples,
+    transientShapePreview: state.transientShapePreview ?? null,
   };
 }
 

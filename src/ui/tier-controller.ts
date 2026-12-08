@@ -4,7 +4,6 @@ import { bindTactileButtonTap } from '../input/pointer-controller';
 import { flushPendingPreferences } from '../storage/prefs-store';
 import {
   hexToHsv,
-  isPhoneViewport,
   makeRangeInput,
   type PaletteTabId,
   setElementHidden,
@@ -225,7 +224,7 @@ export class TierController {
     this.holdPointerId = null;
     if (this.tierBtn) {
       this.tierBtn.classList.remove('is-holding');
-      this.tierBtn.style.setProperty('--tier-hold-deg', '0deg');
+      this.tierBtn.style.setProperty('--hold-deg', '0deg');
     }
   }
 
@@ -236,9 +235,11 @@ export class TierController {
     let ring = btn.querySelector('.tier-hold-ring');
     if (!ring) {
       ring = document.createElement('span');
-      ring.className = 'tier-hold-ring';
+      ring.className = 'hold-border-ring tier-hold-ring';
       ring.setAttribute('aria-hidden', 'true');
       btn.appendChild(ring);
+    } else {
+      ring.className = 'hold-border-ring tier-hold-ring';
     }
 
     btn.addEventListener('pointerdown', (e) => {
@@ -258,13 +259,14 @@ export class TierController {
       this.hideHoldHint();
       this.holdPointerId = e.pointerId;
       this.holdStartedAt = performance.now();
+      btn.style.setProperty('--hold-deg', '8deg');
       btn.classList.add('is-holding');
 
       const step = () => {
         if (this.holdPointerId !== e.pointerId) return;
         const elapsed = performance.now() - this.holdStartedAt;
         const progress = Math.min(1, elapsed / TIER_HOLD_MS);
-        btn.style.setProperty('--tier-hold-deg', `${Math.round(progress * 360)}deg`);
+        btn.style.setProperty('--hold-deg', `${Math.round(progress * 360)}deg`);
         if (progress >= 1) {
           this.cancelHold();
           this.hideHoldHint();
@@ -504,7 +506,10 @@ export class TierController {
       xlBtn.setAttribute('aria-pressed', isXl ? 'true' : 'false');
       const xlDot = document.createElement('span');
       xlDot.className = 'pebble-dot pebble-xl';
-      xlBtn.appendChild(xlDot);
+      const xlLabel = document.createElement('span');
+      xlLabel.className = 'cta-label';
+      xlLabel.textContent = 'XL';
+      xlBtn.append(xlDot, xlLabel);
       bindTactileButtonTap(xlBtn, this.shell, () => {
         this.callbacks.onSelectBrushSizePx(72);
         this.callbacks.onTapFeedback();
@@ -512,11 +517,10 @@ export class TierController {
       });
       row.appendChild(xlBtn);
 
-      const tabletHitbox = !isPhoneViewport();
       if (prefs.activeTool !== 'eraser') {
         for (const chip of [
-          { alpha: 0.55, label: 'Soft Opacity', cls: 'opacity-dot opacity-soft' },
-          { alpha: 1.0, label: 'Bold Opacity', cls: 'opacity-dot opacity-bold' },
+          { alpha: 0.55, label: 'Soft', aria: 'Soft Opacity', icon: '#icon-opacity-soft' },
+          { alpha: 1.0, label: 'Bold', aria: 'Bold Opacity', icon: '#icon-opacity-bold' },
         ]) {
           const opBtn = document.createElement('button');
           opBtn.type = 'button';
@@ -524,17 +528,14 @@ export class TierController {
           opBtn.className = active ? 'clay-btn opacity-chip active' : 'clay-btn opacity-chip';
           opBtn.dataset.opacityChip = String(chip.alpha);
           opBtn.dataset.touchRole = 'primary';
-          opBtn.setAttribute('aria-label', chip.label);
+          opBtn.setAttribute('aria-label', chip.aria);
           opBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
-          if (tabletHitbox) {
-            opBtn.style.setProperty('width', '56px');
-            opBtn.style.setProperty('height', '56px');
-            opBtn.style.setProperty('min-width', '56px');
-            opBtn.style.setProperty('min-height', '56px');
-          }
-          const dot = document.createElement('span');
-          dot.className = chip.cls;
-          opBtn.appendChild(dot);
+          const iconSvg = svgNode('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+          iconSvg.appendChild(svgNode('use', { href: chip.icon }));
+          const lbl = document.createElement('span');
+          lbl.className = 'cta-label';
+          lbl.textContent = chip.label;
+          opBtn.append(iconSvg, lbl);
           bindTactileButtonTap(opBtn, this.shell, () => {
             this.callbacks.onSelectOpacity(chip.alpha);
             this.callbacks.onTapFeedback();

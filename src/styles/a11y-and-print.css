@@ -17,7 +17,7 @@ input:focus-visible,
       "colors colors";
   }
 
-  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover) {
+  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.sheets-ribbon-popover) {
     left: auto;
     right: 96px;
   }
@@ -30,7 +30,7 @@ input:focus-visible,
     grid-template-areas: "stage tools";
   }
 
-  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover),
+  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.sheets-ribbon-popover),
   body.left-handed .color-tray-popover {
     left: 4px;
     right: 114px;
@@ -122,12 +122,43 @@ body.high-contrast .tier-color-controls {
   color: #10203a;
 }
 
+body.high-contrast #btn-tier,
+body.high-contrast #btn-parent-gate,
+body.high-contrast .gallery-delete-btn {
+  --hold-ring-color: #1b365d;
+}
+
+body.high-contrast .hold-border-ring {
+  padding: 4.5px;
+}
+
+body.high-contrast .paper-chip[data-paper-stock="warm_ivory"],
+body.high-contrast .paper-chip[data-paper-stock="cold_press"],
+body.high-contrast .paper-chip[data-paper-stock="kraft_tan"] {
+  color: #10203a;
+}
+
+body.high-contrast .paper-chip[data-paper-stock="starry_midnight"] {
+  color: #ffffff;
+}
+
+body.high-contrast .parent-theme-card,
+body.high-contrast .undo-toast {
+  border: 2.5px solid #1b365d;
+}
+
 body.high-contrast #app-shell .tier-btn,
 body.high-contrast .done-pill-btn,
 body.high-contrast .modal-close-btn {
   border-color: #1b365d;
   box-shadow: 0 3px 0 #1b365d;
   color: #10203a;
+}
+
+body.high-contrast .sheet-new-btn {
+  border-color: #1b365d;
+  box-shadow: 0 3px 0 #1b365d;
+  color: #ffffff;
 }
 
 body.high-contrast .binder-tab.active {
@@ -199,6 +230,26 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
 :root[data-theme="dark"] body.high-contrast .coloring-card-btn,
 :root[data-theme="dark"] body.high-contrast .sticker-card-btn {
   color: #10203a;
+}
+
+:root[data-theme="dark"] body.high-contrast #btn-tier,
+:root[data-theme="dark"] body.high-contrast #btn-parent-gate,
+:root[data-theme="dark"] body.high-contrast .gallery-delete-btn {
+  --hold-ring-color: #ffe082;
+}
+
+:root[data-theme="dark"] body.high-contrast .paper-chip[data-paper-stock="warm_ivory"],
+:root[data-theme="dark"] body.high-contrast .paper-chip[data-paper-stock="cold_press"],
+:root[data-theme="dark"] body.high-contrast .paper-chip[data-paper-stock="kraft_tan"] {
+  color: #10203a;
+}
+
+:root[data-theme="dark"] body.high-contrast .paper-chip[data-paper-stock="starry_midnight"] {
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] body.high-contrast .undo-toast {
+  border: 2.5px solid #ffe082;
 }
 
 :root[data-theme="dark"] body.high-contrast #app-shell .tier-btn,

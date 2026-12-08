@@ -9,14 +9,14 @@
   border-radius: 11px;
 }
 
-/* Top bar segmented troughs */
-.mode-switch-pill {
-  border-radius: 16px;
-  padding: 2px;
+.folio-pill,
+.sticker-floating-delete {
+  border-radius: 12px;
 }
 
-.mode-pill {
-  border-radius: 14px;
+.fold-step-badge,
+.tier-hold-hint {
+  border-radius: 8px;
 }
 
 .history-rocker,
@@ -43,7 +43,9 @@
   border-radius: 22px;
 }
 
-.palette-tabs {
+.palette-tabs,
+.sticker-finish-strip,
+.shapes-toggle-group {
   border-radius: 14px;
   padding: 2px;
 }
@@ -83,10 +85,26 @@
 .parent-gate-header .clay-btn,
 .modal-close-btn,
 .fold-bottom-actions .clay-btn,
+.fold-mode-btn,
+.fold-punch-btn,
+#btn-fold-scissors,
+#btn-fold-undo,
+.pattern-tiling-btn,
 .confirm-actions .clay-btn,
 .replay-speed-btn,
-.gallery-new-btn {
+.gallery-new-btn,
+.gallery-empty-new-btn,
+.undo-toast-btn {
   border-radius: 12px;
+}
+
+.gallery-nudge-close {
+  border-radius: 10px;
+}
+
+.replay-dialog-card,
+.install-help-card {
+  border-radius: 28px;
 }
 
 .parent-theme-card {
@@ -175,18 +193,17 @@
     border-radius: 11px;
   }
 
-  .folio-pill {
+  .folio-pill,
+  .sticker-floating-delete,
+  .gallery-nudge-close {
     border-radius: 10px;
   }
 
-  .mode-switch-pill,
   .history-rocker,
   .sheets-nav-pill {
     border-radius: 14px;
-    padding: 2px;
   }
 
-  .mode-pill,
   .rocker-btn,
   .sheets-pill-btn {
     border-radius: 12px;
@@ -196,12 +213,45 @@
     border-radius: 22px;
   }
 
+  .sheets-ribbon-popover {
+    border-radius: 20px;
+  }
+
+  .sheets-ribbon-card {
+    border-radius: 10px;
+  }
+
   .sticker-drawer {
     border-radius: 20px;
   }
 
   #sticker-draw-canvas {
     border-radius: 12px;
+  }
+
+  .replay-dialog-card,
+  .install-help-card,
+  .visual-confirm-card {
+    border-radius: 20px;
+  }
+
+  .fold-canvas-mat {
+    border-radius: 14px;
+    padding: 6px;
+  }
+
+  .fold-canvas-mat #fold-preview-canvas,
+  .fold-canvas-mat #fold-live-unfolded-canvas {
+    border-radius: 8px;
+  }
+
+  .replay-canvas-stage {
+    border-radius: 12px;
+    padding: 6px;
+  }
+
+  .replay-canvas-stage .replay-canvas {
+    border-radius: 6px;
   }
 
   .parent-toggle-row,
@@ -224,5 +274,12 @@
   .gallery-card {
     border-radius: 16px;
     padding: 6px;
+  }
+}
+
+@media (max-width: 359px) {
+  .history-rocker,
+  body.high-contrast .history-rocker {
+    padding: 0;
   }
 }

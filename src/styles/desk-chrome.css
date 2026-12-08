@@ -1,8 +1,8 @@
 /* Desk Chrome (Top Bar, Mode Switch, Folio Card, Tool Rail, Paint Dish) */
 
 .clay-btn {
-  width: 58px;
-  height: 58px;
+  width: 56px;
+  height: 56px;
   min-width: 56px;
   min-height: 56px;
   padding: 0 8px;
@@ -17,6 +17,7 @@
   color: var(--espresso-ink);
   font-family: var(--font-ui);
   font-weight: 800;
+  white-space: nowrap;
   box-shadow:
     0 3px 0 var(--clay-bevel),
     0 5px 12px var(--clay-shadow),
@@ -520,6 +521,7 @@
 }
 
 .paper-mat {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -528,6 +530,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.sticker-floating-delete {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+body.left-handed .sticker-floating-delete {
+  right: auto;
+  left: 10px;
 }
 
 #studio-canvas {
@@ -558,8 +578,26 @@
   display: none;
 }
 
-#app-shell[data-tier="play"] #palette-tabs {
-  display: none;
+.palette-dots {
+  width: 24px;
+  height: 8px;
+  flex-shrink: 0;
+  display: inline-block;
+  pointer-events: none;
+}
+
+.palette-dots-bright {
+  background:
+    radial-gradient(circle at 4px 4px, #ee3233 3.4px, transparent 3.8px),
+    radial-gradient(circle at 12px 4px, #fcd116 3.4px, transparent 3.8px),
+    radial-gradient(circle at 20px 4px, #00aeef 3.4px, transparent 3.8px);
+}
+
+.palette-dots-soft {
+  background:
+    radial-gradient(circle at 4px 4px, #ffb79e 3.4px, transparent 3.8px),
+    radial-gradient(circle at 12px 4px, #c7a9ff 3.4px, transparent 3.8px),
+    radial-gradient(circle at 20px 4px, #9be8c8 3.4px, transparent 3.8px);
 }
 
 .palette-tabs {
@@ -579,12 +617,14 @@
   min-height: 56px;
   height: 56px;
   padding: 0 10px;
+  gap: 6px;
   border-radius: 999px;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
   font-size: 11px;
   color: var(--espresso-muted);
+  white-space: nowrap;
 }
 
 .palette-tab.active {

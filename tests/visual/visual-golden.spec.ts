@@ -109,7 +109,7 @@ async function snapGolden(page: Page, filename: string): Promise<void> {
 }
 
 async function setupKittenStayInsideAndBucket(page: Page): Promise<void> {
-  await openModeDialog(page, '#btn-mode-color', '#coloring-picker-dialog[open]');
+  await openModeDialog(page, '#btn-quick-new-sheet', '#coloring-picker-dialog[open]');
   await page.locator('[data-page-id="animals-kitten"]').click();
   await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
   await page.waitForTimeout(80);
@@ -210,8 +210,7 @@ test.describe('golden-ipad-landscape', () => {
   });
 
   test('2. coloring-picker-animals', async ({ page }) => {
-    await openModeDialog(page, '#btn-mode-color', '#coloring-picker-dialog[open]');
-    await page.locator('[data-theme-id="animals"]').click();
+    await openModeDialog(page, '#btn-quick-new-sheet', '#coloring-picker-dialog[open]');
     await page.locator('[data-page-id="animals-kitten"]').waitFor({ state: 'visible' });
     await page.waitForTimeout(40);
     await snapGolden(page, 'coloring-picker-animals.png');
@@ -231,9 +230,6 @@ test.describe('golden-ipad-landscape', () => {
     await page.mouse.click(foldBox.x + foldBox.width * 0.54, foldBox.y + foldBox.height * 0.3);
     await page.locator('[data-fold-punch="star"]').click();
     await page.mouse.click(foldBox.x + foldBox.width * 0.62, foldBox.y + foldBox.height * 0.38);
-
-    await page.locator('#btn-fold-unfold').click();
-    await page.locator('#fold-preview-canvas[data-unfolded="true"]').waitFor({ state: 'attached' });
     await page.waitForTimeout(60);
     await snapGolden(page, 'fold-studio-snowflake-unfolded.png');
   });
@@ -406,6 +402,7 @@ test.describe('golden-iphone-pro', () => {
   });
 
   test('12. iphone-pro-sticker-studio', async ({ page }) => {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await openModeDialog(page, '#btn-mode-stickers', '#sticker-studio-drawer');
     await page.locator('#btn-sticker-tab-own').click();
     const drawBox = await getCanvasBox(page, '#sticker-draw-canvas');
@@ -468,6 +465,7 @@ test.describe('golden-iphone-pro', () => {
     );
     await page.locator('#btn-paper-sheet').click();
     await page.locator('#btn-new-sheet').click();
+    await page.locator('[data-sheet-choice="blank"]').click();
     await dragStroke(
       page,
       box.x + box.width * 0.3,

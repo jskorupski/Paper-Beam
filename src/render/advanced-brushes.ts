@@ -38,32 +38,42 @@ const MAX_SPRAY_TINT_TILES = 8;
 const SPRAY_VARIANT_COUNT = 6;
 const SPRAY_SPRITE_DIM = 128;
 
+interface SmudgeSlot {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  lastKey: string;
+}
+
+const MAX_SMUDGE_SLOTS = 12;
 let advScratchCanvas: HTMLCanvasElement | null = null;
 let advScratchCtx: CanvasRenderingContext2D | null = null;
-let smudgePickupCanvas: HTMLCanvasElement | null = null;
-let smudgePickupCtx: CanvasRenderingContext2D | null = null;
+const smudgeSlots = new Map<number, SmudgeSlot>();
 let smudgeMaskCanvas: HTMLCanvasElement | null = null;
 const sprayVariants: HTMLCanvasElement[] = [];
 const tintedSprayVariants = new Map<string, HTMLCanvasElement[]>();
-let lastSmudgeKey = '';
 
 export { compositePatternWetTile, compositePatternWetTiles };
 
 export function resetSmudgeCache(): void {
-  lastSmudgeKey = '';
+  for (const slot of smudgeSlots.values()) {
+    slot.lastKey = '';
+  }
 }
 
 export function disposeAdvancedBrushCaches(): void {
-  for (const c of [advScratchCanvas, smudgePickupCanvas, smudgeMaskCanvas, ...sprayVariants]) {
+  for (const c of [advScratchCanvas, smudgeMaskCanvas, ...sprayVariants]) {
     if (c) {
       c.width = 0;
       c.height = 0;
     }
   }
+  for (const slot of smudgeSlots.values()) {
+    slot.canvas.width = 0;
+    slot.canvas.height = 0;
+  }
+  smudgeSlots.clear();
   advScratchCanvas = null;
   advScratchCtx = null;
-  smudgePickupCanvas = null;
-  smudgePickupCtx = null;
   smudgeMaskCanvas = null;
   sprayVariants.length = 0;
   for (const list of tintedSprayVariants.values()) {
@@ -73,7 +83,6 @@ export function disposeAdvancedBrushCaches(): void {
     }
   }
   tintedSprayVariants.clear();
-  lastSmudgeKey = '';
   disposePatternWetCaches();
 }
 
@@ -115,16 +124,33 @@ function getAdvScratch(
   return { canvas: advScratchCanvas, ctx: advScratchCtx };
 }
 
-function getSmudgePickup(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+function getSmudgePickup(seed: number): SmudgeSlot | null {
   if (typeof document === 'undefined') return null;
-  if (!smudgePickupCanvas) {
-    smudgePickupCanvas = document.createElement('canvas');
-    smudgePickupCanvas.width = MAX_SMUDGE_RADIUS_PX * 2;
-    smudgePickupCanvas.height = MAX_SMUDGE_RADIUS_PX * 2;
-    smudgePickupCtx = smudgePickupCanvas.getContext('2d');
+  const existing = smudgeSlots.get(seed);
+  if (existing) {
+    smudgeSlots.delete(seed);
+    smudgeSlots.set(seed, existing);
+    return existing;
   }
-  if (!smudgePickupCtx) return null;
-  return { canvas: smudgePickupCanvas, ctx: smudgePickupCtx };
+  if (smudgeSlots.size >= MAX_SMUDGE_SLOTS) {
+    const oldestKey = smudgeSlots.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = smudgeSlots.get(oldestKey);
+      if (oldest) {
+        oldest.canvas.width = 0;
+        oldest.canvas.height = 0;
+      }
+      smudgeSlots.delete(oldestKey);
+    }
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = MAX_SMUDGE_RADIUS_PX * 2;
+  canvas.height = MAX_SMUDGE_RADIUS_PX * 2;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  const slot: SmudgeSlot = { canvas, ctx, lastKey: '' };
+  smudgeSlots.set(seed, slot);
+  return slot;
 }
 
 function toHexByte(v: number): string {
@@ -458,7 +484,7 @@ function renderSmudgeDab(
   const srcH = srcCtx.canvas?.height ?? 0;
   if (srcW <= 0 || srcH <= 0) return;
 
-  const pickup = getSmudgePickup();
+  const pickup = getSmudgePickup(params.strokeSeed);
   const scratch = getAdvScratch(MAX_SMUDGE_RADIUS_PX * 2);
   if (!pickup || !scratch) return;
 
@@ -479,11 +505,11 @@ function renderSmudgeDab(
   const sh = sy1 - sy0;
 
   const dabKey = `${params.strokeSeed}:${params.dabIndex}`;
-  const shouldUpdatePickup = dabKey !== lastSmudgeKey;
+  const shouldUpdatePickup = dabKey !== pickup.lastKey;
 
   if (params.dabIndex === 0) {
     if (shouldUpdatePickup) {
-      lastSmudgeKey = dabKey;
+      pickup.lastKey = dabKey;
       pickup.ctx.save();
       pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
       pickup.ctx.clearRect(0, 0, pickup.canvas.width, pickup.canvas.height);
@@ -513,7 +539,7 @@ function renderSmudgeDab(
 
   // Deduplicate pickup sampling per dab (multi-tile wet strokes) and fade carried paint over blank paper
   if (shouldUpdatePickup) {
-    lastSmudgeKey = dabKey;
+    pickup.lastKey = dabKey;
     pickup.ctx.save();
     pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (typeof pickup.ctx.fillRect === 'function') {

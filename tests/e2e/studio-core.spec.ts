@@ -205,13 +205,16 @@ test.describe('Paperbeam Studio Core Flows', () => {
     expect(externalRequests).toEqual([]);
   });
 
-  test('smart coloring Stay-Inside-Lines locks first region and Magic Bucket fills second region cleanly', async ({
+  test('smart coloring No Spill locks first region and Magic Bucket always obeys lines cleanly', async ({
     page,
   }) => {
     const externalRequests = await waitForStudioReady(page);
 
-    await openCreativeMode(page, '#btn-mode-color');
+    await openCreativeMode(page, '#btn-quick-new-sheet');
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await expect(page.locator('[data-sheet-choice="blank"]')).toBeVisible();
+    await expect(page.locator('[data-sheet-choice="random"]')).toBeVisible();
+    expect(await page.locator('#coloring-pages-grid .coloring-card-btn[data-page-id]').count()).toBe(36);
     await page.locator('[data-page-id="animals-puppy"]').click();
     await expect(page.locator('#btn-stay-inside[aria-pressed="true"]')).toBeVisible();
     const zoomToggle = page.locator('#btn-phone-zoom');
@@ -308,7 +311,15 @@ test.describe('Paperbeam Studio Core Flows', () => {
     const externalRequests = await waitForStudioReady(page);
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-    // 1. Fold-Cut Studio: punch + safety scissors + unfold + commit + undo
+    // 1. Fold-Cut Studio: Play punch-only -> Create safety scissors snip + commit + undo
+    await openCreativeMode(page, '#btn-mode-fold');
+    await expect(page.locator('#fold-studio-dialog[open]')).toBeVisible();
+    await expect(page.locator('#btn-fold-scissors')).toBeHidden();
+    await page.locator('#btn-close-fold-studio').click();
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await waitForLayoutSettle(page);
+    const foldBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     await openCreativeMode(page, '#btn-mode-fold');
     await expect(page.locator('#fold-studio-dialog[open]')).toBeVisible();
     const foldBox = await page.locator('#fold-preview-canvas').boundingBox();
@@ -325,16 +336,15 @@ test.describe('Paperbeam Studio Core Flows', () => {
       foldBox.x + foldBox.width * 0.72,
       foldBox.y + foldBox.height * 0.24
     );
-    await page.locator('#btn-fold-unfold').click();
-    await expect(page.locator('#fold-preview-canvas[data-unfolded="true"]')).toBeAttached();
+    await expect(page.locator('#fold-live-unfolded-canvas')).toBeVisible();
     await page.locator('#btn-fold-commit').click();
 
     const afterFoldHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    expect(afterFoldHash).not.toBe(blankHash);
+    expect(afterFoldHash).not.toBe(foldBlankHash);
     await page.locator('#btn-undo').click();
     await waitForLayoutSettle(page);
     const afterFoldUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    expect(afterFoldUndoHash).toBe(blankHash);
+    expect(afterFoldUndoHash).toBe(foldBlankHash);
 
     // 2. Live Symmetry in Create tier
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
@@ -569,15 +579,19 @@ test.describe('Paperbeam Studio Core Flows', () => {
   }) => {
     await waitForStudioReady(page);
 
-    // 1. Play tier hides stranded #palette-tabs (Brights); Create tier restores Brights + Softs
+    // 1. Play tier shows Brights + Softs (Mix hidden); Create tier keeps Brights + Softs
     const potBtn = page.locator('#btn-color-pot');
     const wasPhone = await potBtn.isVisible();
     if (wasPhone) await potBtn.click();
-    await expect(page.locator('#palette-tabs')).toBeHidden();
+    await expect(page.locator('#palette-tabs')).toBeVisible();
+    await expect(page.locator('#btn-palette-softs')).toBeVisible();
+    await expect(page.locator('#btn-palette-mix')).toBeHidden();
+    await page.locator('#btn-palette-softs').click();
+    await expect(page.locator('[data-swatch-id="peach"]')).toBeVisible();
+    await page.locator('#btn-palette-brights').click();
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await expect(page.locator('#btn-palette-softs')).toBeVisible();
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
-    await expect(page.locator('#palette-tabs')).toBeHidden();
     if (wasPhone && (await page.locator('#btn-close-color-tray').isVisible())) {
       await page.locator('#btn-close-color-tray').click();
     }
@@ -653,7 +667,7 @@ test.describe('Paperbeam Studio Core Flows', () => {
     }));
     expect(sheet1State.cmds).toBeGreaterThanOrEqual(1);
 
-    // 2. Tap Quick + New (or + New inside Sheets ribbon on <= 384px phones) -> Sheet 2 starts clean
+    // 2. Tap + New -> pick Blank Paper -> Sheet 2 starts clean
     const quickNew = page.locator('#btn-quick-new-sheet');
     if (await quickNew.isVisible()) {
       await quickNew.click();
@@ -662,6 +676,9 @@ test.describe('Paperbeam Studio Core Flows', () => {
       await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
       await page.locator('#btn-ribbon-new-sheet').click();
     }
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await expect(page.locator('[data-sheet-choice="random"]')).toBeVisible();
+    await page.locator('[data-sheet-choice="blank"]').click();
     await page.waitForFunction(
       (prevId) => (window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '') !== prevId,
       sheet1State.id
@@ -674,9 +691,13 @@ test.describe('Paperbeam Studio Core Flows', () => {
     const sheet2Hash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(sheet2Hash).not.toBe(sheet1State.hash);
 
-    // 4. Open Peek Sketchbook Ribbon -> verify Now + Last badges -> click Last to jump back to Sheet 1
+    // 4. Open Peek Sketchbook Ribbon -> verify compact height + Now + Last badges -> click Last to jump back to Sheet 1
     await page.locator('#btn-sheets-ribbon').click();
     await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
+    const ribbonBox = await page.locator('#sheets-ribbon-popover').boundingBox();
+    expect(ribbonBox).not.toBeNull();
+    expect(ribbonBox?.height ?? 0).toBeGreaterThan(50);
+    expect(ribbonBox?.height ?? 999).toBeLessThanOrEqual(140);
     const sheetCards = page.locator('.sheets-ribbon-card[data-artwork-id]');
     await expect(sheetCards.nth(1)).toBeVisible();
     await expect(sheetCards.nth(0).locator('.sheets-ribbon-label')).toHaveText('Now');
@@ -699,15 +720,15 @@ test.describe('Paperbeam Studio Core Flows', () => {
     await page.locator('#btn-close-gallery').click();
   });
 
-  test('Coloring inside a Stay-Inside section persists after edge-release and premature lostpointercapture', async ({
+  test('Coloring inside a No Spill section persists after edge-release and premature lostpointercapture', async ({
     page,
   }) => {
     await waitForStudioReady(page);
 
-    // 1. Open Color mode -> select first animal coloring page
-    await page.locator('#btn-mode-color').click();
+    // 1. Open New Sheet chooser -> verify Blank + Surprise + select first coloring template
+    await page.locator('#btn-quick-new-sheet').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
-    await page.locator('.coloring-card-btn').first().click();
+    await page.locator('.coloring-card-btn[data-page-id]').first().click();
     await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
     await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
 

@@ -377,8 +377,8 @@ export async function auditViewportGeometry(
         const chromeSelectors = [
           '#top-calm-bar',
           '#top-calm-bar [data-touch-role="primary"]',
-          '#studio-mode-switch',
-          '#studio-mode-switch [data-touch-role="primary"]',
+          '#sheets-nav-pill',
+          '#sheets-nav-pill [data-touch-role="primary"]',
           '#folio-header',
           '#folio-header [data-touch-role="primary"]',
           '#tool-rail',
@@ -433,19 +433,19 @@ export async function auditViewportGeometry(
       }
 
       // RAIL-CLIP-01
-      for (const railId of ['tool-rail', 'studio-mode-switch', 'crayon-rack']) {
+      for (const railId of ['tool-rail', 'sheets-nav-pill', 'crayon-rack']) {
         const rail = document.getElementById(railId);
         if (!isVisible(rail)) continue;
         if (rail.scrollWidth > rail.clientWidth + 1)
           railClips.push(`hscroll:#${railId}(${rail.scrollWidth}>${rail.clientWidth})`);
-        const vTol = railId === 'studio-mode-switch' ? 3 : 1;
+        const vTol = railId === 'sheets-nav-pill' ? 3 : 1;
         if (rail.scrollHeight > rail.clientHeight + vTol)
           railClips.push(`vscroll:#${railId}(${rail.scrollHeight}>${rail.clientHeight})`);
         const rr = rail.getBoundingClientRect();
         for (const child of rail.children) {
           if (!isVisible(child)) continue;
           const cr = child.getBoundingClientRect();
-          const liftTol = child.classList.contains('active') ? 5 : railId === 'studio-mode-switch' ? 3 : 1;
+          const liftTol = child.classList.contains('active') ? 5 : railId === 'sheets-nav-pill' ? 3 : 1;
           if (
             cr.left < rr.left - 1 ||
             cr.right > rr.right + 1 ||
@@ -533,8 +533,8 @@ export async function auditViewportGeometry(
       if (opts?.checkReachability) {
         const modeIds = isPhone
           ? [
-              'btn-mode-draw',
-              'btn-mode-color',
+              'btn-sheets-ribbon',
+              'btn-quick-new-sheet',
               'btn-color-pot',
               'btn-active-brush',
               'btn-mode-stickers',
@@ -542,8 +542,8 @@ export async function auditViewportGeometry(
               'btn-desk-menu',
             ]
           : [
-              'btn-mode-draw',
-              'btn-mode-color',
+              'btn-sheets-ribbon',
+              'btn-quick-new-sheet',
               'btn-tablet-stickers',
               'btn-tablet-cutout',
               'btn-paper-sheet',
@@ -561,6 +561,38 @@ export async function auditViewportGeometry(
           );
           if (!whiteVisible) {
             reachabilityViolations.push('missing-paper-white');
+          }
+        }
+      }
+      if (isTabletOrDesktop && stateKind === 'popover') {
+        for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
+          if (
+            !isVisible(pop) ||
+            pop.id === 'color-tray-popover' ||
+            pop.id === 'desk-menu-popover' ||
+            pop.id === 'sheets-ribbon-popover'
+          ) {
+            continue;
+          }
+          const pr = pop.getBoundingClientRect();
+          const padR = Number.parseFloat(getComputedStyle(pop).paddingRight) || 0;
+          let maxContentRight = pr.left;
+          for (const el of pop.querySelectorAll<HTMLElement>('button, input, canvas, .tray-title')) {
+            if (!isVisible(el) || el.classList.contains('done-pill-btn')) continue;
+            maxContentRight = Math.max(maxContentRight, el.getBoundingClientRect().right);
+          }
+          const trailingDeadSpace = Math.round(pr.right - padR - maxContentRight);
+          if (maxContentRight > pr.left && trailingDeadSpace > 100) {
+            modalViolations.push(`popover-dead-space:${tagOf(pop)}(${trailingDeadSpace}px)`);
+          }
+        }
+      }
+      if (isTabletOrDesktop) {
+        for (const pill of document.querySelectorAll<HTMLElement>('.folio-pill')) {
+          if (!isVisible(pill)) continue;
+          const br = Number.parseFloat(getComputedStyle(pill).borderTopLeftRadius) || 0;
+          if (br > 16) {
+            modalViolations.push(`folio-pill-radius:${tagOf(pill)}(${Math.round(br)}>16)`);
           }
         }
       }

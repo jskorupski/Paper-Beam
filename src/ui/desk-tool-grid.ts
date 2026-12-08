@@ -221,4 +221,28 @@ export function renderDynamicDeskControls(): void {
       );
     }
   }
+
+  const paperIcons: Record<string, { icon: string; label: string }> = {
+    warm_ivory: { icon: '#icon-paper-ivory', label: 'Ivory' },
+    cold_press: { icon: '#icon-paper-cotton', label: 'Cotton' },
+    kraft_tan: { icon: '#icon-paper-kraft', label: 'Kraft' },
+    starry_midnight: { icon: '#icon-paper-midnight', label: 'Midnight' },
+  };
+  for (const chip of document.querySelectorAll<HTMLButtonElement>('.paper-chip[data-paper-stock]')) {
+    if (chip.querySelector('.paper-chip-svg')) continue;
+    const stock = chip.dataset.paperStock;
+    const spec = stock ? paperIcons[stock] : undefined;
+    if (!spec) continue;
+    chip.textContent = '';
+    const svg = svgNode('svg', {
+      class: 'btn-svg paper-chip-svg',
+      viewBox: '0 0 24 24',
+      'aria-hidden': 'true',
+    });
+    svg.appendChild(svgNode('use', { href: spec.icon }));
+    const span = document.createElement('span');
+    span.className = 'cta-label';
+    span.textContent = spec.label;
+    chip.append(svg, span);
+  }
 }

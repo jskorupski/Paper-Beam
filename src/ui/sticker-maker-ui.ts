@@ -151,8 +151,19 @@ export class StickerStudioModal {
     return !this.drawer.hidden;
   }
 
+  setTier(tier: StudioTier): void {
+    this.activeTier = tier;
+    if (tier === 'play') {
+      this.setSubTab('pack');
+    }
+    if (this.isOpen()) {
+      this.renderColorRow();
+    }
+  }
+
   setSubTab(tab: 'pack' | 'own'): void {
-    const isPack = tab === 'pack';
+    const resolvedTab = this.activeTier === 'play' ? 'pack' : tab;
+    const isPack = resolvedTab === 'pack';
     this.packPane.hidden = !isPack;
     this.ownPane.hidden = isPack;
     this.packTabBtn.classList.toggle('active', isPack);

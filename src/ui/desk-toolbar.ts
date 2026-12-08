@@ -1,5 +1,4 @@
 import { getColoringPageById } from '../content/coloring';
-import { SCENE_STAMPS } from '../content/scene-stamps';
 import { SIZE_PEBBLE_PX } from '../core/brush-math';
 import { PAPER_STOCKS, SWATCH_PALETTE } from '../core/color-palettes';
 import type {
@@ -7,9 +6,7 @@ import type {
   BrushToolId,
   PaperId,
   RainbowSubMode,
-  ShapeKind,
   StudioPreferences,
-  StudioTier,
   SwatchDef,
   SymmetryMode,
 } from '../core/types';
@@ -27,16 +24,12 @@ export interface DeskToolbarActions {
   onToggleDeskMenu: () => void;
   onToggleLayersPopover: () => void;
   onSelectTool: (toolId: BrushToolId, wasActive: boolean) => void;
-  onOpenDrawMode: () => void;
-  onSwitchToColorMode: () => void;
-  onOpenColoringBookPicker: () => void;
   onOpenFoldStudio: () => void;
   onOpenStickerStudio: () => void;
   onOpenPatternStudio: () => void;
   onToggleSymmetryPopover: () => void;
   onToggleStayInside: () => void;
   onToggleShapesPopover: () => void;
-  onStampShape: (kind: ShapeKind, stampPath?: string) => void;
   onSelectSizePreset: (preset: BrushSizePreset) => void;
   onSelectRainbowSub: (sub: RainbowSubMode) => void;
   onUndo: () => void;
@@ -185,6 +178,8 @@ export function syncDeskPopoverTriggers(): void {
         const isEraser = btn.dataset.eraserActive === 'true';
         const isExtra = btn.dataset.extraBrushActive === 'true';
         toggleClassIfChanged(btn, 'active', phone ? !isEraser || isOpen : isExtra || isOpen);
+      } else if (btnId === 'btn-shapes' || btnId === 'btn-tablet-shapes' || btnId === 'btn-quick-shapes') {
+        toggleClassIfChanged(btn, 'active', isOpen || btn.dataset.shapeArmed === 'true');
       } else {
         toggleClassIfChanged(btn, 'active', isOpen);
       }
@@ -421,10 +416,15 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     setElementHidden(stayBtn, !hasColoring);
     toggleClassIfChanged(stayBtn, 'active', prefs.stayInsideLines);
     setAttrIfChanged(stayBtn, 'aria-pressed', prefs.stayInsideLines ? 'true' : 'false');
+    setAttrIfChanged(
+      stayBtn.querySelector('use'),
+      'href',
+      prefs.stayInsideLines ? '#icon-stay-inside' : '#icon-stay-inside-off'
+    );
   }
   setTextIfChanged(
     document.getElementById('stay-inside-label'),
-    prefs.stayInsideLines ? 'Inside: ON' : 'Inside: OFF'
+    prefs.stayInsideLines ? 'No Spill: ON' : 'No Spill: OFF'
   );
 
   const inkLinesBtn = document.getElementById('btn-tablet-ink-lines');
@@ -437,13 +437,13 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     setAttrIfChanged(inkLinesBtn.querySelector('use'), 'href', lineVis ? '#icon-eye-open' : '#icon-eye-off');
   }
 
-  setElementHidden(document.getElementById('btn-coloring-pages'), !hasColoring);
-
   const zoomed = zoom > 1.05;
+  const drawerOpen = document.getElementById('app-shell')?.dataset.stickerDrawerOpen === 'true';
+  const showCoverZoom = canCoverFill && (!isPhone || !drawerOpen);
   const zoomIconHref = zoomed ? '#icon-zoom-out' : '#icon-zoom';
   const zoomBtn = document.getElementById('btn-phone-zoom');
   if (zoomBtn) {
-    setElementHidden(zoomBtn, !zoomed && !canCoverFill);
+    setElementHidden(zoomBtn, !zoomed && !showCoverZoom);
     toggleClassIfChanged(zoomBtn, 'active', zoomed);
     setAttrIfChanged(zoomBtn, 'aria-pressed', zoomed ? 'true' : 'false');
     setAttrIfChanged(zoomBtn.querySelector('use'), 'href', zoomIconHref);
@@ -504,23 +504,8 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
 
   const folioHeader = document.getElementById('folio-header');
   if (folioHeader) {
-    const nextHud = isPhone
-      ? hasColoring || zoomed || canCoverFill || state.hasSelectedSticker
-        ? 'true'
-        : 'false'
-      : 'true';
+    const nextHud = isPhone ? (hasColoring || zoomed || showCoverZoom ? 'true' : 'false') : 'true';
     if (folioHeader.dataset.hasPhoneHud !== nextHud) folioHeader.dataset.hasPhoneHud = nextHud;
-  }
-
-  for (const [id, active] of [
-    ['btn-mode-color', hasColoring],
-    ['btn-mode-draw', !hasColoring],
-  ] as const) {
-    const btn = document.getElementById(id);
-    if (btn) {
-      toggleClassIfChanged(btn, 'active', active);
-      setAttrIfChanged(btn, 'aria-pressed', active ? 'true' : 'false');
-    }
   }
 }
 
@@ -560,11 +545,7 @@ export function renderDeskSwatches(
   rack.innerHTML = '';
   const whiteSwatch = SWATCH_PALETTE.find((s) => s.id === 'white');
   const effectiveTab: PaletteTabId =
-    prefs.tier === 'play'
-      ? 'brights'
-      : opts.paletteTab === 'mix' && prefs.tier !== 'studio'
-        ? 'brights'
-        : opts.paletteTab;
+    opts.paletteTab === 'mix' && prefs.tier !== 'studio' ? 'brights' : opts.paletteTab;
 
   const allowSolidActive = prefs.activeTool !== 'rainbow_glitter' || prefs.rainbowSubMode === 'glitter';
 
@@ -630,53 +611,6 @@ export function renderDeskSwatches(
   syncContainerScrollCue(rack);
 }
 
-export function renderShapesPopoverGrid(
-  shell: HTMLElement,
-  tier: StudioTier,
-  onStampShape: (kind: ShapeKind, stampPath?: string) => void
-): void {
-  const grid = document.getElementById('shapes-popover-grid');
-  if (!grid) return;
-  grid.innerHTML = '';
-
-  const baseShapes: ReadonlyArray<{ kind: ShapeKind; icon: string; label: string }> = [
-    { kind: 'circle', icon: '#icon-shape-circle', label: 'Circle' },
-    { kind: 'star', icon: '#icon-shape-star', label: 'Star' },
-    { kind: 'heart', icon: '#icon-shape-heart', label: 'Heart' },
-    { kind: 'rainbow_arc', icon: '#icon-shape-rainbow', label: 'Rainbow' },
-    { kind: 'cloud', icon: '#icon-shape-cloud', label: 'Cloud' },
-  ];
-  for (const s of baseShapes) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'clay-btn';
-    btn.dataset.shapeStamp = s.kind;
-    btn.dataset.touchRole = 'primary';
-    btn.setAttribute('aria-label', `Stamp ${s.label}`);
-    const svg = svgNode('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
-    svg.appendChild(svgNode('use', { href: s.icon }));
-    btn.appendChild(svg);
-    bindTactileButtonTap(btn, shell, () => onStampShape(s.kind));
-    grid.appendChild(btn);
-  }
-
-  const stamps =
-    tier === 'play' ? [] : tier === 'studio' ? SCENE_STAMPS.slice(0, 7) : SCENE_STAMPS.slice(0, 3);
-  for (const st of stamps) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'clay-btn';
-    btn.dataset.sceneStampId = st.id;
-    btn.dataset.touchRole = 'primary';
-    btn.setAttribute('aria-label', `Stamp ${st.label}`);
-    const svg = svgNode('svg', { class: 'btn-svg', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
-    svg.appendChild(svgNode('path', { d: st.pathData, fill: 'currentColor' }));
-    btn.appendChild(svg);
-    bindTactileButtonTap(btn, shell, () => onStampShape('circle', st.pathData));
-    grid.appendChild(btn);
-  }
-}
-
 export function bindDeskToolbarEvents(
   shell: HTMLElement,
   getPrefs: () => StudioPreferences,
@@ -696,9 +630,6 @@ export function bindDeskToolbarEvents(
     if (el instanceof HTMLButtonElement) bindTactileButtonTap(el, shell, fn);
   };
   const idBindings: ReadonlyArray<readonly [string, () => void]> = [
-    ['btn-mode-draw', actions.onOpenDrawMode],
-    ['btn-mode-color', actions.onSwitchToColorMode],
-    ['btn-coloring-pages', actions.onOpenColoringBookPicker],
     ['btn-mode-fold', actions.onOpenFoldStudio],
     ['btn-mode-stickers', actions.onOpenStickerStudio],
     ['btn-tablet-stickers', actions.onOpenStickerStudio],
@@ -706,7 +637,6 @@ export function bindDeskToolbarEvents(
     ['btn-tablet-shapes', actions.onToggleShapesPopover],
     ['btn-tablet-mirror', actions.onToggleSymmetryPopover],
     ['btn-tablet-pattern', actions.onOpenPatternStudio],
-    ['btn-tablet-to-page', actions.onConvertDrawingToColoring],
     ['btn-tablet-ink-lines', () => actions.onToggleLineArt?.()],
     ['btn-quick-layers', actions.onToggleLayersPopover],
     ['btn-quick-mirror', actions.onToggleSymmetryPopover],
@@ -719,6 +649,8 @@ export function bindDeskToolbarEvents(
     ['btn-color-pot', actions.onToggleColorTray],
     ['btn-active-brush', actions.onToggleActiveBrushPopover],
     ['btn-close-brush-popover', actions.onClosePopovers],
+    ['btn-close-shapes-popover', actions.onClosePopovers],
+    ['btn-close-symmetry-popover', actions.onClosePopovers],
     ['btn-desk-menu', actions.onToggleDeskMenu],
     ['btn-close-desk-menu', actions.onClosePopovers],
     ['btn-desk-install', () => actions.onInstallApp?.()],
@@ -754,10 +686,6 @@ export function bindDeskToolbarEvents(
   bindQuery('[data-palette-tab]', (b) => {
     const tab = b.dataset.paletteTab as PaletteTabId | undefined;
     if (tab) actions.onSelectPaletteTab(tab);
-  });
-  bindQuery('[data-shape-stamp]', (b) => {
-    const kind = b.dataset.shapeStamp as ShapeKind | undefined;
-    if (kind) actions.onStampShape(kind);
   });
   bindQuery('[data-size-preset]', (b) => {
     const preset = b.dataset.sizePreset as BrushSizePreset | undefined;

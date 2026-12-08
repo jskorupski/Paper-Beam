@@ -11,11 +11,11 @@ import {
   stampPatternTileDab,
 } from '../render/pattern-renderer';
 
-const TILING_META: Record<PatternTilingMode, { label: string; icon: string }> = {
-  grid: { label: 'Grid Pattern Tiling', icon: '#icon-sym-quad' },
-  brick: { label: 'Brick Row Tiling', icon: '#icon-fold-acc4' },
-  half_drop: { label: 'Half-Drop Column Tiling', icon: '#icon-fold-acc6' },
-  kaleidoscope: { label: 'Kaleidoscope Mirror Tiling', icon: '#icon-sym-radial8' },
+const TILING_META: Record<PatternTilingMode, { label: string; short: string; icon: string }> = {
+  grid: { label: 'Grid Pattern Tiling', short: 'Grid', icon: '#icon-sym-quad' },
+  brick: { label: 'Brick Row Tiling', short: 'Brick', icon: '#icon-fold-acc4' },
+  half_drop: { label: 'Half-Drop Column Tiling', short: 'Drop', icon: '#icon-fold-acc6' },
+  kaleidoscope: { label: 'Kaleidoscope Mirror Tiling', short: 'Mirror', icon: '#icon-sym-radial8' },
 };
 
 const STARTER_SWATCH_PX = 52;
@@ -275,7 +275,10 @@ export class PatternStudioModal {
         const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
         use.setAttribute('href', TILING_META[mode].icon);
         svg.appendChild(use);
-        btn.appendChild(svg);
+        const span = document.createElement('span');
+        span.className = 'cta-label';
+        span.textContent = TILING_META[mode].short;
+        btn.append(svg, span);
 
         bindTactileButtonTap(btn, this.shell, () => this.selectTilingMode(mode));
         this.tilingRowEl.appendChild(btn);

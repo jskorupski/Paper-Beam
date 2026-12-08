@@ -320,11 +320,7 @@ async function runAllStatesForViewport(
     [
       '9a-modal-coloring',
       async () => {
-        await page.locator('#btn-mode-color').click();
-        await page.waitForTimeout(60);
-        if (!(await page.locator('#coloring-picker-dialog[open]').isVisible())) {
-          await page.locator('#btn-coloring-pages').click();
-        }
+        await page.locator('#btn-quick-new-sheet').click();
       },
     ],
     [
@@ -352,10 +348,12 @@ async function runAllStatesForViewport(
       async () => {
         await page.locator('#btn-paper-sheet').click();
         await page.locator('#btn-new-sheet').click();
+        await page.locator('[data-sheet-choice="blank"]').click();
         await page.waitForTimeout(140);
         await drawQuickStroke(page);
         await page.locator('#btn-paper-sheet').click();
         await page.locator('#btn-new-sheet').click();
+        await page.locator('[data-sheet-choice="blank"]').click();
         await page.waitForTimeout(140);
         await drawQuickStroke(page);
         await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
@@ -380,11 +378,6 @@ async function runAllStatesForViewport(
       });
       await record('9g2-modal-parent-bottom', { stateKind: 'modal' });
     }
-    if (label === '9a-modal-coloring') {
-      await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
-      await page.locator('#btn-mode-draw').click();
-      await page.waitForTimeout(60);
-    }
   }
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
@@ -401,7 +394,7 @@ async function runAllStatesForViewport(
     dbg.closeModals();
   });
   const motionOk = await page.evaluate(() => {
-    const btn = document.getElementById('btn-mode-draw');
+    const btn = document.getElementById('btn-sheets-ribbon');
     if (!btn) return false;
     const cs = getComputedStyle(btn);
     return cs.transitionDuration === '0s' && cs.animationName === 'none';

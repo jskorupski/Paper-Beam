@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getSwatchesForTier } from '../../src/core/color-palettes';
 import { MAX_PAINT_LAYERS_BY_TIER } from '../../src/core/constants';
 import { buildRegionIdMap } from '../../src/core/region-mask';
+import { getShapesForTier, PLAY_SHAPES } from '../../src/core/shapes';
 import type { SampledDab } from '../../src/core/spline';
 import {
   MAX_SMUDGE_RADIUS_PX,
@@ -161,7 +162,7 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
   });
 
   it('seals a 1px gap in a 64x64 square into a closed fillable interior coloring region', () => {
-    expect(EDGE_GRADIENT_THRESHOLD).toBe(35);
+    expect(EDGE_GRADIENT_THRESHOLD).toBe(28);
     const width = 64;
     const height = 64;
     const rgba = new Uint8ClampedArray(width * height * 4);
@@ -238,5 +239,9 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(resolveToolForTier('create', 'smudge')).toBe('crayon');
     expect(resolveToolForTier('studio', 'fineliner')).toBe('fineliner');
     expect(resolveToolForTier('studio', 'smudge')).toBe('smudge');
+    expect(PLAY_SHAPES).toHaveLength(9);
+    expect(getShapesForTier('play')).toHaveLength(9);
+    expect(getShapesForTier('create')).toHaveLength(12);
+    expect(getShapesForTier('studio')).toHaveLength(13);
   });
 });

@@ -1,0 +1,200 @@
+/* Guided Dual-Preview Paper Cutout Studio */
+.fold-previews-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+  width: 100%;
+}
+
+.fold-preview-col,
+.fold-live-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fold-step-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--palette-tabs-bg);
+  border: 1.5px solid var(--walnut-outline);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--espresso-ink);
+  white-space: nowrap;
+}
+
+#fold-live-unfolded-canvas {
+  width: clamp(128px, min(36vw, 27dvh), 252px);
+  height: clamp(128px, min(36vw, 27dvh), 252px);
+  border-radius: 18px;
+  border: 2px solid var(--walnut-outline);
+  background: radial-gradient(circle at 50% 45%, var(--birch-light), var(--birch-grain));
+}
+
+.fold-status-hint {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--espresso-muted);
+  text-align: center;
+}
+
+.fold-status-hint[hidden] {
+  display: none;
+}
+
+.fold-controls-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.fold-tools-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--touch-gap);
+  width: 100%;
+}
+
+.sheet-actions-row > .clay-btn {
+  flex: 1;
+}
+
+.fold-bottom-actions .clay-btn,
+#rainbow-sub-toggle .clay-btn,
+.fold-mode-btn,
+.fold-punch-btn,
+#btn-fold-undo,
+#btn-fold-scissors,
+#btn-pattern-clear,
+#btn-pattern-commit,
+.pattern-tiling-btn,
+#btn-sticker-clear,
+#btn-sticker-commit {
+  width: auto;
+  min-width: 56px;
+  padding: 0 14px;
+  flex-direction: row;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* Desktop/Tablet Craft Studio Fit, Canvas Parity & Pattern/Icon Polish */
+.fold-previews-row {
+  width: fit-content;
+  max-width: 100%;
+}
+
+#fold-mode-tabs {
+  justify-content: center;
+  flex: 0 1 auto;
+}
+
+#fold-punch-row {
+  display: contents;
+}
+
+.pattern-studio-card {
+  width: min(calc(100vw - 16px), 660px);
+}
+
+#pattern-starter-row {
+  justify-content: center;
+  max-width: 420px;
+  margin-inline: auto;
+}
+
+@media (min-width: 700px) and (min-height: 451px) {
+  #fold-live-unfolded-canvas {
+    width: clamp(160px, min(28vw, 29dvh), 236px);
+    height: clamp(160px, min(28vw, 29dvh), 236px);
+  }
+
+  #pattern-draw-canvas,
+  #pattern-tiled-preview {
+    width: clamp(160px, min(32vw, 30dvh), 248px);
+    height: clamp(160px, min(32vw, 30dvh), 248px);
+  }
+}
+
+.shapes-mode-btn .btn-svg,
+.palette-tab .btn-svg,
+.layer-style-chip .layer-chip-svg {
+  width: 18px;
+  height: 18px;
+}
+
+.paper-chip {
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+}
+
+.paper-chip .paper-chip-svg {
+  width: 20px;
+  height: 20px;
+}
+
+.opacity-chip {
+  width: auto;
+  min-width: 56px;
+  padding: 0 12px;
+  gap: 6px;
+}
+
+.layer-style-chip {
+  width: auto;
+  min-width: 56px;
+  padding: 0 8px;
+  gap: 5px;
+}
+
+.parent-theme-btn {
+  gap: 6px;
+}
+
+.parent-theme-btn .btn-svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  .paper-chip {
+    padding: 2px 4px;
+    gap: 1px;
+  }
+
+  .paper-chip .paper-chip-svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .opacity-chip {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 10px;
+    gap: 4px;
+  }
+
+  .layer-style-chip {
+    min-width: 44px;
+    padding: 0 5px;
+    gap: 3px;
+  }
+
+  .layer-style-chip .layer-chip-svg {
+    width: 15px;
+    height: 15px;
+  }
+}

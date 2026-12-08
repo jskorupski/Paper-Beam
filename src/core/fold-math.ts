@@ -51,10 +51,36 @@ export function isAccordionFoldMode(mode: FoldMode): boolean {
   return mode === 'accordion_4' || mode === 'accordion_6';
 }
 
-function rotatePoint(dx: number, dy: number, angleRad: number): { rx: number; ry: number } {
-  const c = Math.cos(angleRad);
-  const s = Math.sin(angleRad);
-  return { rx: dx * c - dy * s, ry: dx * s + dy * c };
+interface TrigEntry {
+  ang: number;
+  cos: number;
+  sin: number;
+}
+
+const buildTrigTable = (count: number): readonly TrigEntry[] =>
+  Array.from({ length: count }, (_, s) => {
+    const ang = (s * Math.PI * 2) / count;
+    return { ang, cos: Math.cos(ang), sin: Math.sin(ang) };
+  });
+
+const RADIAL_3_TRIG = buildTrigTable(3);
+const RADIAL_4_TRIG = buildTrigTable(4);
+const RADIAL_6_TRIG = buildTrigTable(6);
+const PINWHEEL_8_TRIG = buildTrigTable(8);
+const GUIDE_LINE_CACHE = new Map<string, SymmetryGuideSegment[]>();
+
+function pushSymmetricPair(
+  out: SymmetryCopy[],
+  dx: number,
+  dy: number,
+  cx: number,
+  cy: number,
+  c: number,
+  s: number,
+  ang: number,
+  copyIndex: number
+): void {
+  out.push({ x: cx + dx * c - dy * s, y: cy + dx * s + dy * c, copyIndex, angleDeltaRad: ang });
 }
 
 /**
@@ -98,32 +124,24 @@ export function expandSymmetryPoint(
     case 'radial_6':
     case 'radial_8':
     case 'radial_12': {
-      const sectors = mode === 'radial_6' ? 3 : mode === 'radial_8' ? 4 : 6;
+      const table = mode === 'radial_6' ? RADIAL_3_TRIG : mode === 'radial_8' ? RADIAL_4_TRIG : RADIAL_6_TRIG;
       const out: SymmetryCopy[] = [];
       let copyIndex = 0;
-      for (let s = 0; s < sectors; s++) {
-        const ang = (s * Math.PI * 2) / sectors;
-        const direct = rotatePoint(dx, dy, ang);
-        out.push({ x: cx + direct.rx, y: cy + direct.ry, copyIndex: copyIndex++, angleDeltaRad: ang });
-        const mirrored = rotatePoint(-dx, dy, ang);
-        out.push({
-          x: cx + mirrored.rx,
-          y: cy + mirrored.ry,
-          copyIndex: copyIndex++,
-          angleDeltaRad: ang,
-        });
+      for (let s = 0; s < table.length; s++) {
+        const { ang, cos: c, sin: sn } = table[s];
+        pushSymmetricPair(out, dx, dy, cx, cy, c, sn, ang, copyIndex++);
+        pushSymmetricPair(out, -dx, dy, cx, cy, c, sn, ang, copyIndex++);
       }
       return out;
     }
 
     case 'pinwheel_6':
     case 'pinwheel_8': {
-      const arms = mode === 'pinwheel_6' ? 6 : 8;
+      const table = mode === 'pinwheel_6' ? RADIAL_6_TRIG : PINWHEEL_8_TRIG;
       const out: SymmetryCopy[] = [];
-      for (let s = 0; s < arms; s++) {
-        const ang = (s * Math.PI * 2) / arms;
-        const rot = rotatePoint(dx, dy, ang);
-        out.push({ x: cx + rot.rx, y: cy + rot.ry, copyIndex: s, angleDeltaRad: ang });
+      for (let s = 0; s < table.length; s++) {
+        const { ang, cos: c, sin: sn } = table[s];
+        pushSymmetricPair(out, dx, dy, cx, cy, c, sn, ang, s);
       }
       return out;
     }
@@ -134,8 +152,7 @@ export function expandSymmetryPoint(
       const out: SymmetryCopy[] = [];
       for (let s = 0; s < arms; s++) {
         const ang = (s * Math.PI * 2) / arms + twist;
-        const rot = rotatePoint(dx, dy, ang);
-        out.push({ x: cx + rot.rx, y: cy + rot.ry, copyIndex: s, angleDeltaRad: ang });
+        pushSymmetricPair(out, dx, dy, cx, cy, Math.cos(ang), Math.sin(ang), ang, s);
       }
       return out;
     }
@@ -150,35 +167,41 @@ export function getSymmetryGuideLines(
   mode: SymmetryMode
 ): SymmetryGuideSegment[] {
   if (mode === 'none') return [];
+  const cacheKey = `${cx}:${cy}:${width}:${height}:${mode}`;
+  const cached = GUIDE_LINE_CACHE.get(cacheKey);
+  if (cached) return cached;
+
   const radius = Math.hypot(width, height);
+  let segments: SymmetryGuideSegment[];
   if (mode === 'mirror_x') {
-    return [{ x1: cx, y1: 0, x2: cx, y2: height }];
-  }
-  if (mode === 'mirror_y') {
-    return [{ x1: 0, y1: cy, x2: width, y2: cy }];
-  }
-  if (mode === 'quad') {
-    return [
+    segments = [{ x1: cx, y1: 0, x2: cx, y2: height }];
+  } else if (mode === 'mirror_y') {
+    segments = [{ x1: 0, y1: cy, x2: width, y2: cy }];
+  } else if (mode === 'quad') {
+    segments = [
       { x1: cx, y1: 0, x2: cx, y2: height },
       { x1: 0, y1: cy, x2: width, y2: cy },
     ];
+  } else {
+    const axes =
+      mode === 'radial_6' || mode === 'pinwheel_6' || mode === 'spiral'
+        ? 3
+        : mode === 'radial_8' || mode === 'pinwheel_8'
+          ? 4
+          : 6;
+    segments = [];
+    for (let i = 0; i < axes; i++) {
+      const ang = (i * Math.PI) / axes - Math.PI / 2;
+      segments.push({
+        x1: cx - Math.cos(ang) * radius,
+        y1: cy - Math.sin(ang) * radius,
+        x2: cx + Math.cos(ang) * radius,
+        y2: cy + Math.sin(ang) * radius,
+      });
+    }
   }
-  const axes =
-    mode === 'radial_6' || mode === 'pinwheel_6' || mode === 'spiral'
-      ? 3
-      : mode === 'radial_8' || mode === 'pinwheel_8'
-        ? 4
-        : 6;
-  const segments: SymmetryGuideSegment[] = [];
-  for (let i = 0; i < axes; i++) {
-    const ang = (i * Math.PI) / axes - Math.PI / 2;
-    segments.push({
-      x1: cx - Math.cos(ang) * radius,
-      y1: cy - Math.sin(ang) * radius,
-      x2: cx + Math.cos(ang) * radius,
-      y2: cy + Math.sin(ang) * radius,
-    });
-  }
+  if (GUIDE_LINE_CACHE.size > 24) GUIDE_LINE_CACHE.clear();
+  GUIDE_LINE_CACHE.set(cacheKey, segments);
   return segments;
 }
 

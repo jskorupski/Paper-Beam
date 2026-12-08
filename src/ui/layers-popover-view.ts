@@ -217,9 +217,9 @@ export function renderLayersPopoverView(
     const opGroup = document.createElement('div');
     opGroup.className = 'layer-style-row';
     for (const preset of [
-      { value: 1, label: '100%' },
-      { value: 0.7, label: '70%' },
-      { value: 0.4, label: '40%' },
+      { value: 1, label: '100%', icon: '#icon-layer-op-100' },
+      { value: 0.7, label: '70%', icon: '#icon-layer-op-70' },
+      { value: 0.4, label: '40%', icon: '#icon-layer-op-40' },
     ]) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -229,7 +229,16 @@ export function renderLayersPopoverView(
       btn.dataset.layerOpacity = String(preset.value);
       btn.setAttribute('aria-label', `Layer Opacity ${preset.label}`);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      btn.textContent = preset.label;
+      const iconSvg = svgNode('svg', {
+        class: 'btn-svg layer-chip-svg',
+        viewBox: '0 0 24 24',
+        'aria-hidden': 'true',
+      });
+      iconSvg.appendChild(svgNode('use', { href: preset.icon }));
+      const lbl = document.createElement('span');
+      lbl.className = 'cta-label';
+      lbl.textContent = preset.label;
+      btn.append(iconSvg, lbl);
       bindTactileButtonTap(btn, shell, () => {
         callbacks.onSetLayerStyle?.(activeIdx, { opacity: preset.value });
         callbacks.onLayersChanged?.();
@@ -244,9 +253,14 @@ export function renderLayersPopoverView(
       const blendGroup = document.createElement('div');
       blendGroup.className = 'layer-style-row';
       for (const spec of [
-        { mode: 'normal' as const, label: 'Normal', aria: 'Normal Layer Blend' },
-        { mode: 'multiply' as const, label: 'Tint', aria: 'Tint Multiply Blend' },
-        { mode: 'screen' as const, label: 'Glow', aria: 'Glow Screen Blend' },
+        { mode: 'normal' as const, label: 'Normal', icon: '#icon-blend-normal', aria: 'Normal Layer Blend' },
+        {
+          mode: 'multiply' as const,
+          label: 'Tint',
+          icon: '#icon-blend-multiply',
+          aria: 'Tint Multiply Blend',
+        },
+        { mode: 'screen' as const, label: 'Glow', icon: '#icon-blend-screen', aria: 'Glow Screen Blend' },
       ]) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -256,7 +270,16 @@ export function renderLayersPopoverView(
         btn.dataset.layerBlend = spec.mode;
         btn.setAttribute('aria-label', spec.aria);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        btn.textContent = spec.label;
+        const iconSvg = svgNode('svg', {
+          class: 'btn-svg layer-chip-svg',
+          viewBox: '0 0 24 24',
+          'aria-hidden': 'true',
+        });
+        iconSvg.appendChild(svgNode('use', { href: spec.icon }));
+        const lbl = document.createElement('span');
+        lbl.className = 'cta-label';
+        lbl.textContent = spec.label;
+        btn.append(iconSvg, lbl);
         bindTactileButtonTap(btn, shell, () => {
           callbacks.onSetLayerStyle?.(activeIdx, { blendMode: spec.mode });
           callbacks.onLayersChanged?.();

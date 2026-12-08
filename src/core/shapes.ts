@@ -7,17 +7,12 @@ export const PLAY_SHAPES: readonly ShapeKind[] = [
   'heart',
   'star',
   'cloud',
+  'moon',
+  'flower',
   'rainbow_arc',
 ];
 
-export const CREATE_SHAPES: readonly ShapeKind[] = [
-  ...PLAY_SHAPES,
-  'speech_bubble',
-  'diamond',
-  'moon',
-  'flower',
-  'arrow',
-];
+export const CREATE_SHAPES: readonly ShapeKind[] = [...PLAY_SHAPES, 'diamond', 'arrow', 'speech_bubble'];
 
 export const STUDIO_SHAPES: readonly ShapeKind[] = [...CREATE_SHAPES, 'polygon'];
 
@@ -139,6 +134,9 @@ export function traceShapePath(ctx: CanvasRenderingContext2D, kind: ShapeKind, r
 
 export function renderShapeCommand(ctx: CanvasRenderingContext2D, cmd: ShapeCommand): void {
   ctx.save();
+  if (cmd.opacity !== undefined && cmd.opacity < 1) {
+    ctx.globalAlpha *= Math.max(0.05, Math.min(1, cmd.opacity));
+  }
   ctx.translate(cmd.cx, cmd.cy);
   ctx.rotate(cmd.rotationRad);
 

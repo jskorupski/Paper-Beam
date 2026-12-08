@@ -28,6 +28,87 @@ const MARKER_CHISEL_RAD = -0.610865; // -35 deg chisel nib
 let dabScratchCanvas: HTMLCanvasElement | null = null;
 let dabScratchCtx: CanvasRenderingContext2D | null = null;
 let eraserMaskCanvas: HTMLCanvasElement | null = null;
+const WATERCOLOR_SPRITE_DIM = 128;
+const WATERCOLOR_SPRITE_HALF = WATERCOLOR_SPRITE_DIM * 0.5;
+const WATERCOLOR_SPRITE_VARIANTS = 4;
+const watercolorMasks: HTMLCanvasElement[] = [];
+const watercolorTintedSprites = new Map<string, HTMLCanvasElement[]>();
+
+function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
+  if (typeof document === 'undefined') return null;
+  if (watercolorMasks.length === 0) {
+    for (let v = 0; v < WATERCOLOR_SPRITE_VARIANTS; v++) {
+      const c = document.createElement('canvas');
+      c.width = WATERCOLOR_SPRITE_DIM;
+      c.height = WATERCOLOR_SPRITE_DIM;
+      const mCtx = c.getContext('2d');
+      if (!mCtx || typeof mCtx.createRadialGradient !== 'function') return null;
+      const baseR = 54;
+      const grad = mCtx.createRadialGradient(
+        WATERCOLOR_SPRITE_HALF,
+        WATERCOLOR_SPRITE_HALF,
+        baseR * 0.1,
+        WATERCOLOR_SPRITE_HALF,
+        WATERCOLOR_SPRITE_HALF,
+        baseR * 1.06
+      );
+      grad.addColorStop(0, 'rgba(255,255,255,0.84)');
+      grad.addColorStop(0.78, 'rgba(255,255,255,0.86)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      mCtx.fillStyle = grad;
+      mCtx.beginPath();
+      const lobeRng = createPrng(deriveSeed(0x57434d, v + 1));
+      for (let i = 0; i < 12; i++) {
+        const ang = (i * Math.PI * 2) / 12;
+        const lobe = baseR * (0.9 + lobeRng.nextFloat() * 0.18);
+        const px = WATERCOLOR_SPRITE_HALF + Math.cos(ang) * lobe;
+        const py = WATERCOLOR_SPRITE_HALF + Math.sin(ang) * lobe;
+        if (i === 0) mCtx.moveTo(px, py);
+        else mCtx.lineTo(px, py);
+      }
+      mCtx.closePath();
+      mCtx.fill();
+      watercolorMasks.push(c);
+    }
+  }
+  const key = color.toUpperCase();
+  const cached = watercolorTintedSprites.get(key);
+  if (cached) {
+    watercolorTintedSprites.delete(key);
+    watercolorTintedSprites.set(key, cached);
+    return cached;
+  }
+  const [r, g, b] = hexToRgba(color);
+  const tinted: HTMLCanvasElement[] = [];
+  for (const mask of watercolorMasks) {
+    const c = document.createElement('canvas');
+    c.width = WATERCOLOR_SPRITE_DIM;
+    c.height = WATERCOLOR_SPRITE_DIM;
+    const tCtx = c.getContext('2d');
+    if (!tCtx) continue;
+    tCtx.fillStyle = `rgb(${r},${g},${b})`;
+    tCtx.fillRect(0, 0, WATERCOLOR_SPRITE_DIM, WATERCOLOR_SPRITE_DIM);
+    tCtx.globalCompositeOperation = 'destination-in';
+    tCtx.drawImage(mask, 0, 0);
+    tinted.push(c);
+  }
+  if (tinted.length === 0) return null;
+  if (watercolorTintedSprites.size >= 8) {
+    const oldest = watercolorTintedSprites.keys().next().value;
+    if (oldest) {
+      const drop = watercolorTintedSprites.get(oldest);
+      if (drop) {
+        for (const c of drop) {
+          c.width = 0;
+          c.height = 0;
+        }
+      }
+      watercolorTintedSprites.delete(oldest);
+    }
+  }
+  watercolorTintedSprites.set(key, tinted);
+  return tinted;
+}
 
 function getEraserMaskCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -78,6 +159,18 @@ export function disposeReusableDabScratch(): void {
     eraserMaskCanvas.height = 0;
   }
   eraserMaskCanvas = null;
+  for (const c of watercolorMasks) {
+    c.width = 0;
+    c.height = 0;
+  }
+  watercolorMasks.length = 0;
+  for (const list of watercolorTintedSprites.values()) {
+    for (const c of list) {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+  watercolorTintedSprites.clear();
 }
 
 function drawFourPointStar(
@@ -250,10 +343,22 @@ export function renderBrushDab(
     }
 
     case 'watercolor': {
+      const baseR = geom.radiusX * rng.range(0.92, 1.12);
+      const sprites = getWatercolorSprites(params.color);
+      if (sprites && sprites.length > 0) {
+        const sprite = sprites[params.dabIndex % sprites.length];
+        const halfDraw = (baseR * WATERCOLOR_SPRITE_HALF) / 54;
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.translate(lx, ly);
+        ctx.rotate((params.dabIndex % 7) * 0.897598);
+        ctx.drawImage(sprite, -halfDraw, -halfDraw, halfDraw * 2, halfDraw * 2);
+        ctx.restore();
+        return;
+      }
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
       const [r, g, b] = hexToRgba(params.color);
-      const baseR = geom.radiusX * rng.range(0.92, 1.12);
       const grad = ctx.createRadialGradient(lx, ly, baseR * 0.1, lx, ly, baseR * 1.06);
       grad.addColorStop(0, `rgba(${r},${g},${b},0.84)`);
       grad.addColorStop(0.78, `rgba(${r},${g},${b},0.86)`);

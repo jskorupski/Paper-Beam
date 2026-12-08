@@ -60,6 +60,34 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
   <symbol id="icon-shape-cloud" viewBox="0 0 24 24" fill="none">
     <path d="M6.5 18h11a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.7 8.4 4.3 4.3 0 0 0 6.5 18Z" fill="#E6F6FF" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
   </symbol>
+  <symbol id="icon-shape-square" viewBox="0 0 24 24" fill="none">
+    <rect x="4.5" y="4.5" width="15" height="15" rx="3.2" fill="#00AEEF" stroke="#2D231B" stroke-width="2"/>
+  </symbol>
+  <symbol id="icon-shape-triangle" viewBox="0 0 24 24" fill="none">
+    <path d="M12 4 20.5 19H3.5Z" fill="#FF7A1A" stroke="#2D231B" stroke-width="2" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-shape-moon" viewBox="0 0 24 24" fill="none">
+    <path d="M15.8 4.2A8 8 0 1 0 19.6 16a6.4 6.4 0 0 1-3.8-11.8Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-shape-flower" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="6.4" r="2.6" fill="#FF69B4" stroke="#2D231B" stroke-width="1.5"/>
+    <circle cx="12" cy="17.6" r="2.6" fill="#FF69B4" stroke="#2D231B" stroke-width="1.5"/>
+    <circle cx="6.4" cy="12" r="2.6" fill="#FF69B4" stroke="#2D231B" stroke-width="1.5"/>
+    <circle cx="17.6" cy="12" r="2.6" fill="#FF69B4" stroke="#2D231B" stroke-width="1.5"/>
+    <circle cx="12" cy="12" r="3.2" fill="#FCD116" stroke="#2D231B" stroke-width="1.6"/>
+  </symbol>
+  <symbol id="icon-shape-diamond" viewBox="0 0 24 24" fill="none">
+    <path d="M12 3.2 19.5 12 12 20.8 4.5 12Z" fill="#00A86B" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-shape-arrow" viewBox="0 0 24 24" fill="none">
+    <path d="M3.5 9.5h9V5.2l8 6.8-8 6.8v-4.3h-9Z" fill="#7B4BB7" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-shape-speech" viewBox="0 0 24 24" fill="none">
+    <path d="M5.5 5h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4 3.5V17H5.5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z" fill="#C7A9FF" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-shape-polygon" viewBox="0 0 24 24" fill="none">
+    <polygon points="12 3.2 19.6 7.6 19.6 16.4 12 20.8 4.4 16.4 4.4 7.6" fill="#275DAD" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
+  </symbol>
   <symbol id="icon-sym-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="12" cy="12" r="5" fill="var(--birch-grain, #E8DCC9)"/><path d="m6 6 12 12"/>
   </symbol>
@@ -144,15 +172,21 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="m15 12 3-2v4Z" fill="#2D231B" stroke="none"/>
   </symbol>
   <symbol id="icon-sticker-matte" viewBox="0 0 24 24" fill="none">
-    <circle cx="12" cy="12" r="7.5" fill="#FF69B4" stroke="#2D231B" stroke-width="2"/>
+    <rect x="2.8" y="2.8" width="18.4" height="18.4" rx="5.2" fill="#FFFDF9" stroke="#7A6B5C" stroke-width="2"/>
+    <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2.6" fill="#E8DFD1" stroke="#A69684" stroke-width="1.4" stroke-dasharray="2.4 1.6"/>
   </symbol>
   <symbol id="icon-sticker-sparkle" viewBox="0 0 24 24" fill="none">
-    <path d="M12 3 14 9l6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
-    <circle cx="18.5" cy="18.5" r="1.4" fill="#00AEEF" stroke="none"/>
+    <rect x="2.8" y="2.8" width="18.4" height="18.4" rx="5.2" fill="#FFE07D" stroke="#A87018" stroke-width="2"/>
+    <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2.6" fill="#E8DFD1" stroke="#C79642" stroke-width="1.4" stroke-dasharray="2.4 1.6"/>
+    <path d="m18.5 2.5.7 2.1 2.1.7-2.1.7-.7 2.1-.7-2.1-2.1-.7 2.1-.7Z" fill="#FFFDF8" stroke="#A87018" stroke-width="0.8"/>
+    <path d="m5 15.8.5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5Z" fill="#FFFDF8" stroke="#A87018" stroke-width="0.8"/>
   </symbol>
   <symbol id="icon-sticker-holo" viewBox="0 0 24 24" fill="none">
-    <polygon points="12 3 19.8 7.5 19.8 16.5 12 21 4.2 16.5 4.2 7.5" fill="#C7A9FF" stroke="#2D231B" stroke-width="1.9" stroke-linejoin="round"/>
-    <path d="M12 3v18M4.2 7.5 19.8 16.5M19.8 7.5 4.2 16.5" stroke="#FFFDF8" stroke-width="1.6" opacity="0.8"/>
+    <path d="M8 2.8h8a5.2 5.2 0 0 1 5.2 5.2v2L2.8 14V8A5.2 5.2 0 0 1 8 2.8Z" fill="#FF7EA5"/>
+    <path d="M21.2 10v6a5.2 5.2 0 0 1-5.2 5.2H8a5.2 5.2 0 0 1-5.2-5.2v-2Z" fill="#63C7FF"/>
+    <path d="M2.8 11 19 2.8M4 19 21.2 9.5" stroke="#FCD116" stroke-width="2.4" opacity="0.72"/>
+    <rect x="2.8" y="2.8" width="18.4" height="18.4" rx="5.2" stroke="#5A458C" stroke-width="2"/>
+    <rect x="6.8" y="6.8" width="10.4" height="10.4" rx="2.6" fill="#E8DFD1" stroke="#7A56B8" stroke-width="1.4" stroke-dasharray="2.4 1.6"/>
   </symbol>
   <symbol id="icon-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <polygon points="7 5 19 12 7 19" fill="currentColor" fill-opacity="0.28"/>
@@ -221,6 +255,112 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
   <symbol id="icon-ios-share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
     <path d="M12 15V3.5M8.2 7.2 12 3.5l3.8 3.7"/>
     <path d="M8.5 10.5H6a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6.5a2 2 0 0 0-2-2h-2.5"/>
+  </symbol>
+  <symbol id="icon-surprise-question" viewBox="0 0 48 48" fill="none">
+    <path d="M16.5 17.5a8.5 8.5 0 0 1 16.5 2.5c0 4.5-4.2 6.2-6.8 8.3-1.4 1.1-2 2.2-2 4.2" stroke="#6B4EA8" stroke-width="5.8" stroke-linecap="round"/>
+    <path d="M16.5 17.5a8.5 8.5 0 0 1 16.5 2.5c0 4.5-4.2 6.2-6.8 8.3-1.4 1.1-2 2.2-2 4.2" stroke="#2D231B" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="24.2" cy="39.5" r="3.4" fill="#6B4EA8" stroke="#2D231B" stroke-width="2"/>
+    <path d="m38 9 1.1 2.8 2.9 1.1-2.9 1.1L38 16.8l-1.1-2.8-2.9-1.1 2.9-1.1Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.2" stroke-linejoin="round"/>
+    <path d="m10 31 .9 2.2 2.1.8-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.8Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.1" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-shape-mode-fill" viewBox="0 0 24 24" fill="none">
+    <rect x="4" y="4" width="16" height="16" rx="4.5" fill="var(--terracotta, #D95D39)" stroke="var(--icon-line, #2D231B)" stroke-width="2"/>
+    <path d="M8 8.5h5" stroke="#FFFDF8" stroke-width="2" stroke-linecap="round" opacity="0.8"/>
+  </symbol>
+  <symbol id="icon-shape-mode-outline" viewBox="0 0 24 24" fill="none">
+    <rect x="4.5" y="4.5" width="15" height="15" rx="4.5" fill="none" stroke="var(--icon-line, #2D231B)" stroke-width="2.3"/>
+    <rect x="8.5" y="8.5" width="7" height="7" rx="2" fill="none" stroke="var(--terracotta, #D95D39)" stroke-width="1.5" stroke-dasharray="2.5 2"/>
+  </symbol>
+  <symbol id="icon-shape-mode-drag" viewBox="0 0 24 24" fill="none">
+    <rect x="5.5" y="5.5" width="13" height="13" rx="3.5" fill="#DCEBFB" stroke="#00AEEF" stroke-width="1.8"/>
+    <path d="M16 4h4v4M8 20H4v-4M20 4l-5.5 5.5M4 20l5.5-5.5" stroke="var(--terracotta, #D95D39)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-shape-mode-trail" viewBox="0 0 24 24" fill="none">
+    <path d="M4 17.5c3.5-5.5 8-2 11.5-8.5" stroke="var(--icon-line, #2D231B)" stroke-width="1.8" stroke-dasharray="2.5 2.5" stroke-linecap="round"/>
+    <circle cx="5.5" cy="17.5" r="2.2" fill="#00AEEF" stroke="var(--icon-line, #2D231B)" stroke-width="1.4"/>
+    <circle cx="11.2" cy="12.5" r="2.8" fill="#FF69B4" stroke="var(--icon-line, #2D231B)" stroke-width="1.4"/>
+    <path d="m17.5 4 1.1 2.4 2.6.4-1.9 1.8.4 2.6-2.2-1.2-2.3 1.2.4-2.6-1.9-1.8 2.6-.4Z" fill="#FCD116" stroke="var(--icon-line, #2D231B)" stroke-width="1.3" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-sticker-pack" viewBox="0 0 24 24" fill="none">
+    <rect x="4" y="4" width="16" height="16" rx="4" fill="#FFFDF8" stroke="var(--icon-line, #2D231B)" stroke-width="1.9"/>
+    <path d="M9 12.2c0-1.4 1.8-2 2.7-.7.9-1.3 2.7-.7 2.7.7 0 2-2.7 3.6-2.7 3.6S9 14.2 9 12.2Z" fill="#FF69B4" stroke="var(--icon-line, #2D231B)" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="m15.5 6.8.7 1.3 1.4.2-1 1 .2 1.4-1.3-.7-1.3.7.2-1.4-1-1 1.4-.2Z" fill="#FCD116" stroke="var(--icon-line, #2D231B)" stroke-width="1.1" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-sticker-make" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="8" fill="#FFFDF8" stroke="var(--terracotta, #D95D39)" stroke-width="1.8" stroke-dasharray="3 2.2"/>
+    <path d="m9.5 14.5 5.8-5.8a1.5 1.5 0 0 1 2.1 2.1l-5.8 5.8-2.9.8Z" fill="#FCD116" stroke="var(--icon-line, #2D231B)" stroke-width="1.7" stroke-linejoin="round"/>
+    <path d="m7.2 7 .6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4L5.2 9l1.4-.6Z" fill="#00AEEF"/>
+  </symbol>
+  <symbol id="icon-color-mixer" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="8.5" fill="#FFFDF8" stroke="var(--icon-line, #2D231B)" stroke-width="1.8"/>
+    <path d="M12 3.5A8.5 8.5 0 0 1 20.5 12H12Z" fill="#FCD116"/>
+    <path d="M20.5 12A8.5 8.5 0 0 1 12 20.5V12Z" fill="#00AEEF"/>
+    <path d="M12 20.5A8.5 8.5 0 0 1 3.5 12H12Z" fill="#7B4BB7"/>
+    <path d="M3.5 12A8.5 8.5 0 0 1 12 3.5V12Z" fill="#EE3233"/>
+    <circle cx="12" cy="12" r="3" fill="#FFFDF8" stroke="var(--icon-line, #2D231B)" stroke-width="1.6"/>
+  </symbol>
+  <symbol id="icon-opacity-soft" viewBox="0 0 24 24" fill="none">
+    <path d="M12 4.2C8.5 8.8 6.5 11.7 6.5 14.5a5.5 5.5 0 0 0 11 0c0-2.8-2-5.7-5.5-10.3Z" fill="var(--terracotta, #D95D39)" fill-opacity="0.38" stroke="var(--icon-line, #2D231B)" stroke-width="1.9" stroke-linejoin="round"/>
+    <path d="M9.5 15.5a2.5 2.5 0 0 0 2.5 2.5" stroke="#FFFDF8" stroke-width="1.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-opacity-bold" viewBox="0 0 24 24" fill="none">
+    <path d="M12 4.2C8.5 8.8 6.5 11.7 6.5 14.5a5.5 5.5 0 0 0 11 0c0-2.8-2-5.7-5.5-10.3Z" fill="var(--terracotta, #D95D39)" stroke="var(--icon-line, #2D231B)" stroke-width="1.9" stroke-linejoin="round"/>
+    <path d="M9.5 14.8a2.6 2.6 0 0 0 2.6 2.7" stroke="#FFFDF8" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-paper-ivory" viewBox="0 0 24 24" fill="none">
+    <rect x="4.5" y="3.5" width="15" height="17" rx="3" fill="#FCF9F2" stroke="var(--icon-line, #2D231B)" stroke-width="1.8"/>
+    <circle cx="15" cy="8.5" r="2.2" fill="#FCD116" stroke="var(--icon-line, #2D231B)" stroke-width="1.2"/>
+    <path d="M7.5 15.5h9" stroke="#CBB79D" stroke-width="1.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-paper-cotton" viewBox="0 0 24 24" fill="none">
+    <rect x="4.5" y="3.5" width="15" height="17" rx="3" fill="#EFF2F5" stroke="var(--icon-line, #2D231B)" stroke-width="1.8"/>
+    <path d="M12 7.5c-1.8 2.2-2.7 3.7-2.7 5.2a2.7 2.7 0 0 0 5.4 0c0-1.5-.9-3-2.7-5.2Z" fill="#00AEEF" fill-opacity="0.55" stroke="var(--icon-line, #2D231B)" stroke-width="1.3" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-paper-kraft" viewBox="0 0 24 24" fill="none">
+    <rect x="4.5" y="3.5" width="15" height="17" rx="3" fill="#E8D4B7" stroke="var(--icon-line, #2D231B)" stroke-width="1.8"/>
+    <path d="M7.5 9l4-2.5M8.5 14.5l6.5-4M10.5 17.5l5-3" stroke="#8C5E3C" stroke-width="1.6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-paper-midnight" viewBox="0 0 24 24" fill="none">
+    <rect x="4.5" y="3.5" width="15" height="17" rx="3" fill="#1E2542" stroke="#FCD116" stroke-width="1.6"/>
+    <path d="M13 8a4.2 4.2 0 1 0 3.7 6.1A3.6 3.6 0 0 1 13 8Z" fill="#FCD116"/>
+    <circle cx="8.5" cy="8.5" r="1" fill="#FFFDF8"/>
+    <circle cx="15.5" cy="8" r="1.1" fill="#FCD116"/>
+  </symbol>
+  <symbol id="icon-layer-op-100" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="7.5" fill="var(--indigo-studio, #475896)" stroke="var(--icon-line, #2D231B)" stroke-width="1.9"/>
+  </symbol>
+  <symbol id="icon-layer-op-70" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="7.5" fill="var(--indigo-studio, #475896)" fill-opacity="0.55" stroke="var(--icon-line, #2D231B)" stroke-width="1.9"/>
+  </symbol>
+  <symbol id="icon-layer-op-40" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="7.5" fill="var(--indigo-studio, #475896)" fill-opacity="0.22" stroke="var(--icon-line, #2D231B)" stroke-width="1.9" stroke-dasharray="3 2"/>
+  </symbol>
+  <symbol id="icon-blend-normal" viewBox="0 0 24 24" fill="none">
+    <circle cx="9.5" cy="12" r="5" fill="#FCD116" stroke="var(--icon-line, #2D231B)" stroke-width="1.7"/>
+    <circle cx="14.5" cy="12" r="5" fill="#00AEEF" stroke="var(--icon-line, #2D231B)" stroke-width="1.7"/>
+  </symbol>
+  <symbol id="icon-blend-multiply" viewBox="0 0 24 24" fill="none">
+    <circle cx="9.5" cy="12" r="5" fill="#FCD116" fill-opacity="0.72" stroke="var(--icon-line, #2D231B)" stroke-width="1.7"/>
+    <circle cx="14.5" cy="12" r="5" fill="#00AEEF" fill-opacity="0.65" stroke="var(--icon-line, #2D231B)" stroke-width="1.7"/>
+  </symbol>
+  <symbol id="icon-blend-screen" viewBox="0 0 24 24" fill="none">
+    <circle cx="9.5" cy="12" r="5" fill="#FF7A1A" fill-opacity="0.65" stroke="var(--icon-line, #2D231B)" stroke-width="1.6"/>
+    <circle cx="14.5" cy="12" r="5" fill="#00AEEF" fill-opacity="0.65" stroke="var(--icon-line, #2D231B)" stroke-width="1.6"/>
+    <path d="m12 6.5.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8Z" fill="#FFF9D6" stroke="var(--icon-line, #2D231B)" stroke-width="1.1"/>
+  </symbol>
+  <symbol id="icon-theme-auto" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="8" fill="#FCD116" stroke="var(--icon-line, #2D231B)" stroke-width="1.9"/>
+    <path d="M12 4a8 8 0 0 1 0 16V4Z" fill="#475896"/>
+    <circle cx="12" cy="12" r="8" stroke="var(--icon-line, #2D231B)" stroke-width="1.9"/>
+  </symbol>
+  <symbol id="icon-theme-light" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="4.5" fill="#FCD116" stroke="var(--icon-line, #2D231B)" stroke-width="1.8"/>
+    <path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6" stroke="var(--icon-line, #2D231B)" stroke-width="1.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-theme-dark" viewBox="0 0 24 24" fill="none">
+    <path d="M14.5 5a7 7 0 1 0 5.5 11.3A6 6 0 0 1 14.5 5Z" fill="#475896" stroke="var(--icon-line, #2D231B)" stroke-width="1.8" stroke-linejoin="round"/>
+    <circle cx="17" cy="7.5" r="1.4" fill="#FCD116"/>
+    <circle cx="19.5" cy="11" r="1" fill="#FCD116"/>
   </symbol>
 `;
 
