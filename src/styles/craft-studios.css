@@ -198,3 +198,255 @@
     height: 15px;
   }
 }
+
+/* --- New Sheet Chooser: Blank / Magic Group / Presets --- */
+.sheet-create-shelf {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 136px minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.sheet-create-shelf .sheet-choice-blank {
+  height: auto;
+  min-height: 108px;
+}
+
+.sheet-magic-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 22px;
+  border: 1.5px solid color-mix(in srgb, #6b4ea8 42%, var(--walnut-outline));
+  background: linear-gradient(180deg, rgba(242, 234, 255, 0.72) 0%, rgba(232, 218, 252, 0.62) 100%);
+  min-width: 0;
+}
+
+html[data-theme="dark"] .sheet-magic-group {
+  border-color: #a98de3;
+  background: linear-gradient(180deg, rgba(68, 52, 98, 0.72) 0%, rgba(54, 41, 79, 0.68) 100%);
+}
+
+.sheet-magic-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #533694;
+}
+
+html[data-theme="dark"] .sheet-magic-header {
+  color: #dfd0ff;
+}
+
+.sheet-magic-head-svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.sheet-magic-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sheet-magic-grid .sheet-choice-magic {
+  height: 92px;
+  min-height: 56px;
+  padding: 8px 6px;
+  border-radius: 16px;
+  border: 2px solid #6b4ea8;
+  background: linear-gradient(180deg, #faf6ff 0%, #eadcfb 100%);
+  box-shadow: 0 3px 0 #c9b5ea;
+}
+
+html[data-theme="dark"] .sheet-magic-grid .sheet-choice-magic {
+  border-color: #b79ff0;
+  background: linear-gradient(180deg, #4b3a69 0%, #3b2c54 100%);
+  box-shadow: 0 3px 0 #261b3a;
+}
+
+.sheet-magic-grid .sheet-choice-icon {
+  width: 38px;
+  height: 38px;
+}
+
+.sheet-magic-grid .sheet-choice-label {
+  font-size: 12px;
+}
+
+.sheet-magic-badge {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #6b4ea8;
+  color: #fffdf8;
+  box-shadow: 0 1px 2px rgba(45, 35, 27, 0.25);
+  pointer-events: none;
+}
+
+.sheet-magic-badge-svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sheet-presets-divider {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--espresso-muted);
+}
+
+.sheet-presets-divider::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1.5px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--walnut-outline) 55%, transparent);
+}
+
+/* --- Floating Pre-Stroke Procedural Magic Re-Roll CTA --- */
+.surprise-floating-reroll {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 6;
+  width: auto;
+  min-width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0 14px;
+  gap: 6px;
+  flex-direction: row;
+  border-color: #6b4ea8;
+  background: linear-gradient(180deg, #f8f2ff 0%, #eadcfb 100%);
+  box-shadow:
+    0 3px 0 #c9b5ea,
+    0 6px 14px rgba(45, 35, 27, 0.16);
+  color: #4b3186;
+  transition: opacity 0.12s ease;
+}
+
+.surprise-floating-reroll .cta-label {
+  color: #4b3186;
+}
+
+html[data-theme="dark"] .surprise-floating-reroll {
+  border-color: #b79ff0;
+  background: linear-gradient(180deg, #564279 0%, #41315e 100%);
+  box-shadow:
+    0 3px 0 #261b3a,
+    0 6px 14px rgba(10, 8, 6, 0.38);
+  color: #faf4eb;
+}
+
+html[data-theme="dark"] .surprise-floating-reroll .cta-label {
+  color: #faf4eb;
+}
+
+.surprise-floating-reroll[hidden] {
+  display: none;
+}
+
+.surprise-floating-reroll .btn-svg {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+body.left-handed .surprise-floating-reroll {
+  right: auto;
+  left: 12px;
+}
+
+body.high-contrast .sheet-magic-group,
+body.high-contrast .sheet-magic-grid .sheet-choice-magic,
+body.high-contrast .surprise-floating-reroll {
+  border-width: 2.5px;
+}
+
+#app-shell[data-stroke-active="true"] .surprise-floating-reroll {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  .sheet-create-shelf {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .sheet-magic-group {
+    padding: 8px;
+    gap: 6px;
+    border-radius: 18px;
+  }
+
+  .sheet-magic-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .sheet-magic-grid .sheet-choice-magic {
+    height: 76px;
+    min-height: 56px;
+    padding: 6px 4px;
+    border-radius: 13px;
+  }
+
+  .sheet-magic-grid .sheet-choice-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .sheet-create-shelf .sheet-choice-blank {
+    height: 54px;
+    min-height: 54px;
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .sheet-create-shelf .sheet-choice-blank .sheet-choice-icon {
+    width: 34px;
+    height: 34px;
+  }
+
+  .surprise-floating-reroll {
+    bottom: 8px;
+    right: 8px;
+    width: auto;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 11px;
+    gap: 5px;
+  }
+
+  .surprise-floating-reroll .btn-svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  body.left-handed .surprise-floating-reroll {
+    right: auto;
+    left: 8px;
+  }
+}

@@ -186,7 +186,7 @@ async function runAllStatesForViewport(
   if (shift2.length > 0)
     extraFailures.push(`[${preset.name}] TOPBAR-STABILITY-01 (s2): ${shift2.join(', ')}`);
 
-  // 3. Coloring + Stay-Inside
+  // 3. Coloring + Stay-Inside & 3b. Procedural Magic Surprise Roller Bar
   await page.evaluate(async () => {
     await window.__STUDIO_DEBUG__?.loadColoringPage('animals-puppy');
     window.__STUDIO_DEBUG__?.closeModals();
@@ -196,6 +196,12 @@ async function runAllStatesForViewport(
   const shift3 = compareTopBarRects(topBar1, topBar3);
   if (shift3.length > 0)
     extraFailures.push(`[${preset.name}] TOPBAR-STABILITY-01 (s3): ${shift3.join(', ')}`);
+
+  await page.locator('#btn-quick-new-sheet').click();
+  await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator('#coloring-pages-grid [data-surprise-theme="fantasy"]').click();
+  await page.locator('#btn-surprise-reroll').waitFor({ state: 'visible' });
+  await record('3b-surprise-roller', { stateKind: 'clean', checkReachability: true });
 
   // 4. Color Tray / Rainbow Brush Popover Open
   await page.evaluate(async () => {

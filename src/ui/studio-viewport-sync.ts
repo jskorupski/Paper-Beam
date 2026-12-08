@@ -1,5 +1,6 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
+import { isProceduralColoringId } from '../content/procedural-coloring';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
@@ -67,6 +68,14 @@ export function measureViewportGridMetrics(viewportGrid: HTMLElement, stack: Can
   const fit = Math.min(innerWidth / dims.width, innerHeight / dims.height);
   const cover = Math.max(innerWidth / dims.width, innerHeight / dims.height);
   return { innerWidth, innerHeight, coverRatio: fit > 0 ? cover / fit : 1 };
+}
+
+export function shouldAutoCoverFillViewport(coverRatio: number, coloringPageId: string | null): boolean {
+  if (coverRatio <= 1.18) return false;
+  if (coloringPageId !== null && isProceduralColoringId(coloringPageId)) {
+    return false;
+  }
+  return true;
 }
 
 export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stack: CanvasStack): number {

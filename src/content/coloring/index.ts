@@ -1,4 +1,5 @@
 import type { ColoringPageDef, ThemeId } from '../../core/types';
+import { isProceduralColoringId, resolveProceduralColoringPage } from '../procedural-coloring';
 import { ANIMALS_COLORING_PAGES } from './animals';
 import { DINOS_OCEAN_COLORING_PAGES } from './dinos-ocean';
 import { EVERYDAY_COLORING_PAGES } from './everyday';
@@ -31,6 +32,9 @@ export const ALL_COLORING_PAGES: readonly ColoringPageDef[] = [
 ];
 
 export function getColoringPageById(pageId: string): ColoringPageDef | undefined {
+  if (isProceduralColoringId(pageId)) {
+    return resolveProceduralColoringPage(pageId);
+  }
   return ALL_COLORING_PAGES.find((p) => p.id === pageId);
 }
 

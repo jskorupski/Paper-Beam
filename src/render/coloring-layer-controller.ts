@@ -1,4 +1,5 @@
 import { getColoringPageById } from '../content/coloring';
+import { isProceduralColoringId } from '../content/procedural-coloring';
 import { COLORING_WALL_DILATE_PX } from '../core/constants';
 import { freehandFloodFill } from '../core/flood-fill';
 import { hexToRgba } from '../core/prng';
@@ -106,6 +107,7 @@ export class ColoringLayerController {
   private pageCache = new Map<string, CachedColoringPage>();
   private customAssets = new Map<string, StickerAsset>();
   private cacheStore: ColoringCacheStore | null = null;
+  private pendingProceduralCache: { pageId: string; row: CompiledColoringCacheRow } | null = null;
   private loadEpoch = 0;
 
   setCacheStore(store: ColoringCacheStore | null): void {
@@ -146,11 +148,21 @@ export class ColoringLayerController {
 
   clear(registry: CanvasSurfaceRegistry): void {
     this.loadEpoch += 1;
+    this.pendingProceduralCache = null;
     this.clearRegionMaskCache(registry);
     registry.releaseCanvas('l2-coloring-lines');
     this.lineArtCanvas = null;
     this.regionMap = null;
     this.activePageId = null;
+  }
+
+  flushPendingProceduralCache(): void {
+    const pending = this.pendingProceduralCache;
+    if (!this.cacheStore || !pending || pending.pageId !== this.activePageId) return;
+    this.pendingProceduralCache = null;
+    void this.cacheStore
+      .putCompiledColoringPage({ ...pending.row, lastUsedAt: Date.now() })
+      .catch(() => undefined);
   }
 
   registerCustomAsset(asset: StickerAsset): void {
@@ -249,17 +261,22 @@ export class ColoringLayerController {
       alphaCopy.set(alphaRle);
       const regCopy = new Uint8Array(regRle.bytes.byteLength);
       regCopy.set(regRle.bytes);
-      void this.cacheStore
-        .putCompiledColoringPage({
-          pageKey,
-          width: rasterized.regionMap.width,
-          height: rasterized.regionMap.height,
-          alphaRleBytes: alphaCopy.buffer,
-          regionIsU16: regRle.isU16,
-          regionIdsRleBytes: regCopy.buffer,
-          regions: rasterized.regionMap.regions,
-        })
-        .catch(() => undefined);
+      const cacheRow: CompiledColoringCacheRow = {
+        pageKey,
+        width: rasterized.regionMap.width,
+        height: rasterized.regionMap.height,
+        alphaRleBytes: alphaCopy.buffer,
+        regionIsU16: regRle.isU16,
+        regionIdsRleBytes: regCopy.buffer,
+        regions: rasterized.regionMap.regions,
+        lastUsedAt: Date.now(),
+      };
+      if (isProceduralColoringId(pageId)) {
+        this.pendingProceduralCache = { pageId, row: cacheRow };
+      } else {
+        this.pendingProceduralCache = null;
+        void this.cacheStore.putCompiledColoringPage(cacheRow).catch(() => undefined);
+      }
     }
     return { loadedPageId: this.activePageId };
   }

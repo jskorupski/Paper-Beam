@@ -1,4 +1,4 @@
-import { IDB_NAME, IDB_VERSION, REPLAY_MAX_OPS } from '../core/constants';
+import { COLORING_CACHE_MAX_ENTRIES, IDB_NAME, IDB_VERSION, REPLAY_MAX_OPS } from '../core/constants';
 import type {
   CompiledColoringCacheRow,
   PaperId,
@@ -36,6 +36,22 @@ interface ArtworkThumbnailRow {
 
 function emptyArrayBuffer(): ArrayBuffer {
   return new ArrayBuffer(0);
+}
+
+/**
+ * Pure helper selecting stale `coloring_cache` keys to evict once count exceeds `maxEntries`.
+ */
+export function selectEvictedColoringCacheKeys(
+  rows: readonly { pageKey: string; lastUsedAt?: number }[],
+  keepKey: string,
+  maxEntries = COLORING_CACHE_MAX_ENTRIES
+): string[] {
+  if (rows.length <= maxEntries) return [];
+  const candidates = rows
+    .filter((r) => r.pageKey !== keepKey)
+    .sort((a, b) => (a.lastUsedAt ?? 0) - (b.lastUsedAt ?? 0));
+  const excess = rows.length - maxEntries;
+  return candidates.slice(0, excess).map((r) => r.pageKey);
 }
 
 /**
@@ -112,9 +128,21 @@ export class StudioDatabase {
 
   async putCompiledColoringPage(row: CompiledColoringCacheRow): Promise<void> {
     const db = await this.open();
+    const stamped: CompiledColoringCacheRow = {
+      ...row,
+      lastUsedAt: row.lastUsedAt ?? Date.now(),
+    };
     return new Promise((resolve, reject) => {
       const tx = db.transaction('coloring_cache', 'readwrite');
-      tx.objectStore('coloring_cache').put(row);
+      const store = tx.objectStore('coloring_cache');
+      store.put(stamped);
+      const allReq = store.getAll();
+      allReq.onsuccess = () => {
+        const all = (allReq.result as CompiledColoringCacheRow[] | undefined) ?? [];
+        for (const evictKey of selectEvictedColoringCacheKeys(all, stamped.pageKey)) {
+          store.delete(evictKey);
+        }
+      };
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('putCompiledColoringPage failed'));
     });

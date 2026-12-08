@@ -284,6 +284,10 @@ export function keyOutWhiteOcclusionFills(rgba: Uint8ClampedArray): void {
       rgba[i + 1] = 36;
       rgba[i + 2] = 29;
       rgba[i + 3] = Math.round(a * coverage);
+    } else {
+      rgba[i] = 43;
+      rgba[i + 1] = 36;
+      rgba[i + 2] = 29;
     }
   }
 }

@@ -1,5 +1,6 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
+import { isProceduralTheme } from '../content/procedural-coloring';
 import type { StudioCommand, StudioMode, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
@@ -24,6 +25,7 @@ import { PatternStudioModal } from './pattern-maker-ui';
 import { SheetsRibbonController } from './sheets-ribbon-controller';
 import { StickerStudioModal } from './sticker-maker-ui';
 import { installStudioDebugApi } from './studio-debug-api';
+import { SurpriseRollerBar } from './surprise-roller-bar';
 import { SymmetryPopover } from './symmetry-popover';
 import { TierController } from './tier-controller';
 
@@ -38,6 +40,7 @@ export interface StudioModalsBundle {
   replayPlayer: ReplayPlayer;
   parentGate: ParentGateModal;
   sheetsRibbon: SheetsRibbonController;
+  surpriseRoller: SurpriseRollerBar;
 }
 
 export interface StudioModalsContext {
@@ -75,6 +78,7 @@ export interface StudioModalsContext {
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
   onArtworkDeleted?: (id: string) => void;
   convertDrawingToColoringPage?: () => Promise<number>;
+  rerollProceduralPage?: (pageId: string) => Promise<void>;
 }
 
 export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle {
@@ -202,6 +206,19 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     onTapFeedback: tap,
   });
 
+  const surpriseRoller = new SurpriseRollerBar(ctx.shell, {
+    getTier: () => ctx.getPrefs().tier,
+    getActivePageId: () => ctx.stack.getActiveColoringPageId(),
+    onRerollPage: async (pageId) => {
+      if (ctx.rerollProceduralPage) {
+        await ctx.rerollProceduralPage(pageId);
+      } else {
+        await ctx.handleSelectColoringPage(pageId);
+      }
+    },
+    onTapFeedback: tap,
+  });
+
   const coloringPicker = new ColoringPickerModal(
     ctx.shell,
     (page) => {
@@ -210,6 +227,8 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     tap,
     {
       getActivePageId: () => ctx.stack.getActiveColoringPageId(),
+      getTier: () => ctx.getPrefs().tier,
+      onPickSurpriseTheme: (theme) => surpriseRoller.setTheme(theme),
     }
   );
 
@@ -307,6 +326,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     replayPlayer,
     parentGate,
     sheetsRibbon,
+    surpriseRoller,
   };
 }
 
@@ -388,6 +408,7 @@ export function bindAppDebugApi(
     syncUndoRedoUi: ctx.syncUndoRedoUi,
     syncFolioHeader: ctx.syncFolioHeader,
     handleSelectColoringPage: ctx.handleSelectColoringPage,
+    rollSurprisePage: (theme) => modals.surpriseRoller.roll(isProceduralTheme(theme) ? theme : undefined),
     setStayInsideLines: (enabled) => {
       ctx.getPrefs().stayInsideLines = enabled;
       ctx.stack.setStayInsideLines(enabled);

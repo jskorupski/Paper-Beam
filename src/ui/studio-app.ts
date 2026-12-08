@@ -61,6 +61,7 @@ import {
   measureViewportGridMetrics,
   resolveCoverFillZoomFromMetrics,
   resolveToolForTier,
+  shouldAutoCoverFillViewport,
   syncPaperMatAndEmptyArtboard,
 } from './studio-viewport-sync';
 import type { SymmetryPopover } from './symmetry-popover';
@@ -107,6 +108,7 @@ export class StudioApp {
   private persistenceRequested = false;
   private stickerInteraction: StickerInteractionController;
   private shapeInteraction: ShapeInteractionController;
+  private syncSurpriseRoller?: (hasMarks: boolean) => void;
   private cachedMetrics: CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
   private cameraUiRaf = 0;
 
@@ -218,8 +220,15 @@ export class StudioApp {
       },
       onArtworkDeleted: (id) => this.notebooks.handleArtworkDeleted(id),
       convertDrawingToColoringPage: () => this.notebooks.convertDrawingToColoringSheet(),
+      rerollProceduralPage: (pageId) => this.notebooks.rerollProceduralColoringPage(pageId),
     };
     const modals = createStudioModals(modalsCtx);
+    this.syncSurpriseRoller = (hasMarks) =>
+      modals.surpriseRoller.sync({
+        mode: this.currentMode,
+        activeColoringPageId: this.stack.getActiveColoringPageId(),
+        hasMarks,
+      });
     this.coloringPicker = modals.coloringPicker;
     this.foldStudio = modals.foldStudio;
     this.stickerStudio = modals.stickerStudio;
@@ -542,32 +551,31 @@ export class StudioApp {
     await this.notebooks.openArtworkById(id);
   }
 
-  private refreshCachedGridMetrics(): void {
-    this.cachedMetrics = measureViewportGridMetrics(this.viewportGrid, this.stack);
-  }
-
   private resolveCoverFillZoom(): number {
     return resolveCoverFillZoomFromMetrics(this.cachedMetrics, this.stack);
   }
 
   private computeCoverRatio(): number {
     if (this.cachedMetrics.innerWidth <= 20 || this.cachedMetrics.innerHeight <= 20) {
-      this.refreshCachedGridMetrics();
+      this.cachedMetrics = measureViewportGridMetrics(this.viewportGrid, this.stack);
     }
     return this.cachedMetrics.coverRatio;
   }
 
   private applySmartInitialCamera(): void {
-    this.lastFillPan = { x: 0, y: 0 };
-    this.refreshCachedGridMetrics();
-    const { innerWidth, innerHeight, coverRatio } = this.cachedMetrics;
-    if (innerWidth > 20 && innerHeight > 20 && coverRatio > 1.18) {
-      this.autoFillPending = true;
-      this.stack.setZoom(this.resolveCoverFillZoom(), 0, 0);
-    } else {
-      this.autoFillPending = false;
-      this.stack.setZoom(1, 0, 0);
+    const mr = this.paperMat.getBoundingClientRect();
+    if (mr.width > 20 && mr.height > 20) {
+      this.stack.syncDisplayViewportSize(mr.width, mr.height, window.devicePixelRatio || 1);
     }
+    this.lastFillPan = { x: 0, y: 0 };
+    this.cachedMetrics = measureViewportGridMetrics(this.viewportGrid, this.stack);
+    const { innerWidth, innerHeight, coverRatio } = this.cachedMetrics;
+    const autoFill =
+      innerWidth > 20 &&
+      innerHeight > 20 &&
+      shouldAutoCoverFillViewport(coverRatio, this.stack.getActiveColoringPageId());
+    this.autoFillPending = autoFill;
+    this.stack.setZoom(autoFill ? this.resolveCoverFillZoom() : 1, 0, 0);
     this.panRailCtrl.sync();
   }
 
@@ -701,6 +709,7 @@ export class StudioApp {
 
   private syncColoringUi(): void {
     const dims = this.stack.getDimensions();
+    const canReplay = hasUserSheetMarks(this.stack) || this.storedCommandCount > 0;
     syncFolioHeaderUi({
       prefs: this.prefs,
       coloringPageId: this.stack.getActiveColoringPageId(),
@@ -709,11 +718,12 @@ export class StudioApp {
       layerCount: this.stack.getLayerCount(),
       zoom: this.stack.getZoom(),
       coverRatio: this.computeCoverRatio(),
-      canReplay: hasUserSheetMarks(this.stack) || this.storedCommandCount > 0,
+      canReplay,
       lineArtVisible: this.stack.isLineArtVisible(),
       isPortraitSheet: dims.height >= dims.width,
       hasSelectedSticker: this.stickerInteraction.getSelectedStickerId() !== null,
     });
+    this.syncSurpriseRoller?.(canReplay);
   }
 
   private syncToolUi(): void {
@@ -733,10 +743,8 @@ export class StudioApp {
   private openPopover(id: string): void {
     closeDeskPopovers(id);
     const el = document.getElementById(id);
-    if (el) {
-      el.hidden = false;
-      if (id === 'layers-popover') this.tierController.renderLayersPopover();
-    }
+    if (el) el.hidden = false;
+    if (id === 'layers-popover') this.tierController.renderLayersPopover();
     syncDeskPopoverTriggers();
   }
 

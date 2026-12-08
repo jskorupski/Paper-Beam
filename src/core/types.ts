@@ -410,6 +410,7 @@ export interface CompiledColoringCacheRow {
   regionIsU16: boolean;
   regionIdsRleBytes: ArrayBuffer;
   regions: RegionBounds[];
+  lastUsedAt?: number;
 }
 
 export interface StoredArtworkMeta {
@@ -470,6 +471,8 @@ export interface StudioDebugApi {
   triggerRedo: () => void;
   clearCanvasConfirmed: () => void;
   loadColoringPage: (pageId: string | null) => Promise<void>;
+  getActiveColoringPageId?: () => string | null;
+  rollSurprisePage?: (theme?: string) => Promise<string>;
   setStayInsideLines: (enabled: boolean) => void;
   getColoringRegionAt: (x: number, y: number) => number;
   placeShape: (kind: ShapeKind, cx: number, cy: number, rx: number, ry: number) => void;

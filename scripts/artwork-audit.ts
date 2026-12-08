@@ -10,6 +10,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ALL_COLORING_PAGES } from '../src/content/coloring';
+import { createSurpriseColoringPage, PROCEDURAL_THEMES } from '../src/content/procedural-coloring';
 import { SCENE_STAMPS } from '../src/content/scene-stamps';
 import { STARTER_PATTERNS } from '../src/content/starter-patterns';
 import { CURATED_STICKERS } from '../src/content/starter-stickers';
@@ -253,6 +254,159 @@ async function main(): Promise<void> {
           title: p.title,
           svgBody: p.svgBody,
         })),
+        viewBoxW: ARTBOARD_LANDSCAPE.width,
+        viewBoxH: ARTBOARD_LANDSCAPE.height,
+      }
+    );
+
+    // 1b. Audit 24 deterministic Procedural Surprise Coloring Pages (4 themes × 3 complexities × 2 seeds)
+    const proceduralSamplePages = PROCEDURAL_THEMES.flatMap((t, ti) =>
+      ([1, 2, 3] as const).flatMap((complexity) =>
+        [0, 1].map((si) => {
+          const pageDef = createSurpriseColoringPage({
+            theme: t.id,
+            complexity,
+            seed: 1009 + ti * 313 + complexity * 73 + si * 977,
+          });
+          return {
+            id: pageDef.id,
+            theme: pageDef.theme,
+            title: `${pageDef.title} (T${complexity})`,
+            svgBody: pageDef.svgBody,
+          };
+        })
+      )
+    );
+
+    const proceduralResults = await page.evaluate(
+      async ({ pages, viewBoxW, viewBoxH }) => {
+        const w = 800;
+        const h = 600;
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) throw new Error('Failed acquiring canvas 2d');
+
+        const thumbCanvas = document.createElement('canvas');
+        thumbCanvas.width = 360;
+        thumbCanvas.height = 270;
+        const tctx = thumbCanvas.getContext('2d');
+        if (!tctx) throw new Error('Failed acquiring thumb canvas 2d');
+
+        const results: ColoringAuditEntry[] = [];
+        const labels = new Int32Array(w * h);
+        const stack = new Int32Array(w * h);
+
+        for (const p of pages) {
+          const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${viewBoxW} ${viewBoxH}" width="${w}" height="${h}">${p.svgBody}</svg>`;
+          const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgMarkup)}`;
+          await new Promise<void>((res, rej) => {
+            const img = new Image();
+            img.onload = () => {
+              ctx.clearRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              res();
+            };
+            img.onerror = () => rej(new Error(`Procedural SVG load fail: ${p.id}`));
+            img.src = dataUrl;
+          });
+
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const a = d[i + 3];
+            if (a === 0) continue;
+            const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+            if (lum >= 238) {
+              d[i] = 0;
+              d[i + 1] = 0;
+              d[i + 2] = 0;
+              d[i + 3] = 0;
+            } else if (lum > 56) {
+              const cov = Math.max(0, Math.min(1, (242 - lum) / (242 - 37)));
+              d[i] = 43;
+              d[i + 1] = 36;
+              d[i + 2] = 29;
+              d[i + 3] = Math.round(a * cov);
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+
+          let inkPixels = 0;
+          let edgeClipPixels = 0;
+          const margin = 12;
+          for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+              const idx = y * w + x;
+              if (d[idx * 4 + 3] >= 96) {
+                inkPixels++;
+                if (x < margin || x >= w - margin || y < margin || y >= h - margin) edgeClipPixels++;
+              }
+            }
+          }
+
+          labels.fill(0);
+          let regionCount = 0;
+          const total = w * h;
+          for (let i = 0; i < total; i++) {
+            if (labels[i] !== 0 || d[i * 4 + 3] >= 96) continue;
+            let sp = 0;
+            let area = 0;
+            labels[i] = 1;
+            stack[sp++] = i;
+            while (sp > 0) {
+              const cur = stack[--sp];
+              area++;
+              const cx = cur % w;
+              const cy = (cur / w) | 0;
+              if (cx > 0 && labels[cur - 1] === 0 && d[(cur - 1) * 4 + 3] < 96) {
+                labels[cur - 1] = 1;
+                stack[sp++] = cur - 1;
+              }
+              if (cx + 1 < w && labels[cur + 1] === 0 && d[(cur + 1) * 4 + 3] < 96) {
+                labels[cur + 1] = 1;
+                stack[sp++] = cur + 1;
+              }
+              if (cy > 0 && labels[cur - w] === 0 && d[(cur - w) * 4 + 3] < 96) {
+                labels[cur - w] = 1;
+                stack[sp++] = cur - w;
+              }
+              if (cy + 1 < h && labels[cur + w] === 0 && d[(cur + w) * 4 + 3] < 96) {
+                labels[cur + w] = 1;
+                stack[sp++] = cur + w;
+              }
+            }
+            if (area >= 48) regionCount++;
+          }
+
+          tctx.fillStyle = '#FCF9F2';
+          tctx.fillRect(0, 0, thumbCanvas.width, thumbCanvas.height);
+          tctx.drawImage(canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+
+          const inkFraction = inkPixels / total;
+          const edgeClipFraction = edgeClipPixels / Math.max(1, inkPixels);
+          const reasons: string[] = [];
+          if (inkFraction < 0.006 || inkFraction > 0.25) reasons.push(`ink=${inkFraction.toFixed(3)}`);
+          if (edgeClipFraction > 0.005) reasons.push(`clip=${(edgeClipFraction * 100).toFixed(1)}%`);
+          if (regionCount < 4) reasons.push(`regions=${regionCount}`);
+
+          results.push({
+            id: p.id,
+            theme: p.theme,
+            title: p.title,
+            inkFraction,
+            edgeClipFraction,
+            fillableRegions: regionCount,
+            passed: reasons.length === 0,
+            reason: reasons.length === 0 ? `${regionCount} reg` : reasons.join(', '),
+            thumbDataUrl: thumbCanvas.toDataURL('image/png'),
+          });
+        }
+        return results;
+      },
+      {
+        pages: proceduralSamplePages,
         viewBoxW: ARTBOARD_LANDSCAPE.width,
         viewBoxH: ARTBOARD_LANDSCAPE.height,
       }
@@ -516,25 +670,40 @@ async function main(): Promise<void> {
         join(outDir, 'artwork-patterns.jpg'),
         'Paperbeam Artwork Audit — 12 Starter Patterns (2x2 Seamless Repeats)'
       );
+      const s7 = await saveGridContactSheet(
+        sheetPage,
+        proceduralResults.map((r) => ({
+          label: r.title,
+          sublabel: r.reason,
+          dataUrl: r.thumbDataUrl,
+          badgeOk: r.passed,
+        })),
+        6,
+        join(outDir, 'artwork-procedural.jpg'),
+        'Paperbeam Artwork Audit — 24 Procedural Magic Surprise Pages (4 Themes × 3 Tiers)'
+      );
       sheets.push(
         { name: basename(s1.path), ...s1 },
         { name: basename(s2.path), ...s2 },
         { name: basename(s3.path), ...s3 },
         { name: basename(s4.path), ...s4 },
         { name: basename(s5.path), ...s5 },
-        { name: basename(s6.path), ...s6 }
+        { name: basename(s6.path), ...s6 },
+        { name: basename(s7.path), ...s7 }
       );
     } finally {
       await sheetPage.close();
     }
 
     const failedColoring = coloringResults.filter((r) => !r.passed);
+    const failedProcedural = proceduralResults.filter((r) => !r.passed);
     const failedStamps = stampIconResults.stampEntries.filter((s) => !s.badgeOk);
     const failedStickers = stickerEntries.filter((s) => !s.badgeOk);
     const failedPatterns = patternEntries.filter((p) => !p.badgeOk);
     const passed =
       externalRequests.length === 0 &&
       failedColoring.length === 0 &&
+      failedProcedural.length === 0 &&
       failedStamps.length === 0 &&
       failedStickers.length === 0 &&
       failedPatterns.length === 0 &&
@@ -546,6 +715,8 @@ async function main(): Promise<void> {
       passed,
       coloringCount: coloringResults.length,
       failedColoring: failedColoring.map((c) => ({ id: c.id, reason: c.reason })),
+      proceduralCount: proceduralResults.length,
+      failedProcedural: failedProcedural.map((c) => ({ id: c.id, reason: c.reason })),
       stampCount: stampIconResults.stampEntries.length,
       failedStamps: failedStamps.map((s) => s.label),
       stickerCount: stickerEntries.length,
@@ -564,10 +735,15 @@ async function main(): Promise<void> {
     );
 
     process.stdout.write(
-      `[artwork-audit] coloring=${coloringResults.length - failedColoring.length}/${coloringResults.length}, stamps=${stampIconResults.stampEntries.length - failedStamps.length}/${stampIconResults.stampEntries.length}, stickers=${stickerEntries.length - failedStickers.length}/${stickerEntries.length}, patterns=${patternEntries.length - failedPatterns.length}/${patternEntries.length}, icons=${stampIconResults.iconEntries.length}, folds=${foldEntries.length}, passed=${passed}\n`
+      `[artwork-audit] coloring=${coloringResults.length - failedColoring.length}/${coloringResults.length}, procedural=${proceduralResults.length - failedProcedural.length}/${proceduralResults.length}, stamps=${stampIconResults.stampEntries.length - failedStamps.length}/${stampIconResults.stampEntries.length}, stickers=${stickerEntries.length - failedStickers.length}/${stickerEntries.length}, patterns=${patternEntries.length - failedPatterns.length}/${patternEntries.length}, icons=${stampIconResults.iconEntries.length}, folds=${foldEntries.length}, passed=${passed}\n`
     );
     if (!passed) {
-      throw new Error(`Artwork audit failed: ${JSON.stringify(summaryReport.failedColoring)}`);
+      throw new Error(
+        `Artwork audit failed: ${JSON.stringify({
+          failedColoring: summaryReport.failedColoring,
+          failedProcedural: summaryReport.failedProcedural,
+        })}`
+      );
     }
   } finally {
     await browser.close();

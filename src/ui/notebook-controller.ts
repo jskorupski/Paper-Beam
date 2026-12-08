@@ -102,6 +102,7 @@ export class NotebookController {
   }
 
   markActiveNotebookPersisted(): void {
+    this.host.stack.flushProceduralColoringCache();
     this.rememberActivePointer();
   }
 
@@ -382,6 +383,29 @@ export class NotebookController {
     this.host.session.setArtworkState(newId, 0, 0, 0);
     const dims = pageId.startsWith('custom-coloring-') ? this.host.stack.getDimensions() : ARTBOARD_LANDSCAPE;
     this.host.stack.resizeArtboard(dims.width, dims.height, this.host.getPrefs().tier, false);
+    this.host.stack.resetBlankArtboard(this.host.getPrefs().tier);
+    await this.host.stack.setInitialColoringPage(pageId, this.host.getPrefs().tier);
+    if (epoch !== this.switchEpoch) return;
+    this.host.applySmartInitialCamera();
+    this.host.setMode('color');
+    this.host.shell.dataset.mode = 'color';
+    const prefs = this.host.getPrefs();
+    prefs.stayInsideLines = true;
+    this.host.stack.setStayInsideLines(true);
+    savePreferences(prefs);
+    this.host.syncAllUi();
+  }
+
+  async rerollProceduralColoringPage(pageId: string): Promise<void> {
+    if (hasUserSheetMarks(this.host.stack) || this.host.getStoredCommandCount() > 0) {
+      await this.selectColoringPage(pageId, true);
+      return;
+    }
+    const epoch = ++this.switchEpoch;
+    this.host.closeStickerDrawer();
+    const activeId = this.host.getActiveArtworkId();
+    this.colorPageByDraftId.set(activeId, pageId);
+    this.draftColorArtworkId = activeId;
     this.host.stack.resetBlankArtboard(this.host.getPrefs().tier);
     await this.host.stack.setInitialColoringPage(pageId, this.host.getPrefs().tier);
     if (epoch !== this.switchEpoch) return;

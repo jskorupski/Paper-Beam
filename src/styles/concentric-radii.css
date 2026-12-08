@@ -10,7 +10,8 @@
 }
 
 .folio-pill,
-.sticker-floating-delete {
+.sticker-floating-delete,
+.surprise-floating-reroll {
   border-radius: 12px;
 }
 
@@ -195,6 +196,7 @@
 
   .folio-pill,
   .sticker-floating-delete,
+  .surprise-floating-reroll,
   .gallery-nudge-close {
     border-radius: 10px;
   }

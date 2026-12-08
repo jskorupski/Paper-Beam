@@ -298,9 +298,49 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
   const puppyMarkedActive =
     (await page.locator('.coloring-card-btn.active[data-page-id="animals-puppy"]').count()) === 0;
-  await page.locator('[data-sheet-choice="random"]').click();
+  const hasMagicThemes =
+    (await page.locator('#coloring-pages-grid .sheet-magic-group [data-surprise-theme]').count()) === 4;
+  await page.locator('#coloring-pages-grid [data-surprise-theme="fantasy"]').click();
   await page.locator('#btn-stay-inside').waitFor({ state: 'visible' });
-  const randomOpenedColoring = await page.locator('#btn-stay-inside').isVisible();
+  await page.locator('#btn-surprise-reroll').waitFor({ state: 'visible' });
+  const beforeRerollRect = await page.locator('#studio-canvas').boundingBox();
+  const surpriseZoomInit = await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1);
+  const surpriseFantasyId = await page.evaluate(
+    () => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? ''
+  );
+  await page.locator('#btn-surprise-reroll').click();
+  await page.waitForTimeout(50);
+  const surpriseZoomReroll = await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1);
+  const surpriseRerollId = await page.evaluate(
+    () => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? ''
+  );
+  const sBox = await page.locator('#studio-canvas').boundingBox();
+  if (sBox) {
+    await dragStroke(
+      page,
+      sBox.x + sBox.width * 0.44,
+      sBox.y + sBox.height * 0.52,
+      sBox.x + sBox.width * 0.56,
+      sBox.y + sBox.height * 0.56,
+      6
+    );
+  }
+  await page.waitForTimeout(40);
+  const afterStrokeRect = await page.locator('#studio-canvas').boundingBox();
+  const rollerHiddenAfterPaint = !(await page.locator('#btn-surprise-reroll').isVisible());
+  const zeroResizeOnRollerHide = Boolean(
+    beforeRerollRect && afterStrokeRect && Math.abs(beforeRerollRect.height - afterStrokeRect.height) <= 1
+  );
+  const randomOpenedColoring =
+    (await page.locator('#btn-stay-inside').isVisible()) &&
+    hasMagicThemes &&
+    surpriseZoomInit <= 1.01 &&
+    surpriseZoomReroll <= 1.01 &&
+    surpriseFantasyId.startsWith('proc:v1:fantasy:') &&
+    surpriseRerollId.startsWith('proc:v1:fantasy:') &&
+    surpriseRerollId !== surpriseFantasyId &&
+    rollerHiddenAfterPaint &&
+    zeroResizeOnRollerHide;
 
   // 4. Studio Quick-Strip + Layer Thumbnails + Ink Lines eye toggle + 1-Tap Replay
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));

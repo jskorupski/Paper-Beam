@@ -26,10 +26,10 @@ Paperbeam feels like a calm art tabletop on paper cardstock: zero accounts, subs
 ## Features
 
 - **Tactile Brushes & Paper:** Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, Spray, Magic Flood-Fill Bucket, Fine Liner, Smudge, and Soft Eraser on **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper.
-- **36 Smart Coloring Pages:** Six illustrated collections with **No Spill** brush masking (Magic Bucket always obeys outlines cleanly), plus **Outline Page** conversion in Studio tier to re-color your own drawings.
+- **36 Curated + Themed Magic Surprise Coloring Pages:** Six illustrated collections plus 5 lavender Magic cards inside **`+ New`** (**`?` Surprise** + themed **Animals**, **Fantasy**, **Nature**, and **Space** generators with sparkle badges), age-scaled detail, **No Spill** brush masking, a zero-shift floating **New** re-roll button before painting starts (opening unzoomed on narrow phone viewports so the full drawing shows until you zoom in), and **Outline Page** conversion in Studio tier.
 - **Paper Craft Studios:** Folded **Paper Cutout Studio** (`2–8` folds & Accordion), **Sticker Maker** (`72` curated stickers + **Make Own** die-cut studio in Create+ with distinct **Plain**, **Glitter**, and **Holo** borders), **Shapes** (`Drag` or dense swirling **Trail** modes), and seamless **Pattern Maker**.
 - **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides alongside up to 3 layers and 5-finger simultaneous painting with palm rejection.
-- **Peek Sketchbook, Gallery & Movie Replay:** 1-tap **+ New** sheet chooser (**Blank**, **`?` Surprise**, and all 36 flat scrollable coloring templates), a compact **Sheets ▾** switcher ribbon showing recent **Now / Last** sheets, full **Gallery** browsing with automatic on-device saves, `1×/2×/4×` stroke playback, PNG export, and printable sheets.
+- **Peek Sketchbook, Gallery & Movie Replay:** 1-tap **+ New** sheet chooser grouping dashed **Blank**, the sparkle-badged **Magic** generator tray (**Surprise** + 4 themes), and 36 scrolling **Coloring Pages** presets, a compact **Sheets ▾** switcher ribbon showing recent **Now / Last** sheets, full **Gallery** browsing with automatic on-device saves, `1×/2×/4×` stroke playback, PNG export, and printable sheets.
 - **Parent Settings:** Smooth perimeter-glow timed holds on **Tier** (`0.8s`), **Gallery Delete** (`1.5s`), and **Lock** (`2.0s`) protect age locks, accessibility themes, offline updates, and `.json` backups.
 
 ### Three Growth Stages
@@ -94,7 +94,7 @@ VITE_SITE_URL=https://your-domain.example npm run icons:generate
 
 - `index.html`, `public/early-install.js`, `src/main.ts` — App shell, strict CSP, metadata, and bootstrap
 - `src/core/` — Pure math, brush geometry, flood-fill, fold symmetry, palettes, and codecs
-- `src/content/` — Self-hosted icons, 36 SVG coloring pages, stamps, 72 stickers, and 12 patterns
+- `src/content/` — Self-hosted icons, 36 SVG coloring pages, procedural Magic Surprise builders, stamps, 72 stickers, and 12 patterns
 - `src/render/` — `CanvasStack`, tile pooling, paper textures, fold/sticker/pattern renderers, and replay
 - `src/input/` & `src/storage/` — Multi-touch palm rejection, pointer pipeline, `IndexedDB`, and JSON/PNG export
 - `src/ui/`, `src/styles/`, `scripts/`, `tests/` — Desk UI views, PWA install/update lifecycle, CSS, and audits

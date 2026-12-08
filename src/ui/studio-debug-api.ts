@@ -33,6 +33,8 @@ export interface DebugApiAdapter {
   syncUndoRedoUi: () => void;
   syncFolioHeader?: () => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
+  getActiveColoringPageId?: () => string | null;
+  rollSurprisePage?: (theme?: string) => Promise<string>;
   setStayInsideLines: (enabled: boolean) => void;
   placeShape: (kind: ShapeKind, cx: number, cy: number, rx: number, ry: number) => void;
   setSymmetryMode: (mode: SymmetryMode) => void;
@@ -102,6 +104,8 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
       adapter.syncUndoRedoUi();
     },
     loadColoringPage: adapter.handleSelectColoringPage,
+    getActiveColoringPageId: () => adapter.stack.getActiveColoringPageId(),
+    rollSurprisePage: adapter.rollSurprisePage,
     setStayInsideLines: adapter.setStayInsideLines,
     getColoringRegionAt: (x, y) => adapter.stack.getColoringRegionAt(x, y),
     placeShape: adapter.placeShape,

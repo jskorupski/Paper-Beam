@@ -53,6 +53,7 @@ export const REPLAY_BAKE_COUNT = 300;
 export const COLORING_BARRIER_ALPHA = 96;
 export const COLORING_SPIRAL_SNAP_PX = 8;
 export const COLORING_WALL_DILATE_PX = 2;
+export const COLORING_CACHE_MAX_ENTRIES = 24;
 export const FREEHAND_GAP_CLOSE_ALPHA = 48;
 
 /** Cross-Platform Child Ergonomics & Pointer Thresholds (`CHILD-ERGONOMICS-01`, `BEZEL-GUARD-01`) */

@@ -1,10 +1,18 @@
-import { ALL_COLORING_PAGES, getColoringPagesByTheme, STUDIO_THEMES } from '../content/coloring';
+import { getColoringPagesByTheme, STUDIO_THEMES } from '../content/coloring';
+import {
+  createSurpriseColoringPage,
+  PROCEDURAL_THEMES,
+  type ProceduralTheme,
+  tierToComplexity,
+} from '../content/procedural-coloring';
 import { ARTBOARD_LANDSCAPE } from '../core/constants';
-import type { ColoringPageDef } from '../core/types';
+import type { ColoringPageDef, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 
 export interface ColoringPickerOptions {
   getActivePageId?: () => string | null;
+  getTier?: () => StudioTier;
+  onPickSurpriseTheme?: (theme: ProceduralTheme | null) => void;
 }
 
 function buildFlatTemplateOrder(): ColoringPageDef[] {
@@ -88,11 +96,12 @@ export class ColoringPickerModal {
   }
 
   private renderChoiceCard(params: {
-    choice: 'blank' | 'random';
+    choice: string;
     label: string;
     ariaLabel: string;
     iconHref: string;
     extraClass: string;
+    magicTheme?: ProceduralTheme | null;
     onPick: () => void;
   }): HTMLButtonElement {
     const card = document.createElement('button');
@@ -100,7 +109,17 @@ export class ColoringPickerModal {
     card.className = `coloring-card-btn sheet-choice-card ${params.extraClass}`;
     card.dataset.touchRole = 'primary';
     card.dataset.sheetChoice = params.choice;
+    if (params.magicTheme) {
+      card.dataset.surpriseTheme = params.magicTheme;
+    }
     card.setAttribute('aria-label', params.ariaLabel);
+    if (params.magicTheme !== undefined) {
+      const badge = document.createElement('span');
+      badge.className = 'sheet-magic-badge';
+      badge.setAttribute('aria-hidden', 'true');
+      badge.appendChild(makeSymbolIcon('#icon-tool-sparkle', 'sheet-magic-badge-svg'));
+      card.appendChild(badge);
+    }
     card.appendChild(makeSymbolIcon(params.iconHref, 'sheet-choice-icon'));
 
     const lbl = document.createElement('span');
@@ -120,7 +139,10 @@ export class ColoringPickerModal {
     this.gridContainer.innerHTML = '';
     const activePageId = this.options.getActivePageId?.() ?? null;
 
-    this.gridContainer.appendChild(
+    const shelf = document.createElement('div');
+    shelf.className = 'sheet-create-shelf';
+
+    shelf.appendChild(
       this.renderChoiceCard({
         choice: 'blank',
         label: 'Blank',
@@ -131,21 +153,75 @@ export class ColoringPickerModal {
       })
     );
 
-    this.gridContainer.appendChild(
+    const magicGroup = document.createElement('section');
+    magicGroup.className = 'sheet-magic-group';
+    magicGroup.setAttribute('aria-label', 'Magic Generated Sheets');
+
+    const magicHead = document.createElement('div');
+    magicHead.className = 'sheet-magic-header';
+    magicHead.setAttribute('aria-hidden', 'true');
+    magicHead.appendChild(makeSymbolIcon('#icon-tool-sparkle', 'sheet-magic-head-svg'));
+    const magicTitle = document.createElement('span');
+    magicTitle.textContent = 'Magic';
+    magicHead.appendChild(magicTitle);
+    magicGroup.appendChild(magicHead);
+
+    const magicGrid = document.createElement('div');
+    magicGrid.className = 'sheet-magic-grid';
+
+    magicGrid.appendChild(
       this.renderChoiceCard({
         choice: 'random',
         label: 'Surprise',
-        ariaLabel: 'Surprise Random Coloring Sheet',
+        ariaLabel: 'Surprise Magic Coloring Sheet (Any Theme)',
         iconHref: '#icon-surprise-question',
-        extraClass: 'sheet-choice-random',
+        extraClass: 'sheet-choice-random sheet-choice-magic',
+        magicTheme: null,
         onPick: () => {
-          const pool = ALL_COLORING_PAGES.filter((p) => p.id !== activePageId);
-          const source = pool.length > 0 ? pool : ALL_COLORING_PAGES;
-          const picked = source[Math.floor(Math.random() * source.length)] ?? ALL_COLORING_PAGES[0];
-          if (picked) this.onSelectPage(picked);
+          this.options.onPickSurpriseTheme?.(null);
+          const tier = this.options.getTier?.() ?? 'play';
+          const picked = createSurpriseColoringPage({
+            complexity: tierToComplexity(tier),
+            excludeId: activePageId,
+          });
+          this.onSelectPage(picked);
         },
       })
     );
+
+    for (const themeMeta of PROCEDURAL_THEMES) {
+      magicGrid.appendChild(
+        this.renderChoiceCard({
+          choice: `magic-${themeMeta.id}`,
+          label: themeMeta.label,
+          ariaLabel: `Magic ${themeMeta.label} Generated Coloring Sheet`,
+          iconHref: themeMeta.iconHref,
+          extraClass: 'sheet-choice-random sheet-choice-magic',
+          magicTheme: themeMeta.id,
+          onPick: () => {
+            this.options.onPickSurpriseTheme?.(themeMeta.id);
+            const tier = this.options.getTier?.() ?? 'play';
+            const picked = createSurpriseColoringPage({
+              theme: themeMeta.id,
+              complexity: tierToComplexity(tier),
+              excludeId: activePageId,
+            });
+            this.onSelectPage(picked);
+          },
+        })
+      );
+    }
+
+    magicGroup.appendChild(magicGrid);
+    shelf.appendChild(magicGroup);
+    this.gridContainer.appendChild(shelf);
+
+    const presetsDivider = document.createElement('div');
+    presetsDivider.className = 'sheet-presets-divider';
+    const presetsLabel = document.createElement('span');
+    presetsLabel.textContent = 'Coloring Pages';
+    presetsDivider.appendChild(presetsLabel);
+    this.gridContainer.appendChild(presetsDivider);
 
     for (const page of FLAT_COLORING_TEMPLATES) {
       const card = document.createElement('button');

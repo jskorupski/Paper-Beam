@@ -553,6 +553,10 @@ export class CanvasStack {
     this.coloring.registerCustomAsset(asset);
   }
 
+  flushProceduralColoringCache(): void {
+    this.coloring.flushPendingProceduralCache();
+  }
+
   sampleDisplayColorAt(x: number, y: number): string | null {
     return sampleDisplayColorOp(
       this.buildCompositeBase(),
