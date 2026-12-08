@@ -196,7 +196,7 @@ export function renderViewportCompositeOp(
     ctx: h.displayCtx,
     displayWidth: h.vp.width || undefined,
     displayHeight: h.vp.height || undefined,
-    matBgColor: isDarkTheme ? '#241E19' : '#EDE5D8',
+    matBgColor: isDarkTheme ? '#443C35' : '#EDE5D8',
     includeTransientOverlays,
     dirtyLogicalRect: dirtyLogicalRect ?? null,
   });

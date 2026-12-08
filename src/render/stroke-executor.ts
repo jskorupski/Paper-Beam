@@ -1,5 +1,6 @@
 import {
   BRUSH_SPECS,
+  getBrushDabMarginPx,
   getDabStepPx,
   getMarkerGlazePasses,
   getWetCommitAlpha,
@@ -299,7 +300,7 @@ export function stampStrokeDab(params: {
     const copyPrevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? params.prevY : undefined;
 
     if (params.isWet) {
-      const margin = Math.ceil(params.sizePx * 1.15) + 6;
+      const margin = getBrushDabMarginPx(params.tool, params.sizePx);
       const entries = params.wetPool.touchBounds(
         params.poolStrokeId,
         copyDab.x - margin,

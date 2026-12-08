@@ -623,4 +623,59 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     btnB.dispatchEvent(mouseClick);
     expect(countB).toBe(2);
   });
+
+  it('commits established strokes on mid-stroke palm spike, lost capture/cancel, duplicate pointerId, and final move sample', () => {
+    const sm = new TouchStateMachine();
+    const cfg = { pinchZoomEnabled: true, allowTwoFingerPan: true };
+    const mkPt = (
+      pointerId: number,
+      clientX: number,
+      clientY: number,
+      timestampMs: number,
+      extra?: Partial<{ pointerType: 'touch' | 'pen' | 'mouse'; width: number; height: number }>
+    ) => ({
+      pointerId,
+      pointerType: extra?.pointerType ?? ('touch' as const),
+      clientX,
+      clientY,
+      width: extra?.width ?? 14,
+      height: extra?.height ?? 14,
+      timestampMs,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+    });
+
+    // 1. Mid-stroke palm spike (> 140ms or arcTravel >= 28) emits end_stroke, not cancel_stroke
+    sm.handleDown(mkPt(1, 200, 200, 0, { width: 16, height: 16 }), cfg);
+    sm.handleMove(mkPt(1, 245, 210, 60, { width: 16, height: 16 }), cfg);
+    expect(sm.handleMove(mkPt(1, 260, 220, 180, { width: 54, height: 54 }), cfg)).toEqual([
+      { type: 'end_stroke', pointerId: 1, commitQuickDot: false },
+    ]);
+
+    // 2. Duplicate pointerId (mouse pointerId = 1 after missed pointerup) commits previous stroke first
+    sm.reset();
+    sm.handleDown(mkPt(1, 100, 100, 0, { pointerType: 'mouse', width: 1, height: 1 }), cfg);
+    const dupDown = sm.handleDown(mkPt(1, 300, 300, 250, { pointerType: 'mouse', width: 1, height: 1 }), cfg);
+    expect(dupDown.map((a) => a.type)).toEqual(['end_stroke', 'start_stroke']);
+
+    // 3. handleUp appends terminal segment if moved >= 0.5px since last pointermove
+    const tailUp = sm.handleUp(mkPt(1, 315, 305, 280, { pointerType: 'mouse', width: 1, height: 1 }));
+    expect(tailUp.map((a) => a.type)).toEqual(['extend_stroke', 'end_stroke']);
+
+    // 4. Established stroke commits on pointercancel when commitIfEstablished=true
+    sm.handleDown(mkPt(5, 150, 150, 500), cfg);
+    sm.handleMove(mkPt(5, 190, 150, 560), cfg);
+    expect(sm.handleCancel(5, { commitIfEstablished: true, nowMs: 650 })).toEqual([
+      { type: 'end_stroke', pointerId: 5, commitQuickDot: false },
+    ]);
+
+    // 5. Scribbling back-and-forth near origin accumulates arcTravel >= 36 so 2nd touch never cancels
+    sm.reset();
+    sm.handleDown(mkPt(7, 300, 300, 0), cfg);
+    sm.handleMove(mkPt(7, 330, 300, 40), cfg);
+    sm.handleMove(mkPt(7, 302, 300, 80), cfg);
+    sm.handleDown(mkPt(8, 420, 300, 120), cfg);
+    const secondFingerMove = sm.handleMove(mkPt(8, 455, 300, 160), cfg);
+    expect(secondFingerMove.some((a) => a.type === 'cancel_stroke')).toBe(false);
+  });
 });

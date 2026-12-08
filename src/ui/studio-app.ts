@@ -212,7 +212,7 @@ export class StudioApp {
       },
       launchReplayForArtwork: (id, speed) => this.launchReplayForArtwork(id, speed),
       startFreshSheet: () => this.startFreshSheet(),
-      restoreLatestArtwork: () => this.restoreLatestArtwork(),
+      restoreLatestArtwork: (force) => this.restoreLatestArtwork(force),
       setOrientation: (o) => {
         this.stack.setArtboardOrientation(o, this.prefs.tier);
         this.syncColoringUi();
@@ -565,9 +565,9 @@ export class StudioApp {
     await this.replayPlayer.open(payload.replay, payload.meta, { speed, autoPlay: true });
   }
 
-  private async restoreLatestArtwork(): Promise<void> {
+  private async restoreLatestArtwork(force = false): Promise<void> {
     try {
-      await this.notebooks.restoreLatestOnBoot();
+      await this.notebooks.restoreLatestOnBoot(force);
     } catch {
       // Fresh canvas on storage unavailable
     } finally {

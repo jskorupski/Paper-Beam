@@ -1,7 +1,8 @@
-import { BRUSH_SPECS } from '../core/brush-math';
+import { BRUSH_SPECS, getBrushDabMarginPx } from '../core/brush-math';
 import { COLORING_WALL_DILATE_PX } from '../core/constants';
 import { expandSymmetryPoint } from '../core/fold-math';
 import type {
+  BrushToolId,
   LayerBlendMode,
   LayerMetaSnapshot,
   PaperId,
@@ -83,6 +84,7 @@ export function captureSceneSnapshotFromFields(params: {
 export function snapshotDryStrokeUndoArea(params: {
   session: ActiveStrokeUndoSession;
   pts: readonly QuantizedPoint[];
+  tool?: BrushToolId;
   layerIndex: number;
   sizePx: number;
   symmetry: SymmetryMode;
@@ -94,7 +96,7 @@ export function snapshotDryStrokeUndoArea(params: {
   const { session, pts, layerIndex, sizePx, symmetry, layers, logicalWidth, logicalHeight } = params;
   if (pts.length === 0 || logicalWidth <= 0 || logicalHeight <= 0) return;
 
-  const margin = Math.ceil(sizePx * 1.2) + 8;
+  const margin = getBrushDabMarginPx(params.tool ?? 'crayon', sizePx);
   const cx = Math.round(logicalWidth * 0.5);
   const cy = Math.round(logicalHeight * 0.5);
   let minX = logicalWidth;
@@ -103,6 +105,14 @@ export function snapshotDryStrokeUndoArea(params: {
   let maxY = 0;
 
   for (const pt of pts) {
+    if (symmetry === 'spiral') {
+      const r = Math.hypot(pt.x - cx, pt.y - cy) + margin;
+      if (cx - r < minX) minX = cx - r;
+      if (cy - r < minY) minY = cy - r;
+      if (cx + r > maxX) maxX = cx + r;
+      if (cy + r > maxY) maxY = cy + r;
+      continue;
+    }
     const copies = expandSymmetryPoint(pt.x, pt.y, cx, cy, symmetry, 0);
     for (const copy of copies) {
       if (copy.x - margin < minX) minX = copy.x - margin;

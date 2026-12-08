@@ -15,6 +15,8 @@ import {
   snapToNearestRegion,
 } from '../../src/core/region-mask';
 import { getShapesForTier } from '../../src/core/shapes';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
+import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
 
 function createDividedLineArt(
   width: number,
@@ -264,5 +266,77 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
     // Border ink remains intact
     const borderIdx = (7 * width + 20) * 4;
     expect(rgba[borderIdx]).toBe(43);
+  });
+
+  it('writes Stay-Inside glitter bucket fill at (0, 0, ox, oy, rw, rh) without double-offsetting', () => {
+    const width = 120;
+    const height = 80;
+    const lineArt = createDividedLineArt(width, height, 58, 62);
+    const map = buildRegionIdMap(lineArt, width, height);
+    const putImageCalls: Array<readonly number[]> = [];
+    const layerCtx = { canvas: {} } as unknown as CanvasRenderingContext2D;
+    const stagingCtx = {
+      clearRect: () => undefined,
+      drawImage: () => undefined,
+      save: () => undefined,
+      restore: () => undefined,
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+      putImageData: (
+        _img: ImageData,
+        dx: number,
+        dy: number,
+        dirtyX: number,
+        dirtyY: number,
+        dw: number,
+        dh: number
+      ) => {
+        putImageCalls.push([dx, dy, dirtyX, dirtyY, dw, dh]);
+      },
+    };
+    const fakeLayerCtx = {
+      canvas: {},
+      save: () => undefined,
+      restore: () => undefined,
+      setTransform: () => undefined,
+      clearRect: () => undefined,
+      drawImage: () => undefined,
+    } as unknown as CanvasRenderingContext2D;
+
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({ width: 0, height: 0, getContext: () => stagingCtx }),
+    } as unknown as Document;
+
+    try {
+      const ctrl = new ColoringLayerController();
+      ctrl.setCustomColoringLayer('custom-split', {} as HTMLCanvasElement, map, new CanvasSurfaceRegistry());
+      ctrl.setStayInsideLines(true);
+      const ok = ctrl.executeFillCommand(fakeLayerCtx, width, height, {
+        kind: 'fill',
+        id: 1,
+        layerIndex: 0,
+        x: 90,
+        y: 40,
+        color: '#00AEEF',
+        glitter: true,
+        seed: 7,
+        stayInsideLines: true,
+      });
+      expect(ok).toBe(true);
+      expect(putImageCalls).toHaveLength(1);
+      // Right-half region has ox > 0; destination offset MUST be (0, 0) while dirty subrect is (ox, oy, rw, rh)
+      const [dx, dy, dirtyX, dirtyY, dw, dh] = putImageCalls[0];
+      expect(dx).toBe(0);
+      expect(dy).toBe(0);
+      expect(dirtyX).toBeGreaterThan(50);
+      expect(dirtyY).toBeGreaterThanOrEqual(0);
+      expect(dw).toBeGreaterThan(40);
+      expect(dh).toBeGreaterThan(40);
+      void layerCtx;
+    } finally {
+      globalThis.document = prevDoc;
+    }
   });
 });

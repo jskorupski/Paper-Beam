@@ -73,7 +73,7 @@ export async function auditThemeContrast(
         if (layer) chain.push(layer);
         cur = cur.parentElement;
       }
-      let base: Rgba = resolvedTheme === 'dark' ? [30, 25, 21, 1] : [244, 236, 224, 1];
+      let base: Rgba = resolvedTheme === 'dark' ? [63, 56, 50, 1] : [244, 236, 224, 1];
       for (let i = chain.length - 1; i >= 0; i--) {
         base = composite(chain[i], base);
       }

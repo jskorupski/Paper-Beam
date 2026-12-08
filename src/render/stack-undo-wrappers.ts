@@ -214,6 +214,7 @@ export function stackBeginStrokeWithUndo(
     snapshotDryStrokeUndoArea({
       session: undoSess,
       pts: [pt],
+      tool,
       layerIndex: c.getActiveLayerIndex(),
       sizePx,
       symmetry: eraseAllLayers ? 'none' : c.getSymmetryMode(),
@@ -224,6 +225,10 @@ export function stackBeginStrokeWithUndo(
     });
   }
   stackBeginStrokeOp(c.getOpsHost(), pointerId, slotIndex, tool, subMode, color, sizePx, opacity, pt);
+  const startedStroke = c.activeStrokes.get(pointerId);
+  if (startedStroke && !startedStroke.isWet) {
+    c.layerHasPixels[startedStroke.layerIndex] = true;
+  }
   c.dirtyTracker.onStrokeBegin(
     c.activeStrokes.get(pointerId),
     c.activeStrokes.size,
@@ -250,6 +255,7 @@ export function stackExtendStrokeWithUndo(
     snapshotDryStrokeUndoArea({
       session: undoSess,
       pts: prevLast ? [prevLast, ...newPoints] : newPoints,
+      tool: stroke.tool,
       layerIndex: stroke.layerIndex,
       sizePx: stroke.sizePx,
       symmetry: stroke.symmetry,

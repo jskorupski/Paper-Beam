@@ -11,6 +11,10 @@
   <p>
     <strong>Offline-first PWA &middot; Zero ads or tracking &middot; Designed for ages 5&ndash;9</strong>
   </p>
+
+  <p>
+    <a href="https://paperbeam.skorupski.org"><strong>Launch Paperbeam Live &rarr; paperbeam.skorupski.org</strong></a>
+  </p>
 </div>
 
 ---

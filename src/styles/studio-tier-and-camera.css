@@ -198,8 +198,8 @@
 
 html[data-theme="dark"] #btn-top-replay:not(.is-disabled),
 html[data-theme="dark"] #btn-desk-replay:not(.is-disabled) {
-  background: linear-gradient(180deg, #4b3227 0%, #37241c 100%);
-  color: #f6ede2;
+  background: linear-gradient(180deg, #624336 0%, #50352a 100%);
+  color: #faf4eb;
 }
 
 #btn-desk-menu {

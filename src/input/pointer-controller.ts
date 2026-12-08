@@ -121,6 +121,15 @@ export class PointerController {
     this.shell.dataset.strokeActive = next ? 'true' : 'false';
   }
 
+  private ownsPointer(pointerId: number): boolean {
+    return (
+      this.machine.hasPointer(pointerId) ||
+      this.strokeStartMs.has(pointerId) ||
+      this.activeStickerDragPointerId === pointerId ||
+      this.pendingStickerCandidate?.pointerId === pointerId
+    );
+  }
+
   private dispatchActions(
     actions: readonly MachineAction[],
     e?: PointerEvent,
@@ -158,7 +167,8 @@ export class PointerController {
         this.stack.extendStroke(act.pointerId, qPts);
         this.callbacks.onStrokeSample(params.tool, 0.7);
       } else if (act.type === 'end_stroke') {
-        if (isTapOnlyTool) {
+        const hasActiveBrushStroke = this.strokeStartMs.has(act.pointerId);
+        if (isTapOnlyTool && !hasActiveBrushStroke) {
           const down = this.downClientPos.get(act.pointerId);
           this.downClientPos.delete(act.pointerId);
           const upX = act.sample?.clientX ?? e?.clientX ?? down?.x ?? 0;
@@ -217,6 +227,36 @@ export class PointerController {
   }
 
   private attachListeners(): void {
+    const onEnd = (e: PointerEvent) => {
+      if (!this.ownsPointer(e.pointerId)) return;
+      if (this.pendingStickerCandidate && this.pendingStickerCandidate.pointerId === e.pointerId) {
+        const pending = this.clearPendingStickerCandidate();
+        if (pending) {
+          const pt = this.stack.clientToLogical(e.clientX, e.clientY);
+          this.callbacks.onCommitStickerCandidate?.(pending.stickerId, pt, false);
+        }
+        return;
+      }
+      if (this.activeStickerDragPointerId === e.pointerId) {
+        this.activeStickerDragPointerId = null;
+        this.callbacks.onStickerDragEnd?.();
+        return;
+      }
+      const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
+      const actions = this.machine.handleUp({
+        pointerId: e.pointerId,
+        pointerType: pType,
+        clientX: e.clientX,
+        clientY: e.clientY,
+        width: e.width,
+        height: e.height,
+        timestampMs: e.timeStamp,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+      });
+      this.dispatchActions(actions, e);
+    };
+
     // Scope Safari edge-swipe/Scribble prevention strictly to #canvas-stage (`P1-3`)
     this.stage.addEventListener(
       'touchstart',
@@ -235,6 +275,7 @@ export class PointerController {
       },
       { passive: false }
     );
+    this.stage.addEventListener('contextmenu', (e) => e.preventDefault());
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button > 0 && e.pointerType === 'mouse') return;
@@ -347,7 +388,10 @@ export class PointerController {
     });
 
     this.canvas.addEventListener('pointermove', (e) => {
-      if (e.buttons === 0 && e.pointerType === 'mouse') return;
+      if (e.buttons === 0 && e.pointerType === 'mouse') {
+        if (this.ownsPointer(e.pointerId)) onEnd(e);
+        return;
+      }
       if (this.activeStickerDragPointerId === e.pointerId) {
         const pt = this.stack.clientToLogical(e.clientX, e.clientY);
         this.callbacks.onStickerDragMove?.(pt);
@@ -419,7 +463,8 @@ export class PointerController {
 
       for (let i = 0; i < list.length; i++) {
         const cev = list[i];
-        const pType = cev.pointerType === 'pen' || cev.pointerType === 'mouse' ? cev.pointerType : 'touch';
+        const rawType = cev.pointerType || e.pointerType;
+        const pType = rawType === 'pen' || rawType === 'mouse' ? rawType : 'touch';
         const actions = this.machine.handleMove(
           {
             pointerId: e.pointerId,
@@ -477,35 +522,6 @@ export class PointerController {
       this.syncToolbarLock();
     });
 
-    const onEnd = (e: PointerEvent) => {
-      if (this.pendingStickerCandidate && this.pendingStickerCandidate.pointerId === e.pointerId) {
-        const pending = this.clearPendingStickerCandidate();
-        if (pending) {
-          const pt = this.stack.clientToLogical(e.clientX, e.clientY);
-          this.callbacks.onCommitStickerCandidate?.(pending.stickerId, pt, false);
-        }
-        return;
-      }
-      if (this.activeStickerDragPointerId === e.pointerId) {
-        this.activeStickerDragPointerId = null;
-        this.callbacks.onStickerDragEnd?.();
-        return;
-      }
-      const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
-      const actions = this.machine.handleUp({
-        pointerId: e.pointerId,
-        pointerType: pType,
-        clientX: e.clientX,
-        clientY: e.clientY,
-        width: e.width,
-        height: e.height,
-        timestampMs: e.timeStamp,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      });
-      this.dispatchActions(actions, e);
-    };
-
     const cancelPointer = (pointerId: number, e?: PointerEvent) => {
       if (this.pendingStickerCandidate && this.pendingStickerCandidate.pointerId === pointerId) {
         this.clearPendingStickerCandidate();
@@ -516,7 +532,10 @@ export class PointerController {
         this.callbacks.onStickerDragEnd?.();
         return;
       }
-      const actions = this.machine.handleCancel(pointerId);
+      const actions = this.machine.handleCancel(pointerId, {
+        commitIfEstablished: true,
+        nowMs: e?.timeStamp,
+      });
       this.dispatchActions(actions, e);
     };
 
@@ -526,8 +545,10 @@ export class PointerController {
         this.activeStickerDragPointerId = null;
         this.callbacks.onStickerDragEnd?.();
       }
+      const params = this.callbacks.getParams();
       for (const pointerId of Array.from(this.strokeStartMs.keys())) {
-        this.stack.cancelStroke(pointerId);
+        const cmd = this.stack.endStroke(pointerId, params.tier);
+        if (cmd) this.callbacks.onStrokeEnd(cmd);
       }
       this.strokeStartMs.clear();
       this.downClientPos.clear();
@@ -535,9 +556,14 @@ export class PointerController {
       this.syncToolbarLock();
     };
 
-    this.canvas.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointerup', onEnd);
     this.canvas.addEventListener('pointercancel', (e) => cancelPointer(e.pointerId, e));
-    this.canvas.addEventListener('lostpointercapture', (e) => cancelPointer(e.pointerId, e));
+    this.canvas.addEventListener('lostpointercapture', (e) => {
+      if (!this.ownsPointer(e.pointerId)) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        onEnd(e);
+      }
+    });
     window.addEventListener('blur', resetAllActive);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) resetAllActive();

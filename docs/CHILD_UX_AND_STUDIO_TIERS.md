@@ -7,7 +7,7 @@ Deep-dive specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across
 ## 1. Slim Desk Bar & Craft Visual System
 
 - **Surface & Palette Tokens:**
-  - Desk Surface: `#F4ECE0` (birch oat linen, subtle grain).
+  - Desk Surface: `#F4ECE0` (birch oat linen, subtle grain); Dark Mode uses **Twilight Oat / Smoked Clay** (`#3F3832` desk / `#484039` folio / `#534A42` clay) to soften frame contrast around the bright drawing sheet.
   - Default Paper: `#FCF9F2` (Warm Ivory, plus Cold-Press, Kraft Tan `#E8D4B7`, Starry Midnight `#1E2542`).
   - Clay/Ceramic Buttons: `#FFFDF8` (`--ceramic-cream`), `#E4D6C1` bevel (`--clay-bevel`), `3px` bottom lip depressing `2px` on press, `16px–20px` squircle radius.
   - Active Tool Cues (3 redundant colorblind-safe signals): crisp `#D95D39` terracotta ring + subtle warm highlight + `< 50ms` bounce & sound (`#1B365D` in High Contrast). No `translateY`/`scale` layout shift on active buttons or swatches so neighbor touch gaps never shrink.

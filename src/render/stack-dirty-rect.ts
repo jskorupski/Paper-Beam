@@ -1,3 +1,4 @@
+import { getBrushDabMarginPx } from '../core/brush-math';
 import type { CommandHistory } from '../core/command-log';
 import type { QuantizedPoint, SymmetryMode } from '../core/types';
 import type { LogicalDirtyBounds } from './display-compositor';
@@ -237,7 +238,7 @@ export function computeActiveStrokeTailBounds(
 ): LogicalDirtyBounds | null {
   const start = Math.max(0, stroke.committedSegIdx - 1);
   const tail = stroke.points.slice(start);
-  const pad = Math.ceil(stroke.sizePx * 1.15) + 12;
+  const pad = getBrushDabMarginPx(stroke.tool, stroke.sizePx) + 6;
   return computePointSpanBounds(tail, pad, logicalWidth, logicalHeight);
 }
 
@@ -263,7 +264,7 @@ export function trackStrokeBeginDirty(state: {
   }
   const b = computePointSpanBounds(
     [state.pt],
-    Math.ceil(state.sizePx * 1.15) + 12,
+    getBrushDabMarginPx(state.stroke?.tool ?? 'crayon', state.sizePx) + 6,
     state.logicalWidth,
     state.logicalHeight
   );
@@ -304,7 +305,7 @@ export function trackStrokeExtendDirty(state: {
       fullFrameDirty: state.fullFrameDirty,
     };
   }
-  const pad = Math.ceil(state.stroke.sizePx * 1.15) + 12;
+  const pad = getBrushDabMarginPx(state.stroke.tool, state.stroke.sizePx) + 6;
   const spanPts = state.prevLast ? [state.prevLast, ...state.newPoints] : state.newPoints;
   const nextSpan = computePointSpanBounds(spanPts, pad, state.logicalWidth, state.logicalHeight);
   const nextTail = computeActiveStrokeTailBounds(state.stroke, state.logicalWidth, state.logicalHeight);

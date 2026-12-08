@@ -173,6 +173,17 @@ export function getDabStepPx(tool: BrushToolId, sizePx: number): number {
   return Math.max(1.25, Math.min(18, sizePx * 0.5 * spec.spacingFactor));
 }
 
+/**
+ * Returns worst-case logical half-extent padding (px) around a dab center for tile checkout,
+ * dirty-rect bounds, and CoW undo snapshots across tilt/spray/chalk extents.
+ */
+export function getBrushDabMarginPx(tool: BrushToolId, sizePx: number): number {
+  if (tool === 'chalk') return Math.ceil(sizePx * 2.6) + 12;
+  if (tool === 'crayon') return Math.ceil(sizePx * 1.9) + 10;
+  if (tool === 'spray') return Math.ceil(sizePx * 1.5) + 10;
+  return Math.ceil(sizePx * 1.25) + 10;
+}
+
 function isNearWhiteInk(color?: string): boolean {
   if (!color) return false;
   const [r, g, b] = hexToRgba(color);

@@ -106,6 +106,7 @@ export class ColoringLayerController {
   private pageCache = new Map<string, CachedColoringPage>();
   private customAssets = new Map<string, StickerAsset>();
   private cacheStore: ColoringCacheStore | null = null;
+  private loadEpoch = 0;
 
   setCacheStore(store: ColoringCacheStore | null): void {
     this.cacheStore = store;
@@ -144,6 +145,7 @@ export class ColoringLayerController {
   }
 
   clear(registry: CanvasSurfaceRegistry): void {
+    this.loadEpoch += 1;
     this.clearRegionMaskCache(registry);
     registry.releaseCanvas('l2-coloring-lines');
     this.lineArtCanvas = null;
@@ -159,6 +161,7 @@ export class ColoringLayerController {
     pageId: string | null,
     registry: CanvasSurfaceRegistry
   ): Promise<{ loadedPageId: string | null }> {
+    const epoch = ++this.loadEpoch;
     if (!pageId) {
       this.clear(registry);
       return { loadedPageId: null };
@@ -170,7 +173,7 @@ export class ColoringLayerController {
 
     const customAsset = this.customAssets.get(pageId);
     if (customAsset) {
-      this.clear(registry);
+      this.clearRegionMaskCache(registry);
       this.activePageId = pageId;
       const lineArtCanvas = registry.allocateCanvas(
         'l2-coloring-lines',
@@ -205,7 +208,10 @@ export class ColoringLayerController {
       return { loadedPageId: this.activePageId };
     }
 
-    this.clear(registry);
+    this.clearRegionMaskCache(registry);
+    registry.releaseCanvas('l2-coloring-lines');
+    this.lineArtCanvas = null;
+    this.regionMap = null;
     this.activePageId = pageId;
     const page = getColoringPageById(pageId);
     if (!page) throw new Error(`Unknown coloring page "${pageId}"`);
@@ -214,6 +220,7 @@ export class ColoringLayerController {
     if (this.cacheStore) {
       try {
         const stored = await this.cacheStore.getCompiledColoringPage(pageKey);
+        if (epoch !== this.loadEpoch) return { loadedPageId: this.activePageId };
         if (stored && stored.width > 0 && stored.height > 0) {
           this.restoreFromCompiledRow(pageId, stored, registry);
           return { loadedPageId: this.activePageId };
@@ -223,7 +230,11 @@ export class ColoringLayerController {
       }
     }
 
+    if (epoch !== this.loadEpoch) return { loadedPageId: this.activePageId };
     const rasterized = await rasterizeColoringPage(page, registry);
+    if (epoch !== this.loadEpoch) {
+      return { loadedPageId: this.activePageId };
+    }
     this.lineArtCanvas = rasterized.lineArtCanvas;
     this.regionMap = rasterized.regionMap;
     const rawView = new Uint8ClampedArray(
@@ -431,7 +442,21 @@ export class ColoringLayerController {
       this.regionMaskCache.delete(candidateId);
     }
 
-    const maskCanvas = registry.allocateCanvas(`l2-mask-${regionId}`, width, height);
+    let maskCanvas: HTMLCanvasElement;
+    try {
+      maskCanvas = registry.allocateCanvas(`l2-mask-${regionId}`, width, height);
+    } catch {
+      for (const candidateId of [...this.regionMaskCache.keys()]) {
+        if (pinnedRegionIds?.has(candidateId)) continue;
+        registry.releaseCanvas(`l2-mask-${candidateId}`);
+        this.regionMaskCache.delete(candidateId);
+      }
+      try {
+        maskCanvas = registry.allocateCanvas(`l2-mask-${regionId}`, width, height);
+      } catch {
+        return null;
+      }
+    }
     const ctx = maskCanvas.getContext('2d');
     if (!ctx) return null;
 
@@ -526,7 +551,7 @@ export class ColoringLayerController {
         const img = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);
         const changed = fillRegionWithWallDilation(img.data, this.regionMap, rid, fillRgba, cmd.seed);
         if (changed) {
-          sCtx.putImageData(img, ox, oy, ox, oy, rw, rh);
+          sCtx.putImageData(img, 0, 0, ox, oy, rw, rh);
           layerCtx.save();
           layerCtx.setTransform(1, 0, 0, 1, 0, 0);
           layerCtx.clearRect(ox, oy, rw, rh);

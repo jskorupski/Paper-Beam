@@ -36,6 +36,7 @@ export interface TouchSlot {
   downY: number;
   lastX: number;
   lastY: number;
+  arcTravel: number;
   downMs: number;
   buffered: BufferedSample[];
 }
@@ -109,6 +110,10 @@ export class TouchStateMachine {
     return this.isPalmGeometry(input) || this.isPenBlockingTouch(input);
   }
 
+  hasPointer(pointerId: number): boolean {
+    return this.slots.has(pointerId);
+  }
+
   private countDrawing(): number {
     let n = 0;
     for (const s of this.slots.values()) {
@@ -140,6 +145,15 @@ export class TouchStateMachine {
 
   handleDown(input: PointerSampleInput, _config: TouchMachineConfig): MachineAction[] {
     const actions: MachineAction[] = [];
+    const existing = this.slots.get(input.pointerId);
+    if (existing) {
+      this.slots.delete(input.pointerId);
+      if (existing.state === 'DRAWING') {
+        this.releaseSlotIndex(existing.slotIndex);
+        actions.push({ type: 'end_stroke', pointerId: existing.pointerId, commitQuickDot: false });
+      }
+      this.syncTwoFingerBaseSpan();
+    }
 
     if (input.pointerType === 'pen') {
       this.lastPenActivityMs = input.timestampMs;
@@ -164,6 +178,7 @@ export class TouchStateMachine {
         downY: input.clientY,
         lastX: input.clientX,
         lastY: input.clientY,
+        arcTravel: 0,
         downMs: input.timestampMs,
         buffered: [],
       });
@@ -185,10 +200,11 @@ export class TouchStateMachine {
         downY: input.clientY,
         lastX: input.clientX,
         lastY: input.clientY,
+        arcTravel: 0,
         downMs: input.timestampMs,
         buffered: [],
       });
-      return [{ type: 'none' }];
+      return actions.length > 0 ? actions : [{ type: 'none' }];
     }
 
     // Pen and mouse promote immediately; touch enters 32ms CANDIDATE buffer
@@ -208,6 +224,7 @@ export class TouchStateMachine {
         downY: input.clientY,
         lastX: input.clientX,
         lastY: input.clientY,
+        arcTravel: 0,
         downMs: input.timestampMs,
         buffered: [],
       });
@@ -216,7 +233,7 @@ export class TouchStateMachine {
     }
 
     if (this.countDrawing() + this.countCandidates() >= MAX_SIMULTANEOUS_STROKES) {
-      return [{ type: 'none' }];
+      return actions.length > 0 ? actions : [{ type: 'none' }];
     }
 
     this.slots.set(input.pointerId, {
@@ -228,11 +245,12 @@ export class TouchStateMachine {
       downY: input.clientY,
       lastX: input.clientX,
       lastY: input.clientY,
+      arcTravel: 0,
       downMs: input.timestampMs,
       buffered: [{ clientX: input.clientX, clientY: input.clientY, timestampMs: input.timestampMs }],
     });
     this.syncTwoFingerBaseSpan();
-    return [{ type: 'none' }];
+    return actions.length > 0 ? actions : [{ type: 'none' }];
   }
 
   handleMove(input: PointerSampleInput, config: TouchMachineConfig): MachineAction[] {
@@ -245,9 +263,16 @@ export class TouchStateMachine {
 
     if (this.isPalmGeometry(input)) {
       const wasDrawing = slot.state === 'DRAWING';
+      const elapsedMs = input.timestampMs - slot.downMs;
+      const withinPalmGrace = elapsedMs <= 140 && slot.arcTravel < 28;
       slot.state = 'PALM_REJECTED';
       this.releaseSlotIndex(slot.slotIndex);
-      return wasDrawing ? [{ type: 'cancel_stroke', pointerId: slot.pointerId }] : [{ type: 'none' }];
+      if (!wasDrawing) return [{ type: 'none' }];
+      return [
+        withinPalmGrace
+          ? { type: 'cancel_stroke', pointerId: slot.pointerId }
+          : { type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false },
+      ];
     }
 
     const sample: BufferedSample = {
@@ -275,6 +300,7 @@ export class TouchStateMachine {
       return [{ type: 'none' }];
     }
 
+    slot.arcTravel += Math.hypot(input.clientX - slot.lastX, input.clientY - slot.lastY);
     slot.lastX = input.clientX;
     slot.lastY = input.clientY;
     if (slot.state === 'CANDIDATE') {
@@ -292,7 +318,7 @@ export class TouchStateMachine {
             ? [activeTouches[0], activeTouches[1]]
             : [activeTouches[1], activeTouches[0]];
         const downDeltaMs = Math.abs(second.downMs - first.downMs);
-        const firstTravel = Math.hypot(first.lastX - first.downX, first.lastY - first.downY);
+        const firstTravel = first.arcTravel;
         if (downDeltaMs <= 300 && firstTravel < 36) {
           const dist0 = Math.hypot(second.downX - first.downX, second.downY - first.downY);
           const dist1 = Math.hypot(second.lastX - first.lastX, second.lastY - first.lastY);
@@ -359,9 +385,20 @@ export class TouchStateMachine {
     }
 
     if (slot.state === 'CANDIDATE') {
-      // Quick < 32ms tap immediately commits a single dot/stamp with allocated slotIndex (`P1-3`)
+      const dist = Math.hypot(input.clientX - slot.downX, input.clientY - slot.downY);
       const slotIndex = this.allocateSlotIndex();
       this.releaseSlotIndex(slotIndex);
+      if (slot.buffered.length > 1 || dist >= 4) {
+        const samples: BufferedSample[] = [
+          ...slot.buffered,
+          { clientX: input.clientX, clientY: input.clientY, timestampMs: input.timestampMs },
+        ];
+        return [
+          { type: 'start_stroke', pointerId: slot.pointerId, slotIndex, samples },
+          { type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false },
+        ];
+      }
+      // Quick < 32ms tap immediately commits a single dot/stamp with allocated slotIndex (`P1-3`)
       return [
         {
           type: 'end_stroke',
@@ -375,20 +412,41 @@ export class TouchStateMachine {
 
     if (slot.state === 'DRAWING') {
       this.releaseSlotIndex(slot.slotIndex);
+      const tailDist = Math.hypot(input.clientX - slot.lastX, input.clientY - slot.lastY);
+      if (tailDist >= 0.5) {
+        return [
+          {
+            type: 'extend_stroke',
+            pointerId: slot.pointerId,
+            samples: [{ clientX: input.clientX, clientY: input.clientY, timestampMs: input.timestampMs }],
+          },
+          { type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false },
+        ];
+      }
       return [{ type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false }];
     }
 
     return [{ type: 'none' }];
   }
 
-  handleCancel(pointerId: number): MachineAction[] {
+  handleCancel(
+    pointerId: number,
+    options?: { commitIfEstablished?: boolean; nowMs?: number }
+  ): MachineAction[] {
     const slot = this.slots.get(pointerId);
     if (!slot) return [{ type: 'none' }];
     this.slots.delete(pointerId);
     this.syncTwoFingerBaseSpan();
     if (slot.state === 'DRAWING') {
       this.releaseSlotIndex(slot.slotIndex);
-      return [{ type: 'cancel_stroke', pointerId }];
+      const established =
+        options?.commitIfEstablished === true &&
+        (slot.arcTravel >= 20 || (options.nowMs !== undefined && options.nowMs - slot.downMs >= 140));
+      return [
+        established
+          ? { type: 'end_stroke', pointerId, commitQuickDot: false }
+          : { type: 'cancel_stroke', pointerId },
+      ];
     }
     return [{ type: 'none' }];
   }

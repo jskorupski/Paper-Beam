@@ -242,7 +242,13 @@ export function extractColoringLineArtBytesOp(
         flatCtx.drawImage(layers[i], 0, 0);
       }
     }
-    const { lineArtCanvas, regionCount } = convertPaintToColoringLines(flatCtx, width, height, registry);
+    const { lineArtCanvas, regionCount } = convertPaintToColoringLines(
+      flatCtx,
+      width,
+      height,
+      registry,
+      'l2-extract-tmp'
+    );
     const staging = document.createElement('canvas');
     staging.width = width;
     staging.height = height;
@@ -255,7 +261,7 @@ export function extractColoringLineArtBytesOp(
     }
     staging.width = 0;
     staging.height = 0;
-    registry.releaseCanvas('l2-coloring-lines');
+    registry.releaseCanvas('l2-extract-tmp');
     return { rgbaBytes, width, height, regionCount };
   } finally {
     flatCanvas.width = 0;
@@ -680,9 +686,13 @@ export function ensureScratchSurface(
   if (existing && existing.canvas.width === width && existing.canvas.height === height) {
     return existing;
   }
-  const canvas = registry.allocateCanvas('l1-preview-scratch', width, height);
-  const ctx = canvas.getContext('2d');
-  return ctx ? { canvas, ctx } : null;
+  try {
+    const canvas = registry.allocateCanvas('l1-preview-scratch', width, height);
+    const ctx = canvas.getContext('2d');
+    return ctx ? { canvas, ctx } : null;
+  } catch {
+    return null;
+  }
 }
 
 export type { RegionIdMap };

@@ -35,8 +35,8 @@
 }
 
 html[data-theme="dark"] .sheets-new-btn {
-  background: linear-gradient(180deg, #4b3227 0%, #37241c 100%);
-  color: #f6ede2;
+  background: linear-gradient(180deg, #624336 0%, #50352a 100%);
+  color: #faf4eb;
 }
 
 .sheets-ribbon-popover {
@@ -87,8 +87,8 @@ html[data-theme="dark"] .sheets-new-btn {
 }
 
 html[data-theme="dark"] .sheets-ribbon-card.sheets-ribbon-new-btn {
-  background: linear-gradient(180deg, #4b3227 0%, #37241c 100%);
-  color: #f6ede2;
+  background: linear-gradient(180deg, #624336 0%, #50352a 100%);
+  color: #faf4eb;
 }
 
 .sheets-ribbon-card.is-current {

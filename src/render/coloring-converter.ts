@@ -122,7 +122,8 @@ export function convertPaintToColoringLines(
   sourceCtx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  registry: CanvasSurfaceRegistry
+  registry: CanvasSurfaceRegistry,
+  surfaceId = 'l2-coloring-lines'
 ): {
   lineArtCanvas: HTMLCanvasElement;
   regionMap: RegionIdMap;
@@ -132,7 +133,7 @@ export function convertPaintToColoringLines(
   const sourceImg = sourceCtx.getImageData(0, 0, width, height);
   const mask = computeSobelClosedEdgeMask(sourceImg.data, width, height, EDGE_GRADIENT_THRESHOLD);
 
-  const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', width, height);
+  const lineArtCanvas = registry.allocateCanvas(surfaceId, width, height);
   const ctx = lineArtCanvas.getContext('2d');
   if (!ctx) {
     throw new Error('Failed to acquire 2D context for converted coloring line art');

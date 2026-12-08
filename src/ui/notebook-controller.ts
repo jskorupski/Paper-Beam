@@ -158,7 +158,7 @@ export class NotebookController {
     await this.host.session.flushSnapshotNow(activeId, this.host.getPrefs());
   }
 
-  async restoreLatestOnBoot(): Promise<void> {
+  async restoreLatestOnBoot(force = false): Promise<void> {
     const prefs = this.host.getPrefs();
     const tier = prefs.tier;
     let candidateId = prefs.lastActiveArtworkId ?? (await this.host.db.getLatestArtworkId());
@@ -173,6 +173,9 @@ export class NotebookController {
     }
 
     if (bundle) {
+      if (!force && (this.host.stack.getActiveStrokeCount() > 0 || hasUserSheetMarks(this.host.stack))) {
+        return;
+      }
       const useTiles = (bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0;
       if (
         useTiles &&
@@ -227,6 +230,9 @@ export class NotebookController {
         this.host.db.getArtworkMeta(candidateId),
       ]);
       if (!replay || replay.commands.length === 0) return;
+      if (!force && (this.host.stack.getActiveStrokeCount() > 0 || hasUserSheetMarks(this.host.stack))) {
+        return;
+      }
       await this.host.session.hydrateAssetsForCommands(
         replay.commands,
         meta?.coloringSheetId,

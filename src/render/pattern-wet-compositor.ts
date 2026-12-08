@@ -1,4 +1,4 @@
-import { BRUSH_SPECS } from '../core/brush-math';
+import { getWetCommitAlpha } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
 import { hexToRgba } from '../core/prng';
 import type { SampledDab } from '../core/spline';
@@ -171,7 +171,7 @@ export function compositePatternWetTiles(params: {
   opacity: number;
   clipMask?: RegionClipMask | null;
 }): void {
-  const alpha = Math.max(0.15, Math.min(1, BRUSH_SPECS.pattern_brush.defaultAlpha * params.opacity));
+  const alpha = getWetCommitAlpha('pattern_brush', params.opacity);
   for (const entry of params.tiles) {
     compositePatternWetTile({
       tileCanvas: entry.tile.canvas,

@@ -698,4 +698,64 @@ test.describe('Paperbeam Studio Core Flows', () => {
     await expect(page.locator('.gallery-card').nth(1)).toBeVisible();
     await page.locator('#btn-close-gallery').click();
   });
+
+  test('Coloring inside a Stay-Inside section persists after edge-release and premature lostpointercapture', async ({
+    page,
+  }) => {
+    await waitForStudioReady(page);
+
+    // 1. Open Color mode -> select first animal coloring page
+    await page.locator('#btn-mode-color').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await page.locator('.coloring-card-btn').first().click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
+    await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
+
+    const box = await page.locator('#studio-canvas').boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    const cleanHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    await selectToolIfInactive(page, 'crayon');
+    await selectSwatch(page, 'vermilion');
+
+    // 2. Start coloring inside section then drag outside canvas bounds and release mouse
+    const startX = box.x + box.width * 0.5;
+    const startY = box.y + box.height * 0.52;
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(startX + 26, startY + 12, { steps: 5 });
+    await page.mouse.move(box.x + box.width + 24, startY + 18, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+
+    const afterOutsideUpHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(afterOutsideUpHash).not.toBe(cleanHash);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(1);
+
+    // 3. Color another stroke and dispatch synthetic lostpointercapture before pointerup -> stroke must remain committed
+    await selectSwatch(page, 'cobalt');
+    await page.mouse.move(startX - 18, startY + 20);
+    await page.mouse.down();
+    await page.mouse.move(startX + 18, startY + 20, { steps: 5 });
+    await page.evaluate(() => {
+      const c = document.getElementById('studio-canvas');
+      c?.dispatchEvent(
+        new PointerEvent('lostpointercapture', {
+          bubbles: false,
+          pointerId: 1,
+          pointerType: 'mouse',
+          buttons: 0,
+        })
+      );
+    });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+
+    const afterLostCaptureHash = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''
+    );
+    expect(afterLostCaptureHash).not.toBe(afterOutsideUpHash);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(2);
+  });
 });

@@ -3,7 +3,7 @@ import type { ResolvedTheme, ThemePreference } from '../core/types';
 import { sanitizePreferences } from '../storage/prefs-store';
 
 const THEME_COLOR_LIGHT = '#F4ECE0';
-const THEME_COLOR_DARK = '#1E1915';
+const THEME_COLOR_DARK = '#3F3832';
 const DARK_MQ = '(prefers-color-scheme: dark)';
 
 /**

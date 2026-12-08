@@ -1,4 +1,10 @@
-import { getDabStepPx, getMarkerGlazePasses, getWetCommitAlpha, getWetCompositeOp } from '../core/brush-math';
+import {
+  getBrushDabMarginPx,
+  getDabStepPx,
+  getMarkerGlazePasses,
+  getWetCommitAlpha,
+  getWetCompositeOp,
+} from '../core/brush-math';
 import { ARTBOARD_LANDSCAPE, WET_TILE_SIZE } from '../core/constants';
 import { expandSymmetryPoint } from '../core/fold-math';
 import { sampleSegmentDabs } from '../core/spline';
@@ -75,7 +81,7 @@ export function renderLiveStrokePreview(params: {
       for (const [k, v] of stroke.prevCopies) livePrevCopies.set(k, v);
     }
     if (tailDabs.length > 0 && previewClipTileCtx && previewClipTileCanvas) {
-      const margin = Math.ceil(stroke.sizePx * 1.15) + 6;
+      const margin = getBrushDabMarginPx(stroke.tool, stroke.sizePx);
       const maxTx = Math.floor((logicalW - 1) / WET_TILE_SIZE);
       const maxTy = Math.floor((logicalH - 1) / WET_TILE_SIZE);
       for (let i = 0; i < tailDabs.length; i++) {

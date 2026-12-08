@@ -5,6 +5,7 @@ import {
   BRUSH_SPECS,
   computeDabGeometry,
   computeRainbowHue,
+  getBrushDabMarginPx,
   getDabStepPx,
   SIZE_PEBBLE_PX,
 } from '../../src/core/brush-math';
@@ -609,5 +610,11 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
       disposeWatercolorWorkScratches();
       globalThis.document = prevDoc;
     }
+  });
+
+  it('provides adequate tile checkout margins for tilted chalk, crayon, and spray dabs', () => {
+    expect(getBrushDabMarginPx('chalk', 40)).toBeGreaterThanOrEqual(Math.ceil(40 * 2.6) + 12);
+    expect(getBrushDabMarginPx('crayon', 40)).toBeGreaterThanOrEqual(Math.ceil(40 * 1.9) + 10);
+    expect(getBrushDabMarginPx('spray', 96)).toBeGreaterThanOrEqual(Math.ceil(96 * 1.5) + 10);
   });
 });

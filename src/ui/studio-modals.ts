@@ -71,7 +71,7 @@ export interface StudioModalsContext {
   openGalleryModal: () => Promise<void>;
   launchReplayForArtwork: (id: string, speed?: 1 | 2 | 4) => Promise<void>;
   startFreshSheet: () => void;
-  restoreLatestArtwork: () => Promise<void>;
+  restoreLatestArtwork: (force?: boolean) => Promise<void>;
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
   onArtworkDeleted?: (id: string) => void;
   getStartedColoringThumbnails?: () => Promise<Map<string, ArrayBuffer>>;
@@ -197,7 +197,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
         tierController.sync();
         ctx.syncMuteUi();
         ctx.syncFolioHeader();
-        void ctx.restoreLatestArtwork();
+        void ctx.restoreLatestArtwork(true);
       }),
     onBeforeOpen: () => ctx.closePopovers(),
     onTapFeedback: tap,
@@ -456,7 +456,7 @@ export function bindAppDebugApi(
         ctx.syncFolioHeader();
         modals.tierController.sync(ctx.getPaletteTab());
       });
-      await ctx.restoreLatestArtwork();
+      await ctx.restoreLatestArtwork(true);
       return { ok: res.ok, artworks: res.artworks };
     },
     closeAllModals: () => closeAllStudioDialogs(modals, ctx.closePopovers),
