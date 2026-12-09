@@ -210,6 +210,16 @@ export interface Point2D {
   y: number;
 }
 
+export interface FoldWedgeViewTransform {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 /**
  * Returns the polygon boundary (in `0..size` wedge space) of the clickable folded paper sheet.
  */
@@ -261,6 +271,129 @@ export function getFoldWedgePolygon(mode: FoldMode, size = FOLD_WEDGE_SIZE): Poi
       ];
     }
   }
+}
+
+/**
+ * Computes a zoomed, tightly centered view transform mapping `FOLD_WEDGE_SIZE` wedge coordinates
+ * onto a `canvasSize × canvasSize` preview canvas so every fold fills ~78–82% of the frame.
+ */
+export function computeFoldWedgeViewTransform(mode: FoldMode, canvasSize: number): FoldWedgeViewTransform {
+  const poly = getFoldWedgePolygon(mode, FOLD_WEDGE_SIZE);
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const p of poly) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const spanX = Math.max(1, maxX - minX);
+  const spanY = Math.max(1, maxY - minY);
+  const margin = canvasSize * 0.11;
+  const avail = Math.max(1, canvasSize - margin * 2);
+  const scale = Math.min(avail / spanX, avail / spanY);
+  const drawnW = spanX * scale;
+  const drawnH = spanY * scale;
+  return {
+    scale,
+    offsetX: (canvasSize - drawnW) * 0.5 - minX * scale,
+    offsetY: (canvasSize - drawnH) * 0.5 - minY * scale,
+    minX,
+    minY,
+    maxX,
+    maxY,
+  };
+}
+
+export function wedgeToCanvasPoint(wx: number, wy: number, canvasSize: number, mode: FoldMode): Point2D {
+  const t = computeFoldWedgeViewTransform(mode, canvasSize);
+  return { x: wx * t.scale + t.offsetX, y: wy * t.scale + t.offsetY };
+}
+
+export function canvasToWedgePoint(
+  canvasX: number,
+  canvasY: number,
+  canvasSize: number,
+  mode: FoldMode
+): Point2D {
+  const t = computeFoldWedgeViewTransform(mode, canvasSize);
+  return {
+    x: Math.max(0, Math.min(FOLD_WEDGE_SIZE, Math.round((canvasX - t.offsetX) / t.scale))),
+    y: Math.max(0, Math.min(FOLD_WEDGE_SIZE, Math.round((canvasY - t.offsetY) / t.scale))),
+  };
+}
+
+/**
+ * Returns folded spine segments in `FOLD_WEDGE_SIZE` coordinates so UI guides can highlight
+ * which edges mirror when unfolded.
+ */
+export function getFoldCreaseEdges(mode: FoldMode): Array<[Point2D, Point2D]> {
+  const poly = getFoldWedgePolygon(mode, FOLD_WEDGE_SIZE);
+  switch (mode) {
+    case 'fold_2':
+      return [[poly[3], poly[0]]];
+    case 'fold_4':
+      return [
+        [poly[0], poly[3]],
+        [poly[3], poly[2]],
+      ];
+    case 'fold_6':
+    case 'fold_8':
+      return [
+        [poly[0], poly[1]],
+        [poly[0], poly[2]],
+      ];
+    case 'accordion_4':
+    case 'accordion_6':
+      return [
+        [poly[0], poly[3]],
+        [poly[1], poly[2]],
+      ];
+  }
+}
+
+function pointInPolygon(pt: Point2D, poly: readonly Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x;
+    const yi = poly[i].y;
+    const xj = poly[j].x;
+    const yj = poly[j].y;
+    const intersect = yi > pt.y !== yj > pt.y && pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function nearestPointOnSegment(pt: Point2D, a: Point2D, b: Point2D): Point2D {
+  const abx = b.x - a.x;
+  const aby = b.y - a.y;
+  const lenSq = abx * abx + aby * aby;
+  if (lenSq <= 1e-6) return { x: a.x, y: a.y };
+  const t = Math.max(0, Math.min(1, ((pt.x - a.x) * abx + (pt.y - a.y) * aby) / lenSq));
+  return { x: Math.round(a.x + t * abx), y: Math.round(a.y + t * aby) };
+}
+
+/**
+ * Resolves a wedge tap/click: returns `pt` if inside the folded sheet, snaps near-edge taps onto
+ * the perimeter so scalloped border punches are effortless, and ignores far-away outer mat taps.
+ */
+export function resolveFoldTapPoint(pt: Point2D, mode: FoldMode, snapRadius = 48): Point2D | null {
+  const poly = getFoldWedgePolygon(mode, FOLD_WEDGE_SIZE);
+  if (pointInPolygon(pt, poly)) return pt;
+  let bestDist = Number.POSITIVE_INFINITY;
+  let bestPt: Point2D | null = null;
+  for (let i = 0; i < poly.length; i++) {
+    const candidate = nearestPointOnSegment(pt, poly[i], poly[(i + 1) % poly.length]);
+    const dist = Math.hypot(candidate.x - pt.x, candidate.y - pt.y);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestPt = candidate;
+    }
+  }
+  return bestDist <= snapRadius ? bestPt : null;
 }
 
 /**

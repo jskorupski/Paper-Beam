@@ -61,10 +61,10 @@ export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   },
   spray: {
     id: 'spray',
-    spacingFactor: 0.45,
+    spacingFactor: 0.34,
     isWetComposite: false,
     supportsTiltRub: false,
-    defaultAlpha: 0.65,
+    defaultAlpha: 0.84,
   },
   eyedropper: {
     id: 'eyedropper',

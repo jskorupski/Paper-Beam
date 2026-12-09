@@ -464,7 +464,19 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   const showOverlays = input.includeTransientOverlays !== false;
 
   if (showOverlays && input.transientShapePreview) {
-    renderShapeCommand(ctx, input.transientShapePreview);
+    const prev = input.transientShapePreview;
+    renderShapeCommand(ctx, prev);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(45, 35, 27, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 6]);
+    ctx.strokeRect(prev.cx - prev.rx, prev.cy - prev.ry, prev.rx * 2, prev.ry * 2);
+    ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(217, 93, 57, 0.65)';
+    ctx.beginPath();
+    ctx.arc(prev.cx, prev.cy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   if (input.lineArtCanvas && input.showLineArt !== false) {

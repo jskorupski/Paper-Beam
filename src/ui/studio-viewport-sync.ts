@@ -20,10 +20,39 @@ const PLAY_TOOLS = new Set<BrushToolId>([
 ]);
 const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'eyedropper', 'pattern_brush']);
 
+const NON_MARKING_TOOLS = new Set<BrushToolId>(['eraser', 'eyedropper', 'smudge']);
+
 export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushToolId {
   if (tier === 'play' && !PLAY_TOOLS.has(tool)) return 'crayon';
   if (tier === 'create' && !CREATE_TOOLS.has(tool)) return 'crayon';
   return tool;
+}
+
+export function resolveFreshSheetTool(
+  tier: StudioTier,
+  activeTool: BrushToolId,
+  previousDrawingTool: BrushToolId
+): BrushToolId {
+  const candidate = NON_MARKING_TOOLS.has(activeTool)
+    ? NON_MARKING_TOOLS.has(previousDrawingTool)
+      ? 'crayon'
+      : previousDrawingTool
+    : activeTool;
+  return resolveToolForTier(tier, candidate);
+}
+
+export function syncBrightsRackSelection(rack: HTMLElement, hex: string, prefs: StudioPreferences): void {
+  const targetHex = hex.toUpperCase();
+  const allowColorActive = prefs.activeTool !== 'rainbow_glitter' || prefs.rainbowSubMode === 'glitter';
+  const rainbowSwirlActive = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
+  for (const btn of rack.querySelectorAll<HTMLButtonElement>('.swatch-btn')) {
+    const active =
+      btn.dataset.swatchId === 'rainbow-swirl'
+        ? rainbowSwirlActive
+        : allowColorActive && btn.dataset.swatchHex === targetHex;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
 }
 
 export function applyStudioBodyPrefs(params: {

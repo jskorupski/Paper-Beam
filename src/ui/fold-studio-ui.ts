@@ -1,8 +1,20 @@
 import { FOLD_MIN_AREA_RATIO } from '../core/constants';
-import { FOLD_WEDGE_SIZE, getFoldModesForTier, normalizeScissorSnip, type Point2D } from '../core/fold-math';
+import {
+  canvasToWedgePoint,
+  getFoldModesForTier,
+  normalizeScissorSnip,
+  type Point2D,
+  resolveFoldTapPoint,
+  wedgeToCanvasPoint,
+} from '../core/fold-math';
 import type { FoldCutOp, FoldMode, FoldPunchKind, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
-import { buildUnfoldedCutoutCanvas, renderFoldedWedgePreview } from '../render/fold-renderer';
+import {
+  buildUnfoldedCutoutCanvas,
+  encodeFoldPaperStyle,
+  type FoldPaperFinish,
+  renderFoldedWedgePreview,
+} from '../render/fold-renderer';
 
 const FOLD_PAPER_SWATCHES: ReadonlyArray<{
   id: string;
@@ -48,7 +60,12 @@ export class FoldStudioModal {
   private modeTabsEl: HTMLElement;
   private punchRowEl: HTMLElement;
   private paperRowEl: HTMLElement;
+  private liveColEl: HTMLElement | null;
+  private wedgeBadgeEl: HTMLElement | null;
+  private finishRowEl: HTMLElement | null;
+  private punchSizeGroupEl: HTMLElement | null;
   private shell: HTMLElement;
+  private punchModeBtn: HTMLButtonElement | null;
   private scissorsBtn: HTMLButtonElement;
   private statusHintEl: HTMLElement | null;
   private undoBtn: HTMLButtonElement;
@@ -57,6 +74,8 @@ export class FoldStudioModal {
   private activeTier: StudioTier = 'play';
   private foldMode: FoldMode = 'fold_4';
   private activePunch: FoldPunchKind = 'heart';
+  private punchSize: 'small' | 'large' = 'large';
+  private paperFinish: FoldPaperFinish = 'solid';
   private useScissors = false;
   private lastKeptRatio = 1;
   private paperColor = '#00AEEF';
@@ -87,9 +106,14 @@ export class FoldStudioModal {
     const dlg = document.getElementById('fold-studio-dialog');
     const canvas = document.getElementById('fold-preview-canvas');
     const liveCanvas = document.getElementById('fold-live-unfolded-canvas');
+    const liveCol = document.getElementById('fold-live-col');
+    const wedgeBadge = document.getElementById('fold-wedge-badge');
     const modes = document.getElementById('fold-mode-tabs');
     const punches = document.getElementById('fold-punch-row');
     const papers = document.getElementById('fold-paper-row');
+    const finishRow = document.getElementById('fold-finish-row');
+    const punchSizeGroup = document.getElementById('fold-punch-size-group');
+    const punchModeBtn = document.getElementById('btn-fold-punch-mode');
     const scissors = document.getElementById('btn-fold-scissors');
     const statusHint = document.getElementById('fold-status-hint');
     const undo = document.getElementById('btn-fold-undo');
@@ -113,22 +137,74 @@ export class FoldStudioModal {
     this.dialog = dlg;
     this.previewCanvas = canvas;
     this.liveUnfoldedCanvas = liveCanvas instanceof HTMLCanvasElement ? liveCanvas : null;
+    this.liveColEl = liveCol;
+    this.wedgeBadgeEl = wedgeBadge;
     this.modeTabsEl = modes;
     this.punchRowEl = punches;
     this.paperRowEl = papers;
+    this.finishRowEl = finishRow;
+    this.punchSizeGroupEl = punchSizeGroup;
+    this.punchModeBtn = punchModeBtn instanceof HTMLButtonElement ? punchModeBtn : null;
     this.scissorsBtn = scissors;
     this.statusHintEl = statusHint;
     this.undoBtn = undo;
     this.commitBtn = commit;
+
+    if (this.liveColEl) {
+      this.liveColEl.addEventListener('click', () => {
+        if (
+          window.innerWidth <= 699 ||
+          (window.innerHeight <= 450 && window.innerWidth > window.innerHeight)
+        ) {
+          this.liveColEl?.classList.toggle('is-expanded');
+          this.onTapFeedback();
+        }
+      });
+    }
 
     bindTactileButtonTap(close, this.shell, () => {
       this.onTapFeedback();
       this.close();
     });
 
+    if (this.punchModeBtn) {
+      bindTactileButtonTap(this.punchModeBtn, this.shell, () => {
+        this.useScissors = false;
+        this.touchScissorReticlePt = null;
+        this.onTapFeedback();
+        this.syncControls();
+        this.redrawPreview();
+      });
+    }
+
+    if (this.punchSizeGroupEl) {
+      for (const btn of this.punchSizeGroupEl.querySelectorAll<HTMLButtonElement>('[data-fold-size]')) {
+        bindTactileButtonTap(btn, this.shell, () => {
+          const sz = btn.dataset.foldSize === 'small' ? 'small' : 'large';
+          this.punchSize = sz;
+          this.useScissors = false;
+          this.onTapFeedback();
+          this.syncControls();
+        });
+      }
+    }
+
+    if (this.finishRowEl) {
+      for (const btn of this.finishRowEl.querySelectorAll<HTMLButtonElement>('[data-fold-finish]')) {
+        bindTactileButtonTap(btn, this.shell, () => {
+          if (this.activeTier !== 'studio') return;
+          const next = btn.dataset.foldFinish;
+          this.paperFinish = next === 'glitter' || next === 'foil' ? next : 'solid';
+          this.onTapFeedback();
+          this.syncControls();
+          this.redrawPreview();
+        });
+      }
+    }
+
     bindTactileButtonTap(this.scissorsBtn, this.shell, () => {
       if (this.activeTier === 'play') return;
-      this.useScissors = !this.useScissors;
+      this.useScissors = true;
       this.touchScissorReticlePt = null;
       this.onTapFeedback();
       this.syncControls();
@@ -150,7 +226,7 @@ export class FoldStudioModal {
         return;
       }
       const committedMode = this.foldMode;
-      const committedColor = this.paperColor;
+      const committedColor = this.getEffectivePaperStyle();
       const committedOps = [...this.ops];
       this.onCutFeedback();
       this.close();
@@ -168,15 +244,35 @@ export class FoldStudioModal {
     });
   }
 
+  private getEffectivePaperStyle(): string {
+    return encodeFoldPaperStyle(this.paperColor, this.activeTier === 'studio' ? this.paperFinish : 'solid');
+  }
+
+  private getPunchRadius(): number {
+    if (this.activeTier === 'play') return 58;
+    return this.punchSize === 'small' ? 38 : 62;
+  }
+
+  private getVisiblePunches(): readonly FoldPunchKind[] {
+    return this.activeTier === 'play'
+      ? ['heart', 'star', 'scallop', 'crescent', 'circle']
+      : (Object.keys(PUNCH_META) as FoldPunchKind[]);
+  }
+
   open(tier: StudioTier): void {
     this.activeTier = tier;
     const allowed = getFoldModesForTier(tier);
     if (tier === 'play') {
       this.foldMode = 'fold_4';
       this.useScissors = false;
-    } else if (!allowed.includes(this.foldMode)) {
-      this.foldMode = allowed[0] ?? 'fold_4';
+      this.paperFinish = 'solid';
+    } else {
+      if (!allowed.includes(this.foldMode)) {
+        this.foldMode = allowed[0] ?? 'fold_4';
+      }
+      if (tier !== 'studio') this.paperFinish = 'solid';
     }
+    this.liveColEl?.classList.remove('is-expanded');
     this.ops = [];
     this.activeSnip = [];
     this.lastKeptRatio = 1;
@@ -213,6 +309,7 @@ export class FoldStudioModal {
       this.cachedLiveCanvas = null;
     }
     this.cachedLiveKey = '';
+    this.liveColEl?.classList.remove('is-expanded');
     if (this.dialog.open) {
       this.dialog.close();
     }
@@ -262,7 +359,11 @@ export class FoldStudioModal {
 
   private renderPunchButtons(): void {
     this.punchRowEl.innerHTML = '';
-    for (const punch of Object.keys(PUNCH_META) as FoldPunchKind[]) {
+    const punches = this.getVisiblePunches();
+    if (!punches.includes(this.activePunch)) {
+      this.activePunch = punches[0];
+    }
+    for (const punch of punches) {
       const btn = document.createElement('button');
       btn.type = 'button';
       const active = !this.useScissors && punch === this.activePunch;
@@ -326,8 +427,35 @@ export class FoldStudioModal {
     if (this.activeTier === 'play' && this.useScissors) {
       this.useScissors = false;
     }
+    if (this.wedgeBadgeEl) {
+      this.wedgeBadgeEl.textContent =
+        this.activeTier === 'play'
+          ? 'Tap paper to punch!'
+          : this.useScissors
+            ? 'Drag corner to snip!'
+            : 'Tap paper to punch!';
+    }
+    if (this.punchModeBtn) {
+      this.punchModeBtn.classList.toggle('active', !this.useScissors);
+      this.punchModeBtn.setAttribute('aria-pressed', !this.useScissors ? 'true' : 'false');
+    }
     this.scissorsBtn.classList.toggle('active', this.useScissors);
     this.scissorsBtn.setAttribute('aria-pressed', this.useScissors ? 'true' : 'false');
+    if (this.punchSizeGroupEl) {
+      for (const btn of this.punchSizeGroupEl.querySelectorAll<HTMLButtonElement>('[data-fold-size]')) {
+        const active = btn.dataset.foldSize === this.punchSize;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+    if (this.finishRowEl) {
+      const effFinish: FoldPaperFinish = this.activeTier === 'studio' ? this.paperFinish : 'solid';
+      for (const btn of this.finishRowEl.querySelectorAll<HTMLButtonElement>('[data-fold-finish]')) {
+        const active = btn.dataset.foldFinish === effFinish;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
     this.undoBtn.disabled = this.ops.length === 0;
     this.undoBtn.classList.toggle('is-disabled', this.ops.length === 0);
     const canCommit = this.ops.length > 0 && this.lastKeptRatio >= FOLD_MIN_AREA_RATIO;
@@ -336,7 +464,9 @@ export class FoldStudioModal {
     if (this.statusHintEl) {
       if (this.ops.length === 0) {
         this.statusHintEl.textContent =
-          this.activeTier === 'play' ? 'Tap the paper to punch a shape!' : 'Tap to punch or snip the paper!';
+          this.activeTier === 'play'
+            ? 'Tap a heart or star onto the blue fold!'
+            : 'Punch shapes or drag across to snip!';
         this.statusHintEl.hidden = false;
       } else if (this.lastKeptRatio < FOLD_MIN_AREA_RATIO) {
         this.statusHintEl.textContent = 'Too much cut away — tap Undo!';
@@ -355,17 +485,26 @@ export class FoldStudioModal {
     const adjustedY = isTouch && this.useScissors ? clientY - 36 : clientY;
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
     const ny = (adjustedY - rect.top) / Math.max(1, rect.height);
-    return {
-      x: Math.max(0, Math.min(FOLD_WEDGE_SIZE, Math.round(nx * FOLD_WEDGE_SIZE))),
-      y: Math.max(0, Math.min(FOLD_WEDGE_SIZE, Math.round(ny * FOLD_WEDGE_SIZE))),
-    };
+    const w = Math.max(1, this.previewCanvas.width);
+    return canvasToWedgePoint(nx * w, ny * w, w, this.foldMode);
   }
 
   private bindCanvasPointers(): void {
     this.previewCanvas.addEventListener('pointerdown', (e) => {
-      const pt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
+      const rawPt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
       if (!this.useScissors) {
-        this.ops.push({ kind: 'punch', punch: this.activePunch, x: pt.x, y: pt.y, radius: 34 });
+        const pt = resolveFoldTapPoint(rawPt, this.foldMode, 48);
+        if (!pt) {
+          this.onTapFeedback();
+          return;
+        }
+        this.ops.push({
+          kind: 'punch',
+          punch: this.activePunch,
+          x: pt.x,
+          y: pt.y,
+          radius: this.getPunchRadius(),
+        });
         this.onCutFeedback();
         this.redrawPreview();
         this.syncControls();
@@ -377,8 +516,8 @@ export class FoldStudioModal {
       } catch {
         // Ignore synthetic test pointers
       }
-      this.activeSnip = [pt];
-      this.touchScissorReticlePt = e.pointerType === 'touch' ? pt : null;
+      this.activeSnip = [rawPt];
+      this.touchScissorReticlePt = e.pointerType === 'touch' ? rawPt : null;
       this.redrawPreview();
     });
 
@@ -426,13 +565,14 @@ export class FoldStudioModal {
     const ctx = this.previewCanvas.getContext('2d');
     if (!ctx) return;
 
-    const cacheKey = `${this.foldMode}|${this.paperColor}|${this.ops.length}`;
+    const effStyle = this.getEffectivePaperStyle();
+    const cacheKey = `${this.foldMode}|${effStyle}|${this.ops.length}`;
     if (!this.cachedLiveCanvas || this.cachedLiveKey !== cacheKey) {
       if (this.cachedLiveCanvas) {
         this.cachedLiveCanvas.width = 0;
         this.cachedLiveCanvas.height = 0;
       }
-      const liveBuilt = buildUnfoldedCutoutCanvas(this.foldMode, this.paperColor, this.ops, 260);
+      const liveBuilt = buildUnfoldedCutoutCanvas(this.foldMode, effStyle, this.ops, 260);
       this.lastKeptRatio = liveBuilt.keptPixels / Math.max(1, 260 * 260 * 0.45);
       this.cachedLiveCanvas = liveBuilt.canvas;
       this.cachedLiveKey = cacheKey;
@@ -451,30 +591,45 @@ export class FoldStudioModal {
       }
     }
 
+    let previewSnipPolygon: readonly Point2D[] | null = null;
+    if (this.useScissors && this.activeSnip.length >= 2) {
+      const candidate = normalizeScissorSnip(this.activeSnip, this.foldMode);
+      if (candidate?.kind === 'snip' && !candidate.safetySlit && candidate.points.length >= 3) {
+        previewSnipPolygon = candidate.points;
+      }
+    }
+
     renderFoldedWedgePreview(
       ctx,
       this.previewCanvas.width,
       this.foldMode,
-      this.paperColor,
+      effStyle,
       this.ops,
-      this.activeSnip
+      this.activeSnip,
+      {
+        showEdgeHints: !this.useScissors && this.ops.length === 0,
+        previewSnipPolygon,
+      }
     );
 
     if (this.useScissors && this.touchScissorReticlePt) {
-      const scale = this.previewCanvas.width / FOLD_WEDGE_SIZE;
-      const rx = this.touchScissorReticlePt.x * scale;
-      const ry = this.touchScissorReticlePt.y * scale;
+      const mapped = wedgeToCanvasPoint(
+        this.touchScissorReticlePt.x,
+        this.touchScissorReticlePt.y,
+        this.previewCanvas.width,
+        this.foldMode
+      );
       ctx.save();
       ctx.strokeStyle = '#D95D39';
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 3]);
       ctx.beginPath();
-      ctx.arc(rx, ry, 10, 0, Math.PI * 2);
+      ctx.arc(mapped.x, mapped.y, 10, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = '#D95D39';
       ctx.beginPath();
-      ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+      ctx.arc(mapped.x, mapped.y, 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }

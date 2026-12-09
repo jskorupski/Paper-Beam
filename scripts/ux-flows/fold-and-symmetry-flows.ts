@@ -12,7 +12,11 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
 
   await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
 
-  const playPunchOnly = !(await page.locator('#btn-fold-scissors').isVisible());
+  const badgeText = (await page.locator('#fold-wedge-badge').textContent()) ?? '';
+  const playPunchOnly =
+    !(await page.locator('#btn-fold-scissors').isVisible()) &&
+    !(await page.locator('#fold-finish-row').isVisible()) &&
+    !badgeText.includes('Snip');
   const hintShown = await page.locator('#fold-status-hint').isVisible();
   await page.locator('#btn-close-fold-studio').click();
 
@@ -42,21 +46,21 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   foldBox = await freshFoldBox();
   await page.mouse.click(foldBox.x + foldBox.width * 0.62, foldBox.y + foldBox.height * 0.36);
 
-  // Switch to Safety Scissors in Create and snip across the wedge corner
+  // Switch to Safety Scissors in Create and snip across the zoomed wedge corner
   await page.locator('#btn-fold-scissors').click();
   foldBox = await freshFoldBox();
   await dragStroke(
     page,
-    foldBox.x + foldBox.width * 0.5,
-    foldBox.y + foldBox.height * 0.16,
-    foldBox.x + foldBox.width * 0.72,
-    foldBox.y + foldBox.height * 0.24,
+    foldBox.x + foldBox.width * 0.45,
+    foldBox.y + foldBox.height * 0.11,
+    foldBox.x + foldBox.width * 0.89,
+    foldBox.y + foldBox.height * 0.35,
     8
   );
   const foldedPng = await page.screenshot({ type: 'png' });
   const livePreviewVisible = await page.locator('#fold-live-unfolded-canvas').isVisible();
 
-  // Commit ("Add to Page!") onto main canvas
+  // Commit ("Unfold & Add!") onto main canvas
   await page.locator('#btn-fold-commit').click();
   await page.waitForTimeout(60);
   const stampedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -66,6 +70,15 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   await page.locator('#btn-undo').click();
   await page.waitForTimeout(40);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+  // Verify Studio (8-9) exposes Glitter & Metallic Foil paper stocks
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+  await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
+  const studioFinishVisible = await page.locator('#fold-finish-row').isVisible();
+  await page.locator('[data-fold-finish="glitter"]').click();
+  const studioGlitterActive = await page.locator('[data-fold-finish="glitter"]').getAttribute('aria-pressed');
+  await page.locator('#btn-close-fold-studio').click();
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
 
   const filmstrip = await saveActionFilmstrip(
     browser,
@@ -81,6 +94,8 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
     hintShown &&
     livePreviewVisible &&
     fitsViewport &&
+    studioFinishVisible &&
+    studioGlitterActive === 'true' &&
     stampedHash !== createBlankHash &&
     afterUndoHash === createBlankHash;
 
@@ -88,7 +103,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
     flow: 'foldcut-snip-unfold-and-handoff',
     viewport: preset.name,
     passed,
-    details: `playPunch=${playPunchOnly}, hint=${hintShown}, fitsVp=${fitsViewport}, stampedDiff=${stampedHash !== createBlankHash}, undoRestored=${afterUndoHash === createBlankHash}`,
+    details: `playPunch=${playPunchOnly}, hint=${hintShown}, studioFinish=${studioFinishVisible}/${studioGlitterActive}, fitsVp=${fitsViewport}, stampedDiff=${stampedHash !== createBlankHash}, undoRestored=${afterUndoHash === createBlankHash}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

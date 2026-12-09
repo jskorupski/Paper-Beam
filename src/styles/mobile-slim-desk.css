@@ -460,10 +460,6 @@
     padding: 0;
   }
 
-  .fold-studio-card .fold-previews-row {
-    gap: 8px;
-  }
-
   .parent-theme-group .parent-theme-btn {
     width: 100%;
     min-width: 44px;
@@ -490,16 +486,6 @@
   .parent-action-btn .btn-svg {
     width: 22px;
     height: 22px;
-  }
-
-  #fold-preview-canvas {
-    width: clamp(128px, min(40vw, 26dvh), 180px);
-    height: clamp(128px, min(40vw, 26dvh), 180px);
-  }
-
-  #fold-live-unfolded-canvas {
-    width: clamp(112px, min(35vw, 24dvh), 180px);
-    height: clamp(112px, min(35vw, 24dvh), 180px);
   }
 }
 
@@ -572,20 +558,6 @@
     padding: 0 6px;
     font-size: 0.78rem;
     white-space: nowrap;
-  }
-
-  .fold-previews-row {
-    gap: 6px;
-  }
-
-  #fold-preview-canvas {
-    width: clamp(126px, 38vw, 136px);
-    height: clamp(126px, 38vw, 136px);
-  }
-
-  #fold-live-unfolded-canvas {
-    width: clamp(98px, 30vw, 120px);
-    height: clamp(98px, 30vw, 120px);
   }
 }
 

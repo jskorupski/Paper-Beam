@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canvasToWedgePoint,
+  computeFoldWedgeViewTransform,
   expandSymmetryPoint,
   FOLD_WEDGE_SIZE,
+  getFoldCreaseEdges,
   getFoldModesForTier,
   getFoldWedgePolygon,
   getSymmetryGuideLines,
   getSymmetryModesForTier,
   normalizeScissorSnip,
   pruneDetachedCutoutScraps,
+  resolveFoldTapPoint,
+  wedgeToCanvasPoint,
 } from '../../src/core/fold-math';
 import type { SymmetryMode } from '../../src/core/types';
+import { encodeFoldPaperStyle, parseFoldPaperStyle } from '../../src/render/fold-renderer';
 import { trackStrokeBeginDirty, trackStrokeExtendDirty } from '../../src/render/stack-dirty-rect';
 import type { ActiveStrokeUndoSession } from '../../src/render/stack-tile-ops';
 import { snapshotDryStrokeUndoArea } from '../../src/render/stack-tile-ops';
@@ -235,5 +241,29 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     });
     expect(extDirty.fullFrameDirty).toBe(false);
     expect(extDirty.dirtyRects).toHaveLength(4);
+  });
+
+  it('zooms and centers folded wedges, snaps near-edge taps, and round-trips paper finishes', () => {
+    const view4 = computeFoldWedgeViewTransform('fold_4', 440);
+    expect(view4.scale).toBeGreaterThan((440 / FOLD_WEDGE_SIZE) * 1.4);
+    const canvasPt = wedgeToCanvasPoint(256, 128, 440, 'fold_4');
+    const roundTrip = canvasToWedgePoint(canvasPt.x, canvasPt.y, 440, 'fold_4');
+    expect(Math.abs(roundTrip.x - 256)).toBeLessThanOrEqual(1);
+    expect(Math.abs(roundTrip.y - 128)).toBeLessThanOrEqual(1);
+
+    expect(getFoldCreaseEdges('fold_2')).toHaveLength(1);
+    expect(getFoldCreaseEdges('fold_4')).toHaveLength(2);
+    expect(getFoldCreaseEdges('fold_8')).toHaveLength(2);
+
+    expect(resolveFoldTapPoint({ x: 460, y: 140 }, 'fold_4')).toEqual({ x: 460, y: 140 });
+    const snapped = resolveFoldTapPoint({ x: 350, y: 140 }, 'fold_4', 48);
+    expect(snapped).toEqual({ x: 384, y: 140 });
+    expect(resolveFoldTapPoint({ x: 40, y: 40 }, 'fold_4', 48)).toBeNull();
+
+    const glitter = encodeFoldPaperStyle('#FF3B30', 'glitter');
+    expect(parseFoldPaperStyle(glitter)).toEqual({ finish: 'glitter', hex: '#FF3B30' });
+    const foil = encodeFoldPaperStyle(glitter, 'foil');
+    expect(parseFoldPaperStyle(foil)).toEqual({ finish: 'foil', hex: '#FF3B30' });
+    expect(parseFoldPaperStyle('#00AEEF')).toEqual({ finish: 'solid', hex: '#00AEEF' });
   });
 });

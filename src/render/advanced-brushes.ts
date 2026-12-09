@@ -291,8 +291,9 @@ function getSprayVariants(): HTMLCanvasElement[] {
     const half = SPRAY_SPRITE_DIM * 0.5;
     const spread = half * 0.92;
     const grad = ctx.createRadialGradient(half, half, spread * 0.04, half, half, spread);
-    grad.addColorStop(0, 'rgba(255,255,255,0.11)');
-    grad.addColorStop(0.5, 'rgba(255,255,255,0.035)');
+    grad.addColorStop(0, 'rgba(255,255,255,0.42)');
+    grad.addColorStop(0.28, 'rgba(255,255,255,0.24)');
+    grad.addColorStop(0.6, 'rgba(255,255,255,0.08)');
     grad.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -300,9 +301,9 @@ function getSprayVariants(): HTMLCanvasElement[] {
     ctx.fill();
 
     const prng = createPrng(deriveSeed(0x53505259, v + 1));
-    const bucketAlphas = [0.24, 0.36, 0.48, 0.6];
+    const bucketAlphas = [0.34, 0.52, 0.72, 0.9];
     const buckets: number[][] = [[], [], [], []];
-    for (let i = 0; i < 48; i++) {
+    for (let i = 0; i < 68; i++) {
       const ang = prng.range(0, Math.PI * 2);
       const gauss = (prng.nextFloat() + prng.nextFloat() + prng.nextFloat()) / 3;
       const dist = spread * Math.abs(gauss * 2 - 1) * 1.12;
@@ -406,7 +407,7 @@ function renderSprayDab(
     ctx.translate(lx, ly);
     ctx.rotate(rot);
     ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = Math.max(0.15, Math.min(0.92, alpha));
+    ctx.globalAlpha = Math.max(0.2, Math.min(0.96, alpha));
     ctx.drawImage(sprite, -drawR, -drawR, drawR * 2, drawR * 2);
     ctx.restore();
     return;
@@ -414,8 +415,9 @@ function renderSprayDab(
 
   ctx.save();
   const mistGrad = ctx.createRadialGradient(lx, ly, spread * 0.04, lx, ly, spread);
-  mistGrad.addColorStop(0, `rgba(${r},${g},${b},${(0.18 * alpha).toFixed(3)})`);
-  mistGrad.addColorStop(0.5, `rgba(${r},${g},${b},${(0.06 * alpha).toFixed(3)})`);
+  mistGrad.addColorStop(0, `rgba(${r},${g},${b},${(0.42 * alpha).toFixed(3)})`);
+  mistGrad.addColorStop(0.3, `rgba(${r},${g},${b},${(0.22 * alpha).toFixed(3)})`);
+  mistGrad.addColorStop(0.6, `rgba(${r},${g},${b},${(0.07 * alpha).toFixed(3)})`);
   mistGrad.addColorStop(1, `rgba(${r},${g},${b},0)`);
   ctx.fillStyle = mistGrad;
   ctx.beginPath();

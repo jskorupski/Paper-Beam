@@ -138,11 +138,12 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.stickerStudio.close();
       h.disarmShapes();
       const prefs = h.getPrefs();
-      if (toolId === 'eyedropper' && prefs.activeTool !== 'eyedropper') {
-        if (prefs.activeTool !== 'eraser' && prefs.activeTool !== 'rainbow_glitter') {
+      const nonMarking = (t: BrushToolId) => t === 'eyedropper' || t === 'eraser' || t === 'smudge';
+      if (nonMarking(toolId)) {
+        if (!nonMarking(prefs.activeTool) && prefs.activeTool !== 'rainbow_glitter') {
           h.setPreviousDrawingTool(prefs.activeTool);
         }
-      } else if (toolId !== 'eyedropper' && toolId !== 'eraser' && toolId !== 'rainbow_glitter') {
+      } else if (toolId !== 'rainbow_glitter') {
         h.setPreviousDrawingTool(toolId);
       }
       prefs.activeTool = toolId;

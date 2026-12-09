@@ -60,8 +60,10 @@ import {
   type CachedGridMetrics,
   measureViewportGridMetrics,
   resolveCoverFillZoomFromMetrics,
+  resolveFreshSheetTool,
   resolveToolForTier,
   shouldAutoCoverFillViewport,
+  syncBrightsRackSelection,
   syncPaperMatAndEmptyArtboard,
 } from './studio-viewport-sync';
 import type { SymmetryPopover } from './symmetry-popover';
@@ -126,7 +128,11 @@ export class StudioApp {
     this.viewportGrid = stage.querySelector<HTMLElement>('.paper-viewport-grid') ?? stage;
     this.paperMat = stage.querySelector<HTMLElement>('.paper-mat') ?? stage;
     this.prefs = loadPreferences();
-    if (this.prefs.activeTool !== 'eyedropper') {
+    if (
+      this.prefs.activeTool !== 'eyedropper' &&
+      this.prefs.activeTool !== 'eraser' &&
+      this.prefs.activeTool !== 'smudge'
+    ) {
       this.previousDrawingTool = this.prefs.activeTool;
     }
     this.sound = new SoundEngine(this.prefs.sfxEnabled);
@@ -163,6 +169,7 @@ export class StudioApp {
       },
       closeStickerDrawer: () => this.stickerStudio.close(),
       closePopovers: () => this.closePopovers(),
+      prepareToolForFreshSheet: () => this.prepareToolForFreshSheet(),
       applySmartInitialCamera: () => this.applySmartInitialCamera(),
       syncAllUi: () => {
         this.syncToolUi();
@@ -260,6 +267,12 @@ export class StudioApp {
         this.syncColoringUi();
       }
     );
+    this.shapeInteraction.syncTier(this.prefs.tier);
+    this.shapeInteraction.bindPillControls(
+      this.shell,
+      () => this.openPopover('shapes-popover'),
+      () => this.disarmShapes()
+    );
 
     this.pointerCtrl = new PointerController(canvas, stage, shell, this.stack, {
       getParams: () => ({
@@ -327,11 +340,12 @@ export class StudioApp {
       },
     });
 
+    const onTap = () => {
+      this.sound.playButtonTap();
+      this.haptics.trigger('tap');
+    };
     this.panRailCtrl = new PanRailController(this.shell, this.viewportGrid, this.paperMat, this.stack, {
-      onTapFeedback: () => {
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-      },
+      onTapFeedback: onTap,
     });
     this.stack.onCameraChange = () => {
       if (this.cameraUiRaf !== 0) return;
@@ -395,31 +409,26 @@ export class StudioApp {
       }
       onViewportChange();
     };
+    const onEscape = () => {
+      if (this.stickerStudio.isOpen()) return this.stickerStudio.close();
+      const trigger = findActiveDeskPopoverTrigger();
+      this.closePopovers();
+      if (trigger && !trigger.hidden && trigger.offsetParent !== null) trigger.focus();
+    };
     const scheduleViewportSync = attachStudioViewportObservers({
       paperMat: this.paperMat,
       rack: this.rack,
       stack: this.stack,
       syncDisplay: syncDisplayAndEmptySheet,
-      onEscape: () => {
-        if (this.stickerStudio.isOpen()) {
-          this.stickerStudio.close();
-          return;
-        }
-        const trigger = findActiveDeskPopoverTrigger();
-        this.closePopovers();
-        if (trigger && !trigger.hidden && trigger.offsetParent !== null) {
-          trigger.focus();
-        }
-      },
+      onEscape,
       onScrollOrResize: onViewportChange,
     });
     installViewportGuard(() => scheduleViewportSync());
     getPwaUpdateController()?.registerFlushHook(() => this.notebooks.flushIfDirty());
     bindDeskInstallUi();
     syncDisplayAndEmptySheet();
-
     void this.restoreLatestArtwork();
-    const bindApp = bindAppDebugApi(modalsCtx, modals, {
+    bindAppDebugApi(modalsCtx, modals, {
       getMode: () => this.currentMode,
       setMode: (m) => {
         this.currentMode = m;
@@ -428,7 +437,6 @@ export class StudioApp {
       getStoredCommandCount: () => this.storedCommandCount,
       syncPaletteTabsUi: () => this.syncPaletteTabsUi(),
     });
-    void bindApp;
   }
 
   private syncColorTrayForViewport(resetPhoneHidden: boolean): void {
@@ -468,19 +476,7 @@ export class StudioApp {
     savePreferences(this.prefs);
     this.syncToolUi();
     if (this.activePaletteTab === 'brights' && this.rack.children.length > 0) {
-      const targetHex = hex.toUpperCase();
-      const allowColorActive =
-        this.prefs.activeTool !== 'rainbow_glitter' || this.prefs.rainbowSubMode === 'glitter';
-      const rainbowSwirlActive =
-        this.prefs.activeTool === 'rainbow_glitter' && this.prefs.rainbowSubMode === 'rainbow';
-      for (const btn of this.rack.querySelectorAll<HTMLButtonElement>('.swatch-btn')) {
-        const active =
-          btn.dataset.swatchId === 'rainbow-swirl'
-            ? rainbowSwirlActive
-            : allowColorActive && btn.dataset.swatchHex === targetHex;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      }
+      syncBrightsRackSelection(this.rack, hex, this.prefs);
     } else if (this.activePaletteTab !== 'mix') {
       this.renderSwatches();
     }
@@ -505,7 +501,6 @@ export class StudioApp {
     this.shapeInteraction.disarm();
     this.renderShapesUi();
   };
-
   private async handleSelectColoringPage(pageId: string | null): Promise<void> {
     this.disarmShapes();
     await this.notebooks.selectColoringPage(pageId, true);
@@ -606,7 +601,7 @@ export class StudioApp {
     }
   }
 
-  private applyBodyPrefs(): void {
+  private applyBodyPrefs = () =>
     applyStudioBodyPrefs({
       shell: this.shell,
       prefs: this.prefs,
@@ -615,7 +610,6 @@ export class StudioApp {
       haptics: this.haptics,
       parentGate: this.parentGate,
     });
-  }
 
   private renderSwatches(): void {
     renderDeskSwatches(this.rack, this.shell, this.prefs, {
@@ -770,6 +764,15 @@ export class StudioApp {
     closeDeskPopovers();
   };
 
+  private prepareToolForFreshSheet(): void {
+    this.disarmShapes();
+    const next = resolveFreshSheetTool(this.prefs.tier, this.prefs.activeTool, this.previousDrawingTool);
+    if (next !== this.prefs.activeTool) {
+      this.prefs.activeTool = next;
+      savePreferences(this.prefs);
+    }
+  }
+
   private setSymmetryMode(mode: SymmetryMode): void {
     this.stack.setSymmetryMode(mode);
     this.syncPopoverUi();
@@ -782,6 +785,7 @@ export class StudioApp {
     savePreferences(this.prefs);
     this.stack.syncTier(tier);
     this.stickerStudio.setTier(tier);
+    this.shapeInteraction.syncTier(tier);
     this.disarmShapes();
     this.applyBodyPrefs();
     this.syncPaletteTabsUi();

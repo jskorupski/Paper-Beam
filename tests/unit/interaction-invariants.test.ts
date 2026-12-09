@@ -8,7 +8,9 @@ import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand 
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
+import { getAllowedShapeModesForTier, getDefaultShapeModeForTier } from '../../src/ui/shape-interaction';
 import { selectRibbonArtworks } from '../../src/ui/sheets-ribbon-controller';
+import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
 
 function makeStroke(id: number, layerIndex = 0, tool: 'crayon' | 'eraser' = 'crayon'): StrokeCommand {
   return {
@@ -282,5 +284,23 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     expect(sum(yellowMask)).toBeGreaterThan(20);
     expect(sum(pastelMask)).toBeGreaterThan(20);
     expect(sum(whiteMask)).toBeGreaterThan(20);
+  });
+
+  it('reverts eraser/non-marking tools to previous painting brush on new sheets and clamps tiers', () => {
+    expect(resolveFreshSheetTool('play', 'eraser', 'marker')).toBe('marker');
+    expect(resolveFreshSheetTool('play', 'eraser', 'eraser')).toBe('crayon');
+    expect(resolveFreshSheetTool('play', 'eraser', 'smudge')).toBe('crayon');
+    expect(resolveFreshSheetTool('play', 'crayon', 'marker')).toBe('crayon');
+    expect(resolveFreshSheetTool('studio', 'eyedropper', 'watercolor')).toBe('watercolor');
+    expect(resolveFreshSheetTool('play', 'bucket', 'crayon')).toBe('bucket');
+  });
+
+  it('scales shape drag modes and defaults cleanly across Play, Create, and Studio', () => {
+    expect(getDefaultShapeModeForTier('play')).toBe('trail');
+    expect(getAllowedShapeModesForTier('play')).toEqual(['trail', 'stamp']);
+    expect(getDefaultShapeModeForTier('create')).toBe('grow');
+    expect(getAllowedShapeModesForTier('create')).toEqual(['stamp', 'grow', 'trail']);
+    expect(getDefaultShapeModeForTier('studio')).toBe('grow');
+    expect(getAllowedShapeModesForTier('studio')).toEqual(['stamp', 'grow', 'box', 'trail']);
   });
 });

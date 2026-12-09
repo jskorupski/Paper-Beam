@@ -282,16 +282,31 @@ export async function runShapesAndSceneStamps(ctx: {
   const { browser, page, preset, outDir } = ctx;
 
   await page.evaluate(() => {
+    window.__STUDIO_DEBUG__?.setTier('play');
+  });
+  await page.locator('#app-shell[data-tier="play"]').waitFor({ state: 'attached' });
+  await openBoxControl(page, '#btn-shapes');
+  await page.locator('[data-shape-mode="trail"].active').waitFor({ state: 'visible' });
+  const playShapeInvariantsOk =
+    (await page.locator('[data-shape-style="fill"]').isVisible()) &&
+    (await page.locator('[data-shape-style="outline"]').isVisible()) &&
+    !(await page.locator('[data-shape-mode="grow"]').isVisible());
+  await page.locator('#btn-close-shapes-popover').click();
+
+  await page.evaluate(() => {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+  await page.waitForTimeout(80);
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   await selectSwatch(page, 'sunshine');
   await openBoxControl(page, '#btn-shapes');
+  await page.locator('[data-shape-mode="grow"].active').waitFor({ state: 'visible' });
   await page.locator('[data-shape-stamp="star"]').waitFor({ state: 'visible' });
   await page.locator('[data-shape-stamp="star"]').click();
+  const pillActiveOk = await page.locator('#shape-active-pill').isVisible();
 
   const canvasBox = await page.locator('#studio-canvas').boundingBox();
   if (!canvasBox) throw new Error('Missing #studio-canvas boundingBox');
@@ -332,8 +347,9 @@ export async function runShapesAndSceneStamps(ctx: {
   const afterTrailHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const midPng = await page.screenshot({ type: 'png' });
 
-  // Disarm Shapes, then Undo trail in ONE tap, then Undo circle & star back to blank
-  await selectTool(page, 'crayon');
+  // Disarm Shapes via floating HUD pill, then Undo trail in ONE tap, then Undo circle & star back to blank
+  await page.locator('#btn-shape-pill-disarm').click();
+  const pillDisarmedOk = !(await page.locator('#shape-active-pill').isVisible());
   await page.locator('#btn-undo').click();
   await page.waitForTimeout(40);
   const afterTrailUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -392,8 +408,15 @@ export async function runShapesAndSceneStamps(ctx: {
   return {
     flow: 'shapes-and-scene-stamps',
     viewport: preset.name,
-    passed: stampedDiff && trailSingleUndo && undoRestored && overStickerTrailOk,
-    details: `stampedDiff=${stampedDiff}, trailUndo=${trailSingleUndo}, undoRestored=${undoRestored}, overStickerTrail=${overStickerTrailOk}`,
+    passed:
+      playShapeInvariantsOk &&
+      pillActiveOk &&
+      pillDisarmedOk &&
+      stampedDiff &&
+      trailSingleUndo &&
+      undoRestored &&
+      overStickerTrailOk,
+    details: `playOk=${playShapeInvariantsOk}, pill=${pillActiveOk}/${pillDisarmedOk}, stampedDiff=${stampedDiff}, trailUndo=${trailSingleUndo}, undoRestored=${undoRestored}, overStickerTrail=${overStickerTrailOk}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

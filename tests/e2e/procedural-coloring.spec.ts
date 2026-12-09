@@ -15,6 +15,18 @@ async function selectColorQuick(page: Page, swatchId: string): Promise<void> {
   await sw.click();
 }
 
+async function selectToolQuick(page: Page, toolId: string): Promise<void> {
+  const visibleBtn = page.locator(`[data-tool="${toolId}"]:visible`).first();
+  if ((await visibleBtn.count()) > 0 && (await visibleBtn.isVisible())) {
+    await visibleBtn.click();
+    return;
+  }
+  await page.locator('#btn-active-brush').click();
+  const popBtn = page.locator(`#brush-popover [data-tool="${toolId}"]`).first();
+  await popBtn.waitFor({ state: 'visible' });
+  await popBtn.click();
+}
+
 test.describe('Paperbeam Procedural Magic Surprise Coloring E2E', () => {
   test('groups Blank, themed Magic cards, and Presets cleanly, re-rolls via zero-shift floating button, hides on paint, and survives reload + backup', async ({
     page,
@@ -118,5 +130,65 @@ test.describe('Paperbeam Procedural Magic Surprise Coloring E2E', () => {
       backupJson
     );
     expect(imported?.ok).toBe(true);
+  });
+
+  test('reverts eraser to the previous painting brush when opening a fresh blank or coloring sheet', async ({
+    page,
+  }) => {
+    await waitForReady(page);
+    await selectToolQuick(page, 'marker');
+    await selectColorQuick(page, 'vermilion');
+
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.4, canvasBox.y + canvasBox.height * 0.4);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.55, canvasBox.y + canvasBox.height * 0.45, {
+      steps: 4,
+    });
+    await page.mouse.up();
+
+    // Switch to Eraser, then open a Blank sheet -> reverts back to Marker
+    await selectToolQuick(page, 'eraser');
+    await page.locator('#btn-quick-new-sheet').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await page.locator('[data-sheet-choice="blank"]').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
+
+    expect(
+      await page.evaluate(
+        () =>
+          Boolean(document.querySelector('[data-tool="marker"].active')) &&
+          !document.querySelector('[data-tool="eraser"].active')
+      )
+    ).toBe(true);
+
+    const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.45, canvasBox.y + canvasBox.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.6, canvasBox.y + canvasBox.height * 0.55, {
+      steps: 4,
+    });
+    await page.mouse.up();
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
+      blankHash
+    );
+
+    // Switch to Eraser again and pick a Coloring Page -> reverts back to Marker
+    await selectToolQuick(page, 'eraser');
+    await page.locator('#btn-quick-new-sheet').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await page.locator('.coloring-card-btn[data-page-id]').first().click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
+
+    expect(
+      await page.evaluate(
+        () =>
+          Boolean(document.querySelector('[data-tool="marker"].active')) &&
+          !document.querySelector('[data-tool="eraser"].active')
+      )
+    ).toBe(true);
   });
 });

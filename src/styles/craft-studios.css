@@ -104,6 +104,68 @@
   display: contents;
 }
 
+.fold-tool-mode-bar,
+.fold-segmented-group,
+.fold-paper-bar,
+.fold-finish-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--touch-gap);
+}
+
+#btn-fold-punch-mode,
+.fold-punch-size-btn,
+.fold-finish-btn {
+  width: auto;
+  min-width: 56px;
+  padding: 0 12px;
+  flex-direction: row;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.shape-active-pill {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: var(--touch-gap);
+  transition: opacity 0.14s ease;
+}
+
+.shape-active-pill[hidden] {
+  display: none;
+}
+
+.shape-pill-open {
+  width: auto;
+  min-height: 56px;
+  height: 56px;
+  padding: 0 14px;
+  flex-direction: row;
+  gap: 7px;
+  border-color: var(--terracotta);
+  box-shadow:
+    0 3px 0 var(--clay-lip),
+    0 4px 12px var(--clay-shadow);
+}
+
+.shape-pill-disarm {
+  width: 56px;
+  min-width: 56px;
+  min-height: 56px;
+  height: 56px;
+  padding: 0;
+  background: var(--danger-soft);
+  border-color: var(--danger-berry);
+  color: var(--confirm-no-ink);
+}
+
 .pattern-studio-card {
   width: min(calc(100vw - 16px), 660px);
 }
@@ -383,7 +445,8 @@ body.high-contrast .surprise-floating-reroll {
   border-width: 2.5px;
 }
 
-#app-shell[data-stroke-active="true"] .surprise-floating-reroll {
+#app-shell[data-stroke-active="true"] .surprise-floating-reroll,
+#app-shell[data-stroke-active="true"] .shape-active-pill {
   opacity: 0;
   pointer-events: none;
 }
@@ -448,5 +511,93 @@ body.high-contrast .surprise-floating-reroll {
   body.left-handed .surprise-floating-reroll {
     right: auto;
     left: 8px;
+  }
+
+  .shape-active-pill {
+    top: 8px;
+    gap: 6px;
+  }
+
+  .shape-pill-open {
+    min-height: 44px;
+    height: 44px;
+    padding: 0 11px;
+    border-radius: 10px;
+  }
+
+  .shape-pill-disarm {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    border-radius: 10px;
+  }
+
+  .fold-studio-card .fold-previews-row {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    gap: 6px;
+  }
+
+  .fold-studio-card .fold-preview-col {
+    width: 100%;
+  }
+
+  .fold-studio-card #fold-preview-canvas {
+    width: clamp(164px, min(64vw, 34dvh), 248px);
+    height: clamp(164px, min(64vw, 34dvh), 248px);
+  }
+
+  .fold-studio-card .fold-live-col {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    padding: 5px;
+    gap: 3px;
+    z-index: 4;
+    cursor: pointer;
+    box-shadow: 0 4px 12px var(--clay-shadow);
+  }
+
+  .fold-studio-card .fold-live-col .fold-step-badge {
+    font-size: 9.5px;
+    padding: 1px 6px;
+  }
+
+  .fold-studio-card #fold-live-unfolded-canvas {
+    width: 66px;
+    height: 66px;
+  }
+
+  .fold-studio-card .fold-live-col.is-expanded {
+    inset: 0;
+    margin: auto;
+    width: fit-content;
+    height: fit-content;
+    padding: 10px;
+    z-index: 8;
+  }
+
+  .fold-studio-card .fold-live-col.is-expanded #fold-live-unfolded-canvas {
+    width: 176px;
+    height: 176px;
+  }
+
+  .fold-tool-mode-bar,
+  .fold-segmented-group,
+  .fold-paper-bar,
+  .fold-finish-row {
+    gap: 6px;
+  }
+
+  #btn-fold-punch-mode,
+  .fold-punch-size-btn,
+  .fold-finish-btn {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 10px;
   }
 }

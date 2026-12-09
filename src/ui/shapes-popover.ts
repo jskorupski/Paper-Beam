@@ -2,9 +2,9 @@ import { SCENE_STAMPS } from '../content/scene-stamps';
 import { getShapesForTier } from '../core/shapes';
 import type { ShapeKind, ShapeStyleMode, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
-import type { ArmedShapeSpec, ShapeDragMode } from './shape-interaction';
+import { type ArmedShapeSpec, getAllowedShapeModesForTier, type ShapeDragMode } from './shape-interaction';
 
-const SHAPE_META: Record<ShapeKind, { icon: string; label: string }> = {
+export const SHAPE_META: Record<ShapeKind, { icon: string; label: string }> = {
   circle: { icon: '#icon-shape-circle', label: 'Circle' },
   rounded_square: { icon: '#icon-shape-square', label: 'Square' },
   triangle: { icon: '#icon-shape-triangle', label: 'Triangle' },
@@ -18,6 +18,13 @@ const SHAPE_META: Record<ShapeKind, { icon: string; label: string }> = {
   arrow: { icon: '#icon-shape-arrow', label: 'Arrow' },
   speech_bubble: { icon: '#icon-shape-speech', label: 'Speech Bubble' },
   polygon: { icon: '#icon-shape-polygon', label: 'Hexagon' },
+};
+
+const DRAW_MODE_META: Record<ShapeDragMode, { label: string; icon: string; aria: string }> = {
+  trail: { label: 'Trail', icon: '#icon-shape-mode-trail', aria: 'Magic Shape Trail' },
+  stamp: { label: 'Stamp', icon: '#icon-shape-mode-drag', aria: 'Aim and Stamp Shape' },
+  grow: { label: 'Grow', icon: '#icon-shape-mode-drag', aria: 'Drag from Center to Size Shape' },
+  box: { label: 'Box', icon: '#icon-shape-square', aria: 'Stretch Freeform Shape Box' },
 };
 
 function svgEl<K extends keyof SVGElementTagNameMap>(
@@ -105,26 +112,19 @@ export function renderShapesPopover(params: {
   modeGroup.className = 'shapes-toggle-group';
   modeGroup.setAttribute('role', 'group');
   modeGroup.setAttribute('aria-label', 'Shape Draw Mode');
-  modeGroup.appendChild(
-    makeToggleBtn(
-      params.shell,
-      'Drag',
-      '#icon-shape-mode-drag',
-      params.dragMode === 'drag',
-      { shapeMode: 'drag' },
-      () => params.onChangeDragMode('drag')
-    )
-  );
-  modeGroup.appendChild(
-    makeToggleBtn(
-      params.shell,
-      'Trail',
-      '#icon-shape-mode-trail',
-      params.dragMode === 'trail',
-      { shapeMode: 'trail' },
-      () => params.onChangeDragMode('trail')
-    )
-  );
+  for (const modeId of getAllowedShapeModesForTier(params.tier)) {
+    const meta = DRAW_MODE_META[modeId];
+    modeGroup.appendChild(
+      makeToggleBtn(
+        params.shell,
+        meta.label,
+        meta.icon,
+        params.dragMode === modeId,
+        { shapeMode: modeId },
+        () => params.onChangeDragMode(modeId)
+      )
+    );
+  }
   controlsBar.appendChild(modeGroup);
   grid.appendChild(controlsBar);
 

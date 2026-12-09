@@ -7,12 +7,14 @@ import type {
   ShapeStyleMode,
   StudioCommand,
   StudioPreferences,
+  StudioTier,
 } from '../core/types';
+import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
-import { renderShapesPopover } from './shapes-popover';
+import { renderShapesPopover, SHAPE_META } from './shapes-popover';
 
-export type ShapeDragMode = 'drag' | 'trail';
+export type ShapeDragMode = 'stamp' | 'grow' | 'box' | 'trail';
 
 export interface ArmedShapeSpec {
   kind: ShapeKind;
@@ -22,20 +24,38 @@ export interface ArmedShapeSpec {
 
 const TAP_THRESHOLD_PX = 14;
 const MAX_TRAIL_STEPS_PER_MOVE = 6;
+const MODE_SHORT_LABEL: Record<ShapeDragMode, string> = {
+  trail: 'Trail',
+  stamp: 'Stamp',
+  grow: 'Grow',
+  box: 'Box',
+};
+
+export function getAllowedShapeModesForTier(tier: StudioTier): readonly ShapeDragMode[] {
+  if (tier === 'play') return ['trail', 'stamp'];
+  if (tier === 'create') return ['stamp', 'grow', 'trail'];
+  return ['stamp', 'grow', 'box', 'trail'];
+}
+
+export function getDefaultShapeModeForTier(tier: StudioTier): ShapeDragMode {
+  return tier === 'play' ? 'trail' : 'grow';
+}
 
 /**
- * Interactive Shape Tool state machine: Drag-to-size (zero-jump tap preview + drag)
- * and magical Marker-Trail dragging (grouped single-step CoW Undo) with Fill | Outline styling.
+ * Interactive Shape Tool controller across age tiers:
+ * Play defaults to Magic Trail (+ Aim & Drop Stamp), Create adds smooth center-out Grow,
+ * and Studio adds Freeform stretch Box, with a live floating active-shape HUD pill.
  */
 export class ShapeInteractionController {
   private armedShape: ArmedShapeSpec | null = null;
   private styleMode: ShapeStyleMode = 'fill';
-  private dragMode: ShapeDragMode = 'drag';
+  private dragMode: ShapeDragMode = 'trail';
   private dragStart: { x: number; y: number } | null = null;
   private hasDraggedBeyondTap = false;
   private lastTrailPt: { x: number; y: number } | null = null;
   private trailStepIdx = 0;
   private trailSeed = 1;
+  private pillBound = false;
 
   constructor(
     private readonly stack: CanvasStack,
@@ -51,22 +71,45 @@ export class ShapeInteractionController {
   getStyleMode = (): ShapeStyleMode => this.styleMode;
   getDragMode = (): ShapeDragMode => this.dragMode;
 
+  syncTier(tier: StudioTier): void {
+    this.dragMode = getDefaultShapeModeForTier(tier);
+    this.syncActivePill();
+  }
+
+  bindPillControls(shell: HTMLElement, onOpenPopover: () => void, onDisarm: () => void): void {
+    if (this.pillBound) return;
+    this.pillBound = true;
+    const openBtn = document.getElementById('btn-shape-pill-open');
+    const disarmBtn = document.getElementById('btn-shape-pill-disarm');
+    if (openBtn instanceof HTMLButtonElement) {
+      bindTactileButtonTap(openBtn, shell, () => {
+        onOpenPopover();
+        this.sound.playButtonTap();
+      });
+    }
+    if (disarmBtn instanceof HTMLButtonElement) {
+      bindTactileButtonTap(disarmBtn, shell, () => {
+        onDisarm();
+        this.sound.playButtonTap();
+      });
+    }
+  }
+
   setStyleMode(mode: ShapeStyleMode): void {
     this.styleMode = mode;
+    this.syncActivePill();
   }
 
   setDragMode(mode: ShapeDragMode): void {
-    this.dragMode = mode;
+    const allowed = getAllowedShapeModesForTier(this.getPrefs().tier);
+    this.dragMode = allowed.includes(mode) ? mode : allowed[0];
+    this.syncActivePill();
   }
 
   armShape(spec: ArmedShapeSpec): boolean {
     const same =
       this.armedShape?.kind === spec.kind && (this.armedShape.stampPath ?? '') === (spec.stampPath ?? '');
-    if (same) {
-      this.armedShape = null;
-    } else {
-      this.armedShape = spec;
-    }
+    this.armedShape = same ? null : spec;
     this.syncTriggerAttrs();
     return this.armedShape !== null;
   }
@@ -78,12 +121,32 @@ export class ShapeInteractionController {
     this.syncTriggerAttrs();
   }
 
+  private syncActivePill(): void {
+    const pill = document.getElementById('shape-active-pill');
+    if (!pill) return;
+    if (!this.armedShape) {
+      pill.hidden = true;
+      return;
+    }
+    pill.hidden = false;
+    const lbl = document.getElementById('shape-pill-label');
+    if (lbl) {
+      lbl.textContent = `${this.armedShape.label} · ${MODE_SHORT_LABEL[this.dragMode]}`;
+    }
+    const iconUse = document.getElementById('shape-pill-icon');
+    if (iconUse) {
+      const href = this.armedShape.stampPath ? '#icon-shape-star' : SHAPE_META[this.armedShape.kind].icon;
+      iconUse.setAttribute('href', href);
+    }
+  }
+
   syncTriggerAttrs(): void {
     const val = this.armedShape ? 'true' : 'false';
     for (const id of ['btn-shapes', 'btn-tablet-shapes', 'btn-quick-shapes']) {
       const btn = document.getElementById(id);
       if (btn) btn.dataset.shapeArmed = val;
     }
+    this.syncActivePill();
     syncDeskPopoverTriggers();
   }
 
@@ -115,9 +178,12 @@ export class ShapeInteractionController {
     this.syncTriggerAttrs();
   }
 
-  private getTapRadius(): number {
+  private getStampRadius(): number {
     const dims = this.stack.getDimensions();
-    return Math.round(Math.min(dims.width, dims.height) * 0.085);
+    const base = Math.min(dims.width, dims.height) * 0.085;
+    const sz = this.getPrefs().brushSizePx;
+    const mul = sz <= 16 ? 0.72 : sz >= 36 ? 1.32 : 1;
+    return Math.max(44, Math.min(150, Math.round(base * mul)));
   }
 
   private buildPreviewCommand(cx: number, cy: number, rx: number, ry: number): ShapeCommand | null {
@@ -201,8 +267,14 @@ export class ShapeInteractionController {
 
     this.dragStart = { x: pt.x, y: pt.y };
     this.hasDraggedBeyondTap = false;
-    const tapR = this.getTapRadius();
-    this.stack.setTransientShapePreview(this.buildPreviewCommand(pt.x, pt.y, tapR, tapR));
+    const stampR = this.getStampRadius();
+    const initR =
+      this.dragMode === 'stamp'
+        ? stampR
+        : this.dragMode === 'box'
+          ? 24
+          : Math.max(26, Math.round(stampR * 0.45));
+    this.stack.setTransientShapePreview(this.buildPreviewCommand(pt.x, pt.y, initR, initR));
     return true;
   }
 
@@ -243,23 +315,31 @@ export class ShapeInteractionController {
         dist -= stepDist;
         spawned++;
       }
-      if (spawned > 0) {
-        this.sound.playButtonTap();
-      }
+      if (spawned > 0) this.sound.playButtonTap();
       return;
     }
 
-    if (this.dragStart) {
-      const dist = Math.hypot(pt.x - this.dragStart.x, pt.y - this.dragStart.y);
-      if (!this.hasDraggedBeyondTap && dist < TAP_THRESHOLD_PX) {
-        return;
-      }
-      this.hasDraggedBeyondTap = true;
+    if (!this.dragStart) return;
+    if (this.dragMode === 'stamp') {
+      const r = this.getStampRadius();
+      this.stack.setTransientShapePreview(this.buildPreviewCommand(pt.x, pt.y, r, r));
+      return;
+    }
+    const dist = Math.hypot(pt.x - this.dragStart.x, pt.y - this.dragStart.y);
+    if (!this.hasDraggedBeyondTap && dist < TAP_THRESHOLD_PX) return;
+    this.hasDraggedBeyondTap = true;
+
+    if (this.dragMode === 'box') {
       const cx = (this.dragStart.x + pt.x) * 0.5;
       const cy = (this.dragStart.y + pt.y) * 0.5;
-      const r = Math.max(24, Math.round(dist * 0.6));
-      this.stack.setTransientShapePreview(this.buildPreviewCommand(cx, cy, r, r));
+      const rx = Math.max(20, Math.round(Math.abs(pt.x - this.dragStart.x) * 0.5));
+      const ry = Math.max(20, Math.round(Math.abs(pt.y - this.dragStart.y) * 0.5));
+      this.stack.setTransientShapePreview(this.buildPreviewCommand(cx, cy, rx, ry));
+      return;
     }
+
+    const r = Math.max(26, Math.round(dist));
+    this.stack.setTransientShapePreview(this.buildPreviewCommand(this.dragStart.x, this.dragStart.y, r, r));
   }
 
   onPointerUp(pt: { x: number; y: number }): void {
@@ -281,18 +361,32 @@ export class ShapeInteractionController {
     this.stack.setTransientShapePreview(null);
     if (!start || !this.armedShape) return;
 
+    const stampR = this.getStampRadius();
     const dist = Math.hypot(pt.x - start.x, pt.y - start.y);
     const isTap = !dragged && dist < TAP_THRESHOLD_PX;
-    const cx = isTap ? start.x : (start.x + pt.x) * 0.5;
-    const cy = isTap ? start.y : (start.y + pt.y) * 0.5;
-    const r = isTap ? this.getTapRadius() : Math.max(24, Math.round(dist * 0.6));
-    const strokeW = Math.max(6, Math.round(r * 0.09));
+    let cx = start.x;
+    let cy = start.y;
+    let rx = stampR;
+    let ry = stampR;
+    if (this.dragMode === 'stamp') {
+      cx = pt.x;
+      cy = pt.y;
+    } else if (!isTap && this.dragMode === 'box') {
+      cx = (start.x + pt.x) * 0.5;
+      cy = (start.y + pt.y) * 0.5;
+      rx = Math.max(20, Math.round(Math.abs(pt.x - start.x) * 0.5));
+      ry = Math.max(20, Math.round(Math.abs(pt.y - start.y) * 0.5));
+    } else if (!isTap) {
+      rx = Math.max(26, Math.round(dist));
+      ry = rx;
+    }
+    const strokeW = Math.max(6, Math.round(Math.min(rx, ry) * 0.09));
     const cmd = this.stack.placeShape(
       this.armedShape.kind,
       cx,
       cy,
-      r,
-      r,
+      rx,
+      ry,
       prefs.activeColor,
       this.styleMode,
       strokeW,

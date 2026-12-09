@@ -34,6 +34,7 @@ export interface NotebookHost {
   setStoredCommandCount: (n: number) => void;
   closeStickerDrawer: () => void;
   closePopovers: () => void;
+  prepareToolForFreshSheet: () => void;
   applySmartInitialCamera: () => void;
   syncAllUi: () => void;
   playClearFeedback: () => void;
@@ -376,6 +377,7 @@ export class NotebookController {
     }
 
     const newId = this.allocateArtworkId('art');
+    this.host.prepareToolForFreshSheet();
     this.draftColorArtworkId = newId;
     this.colorPageByDraftId.set(newId, pageId);
     this.host.setActiveArtworkId(newId);
@@ -430,6 +432,7 @@ export class NotebookController {
     await this.stashActiveForSwitch();
     if (epoch !== this.switchEpoch) return;
     const newId = this.allocateArtworkId('art');
+    this.host.prepareToolForFreshSheet();
     this.draftDrawArtworkId = newId;
     this.host.setActiveArtworkId(newId);
     this.host.setStoredCommandCount(0);
@@ -475,6 +478,7 @@ export class NotebookController {
     this.host.session.trackAssetSave(this.host.db.saveStickerAsset(asset));
 
     const newId = this.allocateArtworkId('art');
+    this.host.prepareToolForFreshSheet();
     this.draftColorArtworkId = newId;
     this.colorPageByDraftId.set(newId, asset.id);
     this.host.setActiveArtworkId(newId);

@@ -1,10 +1,124 @@
 import {
+  computeFoldWedgeViewTransform,
   FOLD_WEDGE_SIZE,
+  getFoldCreaseEdges,
   getFoldWedgePolygon,
   isAccordionFoldMode,
+  type Point2D,
   pruneDetachedCutoutScraps,
 } from '../core/fold-math';
+import { createPrng, hexToRgba } from '../core/prng';
 import type { FoldCutOp, FoldMode, FoldPunchKind } from '../core/types';
+
+export type FoldPaperFinish = 'solid' | 'glitter' | 'foil';
+
+export function parseFoldPaperStyle(paperColor: string): { finish: FoldPaperFinish; hex: string } {
+  if (paperColor.startsWith('glitter:')) {
+    return { finish: 'glitter', hex: paperColor.slice(8) || '#00AEEF' };
+  }
+  if (paperColor.startsWith('foil:')) {
+    return { finish: 'foil', hex: paperColor.slice(5) || '#FCD116' };
+  }
+  return { finish: 'solid', hex: paperColor || '#00AEEF' };
+}
+
+export function encodeFoldPaperStyle(hex: string, finish: FoldPaperFinish): string {
+  const cleanHex = parseFoldPaperStyle(hex).hex;
+  if (finish === 'glitter') return `glitter:${cleanHex}`;
+  if (finish === 'foil') return `foil:${cleanHex}`;
+  return cleanHex;
+}
+
+function mixRgbCss(r: number, g: number, b: number, target: number, amt: number): string {
+  const mr = Math.round(r + (target - r) * amt);
+  const mg = Math.round(g + (target - g) * amt);
+  const mb = Math.round(b + (target - b) * amt);
+  return `rgb(${Math.max(0, Math.min(255, mr))},${Math.max(0, Math.min(255, mg))},${Math.max(0, Math.min(255, mb))})`;
+}
+
+/**
+ * Fills the active canvas region with Solid, Glitter, or Metallic Foil craft paper texture.
+ */
+export function fillCraftPaperSurface(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  paperColor: string
+): void {
+  const { finish, hex } = parseFoldPaperStyle(paperColor);
+  const [r, g, b] = hexToRgba(hex);
+
+  if (finish === 'foil') {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    grad.addColorStop(0, mixRgbCss(r, g, b, 255, 0.34));
+    grad.addColorStop(0.22, mixRgbCss(r, g, b, 20, 0.2));
+    grad.addColorStop(0.45, mixRgbCss(r, g, b, 255, 0.56));
+    grad.addColorStop(0.68, mixRgbCss(r, g, b, 15, 0.24));
+    grad.addColorStop(0.88, mixRgbCss(r, g, b, 255, 0.42));
+    grad.addColorStop(1, hex);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+    ctx.lineWidth = Math.max(1.5, width * 0.012);
+    for (let x = -height; x < width + height; x += Math.max(18, width * 0.14)) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x + height * 0.75, height);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
+  ctx.fillStyle = hex;
+  ctx.fillRect(0, 0, width, height);
+
+  if (finish === 'glitter') {
+    const rng = createPrng(0x474c4954 ^ ((r << 16) | (g << 8) | b));
+    const grainCount = Math.min(260, Math.max(90, Math.round((width * height) / 680)));
+    ctx.save();
+    for (let i = 0; i < grainCount; i++) {
+      const gx = rng.range(0, width);
+      const gy = rng.range(0, height);
+      const gr = rng.range(1.1, Math.max(2.2, width * 0.008));
+      const modePick = i % 5;
+      if (modePick === 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      } else if (modePick === 1) {
+        ctx.fillStyle = 'rgba(255, 240, 175, 0.65)';
+      } else if (modePick === 2) {
+        ctx.fillStyle = mixRgbCss(r, g, b, 255, 0.55);
+      } else {
+        ctx.fillStyle = mixRgbCss(r, g, b, 0, 0.24);
+      }
+      ctx.beginPath();
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Crisp 4-point sparkles
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    const stars = 14;
+    for (let s = 0; s < stars; s++) {
+      const sx = rng.range(width * 0.06, width * 0.94);
+      const sy = rng.range(height * 0.06, height * 0.94);
+      const arm = rng.range(3.5, Math.max(5.5, width * 0.022));
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - arm);
+      ctx.lineTo(sx + arm * 0.28, sy - arm * 0.28);
+      ctx.lineTo(sx + arm, sy);
+      ctx.lineTo(sx + arm * 0.28, sy + arm * 0.28);
+      ctx.lineTo(sx, sy + arm);
+      ctx.lineTo(sx - arm * 0.28, sy + arm * 0.28);
+      ctx.lineTo(sx - arm, sy);
+      ctx.lineTo(sx - arm * 0.28, sy - arm * 0.28);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
 
 export interface BuiltCutoutResult {
   canvas: HTMLCanvasElement;
@@ -126,8 +240,19 @@ function carveSingleCutOp(
   ctx.restore();
 }
 
+function drawPolygonPath(ctx: CanvasRenderingContext2D, pts: readonly Point2D[]): void {
+  if (pts.length === 0) return;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) {
+    ctx.lineTo(pts[i].x, pts[i].y);
+  }
+  ctx.closePath();
+}
+
 /**
- * Renders the interactive folded paper wedge preview with translucent crease guides and carved holes.
+ * Renders the zoomed, centered interactive folded paper wedge preview with stacked-paper depth,
+ * bold dashed terracotta fold spines, optional beginner punch hints, and carved holes.
  */
 export function renderFoldedWedgePreview(
   ctx: CanvasRenderingContext2D,
@@ -135,58 +260,111 @@ export function renderFoldedWedgePreview(
   mode: FoldMode,
   paperColor: string,
   ops: readonly FoldCutOp[],
-  activeSnipPoints: readonly { x: number; y: number }[]
+  activeSnipPoints: readonly { x: number; y: number }[],
+  opts?: { showEdgeHints?: boolean; previewSnipPolygon?: readonly Point2D[] | null }
 ): void {
   ctx.clearRect(0, 0, canvasSize, canvasSize);
-  const scale = canvasSize / FOLD_WEDGE_SIZE;
-  const poly = getFoldWedgePolygon(mode, canvasSize);
-  if (poly.length < 3) return;
+  const wedgePoly = getFoldWedgePolygon(mode, FOLD_WEDGE_SIZE);
+  if (wedgePoly.length < 3) return;
+  const view = computeFoldWedgeViewTransform(mode, canvasSize);
+  const poly = wedgePoly.map((p) => ({
+    x: p.x * view.scale + view.offsetX,
+    y: p.y * view.scale + view.offsetY,
+  }));
+  const { hex } = parseFoldPaperStyle(paperColor);
+
+  // Subtle stacked folded-paper edge sheets underneath so thickness feels tactile
+  for (const shift of [8, 4]) {
+    ctx.save();
+    ctx.translate(shift * 0.7, shift);
+    drawPolygonPath(ctx, poly);
+    ctx.fillStyle = hex;
+    ctx.globalAlpha = shift === 8 ? 0.22 : 0.42;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(45, 36, 28, 0.24)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(poly[0].x, poly[0].y);
-  for (let i = 1; i < poly.length; i++) {
-    ctx.lineTo(poly[i].x, poly[i].y);
-  }
-  ctx.closePath();
+  drawPolygonPath(ctx, poly);
   ctx.clip();
 
-  ctx.fillStyle = paperColor;
-  ctx.fillRect(0, 0, canvasSize, canvasSize);
+  fillCraftPaperSurface(ctx, canvasSize, canvasSize, paperColor);
 
+  ctx.save();
+  ctx.translate(view.offsetX, view.offsetY);
   for (const op of ops) {
-    carveSingleCutOp(ctx, op, scale);
+    carveSingleCutOp(ctx, op, view.scale);
   }
-
+  if (opts?.previewSnipPolygon && opts.previewSnipPolygon.length >= 3) {
+    const snipPts = opts.previewSnipPolygon.map((p) => ({
+      x: p.x * view.scale,
+      y: p.y * view.scale,
+    }));
+    drawPolygonPath(ctx, snipPts);
+    ctx.fillStyle = 'rgba(217, 93, 57, 0.34)';
+    ctx.fill();
+  }
   if (activeSnipPoints.length >= 2) {
     ctx.save();
-    ctx.strokeStyle = '#E86A33';
-    ctx.lineWidth = Math.max(4, 12 * scale);
+    ctx.strokeStyle = '#D95D39';
+    ctx.lineWidth = Math.max(4, 14 * view.scale);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.setLineDash([8, 8]);
+    ctx.setLineDash([8, 6]);
     ctx.beginPath();
-    ctx.moveTo(activeSnipPoints[0].x * scale, activeSnipPoints[0].y * scale);
+    ctx.moveTo(activeSnipPoints[0].x * view.scale, activeSnipPoints[0].y * view.scale);
     for (let i = 1; i < activeSnipPoints.length; i++) {
-      ctx.lineTo(activeSnipPoints[i].x * scale, activeSnipPoints[i].y * scale);
+      ctx.lineTo(activeSnipPoints[i].x * view.scale, activeSnipPoints[i].y * view.scale);
     }
     ctx.stroke();
     ctx.restore();
   }
   ctx.restore();
 
-  // Crisp folded paper border & dashed crease spine hint
-  ctx.save();
-  ctx.strokeStyle = 'rgba(45, 36, 28, 0.34)';
-  ctx.lineWidth = 2.5;
-  ctx.setLineDash([7, 5]);
-  ctx.beginPath();
-  ctx.moveTo(poly[0].x, poly[0].y);
-  for (let i = 1; i < poly.length; i++) {
-    ctx.lineTo(poly[i].x, poly[i].y);
+  if (opts?.showEdgeHints && ops.length === 0) {
+    const crease = getFoldCreaseEdges(mode)[0];
+    const centerX = (view.minX + view.maxX) * 0.52 * view.scale + view.offsetX;
+    const centerY = (view.minY + view.maxY) * 0.48 * view.scale + view.offsetY;
+    const edgePt = crease
+      ? {
+          x: (crease[0].x + crease[1].x) * 0.5 * view.scale + view.offsetX,
+          y: (crease[0].y + crease[1].y) * 0.5 * view.scale + view.offsetY,
+        }
+      : { x: centerX, y: centerY };
+    const hintR = Math.max(12, Math.round(58 * view.scale));
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 253, 248, 0.88)';
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([5, 4]);
+    for (const hPt of [edgePt, { x: centerX, y: centerY }]) {
+      ctx.beginPath();
+      ctx.arc(hPt.x, hPt.y, hintR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
-  ctx.closePath();
+  ctx.restore();
+
+  // Outer perimeter & bold dashed terracotta folded-crease spine lines
+  ctx.save();
+  drawPolygonPath(ctx, poly);
+  ctx.strokeStyle = 'rgba(45, 36, 28, 0.42)';
+  ctx.lineWidth = 2;
   ctx.stroke();
+
+  ctx.strokeStyle = '#D95D39';
+  ctx.lineWidth = 3.2;
+  ctx.lineCap = 'round';
+  ctx.setLineDash([8, 6]);
+  for (const [a, b] of getFoldCreaseEdges(mode)) {
+    ctx.beginPath();
+    ctx.moveTo(a.x * view.scale + view.offsetX, a.y * view.scale + view.offsetY);
+    ctx.lineTo(b.x * view.scale + view.offsetX, b.y * view.scale + view.offsetY);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -213,15 +391,19 @@ export function buildUnfoldedCutoutCanvas(
   const cx = targetSize * 0.5;
   const cy = targetSize * 0.5;
 
-  // Base full unfolded paper shape
-  ctx.fillStyle = paperColor;
+  // Base full unfolded paper shape with Solid / Glitter / Foil surface finish
+  ctx.save();
   if (mode === 'fold_6' || mode === 'fold_8') {
     ctx.beginPath();
     ctx.arc(cx, cy, cx - pad, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.clip();
   } else {
-    ctx.fillRect(pad, pad, targetSize - pad * 2, targetSize - pad * 2);
+    ctx.beginPath();
+    ctx.rect(pad, pad, targetSize - pad * 2, targetSize - pad * 2);
+    ctx.clip();
   }
+  fillCraftPaperSurface(ctx, targetSize, targetSize, paperColor);
+  ctx.restore();
 
   const wedgePoly = getFoldWedgePolygon(mode);
 

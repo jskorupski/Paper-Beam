@@ -25,9 +25,9 @@ Paperbeam feels like a calm art tabletop on paper cardstock: zero accounts, subs
 
 ## Features
 
-- **Tactile Brushes & Paper:** Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, Spray, Magic Flood-Fill Bucket, Fine Liner, Smudge, and Soft Eraser on **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper.
+- **Tactile Brushes & Paper:** Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, rich-core Spray, Magic Flood-Fill Bucket, Fine Liner, Smudge, and Soft Eraser on **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper (opening any fresh sheet automatically returns non-marking tools like Eraser to your previous brush).
 - **36 Curated + Themed Magic Surprise Coloring Pages:** Six illustrated collections plus 5 lavender Magic cards inside **`+ New`** (**`?` Surprise** + themed **Animals**, **Fantasy**, **Nature**, and **Space** generators with sparkle badges), age-scaled detail, **No Spill** brush masking, a zero-shift floating **New** re-roll button before painting starts (opening unzoomed on narrow phone viewports so the full drawing shows until you zoom in), and **Outline Page** conversion in Studio tier.
-- **Paper Craft Studios:** Folded **Paper Cutout Studio** (`2–8` folds & Accordion), **Sticker Maker** (`72` curated stickers + **Make Own** die-cut studio in Create+ with distinct **Plain**, **Glitter**, and **Holo** borders), **Shapes** (`Drag` or dense swirling **Trail** modes), and seamless **Pattern Maker**.
+- **Paper Craft Studios:** Zoomed & crease-guided **Paper Cutout Studio** (`2–8` folds & Accordion, phone corner live preview, and **Glitter**/**Foil** craft paper in Studio), **Sticker Maker** (`72` curated stickers + **Make Own** die-cut studio in Create+ with distinct **Plain**, **Glitter**, and **Holo** borders), **Shapes** (age-scaled **Magic Trail**, **Stamp**, center-out **Grow**, and **Box** with **Fill/Outline** and floating dismiss pill), and seamless **Pattern Maker**.
 - **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides alongside up to 3 layers and 5-finger simultaneous painting with palm rejection.
 - **Peek Sketchbook, Gallery & Movie Replay:** 1-tap **+ New** sheet chooser grouping dashed **Blank**, the sparkle-badged **Magic** generator tray (**Surprise** + 4 themes), and 36 scrolling **Coloring Pages** presets, a compact **Sheets ▾** switcher ribbon showing recent **Now / Last** sheets, full **Gallery** browsing with automatic on-device saves, `1×/2×/4×` stroke playback, PNG export, and printable sheets.
 - **Parent Settings:** Smooth perimeter-glow timed holds on **Tier** (`0.8s`), **Gallery Delete** (`1.5s`), and **Lock** (`2.0s`) protect age locks, accessibility themes, offline updates, and `.json` backups.
@@ -36,9 +36,9 @@ Paperbeam feels like a calm art tabletop on paper cardstock: zero accounts, subs
 
 | Stage | Ages | Focus |
 | :--- | :---: | :--- |
-| **Play** | 5–6 | Curated brushes, `Brights` & `Softs` colors, mirror symmetry, interactive `Drag`/`Trail` shapes, stickers with border styles, 4-fold cutouts, and **No Spill** |
-| **Create** | 6–7 | Adds Eyedropper, Pattern Maker, Make Own stickers, 2 paint layers, deeper folds + scissors, pinch-zoom/pan, and Soft/Bold opacity |
-| **Studio** | 8–9 | Unlocks Fine Liner ink, Smudge/Blend, custom color mixer + swatches, 3 blendable layers, and **Outline Page** coloring conversion |
+| **Play** | 5–6 | Curated brushes (auto-restored from Eraser on new sheets), `Brights` & `Softs` colors, mirror symmetry, interactive `Trail`/`Stamp` (`Fill`/`Outline`) shapes, stickers with border styles, punch-only 4-fold cutouts, and **No Spill** |
+| **Create** | 6–7 | Adds Eyedropper, Pattern Maker, Make Own stickers, 2 paint layers, `Grow` shapes + `S`/`L` punch & scissors cutouts, pinch-zoom/pan, and Soft/Bold opacity |
+| **Studio** | 8–9 | Unlocks Fine Liner ink, Smudge/Blend, custom color mixer + swatches, 3 blendable layers, `Box` stretch shapes, Glitter/Foil cutout paper, and **Outline Page** coloring conversion |
 
 ---
 
