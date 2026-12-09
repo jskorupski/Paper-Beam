@@ -313,7 +313,16 @@ export function ensureResizedPaintLayers(
   logicalHeight: number,
   registry: CanvasSurfaceRegistry,
   preservePixels = true,
-  remap?: { dx: number; dy: number; drawW: number; drawH: number }
+  remap?: {
+    sx?: number;
+    sy?: number;
+    sw?: number;
+    sh?: number;
+    dx: number;
+    dy: number;
+    drawW: number;
+    drawH: number;
+  }
 ): void {
   for (let i = 0; i < count; i++) {
     const existing = layers[i];
@@ -340,11 +349,15 @@ export function ensureResizedPaintLayers(
       if (!ctx) throw new Error(`Failed creating paint layer ${i}`);
       ctx.clearRect(0, 0, logicalWidth, logicalHeight);
       if (preserved) {
+        const sx = remap?.sx ?? 0;
+        const sy = remap?.sy ?? 0;
+        const sw = remap?.sw ?? oldW;
+        const sh = remap?.sh ?? oldH;
         const dx = remap ? remap.dx : Math.round((logicalWidth - oldW) / 2);
         const dy = remap ? remap.dy : Math.round((logicalHeight - oldH) / 2);
         const dw = remap ? remap.drawW : oldW;
         const dh = remap ? remap.drawH : oldH;
-        ctx.drawImage(preserved, dx, dy, dw, dh);
+        ctx.drawImage(preserved, sx, sy, sw, sh, dx, dy, dw, dh);
         preserved.width = 0;
         preserved.height = 0;
       }

@@ -8,6 +8,10 @@ export const DISPLAY_MAX_PIXELS = 2_200_000;
 export const EXPANDED_ARTBOARD_MAX_PIXELS = 2_400_000;
 
 export interface ExpandedArtboardLayout {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
   width: number;
   height: number;
   dx: number;
@@ -53,13 +57,15 @@ export function computeScreenMatchedArtboard(
 
 /**
  * Expands the artboard with paintable whitespace (or uniformly scales within `EXPANDED_ARTBOARD_MAX_PIXELS`)
- * when the viewport rotates significantly (`aspect mismatch > 1.15`), keeping existing artwork centered and uncropped.
+ * when the viewport rotates significantly (`aspect mismatch > 1.15`), cropping empty outer margins
+ * first when `contentRect` is provided so repeated round-trips reach a lossless fixed point (`scale = 1`).
  */
 export function computeExpandedArtboardForViewport(
   curW: number,
   curH: number,
   stageW: number,
-  stageH: number
+  stageH: number,
+  contentRect?: { sx: number; sy: number; sw: number; sh: number }
 ): ExpandedArtboardLayout | null {
   if (
     !Number.isFinite(curW) ||
@@ -79,24 +85,48 @@ export function computeExpandedArtboardForViewport(
     return null;
   }
 
-  let rawW = Math.max(curW, curH * dispAr);
-  let rawH = Math.max(curH, curW / dispAr);
+  const sx = contentRect ? Math.max(0, Math.min(curW - 1, Math.floor(contentRect.sx))) : 0;
+  const sy = contentRect ? Math.max(0, Math.min(curH - 1, Math.floor(contentRect.sy))) : 0;
+  const maxSw = Math.max(1, curW - sx);
+  const maxSh = Math.max(1, curH - sy);
+  const srcW = contentRect ? Math.max(1, Math.min(maxSw, Math.ceil(contentRect.sw))) : curW;
+  const srcH = contentRect ? Math.max(1, Math.min(maxSh, Math.ceil(contentRect.sh))) : curH;
+
+  let rawW = Math.max(srcW, srcH * dispAr);
+  let rawH = Math.max(srcH, srcW / dispAr);
+  const rawPixels = rawW * rawH;
+  if (rawPixels < ARTBOARD_TARGET_PIXELS) {
+    const upScale = Math.sqrt(ARTBOARD_TARGET_PIXELS / rawPixels);
+    rawW *= upScale;
+    rawH *= upScale;
+  }
   const pixels = rawW * rawH;
-  if (pixels > EXPANDED_ARTBOARD_MAX_PIXELS) {
-    const downScale = Math.sqrt(EXPANDED_ARTBOARD_MAX_PIXELS / pixels);
-    rawW *= downScale;
-    rawH *= downScale;
+  const maxScale = Math.min(
+    1,
+    pixels > EXPANDED_ARTBOARD_MAX_PIXELS ? Math.sqrt(EXPANDED_ARTBOARD_MAX_PIXELS / pixels) : 1,
+    2304 / rawW,
+    2304 / rawH
+  );
+  if (maxScale < 1) {
+    rawW *= maxScale;
+    rawH *= maxScale;
   }
 
   const roundTile = (v: number) => Math.max(640, Math.min(2304, Math.round(v / 16) * 16));
   const width = roundTile(rawW);
   const height = roundTile(rawH);
-  if (width === curW && height === curH) return null;
+  if (width === curW && height === curH && sx === 0 && sy === 0 && srcW === curW && srcH === curH) {
+    return null;
+  }
 
-  const scale = Math.min(1, width / curW, height / curH);
-  const drawW = Math.round(curW * scale);
-  const drawH = Math.round(curH * scale);
+  const scale = Math.min(1, width / srcW, height / srcH);
+  const drawW = Math.round(srcW * scale);
+  const drawH = Math.round(srcH * scale);
   return {
+    sx,
+    sy,
+    sw: srcW,
+    sh: srcH,
     width,
     height,
     dx: Math.round((width - drawW) / 2),

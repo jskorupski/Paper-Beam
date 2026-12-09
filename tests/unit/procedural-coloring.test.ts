@@ -141,11 +141,13 @@ describe('Procedural Storybook Coloring Generator & Cache LRU', () => {
           srcW: 1200,
           srcH: 1600,
           svgBody: built.portraitSvgBody,
+          orientation: 'portrait',
         });
         expect(selectColoringSvgForDimensions(built, 1600, 1200)).toEqual({
           srcW: 1600,
           srcH: 1200,
           svgBody: built.svgBody,
+          orientation: 'landscape',
         });
       });
     }

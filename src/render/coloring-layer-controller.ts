@@ -14,7 +14,12 @@ import {
   snapToNearestRegion,
 } from '../core/region-mask';
 import { decompressRgba32Into } from '../core/rle-codec';
-import type { CompiledColoringCacheRow, FillCommand, StickerAsset } from '../core/types';
+import type {
+  ColoringPlacementLayout,
+  CompiledColoringCacheRow,
+  FillCommand,
+  StickerAsset,
+} from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { rasterizeColoringPage, selectColoringSvgForDimensions } from './coloring-rasterizer';
 
@@ -37,6 +42,7 @@ interface CachedColoringPage {
   width: number;
   height: number;
   regionMap: RegionIdMap;
+  placement?: ColoringPlacementLayout | null;
 }
 
 const REGION_MASK_LRU_CAP = 12;
@@ -102,6 +108,7 @@ export class ColoringLayerController {
   private activePageId: string | null = null;
   private lineArtCanvas: HTMLCanvasElement | null = null;
   private regionMap: RegionIdMap | null = null;
+  private placementLayout: ColoringPlacementLayout | null = null;
   private stayInsideLines = true;
   private regionMaskCache = new Map<number, RegionClipMask>();
   private pageCache = new Map<string, CachedColoringPage>();
@@ -124,6 +131,10 @@ export class ColoringLayerController {
 
   getRegionMap(): RegionIdMap | null {
     return this.regionMap;
+  }
+
+  getPlacementLayout(): ColoringPlacementLayout | null {
+    return this.placementLayout;
   }
 
   isStayInsideLinesEnabled(): boolean {
@@ -154,6 +165,7 @@ export class ColoringLayerController {
     this.lineArtCanvas = null;
     this.regionMap = null;
     this.activePageId = null;
+    this.placementLayout = null;
   }
 
   flushPendingProceduralCache(): void {
@@ -173,7 +185,8 @@ export class ColoringLayerController {
     pageId: string | null,
     registry: CanvasSurfaceRegistry,
     targetWidth: number = ARTBOARD_LANDSCAPE.width,
-    targetHeight: number = ARTBOARD_LANDSCAPE.height
+    targetHeight: number = ARTBOARD_LANDSCAPE.height,
+    placement?: ColoringPlacementLayout
   ): Promise<{ loadedPageId: string | null }> {
     const epoch = ++this.loadEpoch;
     if (!pageId) {
@@ -182,8 +195,11 @@ export class ColoringLayerController {
     }
     const w = Math.max(1, Math.round(targetWidth));
     const h = Math.max(1, Math.round(targetHeight));
+    const placementKey = placement
+      ? `${placement.orientation}:${placement.dx},${placement.dy},${placement.drawW}x${placement.drawH}`
+      : undefined;
 
-    if (this.applyCachedPageSync(pageId, registry, w, h)) {
+    if (this.applyCachedPageSync(pageId, registry, w, h, placementKey)) {
       return { loadedPageId: this.activePageId };
     }
 
@@ -232,14 +248,16 @@ export class ColoringLayerController {
     const page = getColoringPageById(pageId);
     if (!page) throw new Error(`Unknown coloring page "${pageId}"`);
 
-    const selected = selectColoringSvgForDimensions(page, w, h);
-    const pageKey = `${page.id}:${w}x${h}:${hashSvgBody(selected.svgBody)}`;
+    const selected = selectColoringSvgForDimensions(page, w, h, placement?.orientation);
+    const placementSuffix = placementKey ? `:${placementKey}` : '';
+    const pageKey = `${page.id}:${w}x${h}${placementSuffix}:${hashSvgBody(selected.svgBody)}`;
+    const memCacheKey = `${pageId}:${w}x${h}${placementSuffix}`;
     if (this.cacheStore) {
       try {
         const stored = await this.cacheStore.getCompiledColoringPage(pageKey);
         if (epoch !== this.loadEpoch) return { loadedPageId: this.activePageId };
         if (stored && stored.width === w && stored.height === h) {
-          this.restoreFromCompiledRow(pageId, stored, registry, `${pageId}:${w}x${h}`);
+          this.restoreFromCompiledRow(pageId, stored, registry, memCacheKey, placement ?? null);
           return { loadedPageId: this.activePageId };
         }
       } catch {
@@ -248,22 +266,24 @@ export class ColoringLayerController {
     }
 
     if (epoch !== this.loadEpoch) return { loadedPageId: this.activePageId };
-    const rasterized = await rasterizeColoringPage(page, registry, w, h);
+    const rasterized = await rasterizeColoringPage(page, registry, w, h, placement);
     if (epoch !== this.loadEpoch) {
       return { loadedPageId: this.activePageId };
     }
     this.lineArtCanvas = rasterized.lineArtCanvas;
     this.regionMap = rasterized.regionMap;
+    this.placementLayout = rasterized.placement;
     const rawView = new Uint8ClampedArray(
       rasterized.rgbaBytes.buffer,
       rasterized.rgbaBytes.byteOffset,
       rasterized.rgbaBytes.byteLength
     );
     const alphaRle = this.cachePageSnapshot(
-      `${pageId}:${w}x${h}`,
+      memCacheKey,
       rasterized.lineArtCanvas,
       rasterized.regionMap,
-      rawView
+      rawView,
+      rasterized.placement
     );
     if (this.cacheStore && alphaRle) {
       const regRle = encodeRegionIdsRle(rasterized.regionMap.ids);
@@ -295,10 +315,20 @@ export class ColoringLayerController {
     pageId: string,
     row: CompiledColoringCacheRow,
     registry: CanvasSurfaceRegistry,
-    cacheKey = `${pageId}:${row.width}x${row.height}`
+    cacheKey = `${pageId}:${row.width}x${row.height}`,
+    placement: ColoringPlacementLayout | null = null
   ): void {
     this.clear(registry);
     this.activePageId = pageId;
+    this.placementLayout = placement
+      ? { ...placement }
+      : {
+          orientation: row.height > row.width ? 'portrait' : 'landscape',
+          dx: 0,
+          dy: 0,
+          drawW: row.width,
+          drawH: row.height,
+        };
     const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', row.width, row.height);
     const ctx = lineArtCanvas.getContext('2d');
     const alphaRle = new Uint8Array(row.alphaRleBytes);
@@ -326,6 +356,7 @@ export class ColoringLayerController {
       width: row.width,
       height: row.height,
       regionMap,
+      placement: this.placementLayout,
     });
   }
 
@@ -333,7 +364,8 @@ export class ColoringLayerController {
     pageId: string,
     lineArtCanvas: HTMLCanvasElement,
     regionMap: RegionIdMap,
-    rgba?: Uint8ClampedArray
+    rgba?: Uint8ClampedArray,
+    placement: ColoringPlacementLayout | null = null
   ): Uint8Array | null {
     let sourceRgba = rgba;
     if (!sourceRgba) {
@@ -366,6 +398,7 @@ export class ColoringLayerController {
       width: regionMap.width,
       height: regionMap.height,
       regionMap,
+      placement,
     });
     return alphaRleBytes;
   }
@@ -374,17 +407,19 @@ export class ColoringLayerController {
     pageId: string | null,
     registry: CanvasSurfaceRegistry,
     targetWidth?: number,
-    targetHeight?: number
+    targetHeight?: number,
+    placementKey?: string
   ): boolean {
     if (!pageId) {
       this.clear(registry);
       return true;
     }
+    const suffix = placementKey ? `:${placementKey}` : '';
     const key =
       targetWidth !== undefined && targetHeight !== undefined
-        ? `${pageId}:${Math.round(targetWidth)}x${Math.round(targetHeight)}`
+        ? `${pageId}:${Math.round(targetWidth)}x${Math.round(targetHeight)}${suffix}`
         : pageId;
-    const cached = this.pageCache.get(key) ?? this.pageCache.get(pageId);
+    const cached = this.pageCache.get(key) ?? (!placementKey ? this.pageCache.get(pageId) : undefined);
     if (!cached) return false;
     const resolvedKey = this.pageCache.has(key) ? key : pageId;
     this.pageCache.delete(resolvedKey);
@@ -401,7 +436,35 @@ export class ColoringLayerController {
     this.lineArtCanvas = lineArtCanvas;
     this.regionMap = cached.regionMap;
     this.activePageId = pageId;
+    this.placementLayout = cached.placement ? { ...cached.placement } : null;
     return true;
+  }
+
+  /**
+   * Restores saved uncompressed-origin L2 ink canvas, `RegionIdMap`, and `placementLayout`
+   * when rotating back to the initial viewport orientation before making new edits.
+   */
+  restoreOriginLineArt(
+    width: number,
+    height: number,
+    alphaRle: Uint8Array,
+    regionMap: RegionIdMap,
+    pageId: string,
+    placement: ColoringPlacementLayout | null,
+    registry: CanvasSurfaceRegistry
+  ): void {
+    this.clearRegionMaskCache(registry);
+    const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', width, height);
+    const ctx = lineArtCanvas.getContext('2d');
+    if (ctx) {
+      const imgData = ctx.createImageData(width, height);
+      decodeColoringInkAlpha(alphaRle, imgData.data);
+      ctx.putImageData(imgData, 0, 0);
+    }
+    this.lineArtCanvas = lineArtCanvas;
+    this.regionMap = regionMap;
+    this.activePageId = pageId;
+    this.placementLayout = placement ? { ...placement } : null;
   }
 
   /**
@@ -411,13 +474,26 @@ export class ColoringLayerController {
   remapToDimensions(
     newW: number,
     newH: number,
-    dx: number,
-    dy: number,
-    drawW: number,
-    drawH: number,
+    layout: {
+      sx?: number;
+      sy?: number;
+      sw?: number;
+      sh?: number;
+      dx: number;
+      dy: number;
+      drawW: number;
+      drawH: number;
+      scale: number;
+    },
     registry: CanvasSurfaceRegistry
   ): void {
     if (!this.lineArtCanvas || !this.activePageId) return;
+    const oldW = this.lineArtCanvas.width;
+    const oldH = this.lineArtCanvas.height;
+    const sx = layout.sx ?? 0;
+    const sy = layout.sy ?? 0;
+    const sw = layout.sw ?? oldW;
+    const sh = layout.sh ?? oldH;
     const staging = document.createElement('canvas');
     staging.width = newW;
     staging.height = newH;
@@ -429,13 +505,23 @@ export class ColoringLayerController {
     }
     try {
       sCtx.clearRect(0, 0, newW, newH);
-      sCtx.drawImage(this.lineArtCanvas, dx, dy, drawW, drawH);
+      sCtx.drawImage(this.lineArtCanvas, sx, sy, sw, sh, layout.dx, layout.dy, layout.drawW, layout.drawH);
       const imgData = sCtx.getImageData(0, 0, newW, newH);
       this.clearRegionMaskCache(registry);
       const nextCanvas = registry.allocateCanvas('l2-coloring-lines', newW, newH);
       nextCanvas.getContext('2d')?.putImageData(imgData, 0, 0);
       this.lineArtCanvas = nextCanvas;
       this.regionMap = buildRegionIdMap(imgData.data, newW, newH);
+      const prev = this.placementLayout;
+      if (prev) {
+        this.placementLayout = {
+          orientation: prev.orientation,
+          dx: Math.round(layout.dx + (prev.dx - sx) * layout.scale),
+          dy: Math.round(layout.dy + (prev.dy - sy) * layout.scale),
+          drawW: Math.round(prev.drawW * layout.scale),
+          drawH: Math.round(prev.drawH * layout.scale),
+        };
+      }
     } finally {
       staging.width = 0;
       staging.height = 0;

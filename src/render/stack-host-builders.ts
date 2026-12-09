@@ -162,15 +162,42 @@ export function performStackResizeArtboard(
   ensureLayers: (
     count: number,
     preservePixels?: boolean,
-    remap?: { dx: number; dy: number; drawW: number; drawH: number }
+    remap?: {
+      sx?: number;
+      sy?: number;
+      sw?: number;
+      sh?: number;
+      dx: number;
+      dy: number;
+      drawW: number;
+      drawH: number;
+    }
   ) => void,
   preservePixels = true,
-  remap?: { dx: number; dy: number; drawW: number; drawH: number; scale: number }
+  remap?: {
+    sx?: number;
+    sy?: number;
+    sw?: number;
+    sh?: number;
+    dx: number;
+    dy: number;
+    drawW: number;
+    drawH: number;
+    scale: number;
+  }
 ): void {
   ensureLayers(Math.max(s.layers.length, maxLayersByTier[tier]), preservePixels, remap);
   if (remap) {
-    s.coloring.remapToDimensions(width, height, remap.dx, remap.dy, remap.drawW, remap.drawH, s.registry);
-    s.stickers.remapInstancesForResize(remap.dx, remap.dy, remap.scale, width, height);
+    s.coloring.remapToDimensions(width, height, remap, s.registry);
+    s.stickers.remapInstancesForResize(
+      remap.dx,
+      remap.dy,
+      remap.scale,
+      width,
+      height,
+      remap.sx ?? 0,
+      remap.sy ?? 0
+    );
   } else {
     s.stickers.clampInstancesToBounds(width, height);
   }

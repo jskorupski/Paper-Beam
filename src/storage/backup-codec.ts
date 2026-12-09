@@ -241,6 +241,24 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
     compositeBytes,
   };
   if (typeof raw.coloringSheetId === 'string') meta.coloringSheetId = raw.coloringSheetId;
+  if (isPlainObject(raw.coloringLayout)) {
+    const cl = raw.coloringLayout;
+    if (
+      (cl.orientation === 'portrait' || cl.orientation === 'landscape') &&
+      typeof cl.dx === 'number' &&
+      typeof cl.dy === 'number' &&
+      typeof cl.drawW === 'number' &&
+      typeof cl.drawH === 'number'
+    ) {
+      meta.coloringLayout = {
+        orientation: cl.orientation,
+        dx: cl.dx,
+        dy: cl.dy,
+        drawW: cl.drawW,
+        drawH: cl.drawH,
+      };
+    }
+  }
   if (typeof raw.deletedAt === 'number') meta.deletedAt = raw.deletedAt;
   return meta;
 }

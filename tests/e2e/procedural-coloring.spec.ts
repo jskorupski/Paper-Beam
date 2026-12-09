@@ -260,4 +260,140 @@ test.describe('Paperbeam Procedural Magic Surprise Coloring E2E', () => {
       expandedHash
     );
   });
+
+  test('preserves exact dimensions on accidental rotation round-trips and avoids continuous shrinking on repeated active rotations + reload', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitForReady(page);
+
+    await page.locator('#btn-quick-new-sheet').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await page.locator('.coloring-card-btn[data-page-id="animals-puppy"]').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
+
+    await selectColorQuick(page, 'vermilion');
+    const pBox = await page.locator('#studio-canvas').boundingBox();
+    expect(pBox).not.toBeNull();
+    if (!pBox) return;
+
+    await page.mouse.move(pBox.x + pBox.width * 0.48, pBox.y + pBox.height * 0.52);
+    await page.mouse.down();
+    await page.mouse.move(pBox.x + pBox.width * 0.56, pBox.y + pBox.height * 0.56, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+
+    const originDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    const originHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const originUndo = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
+    expect(originUndo).toBeGreaterThanOrEqual(1);
+
+    // 1. Accidental rotations (P -> L -> P -> L -> P without drawing while rotated) restore bit-exact origin
+    for (const vp of [
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(140);
+    }
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual(originDims);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(originHash);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBe(originUndo);
+
+    // 2. Active-drawing rotation loop (L -> draw -> P -> L -> P -> L -> P -> L) must NOT ratchet smaller
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(160);
+    const lBox = await page.locator('#studio-canvas').boundingBox();
+    expect(lBox).not.toBeNull();
+    if (!lBox) return;
+
+    await page.mouse.move(lBox.x + lBox.width * 0.14, lBox.y + lBox.height * 0.45);
+    await page.mouse.down();
+    await page.mouse.move(lBox.x + lBox.width * 0.19, lBox.y + lBox.height * 0.55, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+
+    const measureContentExtent = async () =>
+      page.evaluate(() => {
+        const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        const dbg = window.__STUDIO_DEBUG__;
+        if (!c || !dbg) return { w: 0, h: 0 };
+        const rect = dbg.getSheetClientRect?.();
+        const tmp = document.createElement('canvas');
+        const tw = 320;
+        const th = Math.max(120, Math.round((c.height / Math.max(1, c.width)) * tw));
+        tmp.width = tw;
+        tmp.height = th;
+        const ctx = tmp.getContext('2d', { willReadFrequently: true });
+        if (!ctx || !rect) return { w: 0, h: 0 };
+        ctx.drawImage(c, 0, 0, tw, th);
+        const sx0 = Math.max(0, Math.floor((rect.left / Math.max(1, c.clientWidth)) * tw) + 4);
+        const sx1 = Math.min(
+          tw - 1,
+          Math.ceil(((rect.left + rect.width) / Math.max(1, c.clientWidth)) * tw) - 4
+        );
+        const sy0 = Math.max(0, Math.floor((rect.top / Math.max(1, c.clientHeight)) * th) + 4);
+        const sy1 = Math.min(
+          th - 1,
+          Math.ceil(((rect.top + rect.height) / Math.max(1, c.clientHeight)) * th) - 4
+        );
+        const d = ctx.getImageData(0, 0, tw, th).data;
+        let minX = tw;
+        let maxX = -1;
+        let minY = th;
+        let maxY = -1;
+        for (let y = sy0; y <= sy1; y++) {
+          for (let x = sx0; x <= sx1; x++) {
+            const o = (y * tw + x) * 4;
+            if (Math.abs(d[o] - 252) > 28 || Math.abs(d[o + 1] - 249) > 28 || Math.abs(d[o + 2] - 242) > 28) {
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        tmp.width = 0;
+        tmp.height = 0;
+        if (maxX < minX || maxY < minY) return { w: 0, h: 0 };
+        return {
+          w: (maxX - minX) / Math.max(1, sx1 - sx0),
+          h: (maxY - minY) / Math.max(1, sy1 - sy0),
+        };
+      });
+
+    const baselineExtent = await measureContentExtent();
+    expect(baselineExtent.w).toBeGreaterThan(0.2);
+    expect(baselineExtent.h).toBeGreaterThan(0.35);
+
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+      { width: 390, height: 844 },
+      { width: 844, height: 390 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.waitForTimeout(140);
+    }
+
+    const afterLoopDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    const afterLoopExtent = await measureContentExtent();
+    expect(afterLoopDims?.width ?? 0).toBeGreaterThan(afterLoopDims?.height ?? 9999);
+    expect(afterLoopExtent.w).toBeGreaterThanOrEqual(baselineExtent.w * 0.92);
+    expect(afterLoopExtent.h).toBeGreaterThanOrEqual(baselineExtent.h * 0.92);
+
+    // 3. Reload after rotation expansion restores aligned dimensions & No Spill cleanly
+    await page.waitForTimeout(220);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await page.waitForTimeout(100);
+    const restoredDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    expect(restoredDims?.width ?? 0).toBeGreaterThan(restoredDims?.height ?? 9999);
+    await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
+  });
 });

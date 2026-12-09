@@ -232,6 +232,7 @@ export class ArtworkSessionManager {
     const layerCount = MAX_PAINT_LAYERS_BY_TIER[prefs.tier];
     const paperId = this.stack.getActivePaper();
     const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
+    const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
     const activeLayerIndex = this.stack.getActiveLayerIndex();
     const layers = this.stack.getLayerMetaSnapshots();
     const lineArtVisible = this.stack.isLineArtVisible();
@@ -264,6 +265,7 @@ export class ArtworkSessionManager {
         layerCount,
         paperId,
         coloringSheetId,
+        coloringLayout,
         activeLayerIndex,
         layers,
         lineArtVisible,
@@ -296,6 +298,7 @@ export class ArtworkSessionManager {
     const layerCount = MAX_PAINT_LAYERS_BY_TIER[prefs.tier];
     const paperId = this.stack.getActivePaper();
     const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
+    const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
     const activeLayerIndex = this.stack.getActiveLayerIndex();
     const layers = this.stack.getLayerMetaSnapshots();
     const lineArtVisible = this.stack.isLineArtVisible();
@@ -326,6 +329,7 @@ export class ArtworkSessionManager {
         layerCount,
         paperId,
         coloringSheetId,
+        coloringLayout,
         activeLayerIndex,
         layers,
         lineArtVisible,
@@ -360,6 +364,7 @@ export class ArtworkSessionManager {
       layerCount: this.stack.getLayerCount(),
       paperId: this.stack.getActivePaper(),
       coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
+      coloringLayout: this.stack.getColoringPlacementLayout?.() ?? undefined,
       referencedAssetIds: this.collectReferencedAssets(),
       thumbnailBytes: emptyBuf,
       compositeBytes: emptyBuf,
@@ -392,6 +397,7 @@ export class ArtworkSessionManager {
     const layerCount = this.stack.getLayerCount();
     const paperId = this.stack.getActivePaper();
     const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
+    const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
     const activeLayerIndex = this.stack.getActiveLayerIndex();
     const layers = this.stack.getLayerMetaSnapshots();
     const lineArtVisible = this.stack.isLineArtVisible();
@@ -415,6 +421,7 @@ export class ArtworkSessionManager {
         layerCount,
         paperId,
         coloringSheetId,
+        coloringLayout,
         activeLayerIndex,
         layers,
         lineArtVisible,
@@ -469,6 +476,7 @@ export class ArtworkSessionManager {
             height: dims.height,
             layerCount: MAX_PAINT_LAYERS_BY_TIER[prefs.tier],
             coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
+            coloringLayout: this.stack.getColoringPlacementLayout?.() ?? undefined,
             referencedAssetIds: this.collectReferencedAssets(),
           }
         );

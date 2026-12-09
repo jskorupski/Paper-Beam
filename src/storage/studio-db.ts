@@ -185,6 +185,7 @@ export class StudioDatabase {
       layerCount: number;
       paperId: PaperId;
       coloringSheetId?: string;
+      coloringLayout?: StoredArtworkMeta['coloringLayout'];
     }
   ): Promise<number> {
     const db = await this.open();
@@ -232,6 +233,7 @@ export class StudioDatabase {
           layerCount: metaSeed.layerCount,
           paperId: metaSeed.paperId,
           coloringSheetId: metaSeed.coloringSheetId ?? existing?.coloringSheetId,
+          coloringLayout: metaSeed.coloringLayout ?? existing?.coloringLayout,
           referencedAssetIds: existing?.referencedAssetIds ?? [],
           thumbnailBytes: emptyBuf,
           compositeBytes: emptyBuf,
@@ -256,6 +258,7 @@ export class StudioDatabase {
       layerCount: number;
       paperId: PaperId;
       coloringSheetId?: string;
+      coloringLayout?: StoredArtworkMeta['coloringLayout'];
     }
   ): Promise<number> {
     const db = await this.open();
@@ -290,6 +293,7 @@ export class StudioDatabase {
           layerCount: metaSeed.layerCount,
           paperId: metaSeed.paperId,
           coloringSheetId: metaSeed.coloringSheetId ?? existing?.coloringSheetId,
+          coloringLayout: metaSeed.coloringLayout ?? existing?.coloringLayout,
           referencedAssetIds: existing?.referencedAssetIds ?? [],
           thumbnailBytes: emptyBuf,
           compositeBytes: emptyBuf,
@@ -314,6 +318,7 @@ export class StudioDatabase {
       height?: number;
       layerCount?: number;
       coloringSheetId?: string;
+      coloringLayout?: StoredArtworkMeta['coloringLayout'];
       referencedAssetIds?: string[];
     }
   ): Promise<void> {
@@ -342,6 +347,8 @@ export class StudioDatabase {
           layerCount: extra?.layerCount ?? existing?.layerCount ?? 1,
           coloringSheetId:
             extra && 'coloringSheetId' in extra ? extra.coloringSheetId : existing?.coloringSheetId,
+          coloringLayout:
+            extra && 'coloringLayout' in extra ? extra.coloringLayout : existing?.coloringLayout,
           referencedAssetIds: extra?.referencedAssetIds ?? existing?.referencedAssetIds ?? [],
           thumbnailBytes: emptyBuf,
           compositeBytes: emptyBuf,

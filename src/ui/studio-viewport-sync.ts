@@ -2,11 +2,7 @@ import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { isProceduralColoringId } from '../content/procedural-coloring';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
-import {
-  computeCoverFillZoom,
-  computeExpandedArtboardForViewport,
-  computeScreenMatchedArtboard,
-} from '../core/viewport-canvas-math';
+import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
 import { isPhoneViewport, syncActiveColorVar } from './desk-toolbar';
 import type { ParentGateModal } from './parent-gate-modal';
@@ -155,14 +151,7 @@ export function syncPaperMatAndEmptyArtboard(params: {
         params.onEmptyColoringOrientationChange?.(target.width, target.height);
       }
     } else if (params.canExpandActiveSheet && params.hasUserMarks) {
-      const expanded = computeExpandedArtboardForViewport(
-        current.width,
-        current.height,
-        matRect.width,
-        matRect.height
-      );
-      if (expanded) {
-        params.stack.expandArtboardPreserveContent(expanded, params.tier);
+      if (params.stack.syncRotatedArtboardForViewport(matRect.width, matRect.height, params.tier)) {
         params.onExpandedArtboard?.();
       }
     }

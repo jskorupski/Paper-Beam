@@ -415,6 +415,14 @@ export interface CompiledColoringCacheRow {
   lastUsedAt?: number;
 }
 
+export interface ColoringPlacementLayout {
+  orientation: 'portrait' | 'landscape';
+  dx: number;
+  dy: number;
+  drawW: number;
+  drawH: number;
+}
+
 export interface StoredArtworkMeta {
   id: string;
   createdAt: number;
@@ -424,6 +432,7 @@ export interface StoredArtworkMeta {
   layerCount: number;
   paperId: PaperId;
   coloringSheetId?: string;
+  coloringLayout?: ColoringPlacementLayout;
   deletedAt?: number;
   referencedAssetIds: string[];
   thumbnailBytes: ArrayBuffer;

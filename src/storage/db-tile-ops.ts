@@ -1,5 +1,6 @@
 import { REPLAY_MAX_OPS } from '../core/constants';
 import type {
+  ColoringPlacementLayout,
   LayerMetaSnapshot,
   PaperId,
   StickerInstance,
@@ -24,6 +25,7 @@ export interface CommitArtworkDeltaParams {
   layerCount: number;
   paperId: PaperId;
   coloringSheetId?: string;
+  coloringLayout?: ColoringPlacementLayout;
   activeLayerIndex: number;
   layers: LayerMetaSnapshot[];
   lineArtVisible: boolean;
@@ -45,6 +47,7 @@ export interface CommitUndoDeltaParams {
   layerCount: number;
   paperId: PaperId;
   coloringSheetId?: string;
+  coloringLayout?: ColoringPlacementLayout;
   activeLayerIndex: number;
   layers: LayerMetaSnapshot[];
   lineArtVisible: boolean;
@@ -88,6 +91,7 @@ function applyDeltaMetaOnStore(
       layerCount: p.layerCount,
       paperId: p.paperId,
       coloringSheetId: p.coloringSheetId,
+      coloringLayout: p.coloringLayout,
       deletedAt: undefined,
       referencedAssetIds: [...p.referencedAssetIds],
       thumbnailBytes: emptyBuf,

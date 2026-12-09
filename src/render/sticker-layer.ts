@@ -312,10 +312,18 @@ export class StickerLayerManager {
     }
   }
 
-  remapInstancesForResize(dx: number, dy: number, scale: number, width: number, height: number): void {
+  remapInstancesForResize(
+    dx: number,
+    dy: number,
+    scale: number,
+    width: number,
+    height: number,
+    sx = 0,
+    sy = 0
+  ): void {
     for (const inst of this.instances) {
-      inst.cx = Math.round(dx + inst.cx * scale);
-      inst.cy = Math.round(dy + inst.cy * scale);
+      inst.cx = Math.round(dx + (inst.cx - sx) * scale);
+      inst.cy = Math.round(dy + (inst.cy - sy) * scale);
       inst.scale = Math.max(0.25, Math.min(2.6, inst.scale * scale));
     }
     this.clampInstancesToBounds(width, height);
