@@ -54,28 +54,45 @@ function scanCanvasAlphaBounds(
   source: HTMLCanvasElement,
   width: number,
   height: number,
-  bounds: { minX: number; minY: number; maxX: number; maxY: number }
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  alphaThreshold = 8
 ): void {
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(source, 0, 0, width, height);
   const data = ctx.getImageData(0, 0, width, height).data;
+  let fallbackMinX = width;
+  let fallbackMinY = height;
+  let fallbackMaxX = -1;
+  let fallbackMaxY = -1;
   for (let y = 0; y < height; y++) {
     const row = y * width;
     for (let x = 0; x < width; x++) {
-      if (data[(row + x) * 4 + 3] > 0) {
+      const a = data[(row + x) * 4 + 3];
+      if (a >= alphaThreshold) {
         if (x < bounds.minX) bounds.minX = x;
         if (x > bounds.maxX) bounds.maxX = x;
         if (y < bounds.minY) bounds.minY = y;
         if (y > bounds.maxY) bounds.maxY = y;
+      } else if (a > 0) {
+        if (x < fallbackMinX) fallbackMinX = x;
+        if (x > fallbackMaxX) fallbackMaxX = x;
+        if (y < fallbackMinY) fallbackMinY = y;
+        if (y > fallbackMaxY) fallbackMaxY = y;
       }
     }
+  }
+  // Preserve ultra-faint watercolor washes if no pixels reached alphaThreshold
+  if (bounds.maxX < bounds.minX && fallbackMaxX >= fallbackMinX) {
+    bounds.minX = Math.min(bounds.minX, fallbackMinX);
+    bounds.maxX = Math.max(bounds.maxX, fallbackMaxX);
+    bounds.minY = Math.min(bounds.minY, fallbackMinY);
+    bounds.maxY = Math.max(bounds.maxY, fallbackMaxY);
   }
 }
 
 /**
- * Computes a padded (`24px`) bounding box covering all non-empty L1 paint, L2 line art,
- * and L3 sticker instances so repeated device rotations crop empty outer whitespace
- * instead of ratcheting artwork smaller.
+ * Computes a tight bounding box covering non-empty L1 paint, L2 line art, and L3 sticker
+ * instances (ignoring faint AA edge halos) so repeated rotations crop whitespace without ratcheting.
  */
 export function computeOccupiedContentRect(params: {
   layers: readonly HTMLCanvasElement[];
@@ -86,7 +103,7 @@ export function computeOccupiedContentRect(params: {
   height: number;
   padPx?: number;
 }): ContentBoundsRect | null {
-  const { layers, layerHasPixels, coloring, stickers, width, height, padPx = 24 } = params;
+  const { layers, layerHasPixels, coloring, stickers, width, height, padPx = 0 } = params;
   const bounds = { minX: width, minY: height, maxX: -1, maxY: -1 };
   const lineArt = coloring.getLineArtCanvas();
   const needCanvasScan = Boolean(lineArt) || layerHasPixels.some(Boolean);
@@ -301,7 +318,9 @@ export function syncRotatedArtboardOp(
 
   if (origin) {
     const origAr = origin.width / origin.height;
-    if (Math.max(dispAr / origAr, origAr / dispAr) <= 1.15) {
+    const sameOrientation = dispAr >= 1 === origAr >= 1;
+    const restoreTol = sameOrientation ? 1.25 : 1.15;
+    if (Math.max(dispAr / origAr, origAr / dispAr) <= restoreTol) {
       restoreHostOrigin(host, origin, tier);
       host.setZoomOne();
       host.markReplaceAllTilesDelta();

@@ -17,6 +17,7 @@ import {
   panFromRailNorm,
   resolvePanRailLayout,
 } from '../../src/core/viewport-canvas-math';
+import { type RotationOriginSnapshot, syncRotatedArtboardOp } from '../../src/render/rotation-expansion';
 import { StickerLayerManager } from '../../src/render/sticker-layer';
 import { parseAndValidateStudioBackup, serializeStudioBackup } from '../../src/storage/backup-codec';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
@@ -257,5 +258,99 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
       prevId = id;
       prevSubject = recipe.subject;
     }
+  });
+
+  it('converges S24 Ultra Draw Mode tall content cleanly without continuous shrinking across 12 P<->L cycles', () => {
+    let curW = 960;
+    let curH = 1984;
+    let painted = { minX: 160, minY: 220, maxX: 800, maxY: 1740 };
+    const stageLand = { w: 829, h: 333 };
+    const stagePort = { w: 378, h: 776 };
+    const settledSizes: Array<{ w: number; h: number }> = [];
+
+    for (let cycle = 0; cycle < 12; cycle++) {
+      const stage = cycle % 2 === 0 ? stageLand : stagePort;
+      const contentRect = {
+        sx: painted.minX,
+        sy: painted.minY,
+        sw: painted.maxX - painted.minX + 1,
+        sh: painted.maxY - painted.minY + 1,
+      };
+      const layout = computeExpandedArtboardForViewport(curW, curH, stage.w, stage.h, contentRect);
+      expect(layout).not.toBeNull();
+      if (!layout) return;
+
+      const nextMinX = Math.round(layout.dx + (painted.minX - layout.sx) * layout.scale);
+      const nextMaxX = Math.round(layout.dx + (painted.maxX - layout.sx) * layout.scale);
+      const nextMinY = Math.round(layout.dy + (painted.minY - layout.sy) * layout.scale);
+      const nextMaxY = Math.round(layout.dy + (painted.maxY - layout.sy) * layout.scale);
+      if (cycle >= 2) {
+        expect(layout.scale).toBe(1);
+        settledSizes.push({ w: nextMaxX - nextMinX + 1, h: nextMaxY - nextMinY + 1 });
+      }
+      curW = layout.width;
+      curH = layout.height;
+      painted = { minX: nextMinX, minY: nextMinY, maxX: nextMaxX, maxY: nextMaxY };
+    }
+
+    const first = settledSizes[0];
+    for (const s of settledSizes) {
+      expect(s.w).toBe(first.w);
+      expect(s.h).toBe(first.h);
+    }
+  });
+
+  it('restores saved rotationOrigin cleanly across dynamic mobile viewport ratios and cancelled touches', () => {
+    let origin: RotationOriginSnapshot | null = {
+      width: 960,
+      height: 1984,
+      layersRle: [null],
+      layerHasPixels: [false],
+      lineArtAlphaRle: null,
+      regionMap: null,
+      coloringPageId: null,
+      coloringLayout: null,
+      stickers: [],
+    };
+    let restoredSize: { w: number; h: number } | null = null;
+    const fakeState = {
+      activeStrokes: new Map(),
+      logicalWidth: 2304,
+      logicalHeight: 928,
+      layers: [],
+      layerCtxs: [],
+      layerHasPixels: [false],
+      coloring: {
+        getLineArtCanvas: () => null,
+        getRegionMap: () => null,
+        getActivePageId: () => null,
+        getPlacementLayout: () => null,
+      },
+      stickers: {
+        getInstances: () => [],
+        setInstances: () => undefined,
+      },
+      registry: {},
+    };
+    const host = {
+      state: fakeState as never,
+      getRotationOrigin: () => origin,
+      setRotationOrigin: (snap: RotationOriginSnapshot | null) => {
+        origin = snap;
+      },
+      resizeArtboardWithRemap: (w: number, h: number) => {
+        restoredSize = { w, h };
+        fakeState.logicalWidth = w;
+        fakeState.logicalHeight = h;
+      },
+      setZoomOne: () => undefined,
+      markReplaceAllTilesDelta: () => undefined,
+    };
+
+    // Slightly taller portrait URL bar (~1.19x vs 960/1984) still triggers lossless origin restore
+    const didRestore = syncRotatedArtboardOp(host, 405, 700, 'studio');
+    expect(didRestore).toBe(true);
+    expect(origin).toBeNull();
+    expect(restoredSize).toEqual({ w: 960, h: 1984 });
   });
 });

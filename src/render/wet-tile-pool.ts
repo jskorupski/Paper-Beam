@@ -79,6 +79,10 @@ export function maskTileCtxWithClip(
 const DEFAULT_WARM_FREE_TILE_RESERVE = 32;
 const SYMMETRY_WARM_FREE_TILE_RESERVE = 96;
 
+export function packTileKey(tx: number, ty: number): number {
+  return ((tx + 1024) << 12) | ((ty + 1024) & 0xfff);
+}
+
 /**
  * Sparse `128x128` tile-backed per-stroke scratch pool (`CANVAS-MEM-01`, soft cap 192 tiles = 12.58 MB).
  * Allows bounded temporary overflow under the 96 MB registry ceiling mid-stroke and trims back on release.
@@ -87,7 +91,7 @@ export class WetTilePool {
   private freeTiles: PoolTile[] = [];
   private allocatedCount = 0;
   private warmReserve = DEFAULT_WARM_FREE_TILE_RESERVE;
-  private sessions = new Map<number, Map<string, StrokeTileEntry>>();
+  private sessions = new Map<number, Map<number, StrokeTileEntry>>();
 
   constructor(private readonly getExternalBytes: () => number = () => 0) {}
 
@@ -139,18 +143,19 @@ export class WetTilePool {
   }
 
   /**
-   * Ensures every `256x256` tile intersecting `[minX..maxX, minY..maxY]` is checked out
-   * for `pointerId` and returns them in tile-grid coordinates.
+   * Ensures every `128x128` tile intersecting `[minX..maxX, minY..maxY]` is checked out into `out`
+   * without allocating temporary arrays; returns the number of entries written.
    */
-  touchBounds(
+  touchBoundsInto(
     pointerId: number,
     minX: number,
     minY: number,
     maxX: number,
     maxY: number,
     canvasWidth: number,
-    canvasHeight: number
-  ): StrokeTileEntry[] {
+    canvasHeight: number,
+    out: StrokeTileEntry[]
+  ): number {
     let map = this.sessions.get(pointerId);
     if (!map) {
       map = new Map();
@@ -162,10 +167,10 @@ export class WetTilePool {
     const tx1 = Math.min(Math.floor((canvasWidth - 1) / WET_TILE_SIZE), Math.floor(maxX / WET_TILE_SIZE));
     const ty1 = Math.min(Math.floor((canvasHeight - 1) / WET_TILE_SIZE), Math.floor(maxY / WET_TILE_SIZE));
 
-    const touched: StrokeTileEntry[] = [];
+    let count = 0;
     for (let ty = ty0; ty <= ty1; ty++) {
       for (let tx = tx0; tx <= tx1; tx++) {
-        const key = `${tx}:${ty}`;
+        const key = packTileKey(tx, ty);
         let entry = map.get(key);
         if (!entry) {
           const tile = this.borrowTile();
@@ -173,10 +178,25 @@ export class WetTilePool {
           entry = { tx, ty, tile };
           map.set(key, entry);
         }
-        touched.push(entry);
+        out[count++] = entry;
       }
     }
-    return touched;
+    return count;
+  }
+
+  touchBounds(
+    pointerId: number,
+    minX: number,
+    minY: number,
+    maxX: number,
+    maxY: number,
+    canvasWidth: number,
+    canvasHeight: number
+  ): StrokeTileEntry[] {
+    const out: StrokeTileEntry[] = [];
+    const count = this.touchBoundsInto(pointerId, minX, minY, maxX, maxY, canvasWidth, canvasHeight, out);
+    out.length = count;
+    return out;
   }
 
   getStrokeTiles(pointerId: number): StrokeTileEntry[] {
@@ -184,12 +204,12 @@ export class WetTilePool {
     return map ? [...map.values()] : [];
   }
 
-  getStrokeTileMap(pointerId: number): ReadonlyMap<string, StrokeTileEntry> | undefined {
+  getStrokeTileMap(pointerId: number): ReadonlyMap<number, StrokeTileEntry> | undefined {
     return this.sessions.get(pointerId);
   }
 
   getStrokeTile(pointerId: number, tx: number, ty: number): StrokeTileEntry | undefined {
-    return this.sessions.get(pointerId)?.get(`${tx}:${ty}`);
+    return this.sessions.get(pointerId)?.get(packTileKey(tx, ty));
   }
 
   getAllActiveTiles(): Array<{ pointerId: number; entry: StrokeTileEntry }> {

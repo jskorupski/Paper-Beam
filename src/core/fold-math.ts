@@ -69,18 +69,100 @@ const RADIAL_6_TRIG = buildTrigTable(6);
 const PINWHEEL_8_TRIG = buildTrigTable(8);
 const GUIDE_LINE_CACHE = new Map<string, SymmetryGuideSegment[]>();
 
-function pushSymmetricPair(
+function writeSymmetryCopy(
   out: SymmetryCopy[],
-  dx: number,
-  dy: number,
+  index: number,
+  x: number,
+  y: number,
+  copyIndex: number,
+  angleDeltaRad: number
+): void {
+  const existing = out[index];
+  if (existing) {
+    existing.x = x;
+    existing.y = y;
+    existing.copyIndex = copyIndex;
+    existing.angleDeltaRad = angleDeltaRad;
+  } else {
+    out[index] = { x, y, copyIndex, angleDeltaRad };
+  }
+}
+
+/**
+ * Expands one logical canvas coordinate into `out` without allocating fresh arrays/objects
+ * on hot pointer-move loops; returns the active copy count.
+ */
+export function expandSymmetryPointInto(
+  x: number,
+  y: number,
   cx: number,
   cy: number,
-  c: number,
-  s: number,
-  ang: number,
-  copyIndex: number
-): void {
-  out.push({ x: cx + dx * c - dy * s, y: cy + dx * s + dy * c, copyIndex, angleDeltaRad: ang });
+  mode: SymmetryMode,
+  arcDist: number,
+  out: SymmetryCopy[]
+): number {
+  const dx = x - cx;
+  const dy = y - cy;
+
+  switch (mode) {
+    case 'none':
+      writeSymmetryCopy(out, 0, x, y, 0, 0);
+      return 1;
+
+    case 'mirror_x':
+      writeSymmetryCopy(out, 0, x, y, 0, 0);
+      writeSymmetryCopy(out, 1, cx - dx, y, 1, 0);
+      return 2;
+
+    case 'mirror_y':
+      writeSymmetryCopy(out, 0, x, y, 0, 0);
+      writeSymmetryCopy(out, 1, x, cy - dy, 1, 0);
+      return 2;
+
+    case 'quad':
+      writeSymmetryCopy(out, 0, x, y, 0, 0);
+      writeSymmetryCopy(out, 1, cx - dx, y, 1, 0);
+      writeSymmetryCopy(out, 2, x, cy - dy, 2, 0);
+      writeSymmetryCopy(out, 3, cx - dx, cy - dy, 3, 0);
+      return 4;
+
+    case 'radial_6':
+    case 'radial_8':
+    case 'radial_12': {
+      const table = mode === 'radial_6' ? RADIAL_3_TRIG : mode === 'radial_8' ? RADIAL_4_TRIG : RADIAL_6_TRIG;
+      let idx = 0;
+      for (let s = 0; s < table.length; s++) {
+        const { ang, cos: c, sin: sn } = table[s];
+        writeSymmetryCopy(out, idx, cx + dx * c - dy * sn, cy + dx * sn + dy * c, idx, ang);
+        idx++;
+        writeSymmetryCopy(out, idx, cx - dx * c - dy * sn, cy - dx * sn + dy * c, idx, ang);
+        idx++;
+      }
+      return idx;
+    }
+
+    case 'pinwheel_6':
+    case 'pinwheel_8': {
+      const table = mode === 'pinwheel_6' ? RADIAL_6_TRIG : PINWHEEL_8_TRIG;
+      for (let s = 0; s < table.length; s++) {
+        const { ang, cos: c, sin: sn } = table[s];
+        writeSymmetryCopy(out, s, cx + dx * c - dy * sn, cy + dx * sn + dy * c, s, ang);
+      }
+      return table.length;
+    }
+
+    case 'spiral': {
+      const arms = 6;
+      const twist = arcDist * 0.008;
+      for (let s = 0; s < arms; s++) {
+        const ang = (s * Math.PI * 2) / arms + twist;
+        const c = Math.cos(ang);
+        const sn = Math.sin(ang);
+        writeSymmetryCopy(out, s, cx + dx * c - dy * sn, cy + dx * sn + dy * c, s, ang);
+      }
+      return arms;
+    }
+  }
 }
 
 /**
@@ -94,69 +176,9 @@ export function expandSymmetryPoint(
   mode: SymmetryMode,
   arcDist = 0
 ): SymmetryCopy[] {
-  const dx = x - cx;
-  const dy = y - cy;
-
-  switch (mode) {
-    case 'none':
-      return [{ x, y, copyIndex: 0, angleDeltaRad: 0 }];
-
-    case 'mirror_x':
-      return [
-        { x, y, copyIndex: 0, angleDeltaRad: 0 },
-        { x: cx - dx, y, copyIndex: 1, angleDeltaRad: 0 },
-      ];
-
-    case 'mirror_y':
-      return [
-        { x, y, copyIndex: 0, angleDeltaRad: 0 },
-        { x, y: cy - dy, copyIndex: 1, angleDeltaRad: 0 },
-      ];
-
-    case 'quad':
-      return [
-        { x, y, copyIndex: 0, angleDeltaRad: 0 },
-        { x: cx - dx, y, copyIndex: 1, angleDeltaRad: 0 },
-        { x, y: cy - dy, copyIndex: 2, angleDeltaRad: 0 },
-        { x: cx - dx, y: cy - dy, copyIndex: 3, angleDeltaRad: 0 },
-      ];
-
-    case 'radial_6':
-    case 'radial_8':
-    case 'radial_12': {
-      const table = mode === 'radial_6' ? RADIAL_3_TRIG : mode === 'radial_8' ? RADIAL_4_TRIG : RADIAL_6_TRIG;
-      const out: SymmetryCopy[] = [];
-      let copyIndex = 0;
-      for (let s = 0; s < table.length; s++) {
-        const { ang, cos: c, sin: sn } = table[s];
-        pushSymmetricPair(out, dx, dy, cx, cy, c, sn, ang, copyIndex++);
-        pushSymmetricPair(out, -dx, dy, cx, cy, c, sn, ang, copyIndex++);
-      }
-      return out;
-    }
-
-    case 'pinwheel_6':
-    case 'pinwheel_8': {
-      const table = mode === 'pinwheel_6' ? RADIAL_6_TRIG : PINWHEEL_8_TRIG;
-      const out: SymmetryCopy[] = [];
-      for (let s = 0; s < table.length; s++) {
-        const { ang, cos: c, sin: sn } = table[s];
-        pushSymmetricPair(out, dx, dy, cx, cy, c, sn, ang, s);
-      }
-      return out;
-    }
-
-    case 'spiral': {
-      const arms = 6;
-      const twist = arcDist * 0.008;
-      const out: SymmetryCopy[] = [];
-      for (let s = 0; s < arms; s++) {
-        const ang = (s * Math.PI * 2) / arms + twist;
-        pushSymmetricPair(out, dx, dy, cx, cy, Math.cos(ang), Math.sin(ang), ang, s);
-      }
-      return out;
-    }
-  }
+  const out: SymmetryCopy[] = [];
+  expandSymmetryPointInto(x, y, cx, cy, mode, arcDist, out);
+  return out;
 }
 
 export function getSymmetryGuideLines(

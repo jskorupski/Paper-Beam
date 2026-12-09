@@ -99,9 +99,68 @@ export function undoTilesToPersistCoords(
   return out;
 }
 
+const PERSIST_BATCH_COLS = 4;
+const PERSIST_BATCH_MAX_TILES = 16;
+
+interface QueuedPersistTile {
+  index: number;
+  coord: TileCoord;
+  ox: number;
+  oy: number;
+  w: number;
+  h: number;
+}
+
+function capturePersistLayerBatched(
+  layerCanvas: HTMLCanvasElement,
+  items: readonly QueuedPersistTile[],
+  jobs: Array<{ coord: TileCoord; w: number; h: number; rgba: Uint32Array } | undefined>
+): void {
+  if (typeof document === 'undefined' || items.length === 0) return;
+  const atlas = document.createElement('canvas');
+  try {
+    for (let start = 0; start < items.length; start += PERSIST_BATCH_MAX_TILES) {
+      const chunk = items.slice(start, start + PERSIST_BATCH_MAX_TILES);
+      const cols = Math.min(PERSIST_BATCH_COLS, chunk.length);
+      const rows = Math.ceil(chunk.length / cols);
+      const atlasW = cols * PERSIST_TILE_SIZE;
+      const atlasH = rows * PERSIST_TILE_SIZE;
+      atlas.width = atlasW;
+      atlas.height = atlasH;
+      const atlasCtx = atlas.getContext('2d', { willReadFrequently: true });
+      if (!atlasCtx) return;
+
+      atlasCtx.clearRect(0, 0, atlasW, atlasH);
+      for (let i = 0; i < chunk.length; i++) {
+        const item = chunk[i];
+        const slotX = (i % cols) * PERSIST_TILE_SIZE;
+        const slotY = Math.floor(i / cols) * PERSIST_TILE_SIZE;
+        atlasCtx.drawImage(layerCanvas, item.ox, item.oy, item.w, item.h, slotX, slotY, item.w, item.h);
+      }
+      const imgData = atlasCtx.getImageData(0, 0, atlasW, atlasH);
+      const src32 = new Uint32Array(imgData.data.buffer, imgData.data.byteOffset, atlasW * atlasH);
+
+      for (let i = 0; i < chunk.length; i++) {
+        const item = chunk[i];
+        const slotX = (i % cols) * PERSIST_TILE_SIZE;
+        const slotY = Math.floor(i / cols) * PERSIST_TILE_SIZE;
+        const tileRgba = new Uint32Array(item.w * item.h);
+        for (let y = 0; y < item.h; y++) {
+          const srcOff = (slotY + y) * atlasW + slotX;
+          tileRgba.set(src32.subarray(srcOff, srcOff + item.w), y * item.w);
+        }
+        jobs[item.index] = { coord: item.coord, w: item.w, h: item.h, rgba: tileRgba };
+      }
+    }
+  } finally {
+    atlas.width = 0;
+    atlas.height = 0;
+  }
+}
+
 /**
- * Captures and compresses the specified `256x256` tiles from live paint layers through a single
- * `{ willReadFrequently: true }` staging canvas, separating non-empty upserts from blank deletes.
+ * Captures and compresses the specified `256x256` tiles from live paint layers using batched
+ * GPU-to-CPU readback atlases (1 readback per 16-tile chunk) to eliminate `pointerup` frame drops.
  */
 export async function capturePersistTiles(
   layers: readonly HTMLCanvasElement[],
@@ -110,11 +169,15 @@ export async function capturePersistTiles(
   logicalWidth: number,
   logicalHeight: number
 ): Promise<{ upserts: StoredTileRecord[]; deletes: TileCoord[] }> {
-  const staging = getTileStaging();
-  if (!staging || coords.length === 0) return { upserts: [], deletes: [] };
+  if (coords.length === 0) return { upserts: [], deletes: [] };
 
-  const jobs: Array<{ coord: TileCoord; w: number; h: number; rgba: Uint32Array }> = [];
-  for (const coord of coords) {
+  const byLayer = new Map<number, QueuedPersistTile[]>();
+  const rawJobs = new Array<{ coord: TileCoord; w: number; h: number; rgba: Uint32Array } | undefined>(
+    coords.length
+  );
+
+  for (let i = 0; i < coords.length; i++) {
+    const coord = coords[i];
     const layerCanvas = layers[coord.layer];
     if (!layerCanvas || layerCanvas.width <= 0 || layerCanvas.height <= 0) continue;
     const ox = coord.tx * PERSIST_TILE_SIZE;
@@ -122,13 +185,39 @@ export async function capturePersistTiles(
     const w = Math.min(PERSIST_TILE_SIZE, logicalWidth - ox);
     const h = Math.min(PERSIST_TILE_SIZE, logicalHeight - oy);
     if (w <= 0 || h <= 0) continue;
-
-    staging.ctx.clearRect(0, 0, w, h);
-    staging.ctx.drawImage(layerCanvas, ox, oy, w, h, 0, 0, w, h);
-    const imgData = staging.ctx.getImageData(0, 0, w, h);
-    const rgba = new Uint32Array(imgData.data.buffer);
-    jobs.push({ coord, w, h, rgba });
+    let list = byLayer.get(coord.layer);
+    if (!list) {
+      list = [];
+      byLayer.set(coord.layer, list);
+    }
+    list.push({ index: i, coord, ox, oy, w, h });
   }
+
+  for (const [layer, items] of byLayer) {
+    const layerCanvas = layers[layer];
+    if (!layerCanvas) continue;
+    if (items.length === 1) {
+      const staging = getTileStaging();
+      if (!staging) continue;
+      const item = items[0];
+      staging.ctx.clearRect(0, 0, item.w, item.h);
+      staging.ctx.drawImage(layerCanvas, item.ox, item.oy, item.w, item.h, 0, 0, item.w, item.h);
+      const imgData = staging.ctx.getImageData(0, 0, item.w, item.h);
+      rawJobs[item.index] = {
+        coord: item.coord,
+        w: item.w,
+        h: item.h,
+        rgba: new Uint32Array(imgData.data.buffer),
+      };
+    } else {
+      capturePersistLayerBatched(layerCanvas, items, rawJobs);
+    }
+  }
+
+  const jobs = rawJobs.filter(
+    (j): j is { coord: TileCoord; w: number; h: number; rgba: Uint32Array } => j !== undefined
+  );
+  if (jobs.length === 0) return { upserts: [], deletes: [] };
 
   const encoded = await Promise.all(jobs.map((j) => encodeTileRgbaAsync(j.rgba)));
   const upserts: StoredTileRecord[] = [];

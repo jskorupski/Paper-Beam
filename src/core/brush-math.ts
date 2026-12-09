@@ -89,7 +89,7 @@ export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   },
   smudge: {
     id: 'smudge',
-    spacingFactor: 0.2,
+    spacingFactor: 0.38,
     isWetComposite: false,
     supportsTiltRub: false,
     defaultAlpha: 0.55,
@@ -182,6 +182,17 @@ export function getBrushDabMarginPx(tool: BrushToolId, sizePx: number): number {
   if (tool === 'crayon') return Math.ceil(sizePx * 1.9) + 10;
   if (tool === 'spray') return Math.ceil(sizePx * 1.5) + 10;
   return Math.ceil(sizePx * 1.25) + 10;
+}
+
+/**
+ * Tighter per-dab half-extent padding (px) for `128x128` `WetTilePool` checkouts so
+ * marker and wet strokes do not spill into excess neighbor tiles (`GPU-FBO-01`).
+ */
+export function getWetTileDabMarginPx(tool: BrushToolId, sizePx: number): number {
+  if (tool === 'marker') return Math.ceil(sizePx * 0.74) + 4;
+  if (tool === 'eraser' || tool === 'pattern_brush') return Math.ceil(sizePx * 0.68) + 4;
+  if (tool === 'watercolor') return Math.ceil(sizePx * 0.95) + 6;
+  return getBrushDabMarginPx(tool, sizePx);
 }
 
 function isNearWhiteInk(color?: string): boolean {

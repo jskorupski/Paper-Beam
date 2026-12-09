@@ -26,6 +26,7 @@ import {
 } from './stack-host-builders';
 import {
   type ActiveStrokeUndoSession,
+  allocateDryStrokeUndoSession,
   captureSceneSnapshotFromFields,
   commitUndoCoordsDeltaOp,
   finalizeStrokeUndoEntry,
@@ -33,6 +34,8 @@ import {
   isStrokeLikelyWet,
   performTileUndoOrRedoOnStack,
   prepareWetStrokeBeforeTiles,
+  releaseDryBackupSurfaces,
+  restoreDryStrokeFromBackupTiles,
   restoreStackFromTileBundleOp,
   type StackTileMutationDelta,
   snapshotDryStrokeUndoArea,
@@ -216,13 +219,21 @@ export function stackBeginStrokeWithUndo(
 ): void {
   const { width, height } = c.getLogicalSize();
   const eraseAllLayers = tool === 'eraser' && c.getCurrentTier() === 'play';
-  const undoSess: ActiveStrokeUndoSession = {
+  const likelyWet = isStrokeLikelyWet(tool, c.coloring, pt);
+  const targetLayers = eraseAllLayers ? c.layers.map((_, idx) => idx) : [c.getActiveLayerIndex()];
+  const undoSess = allocateDryStrokeUndoSession({
     beforeScene: c.captureSceneSnapshot(),
-    beforeTilesByKey: new Map(),
     eraseAllLayers,
-  };
+    layerHasPixels: c.layerHasPixels,
+    layers: c.layers,
+    targetLayers,
+    width,
+    height,
+    allowDeferredBackup: !likelyWet && c.activeStrokeUndo.size === 0,
+    registry: c.registry,
+  });
   c.activeStrokeUndo.set(pointerId, undoSess);
-  if (!isStrokeLikelyWet(tool, c.coloring, pt)) {
+  if (!likelyWet) {
     snapshotDryStrokeUndoArea({
       session: undoSess,
       pts: [pt],
@@ -326,10 +337,13 @@ export function stackEndStrokeWithUndo(
         logicalHeight: height,
         tier,
         tileUndo: c.tileUndo,
+        registry: c.registry,
       });
       c.setDelta({ dirtyPersistTiles: persistTiles, replaceAllTiles: false, commandCursorDelta: 1 });
     }
     c.finishPixelMutation(layerIdx);
+  } else {
+    releaseDryBackupSurfaces(undoSess, c.registry);
   }
   return cmd;
 }
@@ -338,14 +352,29 @@ export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number
   const undoSess = c.activeStrokeUndo.get(pointerId);
   c.activeStrokeUndo.delete(pointerId);
   const stroke = c.activeStrokes.get(pointerId);
-  if (!stroke) return;
+  if (!stroke) {
+    releaseDryBackupSurfaces(undoSess, c.registry);
+    return;
+  }
   c.activeStrokes.delete(pointerId);
   if (stroke.isWet) {
     c.wetPool.rollbackStroke(pointerId);
+  } else if (undoSess?.dryTouchedCoordsByKey) {
+    const { width, height } = c.getLogicalSize();
+    restoreDryStrokeFromBackupTiles({
+      session: undoSess,
+      layerCtxs: c.layerCtxs,
+      logicalWidth: width,
+      logicalHeight: height,
+    });
+    if (undoSess.layerWasBlankAtStart?.[stroke.layerIndex] && c.activeStrokes.size === 0) {
+      c.layerHasPixels[stroke.layerIndex] = false;
+    }
   } else if (undoSess && undoSess.beforeTilesByKey.size > 0) {
     const { width, height } = c.getLogicalSize();
     restoreCompressedUndoTiles(Array.from(undoSess.beforeTilesByKey.values()), c.layerCtxs, width, height);
   }
+  releaseDryBackupSurfaces(undoSess, c.registry);
   c.dirtyTracker.clearTailAndMarkFull();
   c.markDirty();
 }

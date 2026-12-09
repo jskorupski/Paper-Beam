@@ -1,6 +1,6 @@
-import { getBrushDabMarginPx } from '../core/brush-math';
+import { getBrushDabMarginPx, getWetTileDabMarginPx } from '../core/brush-math';
 import type { CommandHistory } from '../core/command-log';
-import { expandSymmetryPoint } from '../core/fold-math';
+import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
 import type { QuantizedPoint, SymmetryMode } from '../core/types';
 import type { LogicalDirtyBounds } from './display-compositor';
 import { captureDirtyLayersRleCheckpoint } from './layer-ops';
@@ -261,6 +261,9 @@ export function mergeDisjointDirtyRects(rects: readonly LogicalDirtyBounds[]): L
   return out;
 }
 
+const dirtySymScratch: SymmetryCopy[] = [];
+const SYMMETRY_FULL_FALLBACK_RATIO = 0.78;
+
 function computeSymmetryArmRects(
   points: readonly QuantizedPoint[],
   padPx: number,
@@ -279,9 +282,9 @@ function computeSymmetryArmRects(
     if (i > 0) {
       arcDist += Math.hypot(pt.x - points[i - 1].x, pt.y - points[i - 1].y);
     }
-    const copies = expandSymmetryPoint(pt.x, pt.y, cx, cy, symmetry, arcDist);
-    for (let c = 0; c < copies.length; c++) {
-      const cp = copies[c];
+    const copyCount = expandSymmetryPointInto(pt.x, pt.y, cx, cy, symmetry, arcDist, dirtySymScratch);
+    for (let c = 0; c < copyCount; c++) {
+      const cp = dirtySymScratch[c];
       copyBoxes[c] = expandDirtyBounds(
         copyBoxes[c] ?? null,
         cp.x - padPx,
@@ -294,6 +297,13 @@ function computeSymmetryArmRects(
     }
   }
   return mergeDisjointDirtyRects(copyBoxes.filter((b): b is LogicalDirtyBounds => b !== null));
+}
+
+function resolveStrokeDirtyPad(stroke: ActiveStrokeState): number {
+  const margin = stroke.isWet
+    ? getWetTileDabMarginPx(stroke.tool, stroke.sizePx)
+    : getBrushDabMarginPx(stroke.tool, stroke.sizePx);
+  return margin + (stroke.symmetry === 'spiral' ? 18 : 6);
 }
 
 function computeTotalRectArea(rects: readonly LogicalDirtyBounds[]): number {
@@ -311,7 +321,7 @@ export function computeActiveStrokeTailRects(
 ): LogicalDirtyBounds[] {
   const start = Math.max(0, stroke.committedSegIdx - 1);
   const tail = stroke.points.slice(start);
-  const pad = getBrushDabMarginPx(stroke.tool, stroke.sizePx) + (stroke.symmetry === 'spiral' ? 18 : 6);
+  const pad = resolveStrokeDirtyPad(stroke);
   return computeSymmetryArmRects(
     tail,
     pad,
@@ -347,8 +357,9 @@ export function trackStrokeBeginDirty(state: {
   const symmetry = state.stroke?.symmetry ?? state.symmetryMode;
   const cx = state.stroke?.symmetryCenter.x ?? state.logicalWidth * 0.5;
   const cy = state.stroke?.symmetryCenter.y ?? state.logicalHeight * 0.5;
-  const pad =
-    getBrushDabMarginPx(state.stroke?.tool ?? 'crayon', state.sizePx) + (symmetry === 'spiral' ? 18 : 6);
+  const pad = state.stroke
+    ? resolveStrokeDirtyPad(state.stroke)
+    : getBrushDabMarginPx('crayon', state.sizePx) + (symmetry === 'spiral' ? 18 : 6);
   const pointRects = computeSymmetryArmRects(
     [state.pt],
     pad,
@@ -363,7 +374,8 @@ export function trackStrokeBeginDirty(state: {
     ? computeActiveStrokeTailRects(state.stroke, state.logicalWidth, state.logicalHeight)
     : pointRects;
   const merged = mergeDisjointDirtyRects([...state.dirtyRects, ...pointRects]);
-  const tooLarge = computeTotalRectArea(merged) > state.logicalWidth * state.logicalHeight * 0.55;
+  const tooLarge =
+    computeTotalRectArea(merged) > state.logicalWidth * state.logicalHeight * SYMMETRY_FULL_FALLBACK_RATIO;
   return {
     dirtyRects: tooLarge ? [] : merged,
     prevTailRects,
@@ -398,9 +410,7 @@ export function trackStrokeExtendDirty(state: {
       fullFrameDirty: state.fullFrameDirty,
     };
   }
-  const pad =
-    getBrushDabMarginPx(state.stroke.tool, state.stroke.sizePx) +
-    (state.stroke.symmetry === 'spiral' ? 18 : 6);
+  const pad = resolveStrokeDirtyPad(state.stroke);
   const spanPts = state.prevLast ? [state.prevLast, ...state.newPoints] : state.newPoints;
   const nextSpan = computeSymmetryArmRects(
     spanPts,
@@ -419,7 +429,8 @@ export function trackStrokeExtendDirty(state: {
     ...nextSpan,
     ...nextTail,
   ]);
-  const tooLarge = computeTotalRectArea(merged) > state.logicalWidth * state.logicalHeight * 0.55;
+  const tooLarge =
+    computeTotalRectArea(merged) > state.logicalWidth * state.logicalHeight * SYMMETRY_FULL_FALLBACK_RATIO;
   return {
     dirtyRects: tooLarge ? [] : merged,
     prevTailRects: nextTail,

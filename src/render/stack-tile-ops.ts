@@ -40,6 +40,110 @@ export interface ActiveStrokeUndoSession {
   beforeScene: UndoSceneSnapshot;
   beforeTilesByKey: Map<string, CompressedUndoTile>;
   eraseAllLayers: boolean;
+  layerWasBlankAtStart?: boolean[];
+  dryTouchedCoordsByKey?: Map<string, TileCoord>;
+  dryBackupLayers?: Map<number, HTMLCanvasElement>;
+}
+
+export function dryBackupSurfaceId(layerIndex: number): string {
+  return `l1-dry-backup-${layerIndex}`;
+}
+
+export function allocateDryStrokeUndoSession(params: {
+  beforeScene: UndoSceneSnapshot;
+  eraseAllLayers: boolean;
+  layerHasPixels: readonly boolean[];
+  layers: readonly HTMLCanvasElement[];
+  targetLayers: readonly number[];
+  width: number;
+  height: number;
+  allowDeferredBackup: boolean;
+  registry: CanvasSurfaceRegistry;
+}): ActiveStrokeUndoSession {
+  const layerWasBlankAtStart = params.layerHasPixels.map((v) => !v);
+  let dryBackupLayers: Map<number, HTMLCanvasElement> | undefined;
+  let deferredEnabled = params.allowDeferredBackup;
+
+  if (deferredEnabled && typeof document !== 'undefined') {
+    dryBackupLayers = new Map();
+    for (const layerIdx of params.targetLayers) {
+      if (layerWasBlankAtStart[layerIdx]) continue;
+      const srcCanvas = params.layers[layerIdx];
+      if (!srcCanvas) continue;
+      try {
+        const backup = params.registry.allocateCanvas(
+          dryBackupSurfaceId(layerIdx),
+          params.width,
+          params.height
+        );
+        const bCtx = backup.getContext('2d');
+        if (!bCtx) {
+          params.registry.releaseCanvas(dryBackupSurfaceId(layerIdx));
+          deferredEnabled = false;
+          break;
+        }
+        bCtx.drawImage(srcCanvas, 0, 0);
+        dryBackupLayers.set(layerIdx, backup);
+      } catch {
+        for (const allocatedLayer of dryBackupLayers.keys()) {
+          params.registry.releaseCanvas(dryBackupSurfaceId(allocatedLayer));
+        }
+        dryBackupLayers.clear();
+        deferredEnabled = false;
+        break;
+      }
+    }
+  }
+
+  return {
+    beforeScene: params.beforeScene,
+    beforeTilesByKey: new Map(),
+    eraseAllLayers: params.eraseAllLayers,
+    layerWasBlankAtStart,
+    dryTouchedCoordsByKey: deferredEnabled ? new Map() : undefined,
+    dryBackupLayers: deferredEnabled ? dryBackupLayers : undefined,
+  };
+}
+
+export function releaseDryBackupSurfaces(
+  session: ActiveStrokeUndoSession | undefined,
+  registry: CanvasSurfaceRegistry
+): void {
+  if (!session?.dryBackupLayers) return;
+  for (const layerIdx of session.dryBackupLayers.keys()) {
+    registry.releaseCanvas(dryBackupSurfaceId(layerIdx));
+  }
+  session.dryBackupLayers.clear();
+}
+
+export function restoreDryStrokeFromBackupTiles(params: {
+  session: ActiveStrokeUndoSession;
+  layerCtxs: readonly CanvasRenderingContext2D[];
+  logicalWidth: number;
+  logicalHeight: number;
+}): void {
+  const { session, layerCtxs, logicalWidth, logicalHeight } = params;
+  if (!session.dryTouchedCoordsByKey) return;
+  for (const coord of session.dryTouchedCoordsByKey.values()) {
+    const ctx = layerCtxs[coord.layer];
+    if (!ctx) continue;
+    const ox = coord.tx * UNDO_TILE_SIZE;
+    const oy = coord.ty * UNDO_TILE_SIZE;
+    const w = Math.min(UNDO_TILE_SIZE, logicalWidth - ox);
+    const h = Math.min(UNDO_TILE_SIZE, logicalHeight - oy);
+    if (w <= 0 || h <= 0) continue;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(ox, oy, w, h);
+    const backup = session.dryBackupLayers?.get(coord.layer);
+    const wasBlank = session.layerWasBlankAtStart?.[coord.layer] ?? false;
+    if (backup && !wasBlank) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.drawImage(backup, ox, oy, w, h, ox, oy, w, h);
+    }
+    ctx.restore();
+  }
 }
 
 export interface StackTileMutationDelta {
@@ -102,7 +206,7 @@ export function snapshotDryStrokeUndoArea(params: {
   const cx = Math.round(logicalWidth * 0.5);
   const cy = Math.round(logicalHeight * 0.5);
   const targetLayers = session.eraseAllLayers ? layers.map((_, idx) => idx) : [layerIndex];
-  const missingByKey = new Map<string, TileCoord>();
+  const missingByKey = session.dryTouchedCoordsByKey ?? new Map<string, TileCoord>();
 
   const collectBox = (minX: number, minY: number, maxX: number, maxY: number) => {
     const coords = getTouchedUndoTileCoords(
@@ -145,14 +249,18 @@ export function snapshotDryStrokeUndoArea(params: {
     }
   }
 
-  if (missingByKey.size === 0) return;
+  // Defer GPU-to-CPU readbacks to `endStroke` when using deferred dry tile tracking
+  if (session.dryTouchedCoordsByKey || missingByKey.size === 0) return;
 
+  const preStrokeHasPixels = session.layerWasBlankAtStart
+    ? session.layerWasBlankAtStart.map((blank) => !blank)
+    : params.layerHasPixels;
   const captured = captureCompressedUndoTiles(
     layers,
     Array.from(missingByKey.values()),
     logicalWidth,
     logicalHeight,
-    params.layerHasPixels
+    preStrokeHasPixels
   );
   for (const t of captured) {
     session.beforeTilesByKey.set(`${t.layer}:${t.tx}:${t.ty}`, t);
@@ -208,26 +316,48 @@ export function finalizeStrokeUndoEntry(params: {
   logicalHeight: number;
   tier: StudioTier;
   tileUndo: TileUndoManager;
+  registry?: CanvasSurfaceRegistry;
 }): TileCoord[] {
-  const { session, afterScene, layers, logicalWidth, logicalHeight, tier, tileUndo } = params;
-  const beforeTiles = Array.from(session.beforeTilesByKey.values());
-  const touchedCoords: TileCoord[] = beforeTiles.map((t) => ({
-    layer: t.layer,
-    tx: t.tx,
-    ty: t.ty,
-  }));
-  const afterTiles = captureCompressedUndoTiles(layers, touchedCoords, logicalWidth, logicalHeight);
-  tileUndo.push(
-    {
-      commandCursorDelta: 1,
-      beforeScene: session.beforeScene,
-      afterScene,
-      beforeTiles,
-      afterTiles,
-    },
-    tier
-  );
-  return undoTilesToPersistCoords(touchedCoords, logicalWidth, logicalHeight);
+  const { session, afterScene, layers, logicalWidth, logicalHeight, tier, tileUndo, registry } = params;
+  try {
+    let beforeTiles: CompressedUndoTile[];
+    let touchedCoords: TileCoord[];
+    if (session.dryTouchedCoordsByKey) {
+      touchedCoords = Array.from(session.dryTouchedCoordsByKey.values());
+      const preStrokeHasPixels = session.layerWasBlankAtStart?.map((blank) => !blank);
+      const beforeLayers = layers.map((layerCanvas, idx) => session.dryBackupLayers?.get(idx) ?? layerCanvas);
+      beforeTiles = captureCompressedUndoTiles(
+        beforeLayers,
+        touchedCoords,
+        logicalWidth,
+        logicalHeight,
+        preStrokeHasPixels
+      );
+    } else {
+      beforeTiles = Array.from(session.beforeTilesByKey.values());
+      touchedCoords = beforeTiles.map((t) => ({
+        layer: t.layer,
+        tx: t.tx,
+        ty: t.ty,
+      }));
+    }
+    const afterTiles = captureCompressedUndoTiles(layers, touchedCoords, logicalWidth, logicalHeight);
+    tileUndo.push(
+      {
+        commandCursorDelta: 1,
+        beforeScene: session.beforeScene,
+        afterScene,
+        beforeTiles,
+        afterTiles,
+      },
+      tier
+    );
+    return undoTilesToPersistCoords(touchedCoords, logicalWidth, logicalHeight);
+  } finally {
+    if (registry) {
+      releaseDryBackupSurfaces(session, registry);
+    }
+  }
 }
 
 /**

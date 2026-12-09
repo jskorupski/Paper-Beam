@@ -33,6 +33,62 @@ const WATERCOLOR_SPRITE_HALF = WATERCOLOR_SPRITE_DIM * 0.5;
 const WATERCOLOR_SPRITE_VARIANTS = 4;
 const watercolorMasks: HTMLCanvasElement[] = [];
 const watercolorTintedSprites = new Map<string, HTMLCanvasElement[]>();
+const MARKER_SPRITE_W = 132;
+const MARKER_SPRITE_H = 50;
+const MARKER_NIB_W0 = 126;
+const MARKER_NIB_H0 = 43.2;
+const MARKER_NIB_R0 = 15;
+let markerNibMask: HTMLCanvasElement | null = null;
+const markerTintedSprites = new Map<string, HTMLCanvasElement>();
+
+function getMarkerNibSprite(color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (!markerNibMask) {
+    const c = document.createElement('canvas');
+    c.width = MARKER_SPRITE_W;
+    c.height = MARKER_SPRITE_H;
+    const mCtx = c.getContext('2d');
+    if (!mCtx || typeof mCtx.fill !== 'function') return null;
+    mCtx.fillStyle = '#FFFFFF';
+    mCtx.translate(MARKER_SPRITE_W * 0.5, MARKER_SPRITE_H * 0.5);
+    drawRoundedRectNib(mCtx, MARKER_NIB_W0, MARKER_NIB_H0, MARKER_NIB_R0);
+    markerNibMask = c;
+  }
+  const key = color.toUpperCase();
+  const cached = markerTintedSprites.get(key);
+  if (cached) {
+    markerTintedSprites.delete(key);
+    markerTintedSprites.set(key, cached);
+    return cached;
+  }
+  const [r, g, b] = hexToRgba(color);
+  const c = document.createElement('canvas');
+  c.width = MARKER_SPRITE_W;
+  c.height = MARKER_SPRITE_H;
+  const tCtx = c.getContext('2d');
+  if (!tCtx || typeof tCtx.fillRect !== 'function') {
+    c.width = 0;
+    c.height = 0;
+    return null;
+  }
+  tCtx.fillStyle = `rgb(${r},${g},${b})`;
+  tCtx.fillRect(0, 0, MARKER_SPRITE_W, MARKER_SPRITE_H);
+  tCtx.globalCompositeOperation = 'destination-in';
+  tCtx.drawImage(markerNibMask, 0, 0);
+  if (markerTintedSprites.size >= 8) {
+    const oldest = markerTintedSprites.keys().next().value;
+    if (oldest) {
+      const drop = markerTintedSprites.get(oldest);
+      if (drop) {
+        drop.width = 0;
+        drop.height = 0;
+      }
+      markerTintedSprites.delete(oldest);
+    }
+  }
+  markerTintedSprites.set(key, c);
+  return c;
+}
 
 function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
   if (typeof document === 'undefined') return null;
@@ -171,6 +227,16 @@ export function disposeReusableDabScratch(): void {
     }
   }
   watercolorTintedSprites.clear();
+  if (markerNibMask) {
+    markerNibMask.width = 0;
+    markerNibMask.height = 0;
+  }
+  markerNibMask = null;
+  for (const c of markerTintedSprites.values()) {
+    c.width = 0;
+    c.height = 0;
+  }
+  markerTintedSprites.clear();
 }
 
 function drawFourPointStar(
@@ -332,12 +398,19 @@ export function renderBrushDab(
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
-      ctx.fillStyle = params.color;
       ctx.translate(lx, ly);
       ctx.rotate(MARKER_CHISEL_RAD);
       const nibW = geom.radiusX * 2.1;
       const nibH = Math.max(2.4, geom.radiusX * 0.72);
-      drawRoundedRectNib(ctx, nibW, nibH, Math.max(1.2, geom.radiusX * 0.25));
+      const sprite = typeof ctx.drawImage === 'function' ? getMarkerNibSprite(params.color) : null;
+      if (sprite) {
+        const drawW = nibW * (MARKER_SPRITE_W / MARKER_NIB_W0);
+        const drawH = nibH * (MARKER_SPRITE_H / MARKER_NIB_H0);
+        ctx.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+      } else {
+        ctx.fillStyle = params.color;
+        drawRoundedRectNib(ctx, nibW, nibH, Math.max(1.2, geom.radiusX * 0.25));
+      }
       ctx.restore();
       return;
     }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { computeDabGeometry, getBrushDabMarginPx, getWetTileDabMarginPx } from '../../src/core/brush-math';
 import {
   canvasToWedgePoint,
   computeFoldWedgeViewTransform,
   expandSymmetryPoint,
+  expandSymmetryPointInto,
   FOLD_WEDGE_SIZE,
   getFoldCreaseEdges,
   getFoldModesForTier,
@@ -12,13 +14,19 @@ import {
   normalizeScissorSnip,
   pruneDetachedCutoutScraps,
   resolveFoldTapPoint,
+  type SymmetryCopy,
   wedgeToCanvasPoint,
 } from '../../src/core/fold-math';
 import type { SymmetryMode } from '../../src/core/types';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { encodeFoldPaperStyle, parseFoldPaperStyle } from '../../src/render/fold-renderer';
 import { trackStrokeBeginDirty, trackStrokeExtendDirty } from '../../src/render/stack-dirty-rect';
-import type { ActiveStrokeUndoSession } from '../../src/render/stack-tile-ops';
-import { snapshotDryStrokeUndoArea } from '../../src/render/stack-tile-ops';
+import {
+  type ActiveStrokeUndoSession,
+  allocateDryStrokeUndoSession,
+  snapshotDryStrokeUndoArea,
+} from '../../src/render/stack-tile-ops';
+import { packTileKey, WetTilePool } from '../../src/render/wet-tile-pool';
 
 describe('Symmetry Transforms & Studio Tier Isolation', () => {
   it('enforces exact tier progression for Fold-Cut and Symmetry modes', () => {
@@ -265,5 +273,80 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     const foil = encodeFoldPaperStyle(glitter, 'foil');
     expect(parseFoldPaperStyle(foil)).toEqual({ finish: 'foil', hex: '#FF3B30' });
     expect(parseFoldPaperStyle('#00AEEF')).toEqual({ finish: 'solid', hex: '#00AEEF' });
+
+    const packedA = packTileKey(12, 7);
+    const packedB = packTileKey(12, 8);
+    expect(packedA).not.toBe(packedB);
+  });
+
+  it('matches expandSymmetryPointInto with expandSymmetryPoint, tightens marker tile margins, and defers dry undo readbacks', () => {
+    const cx = 800;
+    const cy = 600;
+    const scratch: SymmetryCopy[] = [];
+    for (const mode of getSymmetryModesForTier('studio')) {
+      const expected = expandSymmetryPoint(960, 440, cx, cy, mode, 120);
+      const count = expandSymmetryPointInto(960, 440, cx, cy, mode, 120, scratch);
+      expect(count).toBe(expected.length);
+      expect(scratch.slice(0, count)).toEqual(expected);
+    }
+
+    const markerMargin = getWetTileDabMarginPx('marker', 48);
+    expect(markerMargin).toBeLessThan(getBrushDabMarginPx('marker', 48));
+    const maxGeom = computeDabGeometry('marker', 48, 1, 1, 0, 0, 0);
+    const halfDiag = Math.hypot(maxGeom.radiusX * 1.05, Math.max(2.4, maxGeom.radiusX * 0.72) * 0.5);
+    expect(markerMargin).toBeGreaterThan(halfDiag);
+
+    const mockLayer = { width: 1200, height: 1200, getContext: () => null } as unknown as HTMLCanvasElement;
+    const registry = new CanvasSurfaceRegistry();
+    const deferredSess = allocateDryStrokeUndoSession({
+      beforeScene: {
+        paperId: 'warm_ivory',
+        coloringPageId: null,
+        lineArtVisible: true,
+        activeLayerIndex: 0,
+        layers: [{ visible: true, opacity: 1, blendMode: 'normal' }],
+        stickers: [],
+      },
+      eraseAllLayers: false,
+      layerHasPixels: [false],
+      layers: [mockLayer],
+      targetLayers: [0],
+      width: 1200,
+      height: 1200,
+      allowDeferredBackup: true,
+      registry,
+    });
+    snapshotDryStrokeUndoArea({
+      session: deferredSess,
+      pts: [
+        { x: 200, y: 200, p: 0.7, t: 0, a: 0, dt: 0 },
+        { x: 350, y: 260, p: 0.7, t: 16, a: 0, dt: 16 },
+      ],
+      tool: 'crayon',
+      layerIndex: 0,
+      sizePx: 32,
+      symmetry: 'radial_12',
+      layers: [mockLayer],
+      layerHasPixels: [true],
+      logicalWidth: 1200,
+      logicalHeight: 1200,
+    });
+    // Mid-drag records touched coords with zero synchronous beforeTiles getImageData stalls
+    expect(deferredSess.beforeTilesByKey.size).toBe(0);
+    expect(deferredSess.dryTouchedCoordsByKey?.size).toBeGreaterThanOrEqual(12);
+
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document: unknown }).document = {
+      createElement: () => ({ width: 0, height: 0, getContext: () => ({}) }),
+    };
+    try {
+      const pool = new WetTilePool();
+      const touchedOut = pool.touchBounds(1, 100, 100, 260, 260, 1600, 1200);
+      expect(touchedOut.length).toBe(9);
+      expect(pool.getStrokeTile(1, 1, 1)).toBeDefined();
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as { document?: unknown }).document;
+      else (globalThis as { document: unknown }).document = prevDoc;
+    }
   });
 });

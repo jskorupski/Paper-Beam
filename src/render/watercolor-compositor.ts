@@ -157,7 +157,13 @@ export function compositeWatercolorTiles(params: {
         if (dx === 0 && dy === 0) continue;
         const neighborCanvas = getNeighborCanvas(entry.tx + dx, entry.ty + dy);
         if (!neighborCanvas) continue;
-        pad.ctx.drawImage(neighborCanvas, RIM_PAD_PX + dx * WET_TILE_SIZE, RIM_PAD_PX + dy * WET_TILE_SIZE);
+        const sx = dx < 0 ? WET_TILE_SIZE - RIM_PAD_PX : 0;
+        const sy = dy < 0 ? WET_TILE_SIZE - RIM_PAD_PX : 0;
+        const sw = dx === 0 ? WET_TILE_SIZE : RIM_PAD_PX;
+        const sh = dy === 0 ? WET_TILE_SIZE : RIM_PAD_PX;
+        const destPadX = dx < 0 ? 0 : dx > 0 ? RIM_PAD_PX + WET_TILE_SIZE : RIM_PAD_PX;
+        const destPadY = dy < 0 ? 0 : dy > 0 ? RIM_PAD_PX + WET_TILE_SIZE : RIM_PAD_PX;
+        pad.ctx.drawImage(neighborCanvas, sx, sy, sw, sh, destPadX, destPadY, sw, sh);
       }
     }
 

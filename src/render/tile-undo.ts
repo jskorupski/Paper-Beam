@@ -155,6 +155,78 @@ export function captureCompressedUndoTile(
   };
 }
 
+interface QueuedTileCapture {
+  index: number;
+  coord: TileCoord;
+  ox: number;
+  oy: number;
+  w: number;
+  h: number;
+}
+
+const READBACK_BATCH_COLS = 8;
+const READBACK_BATCH_MAX_TILES = 64;
+
+function captureLayerTilesBatched(
+  layerCanvas: HTMLCanvasElement,
+  items: readonly QueuedTileCapture[],
+  out: Array<CompressedUndoTile | undefined>
+): void {
+  if (typeof document === 'undefined' || items.length === 0) return;
+  const atlas = document.createElement('canvas');
+  try {
+    for (let start = 0; start < items.length; start += READBACK_BATCH_MAX_TILES) {
+      const chunk = items.slice(start, start + READBACK_BATCH_MAX_TILES);
+      const cols = Math.min(READBACK_BATCH_COLS, chunk.length);
+      const rows = Math.ceil(chunk.length / cols);
+      const atlasW = cols * UNDO_TILE_SIZE;
+      const atlasH = rows * UNDO_TILE_SIZE;
+      atlas.width = atlasW;
+      atlas.height = atlasH;
+      const atlasCtx = atlas.getContext('2d', { willReadFrequently: true });
+      if (!atlasCtx) return;
+
+      atlasCtx.clearRect(0, 0, atlasW, atlasH);
+      for (let i = 0; i < chunk.length; i++) {
+        const item = chunk[i];
+        const slotX = (i % cols) * UNDO_TILE_SIZE;
+        const slotY = Math.floor(i / cols) * UNDO_TILE_SIZE;
+        atlasCtx.drawImage(layerCanvas, item.ox, item.oy, item.w, item.h, slotX, slotY, item.w, item.h);
+      }
+      const imgData = atlasCtx.getImageData(0, 0, atlasW, atlasH);
+      const src32 = new Uint32Array(imgData.data.buffer, imgData.data.byteOffset, atlasW * atlasH);
+      const tileBuf = new Uint32Array(UNDO_TILE_SIZE * UNDO_TILE_SIZE);
+
+      for (let i = 0; i < chunk.length; i++) {
+        const item = chunk[i];
+        const slotX = (i % cols) * UNDO_TILE_SIZE;
+        const slotY = Math.floor(i / cols) * UNDO_TILE_SIZE;
+        const view =
+          item.w === UNDO_TILE_SIZE && item.h === UNDO_TILE_SIZE
+            ? tileBuf
+            : tileBuf.subarray(0, item.w * item.h);
+        for (let y = 0; y < item.h; y++) {
+          const srcOff = (slotY + y) * atlasW + slotX;
+          view.set(src32.subarray(srcOff, srcOff + item.w), y * item.w);
+        }
+        const isEmpty = isAllTransparentRgba(view);
+        out[item.index] = {
+          layer: item.coord.layer,
+          tx: item.coord.tx,
+          ty: item.coord.ty,
+          w: item.w,
+          h: item.h,
+          rleBytes: isEmpty ? encodeBlankRle(view.length) : compressRgba32(view),
+          isEmpty,
+        };
+      }
+    }
+  } finally {
+    atlas.width = 0;
+    atlas.height = 0;
+  }
+}
+
 export function captureCompressedUndoTiles(
   layers: readonly HTMLCanvasElement[],
   coords: readonly TileCoord[],
@@ -162,8 +234,11 @@ export function captureCompressedUndoTiles(
   logicalHeight: number,
   layerHasPixels?: readonly boolean[]
 ): CompressedUndoTile[] {
-  const out: CompressedUndoTile[] = [];
-  for (const c of coords) {
+  const results = new Array<CompressedUndoTile | undefined>(coords.length);
+  const byLayer = new Map<number, QueuedTileCapture[]>();
+
+  for (let i = 0; i < coords.length; i++) {
+    const c = coords[i];
     const layerCanvas = layers[c.layer];
     if (!layerCanvas) continue;
     const ox = c.tx * UNDO_TILE_SIZE;
@@ -173,7 +248,7 @@ export function captureCompressedUndoTiles(
     if (w <= 0 || h <= 0) continue;
 
     if (layerHasPixels && layerHasPixels[c.layer] === false) {
-      out.push({
+      results[i] = {
         layer: c.layer,
         tx: c.tx,
         ty: c.ty,
@@ -181,11 +256,40 @@ export function captureCompressedUndoTiles(
         h,
         rleBytes: encodeBlankRle(w * h),
         isEmpty: true,
-      });
+      };
       continue;
     }
 
-    const tile = captureCompressedUndoTile(layerCanvas, c.layer, c.tx, c.ty, logicalWidth, logicalHeight);
+    let list = byLayer.get(c.layer);
+    if (!list) {
+      list = [];
+      byLayer.set(c.layer, list);
+    }
+    list.push({ index: i, coord: c, ox, oy, w, h });
+  }
+
+  for (const [layer, items] of byLayer) {
+    const layerCanvas = layers[layer];
+    if (!layerCanvas) continue;
+    if (items.length === 1) {
+      const item = items[0];
+      results[item.index] =
+        captureCompressedUndoTile(
+          layerCanvas,
+          item.coord.layer,
+          item.coord.tx,
+          item.coord.ty,
+          logicalWidth,
+          logicalHeight
+        ) ?? undefined;
+    } else {
+      captureLayerTilesBatched(layerCanvas, items, results);
+    }
+  }
+
+  const out: CompressedUndoTile[] = [];
+  for (let i = 0; i < results.length; i++) {
+    const tile = results[i];
     if (tile) out.push(tile);
   }
   return out;

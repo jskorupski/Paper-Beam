@@ -1,13 +1,13 @@
 import {
   BRUSH_SPECS,
-  getBrushDabMarginPx,
   getDabStepPx,
   getMarkerGlazePasses,
   getWetCommitAlpha,
   getWetCompositeOp,
+  getWetTileDabMarginPx,
 } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
-import { expandSymmetryPoint } from '../core/fold-math';
+import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
 import { sampleSegmentDabs, sampleSplineDabs } from '../core/spline';
 import type { BrushToolId, QuantizedPoint, RainbowSubMode, StrokeCommand, SymmetryMode } from '../core/types';
 import { renderBrushDab } from './brush-renderer';
@@ -15,7 +15,7 @@ import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
 import { compositePatternWetTiles } from './pattern-wet-compositor';
 import { compositeWatercolorTiles } from './watercolor-compositor';
-import type { WetTilePool } from './wet-tile-pool';
+import type { StrokeTileEntry, WetTilePool } from './wet-tile-pool';
 
 export { renderLiveStrokePreview } from './stroke-preview';
 
@@ -257,6 +257,33 @@ export function commitActiveStrokeWetTiles(params: {
   });
 }
 
+interface QueuedWetDab {
+  dab: DabSample;
+  seed: number;
+  dabIndex: number;
+  prevX?: number;
+  prevY?: number;
+}
+
+const symCopyScratch: SymmetryCopy[] = [];
+const tileEntryScratch: StrokeTileEntry[] = [];
+
+function updatePrevCopy(
+  prevCopies: Map<number, { x: number; y: number }> | undefined,
+  copyIndex: number,
+  x: number,
+  y: number
+): void {
+  if (!prevCopies) return;
+  const existing = prevCopies.get(copyIndex);
+  if (existing) {
+    existing.x = x;
+    existing.y = y;
+  } else {
+    prevCopies.set(copyIndex, { x, y });
+  }
+}
+
 export function stampStrokeDab(params: {
   layerCtx: CanvasRenderingContext2D;
   wetPool: WetTilePool;
@@ -284,9 +311,19 @@ export function stampStrokeDab(params: {
   const sym = params.symmetry ?? 'none';
   const cx = params.symmetryCenter?.x ?? params.logicalWidth * 0.5;
   const cy = params.symmetryCenter?.y ?? params.logicalHeight * 0.5;
-  const copies = expandSymmetryPoint(params.dab.x, params.dab.y, cx, cy, sym, params.dab.arcDist);
+  const copyCount = expandSymmetryPointInto(
+    params.dab.x,
+    params.dab.y,
+    cx,
+    cy,
+    sym,
+    params.dab.arcDist,
+    symCopyScratch
+  );
+  const margin = params.isWet ? getWetTileDabMarginPx(params.tool, params.sizePx) : 0;
 
-  for (const copy of copies) {
+  for (let ci = 0; ci < copyCount; ci++) {
+    const copy = symCopyScratch[ci];
     const copyDab: DabSample = {
       ...params.dab,
       x: copy.x,
@@ -300,17 +337,18 @@ export function stampStrokeDab(params: {
     const copyPrevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? params.prevY : undefined;
 
     if (params.isWet) {
-      const margin = getBrushDabMarginPx(params.tool, params.sizePx);
-      const entries = params.wetPool.touchBounds(
+      const touchedCount = params.wetPool.touchBoundsInto(
         params.poolStrokeId,
         copyDab.x - margin,
         copyDab.y - margin,
         copyDab.x + margin,
         copyDab.y + margin,
         params.logicalWidth,
-        params.logicalHeight
+        params.logicalHeight,
+        tileEntryScratch
       );
-      for (const entry of entries) {
+      for (let ti = 0; ti < touchedCount; ti++) {
+        const entry = tileEntryScratch[ti];
         renderBrushDab(
           entry.tile.ctx,
           copyDab,
@@ -349,7 +387,159 @@ export function stampStrokeDab(params: {
       });
     }
 
-    params.prevCopies?.set(copy.copyIndex, { x: copy.x, y: copy.y });
+    updatePrevCopy(params.prevCopies, copy.copyIndex, copy.x, copy.y);
+  }
+}
+
+function stampDabBatch(params: {
+  layerCtx: CanvasRenderingContext2D;
+  wetPool: WetTilePool;
+  poolStrokeId: number;
+  tool: BrushToolId;
+  subMode: RainbowSubMode;
+  color: string;
+  patternTile?: HTMLCanvasElement | null;
+  sizePx: number;
+  opacity: number;
+  slotIndex: number;
+  seed: number;
+  startDabIndex: number;
+  dabs: readonly DabSample[];
+  initialPrevX?: number;
+  initialPrevY?: number;
+  prevCopies: Map<number, { x: number; y: number }>;
+  isWet: boolean;
+  hasClipMask: boolean;
+  logicalWidth: number;
+  logicalHeight: number;
+  symmetry: SymmetryMode;
+  symmetryCenter: { x: number; y: number };
+}): void {
+  const { dabs, isWet, symmetry, symmetryCenter } = params;
+  if (dabs.length === 0) return;
+
+  if (!isWet || (dabs.length === 1 && symmetry === 'none')) {
+    let prevX = params.initialPrevX;
+    let prevY = params.initialPrevY;
+    for (let i = 0; i < dabs.length; i++) {
+      const dab = dabs[i];
+      stampStrokeDab({
+        layerCtx: params.layerCtx,
+        wetPool: params.wetPool,
+        poolStrokeId: params.poolStrokeId,
+        tool: params.tool,
+        subMode: params.subMode,
+        color: params.color,
+        patternTile: params.patternTile,
+        sizePx: params.sizePx,
+        opacity: params.opacity,
+        slotIndex: params.slotIndex,
+        seed: params.seed,
+        dabIndex: params.startDabIndex + i,
+        dab,
+        prevX,
+        prevY,
+        prevCopies: params.prevCopies,
+        isWet,
+        hasClipMask: params.hasClipMask,
+        logicalWidth: params.logicalWidth,
+        logicalHeight: params.logicalHeight,
+        symmetry,
+        symmetryCenter,
+      });
+      prevX = dab.x;
+      prevY = dab.y;
+    }
+    return;
+  }
+
+  // Group wet dabs per tile so each tile canvas FBO stays bound across all symmetry arms & dabs
+  const margin = getWetTileDabMarginPx(params.tool, params.sizePx);
+  const tileQueues = new Map<StrokeTileEntry, QueuedWetDab[]>();
+  let prevX = params.initialPrevX;
+  let prevY = params.initialPrevY;
+
+  for (let i = 0; i < dabs.length; i++) {
+    const dab = dabs[i];
+    const dabIdx = params.startDabIndex + i;
+    const copyCount = expandSymmetryPointInto(
+      dab.x,
+      dab.y,
+      symmetryCenter.x,
+      symmetryCenter.y,
+      symmetry,
+      dab.arcDist,
+      symCopyScratch
+    );
+    for (let ci = 0; ci < copyCount; ci++) {
+      const copy = symCopyScratch[ci];
+      const copyDab: DabSample = { ...dab, x: copy.x, y: copy.y, a: dab.a + copy.angleDeltaRad };
+      const copySeed =
+        copy.copyIndex === 0 ? params.seed : (params.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
+      const prevCopy = params.prevCopies.get(copy.copyIndex);
+      const copyPrevX = prevCopy ? prevCopy.x : copy.copyIndex === 0 ? prevX : undefined;
+      const copyPrevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? prevY : undefined;
+
+      const touchedCount = params.wetPool.touchBoundsInto(
+        params.poolStrokeId,
+        copyDab.x - margin,
+        copyDab.y - margin,
+        copyDab.x + margin,
+        copyDab.y + margin,
+        params.logicalWidth,
+        params.logicalHeight,
+        tileEntryScratch
+      );
+      const item: QueuedWetDab = {
+        dab: copyDab,
+        seed: copySeed,
+        dabIndex: dabIdx,
+        prevX: copyPrevX,
+        prevY: copyPrevY,
+      };
+      for (let ti = 0; ti < touchedCount; ti++) {
+        const entry = tileEntryScratch[ti];
+        let q = tileQueues.get(entry);
+        if (!q) {
+          q = [];
+          tileQueues.set(entry, q);
+        }
+        q.push(item);
+      }
+      updatePrevCopy(params.prevCopies, copy.copyIndex, copy.x, copy.y);
+    }
+    prevX = dab.x;
+    prevY = dab.y;
+  }
+
+  for (const [entry, queue] of tileQueues) {
+    const originX = entry.tx * WET_TILE_SIZE;
+    const originY = entry.ty * WET_TILE_SIZE;
+    const tileCtx = entry.tile.ctx;
+    for (let qi = 0; qi < queue.length; qi++) {
+      const item = queue[qi];
+      renderBrushDab(
+        tileCtx,
+        item.dab,
+        {
+          tool: params.tool,
+          subMode: params.subMode,
+          color: params.color,
+          sizePx: params.sizePx,
+          opacity: params.opacity,
+          slotIndex: params.slotIndex,
+          strokeSeed: item.seed,
+          dabIndex: item.dabIndex,
+          prevX: item.prevX,
+          prevY: item.prevY,
+          patternTile: params.patternTile,
+          eraseAsMask: params.tool === 'eraser',
+          sourceLayerCtx: params.tool === 'smudge' ? params.layerCtx : undefined,
+        },
+        originX,
+        originY
+      );
+    }
   }
 }
 
@@ -402,9 +592,14 @@ export function advanceActiveStrokeSegments(
   logicalWidth: number,
   logicalHeight: number
 ): void {
+  if (!layerCtx) return;
+  if (!stroke.prevCopies) {
+    stroke.prevCopies = new Map();
+  }
   const pts = stroke.points;
   const step = getDabStepPx(stroke.tool, stroke.sizePx);
   const limit = flushFinal ? pts.length - 1 : Math.max(0, pts.length - 2);
+  let batchDabs: DabSample[] | null = null;
   while (stroke.committedSegIdx < limit) {
     const i = stroke.committedSegIdx;
     const p0 = pts[Math.max(0, i - 1)];
@@ -412,12 +607,43 @@ export function advanceActiveStrokeSegments(
     const p2 = pts[i + 1];
     const p3 = pts[Math.min(pts.length - 1, i + 2)];
     const seg = sampleSegmentDabs(p0, p1, p2, p3, step, stroke.carry, stroke.arcDist);
-    for (const dab of seg.dabs) {
-      stampActiveStrokeDab(stroke, dab, layerCtx, wetPool, logicalWidth, logicalHeight);
+    if (seg.dabs.length > 0) {
+      if (!batchDabs) batchDabs = [...seg.dabs];
+      else batchDabs.push(...seg.dabs);
     }
     stroke.carry = seg.nextCarry;
     stroke.arcDist = seg.nextArcDist;
     stroke.committedSegIdx += 1;
+  }
+  if (batchDabs && batchDabs.length > 0) {
+    stampDabBatch({
+      layerCtx,
+      wetPool,
+      poolStrokeId: stroke.pointerId,
+      tool: stroke.tool,
+      subMode: stroke.subMode,
+      color: stroke.color,
+      patternTile: stroke.patternTile,
+      sizePx: stroke.sizePx,
+      opacity: stroke.opacity,
+      slotIndex: stroke.slotIndex,
+      seed: stroke.seed,
+      startDabIndex: stroke.dabIndex,
+      dabs: batchDabs,
+      initialPrevX: stroke.prevX,
+      initialPrevY: stroke.prevY,
+      prevCopies: stroke.prevCopies,
+      isWet: stroke.isWet,
+      hasClipMask: stroke.clipMask !== null,
+      logicalWidth,
+      logicalHeight,
+      symmetry: stroke.symmetry,
+      symmetryCenter: stroke.symmetryCenter,
+    });
+    const lastDab = batchDabs[batchDabs.length - 1];
+    stroke.prevX = lastDab.x;
+    stroke.prevY = lastDab.y;
+    stroke.dabIndex += batchDabs.length;
   }
 }
 
@@ -457,33 +683,30 @@ export function replayStrokeCommand(params: {
   if (useWet) {
     wetPool.beginStroke(tempId);
   }
-  for (let i = 0; i < dabs.length; i++) {
-    const prev = i > 0 ? dabs[i - 1] : dabs[0];
-    stampStrokeDab({
-      layerCtx: targetCtx,
-      wetPool,
-      poolStrokeId: tempId,
-      tool: cmd.tool,
-      subMode: cmd.subMode ?? 'rainbow',
-      color: cmd.color,
-      patternTile,
-      sizePx: cmd.size,
-      opacity: cmd.opacity,
-      slotIndex: cmd.slotIndex,
-      seed: cmd.seed,
-      dabIndex: i,
-      dab: dabs[i],
-      prevX: prev?.x,
-      prevY: prev?.y,
-      prevCopies,
-      isWet: useWet,
-      hasClipMask: clipMask !== null,
-      logicalWidth,
-      logicalHeight,
-      symmetry: cmd.tool === 'eraser' ? 'none' : cmd.symmetry,
-      symmetryCenter: cmd.symmetryCenter,
-    });
-  }
+  stampDabBatch({
+    layerCtx: targetCtx,
+    wetPool,
+    poolStrokeId: tempId,
+    tool: cmd.tool,
+    subMode: cmd.subMode ?? 'rainbow',
+    color: cmd.color,
+    patternTile,
+    sizePx: cmd.size,
+    opacity: cmd.opacity,
+    slotIndex: cmd.slotIndex,
+    seed: cmd.seed,
+    startDabIndex: 0,
+    dabs,
+    initialPrevX: dabs[0]?.x,
+    initialPrevY: dabs[0]?.y,
+    prevCopies,
+    isWet: useWet,
+    hasClipMask: clipMask !== null,
+    logicalWidth,
+    logicalHeight,
+    symmetry: cmd.tool === 'eraser' ? 'none' : (cmd.symmetry ?? 'none'),
+    symmetryCenter: cmd.symmetryCenter ?? { x: logicalWidth * 0.5, y: logicalHeight * 0.5 },
+  });
   if (useWet) {
     commitWetToolStroke({
       wetPool,

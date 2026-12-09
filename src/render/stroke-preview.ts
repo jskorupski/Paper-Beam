@@ -1,18 +1,20 @@
 import {
-  getBrushDabMarginPx,
   getDabStepPx,
   getMarkerGlazePasses,
   getWetCommitAlpha,
   getWetCompositeOp,
+  getWetTileDabMarginPx,
 } from '../core/brush-math';
 import { ARTBOARD_LANDSCAPE, WET_TILE_SIZE } from '../core/constants';
-import { expandSymmetryPoint } from '../core/fold-math';
+import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
 import { sampleSegmentDabs } from '../core/spline';
 import { renderBrushDab } from './brush-renderer';
 import { compositePatternWetTile } from './pattern-wet-compositor';
 import type { ActiveStrokeState, DabSample } from './stroke-executor';
 import { acquireWatercolorTailTile, compositeWatercolorTiles } from './watercolor-compositor';
-import { maskTileCtxWithClip, type StrokeTileEntry, type WetTilePool } from './wet-tile-pool';
+import { maskTileCtxWithClip, packTileKey, type StrokeTileEntry, type WetTilePool } from './wet-tile-pool';
+
+const previewSymScratch: SymmetryCopy[] = [];
 
 function collectPendingTailDabs(stroke: ActiveStrokeState): DabSample[] {
   const pts = stroke.points;
@@ -40,14 +42,14 @@ function tileIntersectsClipRects(
   tx: number,
   ty: number,
   clipRects: readonly { minX: number; minY: number; maxX: number; maxY: number }[],
-  padTiles: number
+  padPx: number
 ): boolean {
   for (let i = 0; i < clipRects.length; i++) {
     const r = clipRects[i];
-    const tx0 = Math.floor(r.minX / WET_TILE_SIZE) - padTiles;
-    const ty0 = Math.floor(r.minY / WET_TILE_SIZE) - padTiles;
-    const tx1 = Math.floor(r.maxX / WET_TILE_SIZE) + padTiles;
-    const ty1 = Math.floor(r.maxY / WET_TILE_SIZE) + padTiles;
+    const tx0 = Math.floor((r.minX - padPx) / WET_TILE_SIZE);
+    const ty0 = Math.floor((r.minY - padPx) / WET_TILE_SIZE);
+    const tx1 = Math.floor((r.maxX + padPx) / WET_TILE_SIZE);
+    const ty1 = Math.floor((r.maxY + padPx) / WET_TILE_SIZE);
     if (tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1) return true;
   }
   return false;
@@ -78,7 +80,7 @@ export function renderLiveStrokePreview(params: {
     const committedByKey = wetPool.getStrokeTileMap(stroke.pointerId);
 
     const tailByTile = new Map<
-      string,
+      number,
       {
         tx: number;
         ty: number;
@@ -96,7 +98,7 @@ export function renderLiveStrokePreview(params: {
       for (const [k, v] of stroke.prevCopies) livePrevCopies.set(k, v);
     }
     if (tailDabs.length > 0 && previewClipTileCtx && previewClipTileCanvas) {
-      const margin = getBrushDabMarginPx(stroke.tool, stroke.sizePx);
+      const margin = getWetTileDabMarginPx(stroke.tool, stroke.sizePx);
       const maxTx = Math.floor((logicalW - 1) / WET_TILE_SIZE);
       const maxTy = Math.floor((logicalH - 1) / WET_TILE_SIZE);
       for (let i = 0; i < tailDabs.length; i++) {
@@ -104,15 +106,17 @@ export function renderLiveStrokePreview(params: {
         const dabIdx = stroke.dabIndex + i;
         const rawPrevX = i > 0 ? tailDabs[i - 1].x : stroke.prevX;
         const rawPrevY = i > 0 ? tailDabs[i - 1].y : stroke.prevY;
-        const copies = expandSymmetryPoint(
+        const copyCount = expandSymmetryPointInto(
           dab.x,
           dab.y,
           stroke.symmetryCenter.x,
           stroke.symmetryCenter.y,
           stroke.symmetry,
-          dab.arcDist
+          dab.arcDist,
+          previewSymScratch
         );
-        for (const copy of copies) {
+        for (let ci = 0; ci < copyCount; ci++) {
+          const copy = previewSymScratch[ci];
           const copyDab: DabSample = { ...dab, x: copy.x, y: copy.y, a: dab.a + copy.angleDeltaRad };
           const copySeed =
             copy.copyIndex === 0 ? stroke.seed : (stroke.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
@@ -125,7 +129,7 @@ export function renderLiveStrokePreview(params: {
           const ty1 = Math.min(maxTy, Math.floor((copyDab.y + margin) / WET_TILE_SIZE));
           for (let ty = ty0; ty <= ty1; ty++) {
             for (let tx = tx0; tx <= tx1; tx++) {
-              const key = `${tx}:${ty}`;
+              const key = packTileKey(tx, ty);
               let bucket = tailByTile.get(key);
               if (!bucket) {
                 bucket = { tx, ty, items: [] };
@@ -140,25 +144,31 @@ export function renderLiveStrokePreview(params: {
               });
             }
           }
-          livePrevCopies.set(copy.copyIndex, { x: copy.x, y: copy.y });
+          const existingPrev = livePrevCopies.get(copy.copyIndex);
+          if (existingPrev) {
+            existingPrev.x = copy.x;
+            existingPrev.y = copy.y;
+          } else {
+            livePrevCopies.set(copy.copyIndex, { x: copy.x, y: copy.y });
+          }
         }
       }
     }
 
     const wetOp = getWetCompositeOp(stroke.tool, stroke.color);
     if (stroke.tool === 'watercolor') {
-      const clonedTailTiles = new Map<string, HTMLCanvasElement>();
+      const clonedTailTiles = new Map<number, HTMLCanvasElement>();
       const allEntries: StrokeTileEntry[] = [];
       if (committedByKey) {
         for (const [key, entry] of committedByKey.entries()) {
           if (tailByTile.has(key)) continue;
-          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 1)) continue;
+          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 4)) continue;
           allEntries.push(entry);
         }
       }
       let pooledIdx = 0;
       for (const [key, bucket] of tailByTile.entries()) {
-        if (activeClipRects && !tileIntersectsClipRects(bucket.tx, bucket.ty, activeClipRects, 1)) continue;
+        if (activeClipRects && !tileIntersectsClipRects(bucket.tx, bucket.ty, activeClipRects, 4)) continue;
         const slot = acquireWatercolorTailTile(pooledIdx++);
         if (!slot) continue;
         const committed = committedByKey?.get(key);
@@ -192,7 +202,7 @@ export function renderLiveStrokePreview(params: {
       compositeWatercolorTiles({
         tiles: allEntries,
         getNeighborCanvas: (tx, ty) => {
-          const k = `${tx}:${ty}`;
+          const k = packTileKey(tx, ty);
           return clonedTailTiles.get(k) ?? committedByKey?.get(k)?.tile.canvas ?? null;
         },
         targetCtx: ctx,
@@ -231,19 +241,38 @@ export function renderLiveStrokePreview(params: {
     ctx.save();
 
     if (committedByKey) {
-      for (const [key, entry] of committedByKey.entries()) {
-        if (tailByTile.has(key)) continue;
-        if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
-        if (stroke.clipMask && previewClipTileCtx && previewClipTileCanvas) {
-          previewClipTileCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
-          previewClipTileCtx.globalCompositeOperation = 'source-over';
-          previewClipTileCtx.globalAlpha = 1;
-          previewClipTileCtx.drawImage(entry.tile.canvas, 0, 0);
-          if (maskTileCtxWithClip(previewClipTileCtx, entry.tx, entry.ty, stroke.clipMask)) {
-            drawWithPasses(previewClipTileCanvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
+      if (!stroke.clipMask && stroke.tool !== 'pattern_brush') {
+        const visibleCommitted: StrokeTileEntry[] = [];
+        for (const [key, entry] of committedByKey.entries()) {
+          if (tailByTile.has(key)) continue;
+          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
+          visibleCommitted.push(entry);
+        }
+        // Batch pass-outer / tile-inner so GPU composite op stays fixed across all visible tiles
+        for (let pi = 0; pi < passes.length; pi++) {
+          const pass = passes[pi];
+          ctx.globalCompositeOperation = pass.op;
+          ctx.globalAlpha = pass.alpha;
+          for (let ei = 0; ei < visibleCommitted.length; ei++) {
+            const entry = visibleCommitted[ei];
+            ctx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
           }
-        } else {
-          drawWithPasses(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
+        }
+      } else {
+        for (const [key, entry] of committedByKey.entries()) {
+          if (tailByTile.has(key)) continue;
+          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
+          if (stroke.clipMask && previewClipTileCtx && previewClipTileCanvas) {
+            previewClipTileCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+            previewClipTileCtx.globalCompositeOperation = 'source-over';
+            previewClipTileCtx.globalAlpha = 1;
+            previewClipTileCtx.drawImage(entry.tile.canvas, 0, 0);
+            if (maskTileCtxWithClip(previewClipTileCtx, entry.tx, entry.ty, stroke.clipMask)) {
+              drawWithPasses(previewClipTileCanvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
+            }
+          } else {
+            drawWithPasses(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
+          }
         }
       }
     }
@@ -308,15 +337,17 @@ export function renderLiveStrokePreview(params: {
       const dabIdx = stroke.dabIndex + i;
       const rawPrevX = i > 0 ? tailDabs[i - 1].x : stroke.prevX;
       const rawPrevY = i > 0 ? tailDabs[i - 1].y : stroke.prevY;
-      const copies = expandSymmetryPoint(
+      const copyCount = expandSymmetryPointInto(
         dab.x,
         dab.y,
         stroke.symmetryCenter.x,
         stroke.symmetryCenter.y,
         stroke.symmetry,
-        dab.arcDist
+        dab.arcDist,
+        previewSymScratch
       );
-      for (const copy of copies) {
+      for (let ci = 0; ci < copyCount; ci++) {
+        const copy = previewSymScratch[ci];
         const copyDab: DabSample = { ...dab, x: copy.x, y: copy.y, a: dab.a + copy.angleDeltaRad };
         const copySeed =
           copy.copyIndex === 0 ? stroke.seed : (stroke.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
@@ -334,7 +365,13 @@ export function renderLiveStrokePreview(params: {
           prevY: prevCopy ? prevCopy.y : copy.copyIndex === 0 ? rawPrevY : undefined,
           patternTile: stroke.patternTile,
         });
-        dryPrevCopies.set(copy.copyIndex, { x: copy.x, y: copy.y });
+        const existingPrev = dryPrevCopies.get(copy.copyIndex);
+        if (existingPrev) {
+          existingPrev.x = copy.x;
+          existingPrev.y = copy.y;
+        } else {
+          dryPrevCopies.set(copy.copyIndex, { x: copy.x, y: copy.y });
+        }
       }
     }
     ctx.restore();

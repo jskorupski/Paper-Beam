@@ -171,7 +171,7 @@ export class CanvasStack {
       this.logicalHeight,
       this.layerHasPixels
     );
-  captureSceneSnapshot = (): UndoSceneSnapshot => this.getMutationCtx().captureSceneSnapshot();
+  captureSceneSnapshot = (): UndoSceneSnapshot => this.getMutationCtx(false).captureSceneSnapshot();
   private recordSceneOnlyUndo(beforeScene: UndoSceneSnapshot, commandCursorDelta = 1): void {
     StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), beforeScene, commandCursorDelta);
   }
@@ -434,6 +434,9 @@ export class CanvasStack {
     this.stickers.clearCache();
     this.wetPool.setSymmetryWarmReserve(false);
     this.wetPool.disposeAll();
+    for (let i = 0; i < this.layers.length; i++) {
+      this.registry.releaseCanvas(`l1-dry-backup-${i}`);
+    }
     this.releasePreviewScratch();
     LayerOps.disposeAllTransientRenderCaches();
   };
@@ -662,15 +665,18 @@ export class CanvasStack {
 
   beginStroke = (
     ...args: [number, number, T.BrushToolId, T.RainbowSubMode, string, number, number, T.QuantizedPoint]
-  ) => StackUndo.stackBeginStrokeWithUndo(this.getMutationCtx(), ...args);
+  ) => StackUndo.stackBeginStrokeWithUndo(this.getMutationCtx(false), ...args);
 
   extendStroke = (pointerId: number, newPoints: readonly T.QuantizedPoint[]) =>
-    StackUndo.stackExtendStrokeWithUndo(this.getMutationCtx(), pointerId, newPoints);
+    StackUndo.stackExtendStrokeWithUndo(this.getMutationCtx(false), pointerId, newPoints);
 
-  endStroke = (pointerId: number, tier: T.StudioTier): T.StudioCommand | null =>
-    StackUndo.stackEndStrokeWithUndo(this.getMutationCtx(), pointerId, tier);
+  endStroke = (pointerId: number, tier: T.StudioTier): T.StudioCommand | null => {
+    if (this.activeStrokes.has(pointerId)) this.commitRotationOriginIfNeeded();
+    return StackUndo.stackEndStrokeWithUndo(this.getMutationCtx(false), pointerId, tier);
+  };
 
-  cancelStroke = (pointerId: number) => StackUndo.stackCancelStrokeWithUndo(this.getMutationCtx(), pointerId);
+  cancelStroke = (pointerId: number) =>
+    StackUndo.stackCancelStrokeWithUndo(this.getMutationCtx(false), pointerId);
   clearActiveLayer = (tier: T.StudioTier): T.StudioCommand =>
     StackUndo.stackClearActiveWithUndo(this.getMutationCtx(), tier);
   clearAllLayersAndStickers = (tier: T.StudioTier): T.StudioCommand[] =>

@@ -41,7 +41,8 @@ const SPRAY_SPRITE_DIM = 128;
 interface SmudgeSlot {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
-  lastKey: string;
+  lastSeed: number;
+  lastDabIndex: number;
 }
 
 const MAX_SMUDGE_SLOTS = 12;
@@ -56,7 +57,8 @@ export { compositePatternWetTile, compositePatternWetTiles };
 
 export function resetSmudgeCache(): void {
   for (const slot of smudgeSlots.values()) {
-    slot.lastKey = '';
+    slot.lastSeed = -1;
+    slot.lastDabIndex = -1;
   }
 }
 
@@ -148,7 +150,7 @@ function getSmudgePickup(seed: number): SmudgeSlot | null {
   canvas.height = MAX_SMUDGE_RADIUS_PX * 2;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  const slot: SmudgeSlot = { canvas, ctx, lastKey: '' };
+  const slot: SmudgeSlot = { canvas, ctx, lastSeed: -1, lastDabIndex: -1 };
   smudgeSlots.set(seed, slot);
   return slot;
 }
@@ -506,12 +508,12 @@ function renderSmudgeDab(
   const sw = sx1 - sx0;
   const sh = sy1 - sy0;
 
-  const dabKey = `${params.strokeSeed}:${params.dabIndex}`;
-  const shouldUpdatePickup = dabKey !== pickup.lastKey;
+  const shouldUpdatePickup = params.strokeSeed !== pickup.lastSeed || params.dabIndex !== pickup.lastDabIndex;
 
   if (params.dabIndex === 0) {
     if (shouldUpdatePickup) {
-      pickup.lastKey = dabKey;
+      pickup.lastSeed = params.strokeSeed;
+      pickup.lastDabIndex = params.dabIndex;
       pickup.ctx.save();
       pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
       pickup.ctx.clearRect(0, 0, pickup.canvas.width, pickup.canvas.height);
@@ -539,20 +541,21 @@ function renderSmudgeDab(
   if (dist < 0.4) return;
   const moveAngle = Math.atan2(dab.y - prevGlobalY, dab.x - prevGlobalX);
 
-  // Deduplicate pickup sampling per dab (multi-tile wet strokes) and fade carried paint over blank paper
-  if (shouldUpdatePickup) {
-    pickup.lastKey = dabKey;
+  // Deduplicate pickup sampling per dab & sample every 2nd move dab to cut GPU read-after-write hazards by 50%
+  if (shouldUpdatePickup && (params.dabIndex & 1) === 1) {
+    pickup.lastSeed = params.strokeSeed;
+    pickup.lastDabIndex = params.dabIndex;
     pickup.ctx.save();
     pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
     if (typeof pickup.ctx.fillRect === 'function') {
       pickup.ctx.globalCompositeOperation = 'destination-out';
       pickup.ctx.globalAlpha = 1;
-      pickup.ctx.fillStyle = 'rgba(0,0,0,0.16)';
+      pickup.ctx.fillStyle = 'rgba(0,0,0,0.22)';
       pickup.ctx.fillRect(0, 0, diam, diam);
     }
     if (sw > 0 && sh > 0) {
       pickup.ctx.globalCompositeOperation = 'source-over';
-      pickup.ctx.globalAlpha = 0.35;
+      pickup.ctx.globalAlpha = 0.38;
       pickup.ctx.drawImage(
         srcCtx.canvas,
         sx0,

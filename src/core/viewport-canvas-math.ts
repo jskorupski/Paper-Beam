@@ -113,8 +113,17 @@ export function computeExpandedArtboardForViewport(
   }
 
   const roundTile = (v: number) => Math.max(640, Math.min(2304, Math.round(v / 16) * 16));
-  const width = roundTile(rawW);
-  const height = roundTile(rawH);
+  let width = roundTile(rawW);
+  let height = roundTile(rawH);
+  // Prevent 16px floor rounding from trimming below srcW/srcH when ceil stays inside budgets
+  if (srcW <= 2304 && width < srcW && rawW >= srcW - 12) {
+    const ceilW = Math.min(2304, Math.ceil(srcW / 16) * 16);
+    if (ceilW * height <= EXPANDED_ARTBOARD_MAX_PIXELS) width = ceilW;
+  }
+  if (srcH <= 2304 && height < srcH && rawH >= srcH - 12) {
+    const ceilH = Math.min(2304, Math.ceil(srcH / 16) * 16);
+    if (width * ceilH <= EXPANDED_ARTBOARD_MAX_PIXELS) height = ceilH;
+  }
   if (width === curW && height === curH && sx === 0 && sy === 0 && srcW === curW && srcH === curH) {
     return null;
   }
