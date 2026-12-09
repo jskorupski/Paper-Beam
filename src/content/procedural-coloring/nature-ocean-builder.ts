@@ -2,8 +2,10 @@ import type { Prng } from '../../core/prng';
 import type { ColoringComplexity } from '../../core/types';
 import { renderHeadAccessory, renderSideProp } from './accessories';
 import { renderBackdrop } from './backdrops';
+import { renderExtraNatureSubject } from './nature-extra';
 import type { ProceduralRecipeV1 } from './recipe';
 import {
+  pickFaceMood,
   round1,
   svgCircle,
   svgCuteEyes,
@@ -22,6 +24,10 @@ const NATURE_TITLES: Record<string, string> = {
   jellyfish: 'Dancing Jellyfish',
   butterfly: 'Garden Butterfly',
   snail: 'Spiral Meadow Snail',
+  dolphin: 'Leaping Dolphin',
+  seahorse: 'Royal Seahorse',
+  bumblebee: 'Happy Bumblebee',
+  bronto_dino: 'Gentle Dinosaur',
 };
 
 function renderShellOrBellDetail(
@@ -74,19 +80,37 @@ export function buildNatureOceanPage(
   prng: Prng
 ): { title: string; svgBody: string } {
   const parts: string[] = [renderBackdrop(recipe.backdrop, recipe.complexity, prng)];
+  const mood = pickFaceMood(recipe.seed, recipe.variant);
   const cx = 800;
   let headTopY = 260;
   let headX = 800;
   let propPos: [number, number] = [1235, 760];
 
-  if (recipe.subject === 'sea_turtle') {
+  if (
+    recipe.subject === 'dolphin' ||
+    recipe.subject === 'seahorse' ||
+    recipe.subject === 'bumblebee' ||
+    recipe.subject === 'bronto_dino'
+  ) {
+    const extra = renderExtraNatureSubject(
+      recipe.subject,
+      recipe.variant,
+      recipe.detail,
+      mood,
+      recipe.complexity
+    );
+    parts.push(extra.svg);
+    headX = extra.headX;
+    headTopY = extra.headTopY;
+    propPos = extra.propPos;
+  } else if (recipe.subject === 'sea_turtle') {
     parts.push(
       svgPath('M565 445 C425 365 360 475 445 575 C495 625 565 595 595 535 Z'),
       svgPath('M1035 445 C1175 365 1240 475 1155 575 C1105 625 1035 595 1005 535 Z'),
       svgPath('M615 800 C515 895 540 995 635 970 C675 945 695 875 680 810 Z'),
       svgPath('M985 800 C1085 895 1060 995 965 970 C925 945 905 875 920 810 Z'),
       svgEllipse(cx, 355, 118, 125),
-      svgCuteEyes(cx, 330, 56, 22, true),
+      svgCuteEyes(cx, 330, 56, 22, true, mood),
       svgSmile(cx, 385, 32, false),
       svgEllipse(cx, 635, 225, 255),
       svgEllipse(cx, 635, 180, 212),
@@ -106,7 +130,7 @@ export function buildNatureOceanPage(
     ];
     for (const d of tentPaths) parts.push(svgPath(d));
     parts.push(svgCircle(cx, 505, 225));
-    if (recipe.complexity >= 2) {
+    if (recipe.complexity >= 2 || recipe.variant === 'mosaic') {
       parts.push(
         svgCircle(495, 865, 16),
         svgCircle(1105, 865, 16),
@@ -114,7 +138,7 @@ export function buildNatureOceanPage(
         svgCircle(995, 955, 16)
       );
     }
-    parts.push(svgCuteEyes(cx, 515, 86, 30, true), svgSmile(cx, 578, 38, false));
+    parts.push(svgCuteEyes(cx, 515, 86, 30, true, mood), svgSmile(cx, 578, 38, false));
     headTopY = 282;
     propPos = [1250, 745];
   } else if (recipe.subject === 'whale') {
@@ -150,7 +174,7 @@ export function buildNatureOceanPage(
         'M540 595 C520 335 1080 335 1060 595 Q1000 645 940 605 Q870 650 800 605 Q730 650 660 605 Q600 645 540 595 Z'
       ),
       renderShellOrBellDetail(recipe.detail, recipe.complexity, cx, 465, 195, 115),
-      svgCuteEyes(cx, 535, 72, 24, true),
+      svgCuteEyes(cx, 535, 72, 24, true, mood),
       svgSmile(cx, 562, 26, false)
     );
     headTopY = 385;
@@ -192,7 +216,7 @@ export function buildNatureOceanPage(
       svgPath('M765 385 Q725 275 660 285 M835 385 Q875 275 940 285', 'none'),
       svgCircle(652, 285, 22),
       svgCircle(948, 285, 22),
-      svgCuteEyes(cx, 455, 38, 18, true),
+      svgCuteEyes(cx, 455, 38, 18, true, mood),
       svgSmile(cx, 492, 22, false)
     );
     headTopY = 375;
@@ -216,12 +240,18 @@ export function buildNatureOceanPage(
       svgCircle(498, 492, 10, '#2B241D', true),
       svgCircle(612, 492, 10, '#2B241D', true),
       svgCircle(545, 705, 118),
-      svgCuteEyes(545, 685, 44, 22, true),
+      svgCuteEyes(545, 685, 44, 22, true, mood),
       svgSmile(545, 745, 30, false)
     );
     headX = 545;
     headTopY = 588;
     propPos = [1255, 815];
+  }
+
+  if (recipe.variant === 'swirl') {
+    parts.push(svgCircle(410, 395, 22), svgCircle(440, 345, 14), svgCircle(1190, 395, 22));
+  } else if (recipe.variant === 'playful') {
+    parts.push(svgStar(415, 395, 24), svgStar(1185, 395, 24));
   }
 
   if (recipe.accessory !== 'none' && recipe.subject !== 'butterfly') {

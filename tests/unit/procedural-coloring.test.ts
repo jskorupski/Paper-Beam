@@ -7,6 +7,7 @@ import {
   isProceduralColoringId,
   PROCEDURAL_CATALOG,
   PROCEDURAL_THEMES,
+  type ProceduralBackdropId,
   parseProceduralRecipe,
   rollProceduralRecipe,
   tierToComplexity,
@@ -89,14 +90,54 @@ describe('Procedural Storybook Coloring Generator & Cache LRU', () => {
     }
   });
 
-  it('avoids repeating the excluded page ID on consecutive Surprise rolls', () => {
+  it('avoids repeating the excluded page ID and switches subject on consecutive theme rolls', () => {
     const first = encodeProceduralRecipe(
       rollProceduralRecipe({ theme: 'animals', complexity: 1, seed: 424242 })
     );
-    const second = encodeProceduralRecipe(
-      rollProceduralRecipe({ theme: 'animals', complexity: 1, excludeId: first, seed: 424242 })
-    );
+    const firstParsed = parseProceduralRecipe(first);
+    const secondRecipe = rollProceduralRecipe({
+      theme: 'animals',
+      complexity: 1,
+      excludeId: first,
+      seed: 424242,
+    });
+    const second = encodeProceduralRecipe(secondRecipe);
     expect(second).not.toBe(first);
+    expect(secondRecipe.subject).not.toBe(firstParsed?.subject);
+  });
+
+  it('covers all 40 procedural subjects (10 per theme) and 12 habitats deterministically', () => {
+    const backdropsSeen = new Set<ProceduralBackdropId>();
+    let totalSubjects = 0;
+
+    for (const { id: theme } of PROCEDURAL_THEMES) {
+      const cat = PROCEDURAL_CATALOG[theme];
+      expect(cat.subjects.length).toBe(10);
+      totalSubjects += cat.subjects.length;
+      cat.subjects.forEach((subject, idx) => {
+        const backdrop = cat.backdrops[idx % cat.backdrops.length];
+        backdropsSeen.add(backdrop);
+        const recipe = {
+          version: 1 as const,
+          theme,
+          complexity: ((idx % 3) + 1) as 1 | 2 | 3,
+          subject,
+          variant: cat.variants[idx % cat.variants.length],
+          accessory: cat.accessories[idx % cat.accessories.length],
+          prop: cat.props[idx % cat.props.length],
+          backdrop,
+          detail: cat.details[idx % cat.details.length],
+          seed: 5003 + idx * 197,
+        };
+        const built = generateProceduralColoringPage(recipe);
+        expect(built.svgBody).toContain('fill="#FCF9F2"');
+        expect(built.svgBody.length).toBeGreaterThan(220);
+        expect(built.svgBody).not.toMatch(/https?:\/\//i);
+      });
+    }
+
+    expect(totalSubjects).toBe(40);
+    expect(backdropsSeen.size).toBe(12);
   });
 
   it('bounds coloring_cache to COLORING_CACHE_MAX_ENTRIES (24) by evicting oldest lastUsedAt rows', () => {

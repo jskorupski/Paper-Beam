@@ -210,6 +210,87 @@ export function renderBackdrop(
     return parts.join('');
   }
 
+  if (backdrop === 'starry_night') {
+    const moonX = sunOnLeft ? 235 : 1365;
+    parts.push(svgCrescent(moonX, 200, 62));
+    parts.push(svgCloud(sunOnLeft ? 1295 : 305, 225, 0.82));
+    parts.push(svgStar(sunOnLeft ? 405 : 1195, 165, 32), svgStar(210, 445, 28), svgStar(1390, 445, 28));
+    parts.push(svgPath('M80 960 Q450 865 810 950 Q1175 865 1520 960 V1105 H80 Z'));
+    if (complexity >= 2) {
+      parts.push(svgSparkle(325, 330, 26), svgSparkle(1275, 335, 26), svgFlower(240, 995, 0.8, 5));
+    }
+    if (complexity === 3) {
+      parts.push(svgStar(145, 620, 24), svgStar(1455, 620, 24), svgFlower(1360, 995, 0.8, 5));
+    }
+    return parts.join('');
+  }
+
+  if (backdrop === 'mountain_peaks') {
+    parts.push(sunWithRays(sunOnLeft ? 225 : 1375, 195, 58, 8));
+    parts.push(svgCloud(sunOnLeft ? 1310 : 290, 195, 0.86));
+    // Twin side peaks keeping the middle foreground open
+    parts.push(
+      svgPath('M80 970 L255 615 L445 970 Z'),
+      svgPath('M198 730 L255 615 L314 730 L282 710 L255 735 L228 710 Z'),
+      svgPath('M1155 970 L1345 615 L1520 970 Z'),
+      svgPath('M1288 730 L1345 615 L1404 730 L1372 710 L1345 735 L1318 710 Z')
+    );
+    parts.push(svgPath('M80 970 Q800 905 1520 970 V1105 H80 Z'));
+    if (complexity >= 2) {
+      parts.push(svgPath('M160 975 L205 855 L250 975 Z'), svgPath('M1350 975 L1395 855 L1440 975 Z'));
+    }
+    if (complexity === 3) {
+      parts.push(svgFlower(315, 1020, 0.78, 5), svgFlower(1285, 1020, 0.78, 5));
+    }
+    return parts.join('');
+  }
+
+  if (backdrop === 'asteroid_belt') {
+    parts.push(svgCircle(255, 225, 68), svgCircle(1355, 215, 54));
+    parts.push(
+      svgPath('M170 505 C140 445 225 405 275 450 C310 485 280 555 215 545 C180 540 165 520 170 505 Z'),
+      svgCircle(215, 485, 14),
+      svgPath(
+        'M1315 495 C1295 435 1375 415 1425 455 C1455 490 1420 555 1360 545 C1325 535 1310 515 1315 495 Z'
+      ),
+      svgCircle(1365, 480, 14)
+    );
+    parts.push(svgStar(415, 175, 28), svgStar(1195, 185, 28));
+    parts.push(svgPath('M80 965 Q800 865 1520 965 V1105 H80 Z'));
+    if (complexity >= 2) {
+      parts.push(
+        svgPath('M130 345 Q245 295 365 285', 'none'),
+        svgEllipse(280, 1020, 48, 20),
+        svgEllipse(1320, 1020, 52, 20)
+      );
+    }
+    if (complexity === 3) {
+      parts.push(svgSparkle(155, 725, 26), svgSparkle(1445, 725, 26));
+    }
+    return parts.join('');
+  }
+
+  if (backdrop === 'sunny_beach') {
+    parts.push(sunWithRays(sunOnLeft ? 215 : 1385, 185, 64, 9));
+    parts.push(svgCloud(sunOnLeft ? 1315 : 285, 185, 0.88));
+    // Gently lapping surf + warm sandy shore
+    parts.push(svgPath('M80 915 Q450 880 800 915 Q1150 880 1520 915 V1105 H80 Z'));
+    parts.push(svgPath('M80 975 Q800 925 1520 975 V1105 H80 Z'));
+    // Twin palm silhouettes at far left/right
+    parts.push(
+      svgPath('M185 955 Q205 795 235 660', 'none'),
+      svgPath('M235 660 C165 625 115 660 120 710 C165 685 200 680 235 660 Z'),
+      svgPath('M235 660 C225 585 285 570 330 615 C290 630 265 645 235 660 Z'),
+      svgPath('M1415 955 Q1395 795 1365 660', 'none'),
+      svgPath('M1365 660 C1435 625 1485 660 1480 710 C1435 685 1400 680 1365 660 Z'),
+      svgPath('M1365 660 C1375 585 1315 570 1270 615 C1310 630 1335 645 1365 660 Z')
+    );
+    if (complexity >= 2) {
+      parts.push(svgStar(310, 1025, 28, 12, 5), svgStar(1290, 1025, 28, 12, 5));
+    }
+    return parts.join('');
+  }
+
   // ocean_waves default
   parts.push(sunWithRays(1355, 200, 60, 8));
   parts.push(svgCloud(275, 195, 0.92));

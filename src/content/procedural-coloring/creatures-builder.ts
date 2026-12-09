@@ -1,8 +1,11 @@
 import type { Prng } from '../../core/prng';
 import { renderHeadAccessory, renderSideProp } from './accessories';
 import { renderBackdrop } from './backdrops';
+import { renderExtraCreature } from './creatures-extra';
 import type { ProceduralRecipeV1 } from './recipe';
 import {
+  type FaceMood,
+  pickFaceMood,
   round1,
   svgCircle,
   svgCuteEyes,
@@ -11,6 +14,7 @@ import {
   svgPath,
   svgRect,
   svgSmile,
+  svgStar,
 } from './svg-primitives';
 
 const ACCESSORY_NAMES: Record<string, string> = {
@@ -20,6 +24,8 @@ const ACCESSORY_NAMES: Record<string, string> = {
   bow: 'Sweet ',
   party: 'Party ',
   flower_crown: 'Spring ',
+  beanie: 'Cozy ',
+  beret: 'Artist ',
 };
 
 const SUBJECT_NAMES: Record<string, string> = {
@@ -29,6 +35,10 @@ const SUBJECT_NAMES: Record<string, string> = {
   bear: 'Bear',
   frog: 'Froggy',
   owl: 'Owlet',
+  fox: 'Fox',
+  panda: 'Panda',
+  penguin: 'Penguin',
+  elephant: 'Elephant',
 };
 
 const PROP_NAMES: Record<string, string> = {
@@ -38,6 +48,8 @@ const PROP_NAMES: Record<string, string> = {
   star_wand: ' & Star Wand',
   ladybug_friend: ' & Ladybug',
   gift_box: ' & Surprise Gift',
+  kite: ' & Kite',
+  giant_brush: ' & Paint Brush',
 };
 
 function renderBellyDetail(detail: string, cx: number, cy: number): string {
@@ -73,17 +85,23 @@ function renderCreatureBody(
   subject: string,
   variant: string,
   detail: string,
+  mood: FaceMood,
   prng: Prng
 ): {
   svg: string;
   headTopY: number;
   propAnchor: [number, number];
 } {
+  if (subject === 'fox' || subject === 'panda' || subject === 'penguin' || subject === 'elephant') {
+    return renderExtraCreature(subject, variant, detail, mood, prng);
+  }
   const cx = 800;
   const isPeek = variant === 'peek';
-  const isWave = variant === 'wave';
-  const headY = isPeek ? 495 : 440;
-  const bodyY = isPeek ? 790 : 770;
+  const isWave = variant === 'wave' || variant === 'jump';
+  const isJump = variant === 'jump';
+  const isHug = variant === 'hug_heart';
+  const headY = isPeek ? 495 : isJump ? 415 : 440;
+  const bodyY = isPeek ? 790 : isJump ? 735 : 770;
   const parts: string[] = [];
 
   if (detail === 'belly_wings' && subject !== 'owl') {
@@ -137,13 +155,21 @@ function renderCreatureBody(
     parts.push(svgPath('M585 600 C515 730 520 935 645 990 H955 C1080 935 1085 730 1015 600 Z'));
     parts.push(renderBellyDetail(detail, cx, 805));
 
-    // Arms (left waving if `wave`, right holding or resting)
-    if (isWave) {
-      parts.push(svgEllipse(545, 625, 48, 92, -38));
+    // Arms (left waving if `wave`/`jump`, curled if `hug_heart`)
+    if (isHug) {
+      parts.push(svgHeart(cx, 795, 76), svgEllipse(670, 795, 58, 42, 24), svgEllipse(930, 795, 58, 42, -24));
+    } else if (isWave) {
+      parts.push(svgEllipse(545, isJump ? 590 : 625, 48, 92, -38));
+      if (isJump) parts.push(svgEllipse(1055, 590, 48, 92, 38));
+      else parts.push(svgEllipse(955, 810, 48, 95, -10));
     } else {
       parts.push(svgEllipse(645, 810, 48, 95, 10));
+      parts.push(svgEllipse(955, 810, 48, 95, -10));
     }
-    parts.push(svgEllipse(955, 810, 48, 95, -10));
+
+    if (isJump) {
+      parts.push(svgPath('M675 985 Q800 945 925 985', 'none'), svgStar(585, 555, 26), svgStar(1015, 555, 26));
+    }
 
     // Feet
     parts.push(svgEllipse(665, 972, 74, 42), svgEllipse(935, 972, 74, 42));
@@ -163,7 +189,7 @@ function renderCreatureBody(
     );
     parts.push(svgEllipse(cx, headY, 225, 195));
     parts.push(svgEllipse(695, headY - 40, 62, 54, -10));
-    parts.push(svgCuteEyes(cx, headY - 35, 98, 28, true));
+    parts.push(svgCuteEyes(cx, headY - 35, 98, 28, true, mood));
     parts.push(svgEllipse(cx, headY + 70, 96, 66));
     parts.push(svgSmile(cx, headY + 68, 36, true));
     headTopY = headY - 195;
@@ -181,7 +207,7 @@ function renderCreatureBody(
         'none'
       )
     );
-    parts.push(svgCuteEyes(cx, headY - 24, 96, 28, true));
+    parts.push(svgCuteEyes(cx, headY - 24, 96, 28, true, mood));
     parts.push(svgSmile(cx, headY + 50, 34, true));
     parts.push(
       svgPath(
@@ -199,7 +225,7 @@ function renderCreatureBody(
       svgEllipse(902, headY - 215, 24, 92, 10)
     );
     parts.push(svgEllipse(cx, headY + 12, 215, 175));
-    parts.push(svgCuteEyes(cx, headY - 18, 90, 26, true));
+    parts.push(svgCuteEyes(cx, headY - 18, 90, 26, true, mood));
     parts.push(svgEllipse(cx, headY + 58, 86, 56));
     parts.push(svgSmile(cx, headY + 58, 34, true));
     headTopY = headY - 160;
@@ -211,7 +237,7 @@ function renderCreatureBody(
       svgCircle(995, headY - 135, 36)
     );
     parts.push(svgEllipse(cx, headY, 228, 192));
-    parts.push(svgCuteEyes(cx, headY - 30, 92, 26, false));
+    parts.push(svgCuteEyes(cx, headY - 30, 92, 26, false, mood));
     parts.push(svgEllipse(cx, headY + 54, 98, 72));
     parts.push(svgSmile(cx, headY + 54, 34, true));
     headTopY = headY - 190;
@@ -219,7 +245,7 @@ function renderCreatureBody(
     // Big joyful frog with raised eye bumps & rosy cheeks
     parts.push(svgEllipse(cx, headY + 28, 245, 155));
     parts.push(svgCircle(685, headY - 108, 72), svgCircle(915, headY - 108, 72));
-    parts.push(svgCuteEyes(cx, headY - 108, 115, 42, true));
+    parts.push(svgCuteEyes(cx, headY - 108, 115, 42, true, mood));
     parts.push(svgCircle(635, headY + 35, 32), svgCircle(965, headY + 35, 32));
     parts.push(
       svgPath(`M685 ${round1(headY + 52)} Q800 ${round1(headY + 135)} 915 ${round1(headY + 52)}`, 'none')
@@ -234,7 +260,7 @@ function renderCreatureBody(
     );
     parts.push(svgEllipse(cx, oY, 208, 165));
     parts.push(svgCircle(710, oY - 10, 74), svgCircle(890, oY - 10, 74));
-    parts.push(svgCuteEyes(cx, oY - 10, 90, 34, true));
+    parts.push(svgCuteEyes(cx, oY - 10, 90, 34, true, mood));
     parts.push(svgPath(`M772 ${round1(oY + 25)} H828 L800 ${round1(oY + 82)} Z`));
     headTopY = oY - 162;
   }
@@ -252,7 +278,8 @@ export function buildCreaturesPage(
 ): { title: string; svgBody: string } {
   const parts: string[] = [renderBackdrop(recipe.backdrop, recipe.complexity, prng)];
 
-  const rig = renderCreatureBody(recipe.subject, recipe.variant, recipe.detail, prng);
+  const mood = pickFaceMood(recipe.seed, recipe.variant);
+  const rig = renderCreatureBody(recipe.subject, recipe.variant, recipe.detail, mood, prng);
   parts.push(rig.svg);
 
   // Accessory on head crown socket
@@ -260,14 +287,21 @@ export function buildCreaturesPage(
   parts.push(renderHeadAccessory(recipe.accessory, 800, rig.headTopY, accScale));
 
   // Companion/Prop anchored beside paw (left or right alternating with seed)
-  const propOnLeft = recipe.variant === 'wave' ? false : prng.nextFloat() < 0.35;
+  const propOnLeft = recipe.variant === 'wave' || recipe.variant === 'jump' ? false : prng.nextFloat() < 0.35;
   const propX = propOnLeft ? 455 : rig.propAnchor[0];
   parts.push(renderSideProp(recipe.prop, propX, rig.propAnchor[1], recipe.complexity));
 
   const accWord = ACCESSORY_NAMES[recipe.accessory] ?? '';
   const subjWord = SUBJECT_NAMES[recipe.subject] ?? 'Friend';
   const propWord = recipe.complexity >= 2 ? (PROP_NAMES[recipe.prop] ?? '') : '';
-  const peekWord = recipe.variant === 'peek' ? 'Peeking ' : '';
+  const peekWord =
+    recipe.variant === 'peek'
+      ? 'Peeking '
+      : recipe.variant === 'jump'
+        ? 'Happy '
+        : recipe.variant === 'hug_heart'
+          ? 'Loving '
+          : '';
   const title = `${accWord}${peekWord}${subjWord}${propWord}`.trim();
 
   return {

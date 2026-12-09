@@ -2,6 +2,7 @@ import type { ColoringComplexity } from '../../core/types';
 import {
   round1,
   svgCircle,
+  svgCrescent,
   svgEllipse,
   svgFlower,
   svgHeart,
@@ -123,6 +124,58 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
       svgCircle(cx + 52 * s, y, 32 * s),
       svgCircle(cx - 52 * s, y, 20 * s),
       svgCircle(cx + 52 * s, y, 20 * s),
+    ].join('');
+  }
+
+  if (accessory === 'beanie') {
+    const baseY = topY + 18 * s;
+    return [
+      svgPath(
+        `M${round1(cx - 88 * s)} ${round1(baseY)} C${round1(cx - 86 * s)} ${round1(baseY - 108 * s)} ${round1(cx + 86 * s)} ${round1(baseY - 108 * s)} ${round1(cx + 88 * s)} ${round1(baseY)} Z`
+      ),
+      svgPath(
+        `M${round1(cx - 38 * s)} ${round1(baseY - 14 * s)} Q${round1(cx - 28 * s)} ${round1(baseY - 68 * s)} ${round1(cx)} ${round1(baseY - 82 * s)} Q${round1(cx + 28 * s)} ${round1(baseY - 68 * s)} ${round1(cx + 38 * s)} ${round1(baseY - 14 * s)}`,
+        'none'
+      ),
+      svgRect(cx - 98 * s, baseY - 20 * s, 196 * s, 36 * s, 16 * s),
+      svgCircle(cx, baseY - 98 * s, 26 * s),
+    ].join('');
+  }
+
+  if (accessory === 'beret') {
+    const baseY = topY + 14 * s;
+    return [
+      svgEllipse(cx + 12 * s, baseY - 22 * s, 118 * s, 44 * s, -8),
+      svgPath(
+        `M${round1(cx + 10 * s)} ${round1(baseY - 66 * s)} Q${round1(cx + 24 * s)} ${round1(baseY - 94 * s)} ${round1(cx + 38 * s)} ${round1(baseY - 88 * s)}`,
+        'none'
+      ),
+    ].join('');
+  }
+
+  if (accessory === 'crescent_crown') {
+    const baseY = topY + 12 * s;
+    return [
+      svgPath(
+        `M${round1(cx - 84 * s)} ${round1(baseY)} Q${round1(cx)} ${round1(baseY - 24 * s)} ${round1(cx + 84 * s)} ${round1(baseY)} L${round1(cx + 68 * s)} ${round1(baseY - 46 * s)} L${round1(cx + 28 * s)} ${round1(baseY - 24 * s)} L${round1(cx)} ${round1(baseY - 56 * s)} L${round1(cx - 28 * s)} ${round1(baseY - 24 * s)} L${round1(cx - 68 * s)} ${round1(baseY - 46 * s)} Z`
+      ),
+      svgCrescent(cx, baseY - 96 * s, 28 * s),
+      svgStar(cx + 24 * s, baseY - 102 * s, 14 * s),
+    ].join('');
+  }
+
+  if (accessory === 'sunhat') {
+    const baseY = topY + 18 * s;
+    return [
+      svgEllipse(cx, baseY, 152 * s, 34 * s),
+      svgPath(
+        `M${round1(cx - 82 * s)} ${round1(baseY - 4 * s)} C${round1(cx - 76 * s)} ${round1(baseY - 92 * s)} ${round1(cx + 76 * s)} ${round1(baseY - 92 * s)} ${round1(cx + 82 * s)} ${round1(baseY - 4 * s)} Z`
+      ),
+      svgPath(
+        `M${round1(cx - 80 * s)} ${round1(baseY - 26 * s)} Q${round1(cx)} ${round1(baseY - 14 * s)} ${round1(cx + 80 * s)} ${round1(baseY - 26 * s)}`,
+        'none'
+      ),
+      svgFlower(cx + 58 * s, baseY - 32 * s, 0.72 * s, 5),
     ].join('');
   }
 
@@ -281,6 +334,91 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
         svgCircle(fx - 20 * s, fy - 5 * s, 7 * s, '#2B241D', true),
       ].join('');
     return [f(px, py + 20, 1), complexity >= 2 ? f(px + 18, py - 72, 0.75) : ''].join('');
+  }
+
+  if (prop === 'kite') {
+    return [
+      svgPath(
+        `M${round1(px)} ${round1(py + 28)} Q${round1(px + 28)} ${round1(py + 96)} ${round1(px - 18)} ${round1(py + 158)}`,
+        'none'
+      ),
+      svgPath(
+        `M${round1(px)} ${round1(py - 120)} L${round1(px + 66)} ${round1(py - 46)} L${round1(px)} ${round1(py + 44)} L${round1(px - 66)} ${round1(py - 46)} Z`
+      ),
+      svgPath(
+        `M${round1(px)} ${round1(py - 120)} V${round1(py + 44)} M${round1(px - 66)} ${round1(py - 46)} H${round1(px + 66)}`,
+        'none'
+      ),
+      svgHeart(px + 16, py + 110, 18),
+    ].join('');
+  }
+
+  if (prop === 'giant_brush') {
+    return [
+      svgPath(
+        `M${round1(px - 22)} ${round1(py + 135)} L${round1(px + 24)} ${round1(py - 32)} L${round1(px + 42)} ${round1(py - 22)} L${round1(px - 4)} ${round1(py + 142)} Z`
+      ),
+      svgPath(
+        `M${round1(px + 18)} ${round1(py - 32)} C${round1(px + 20)} ${round1(py - 92)} ${round1(px + 72)} ${round1(py - 110)} ${round1(px + 68)} ${round1(py - 60)} C${round1(px + 64)} ${round1(py - 28)} ${round1(px + 44)} ${round1(py - 18)} ${round1(px + 18)} ${round1(py - 32)} Z`
+      ),
+      svgEllipse(px - 12, py + 112, 48, 34, -18),
+      svgCircle(px - 26, py + 106, 8),
+      svgCircle(px - 4, py + 120, 8),
+    ].join('');
+  }
+
+  if (prop === 'lantern') {
+    return [
+      svgPath(`M${round1(px)} ${round1(py - 95)} V${round1(py - 46)}`, 'none'),
+      svgPath(
+        `M${round1(px - 36)} ${round1(py - 46)} H${round1(px + 36)} L${round1(px + 52)} ${round1(py - 20)} H${round1(px - 52)} Z`
+      ),
+      svgRect(px - 42, py - 20, 84, 96, 16),
+      svgRect(px - 48, py + 76, 96, 22, 8),
+      svgHeart(px, py + 28, 22),
+      complexity >= 2 ? svgSparkle(px - 62, py - 45, 18) : '',
+    ].join('');
+  }
+
+  if (prop === 'magic_book') {
+    return [
+      svgPath(
+        `M${round1(px - 76)} ${round1(py + 4)} Q${round1(px - 36)} ${round1(py - 16)} ${round1(px)} ${round1(py + 12)} Q${round1(px + 36)} ${round1(py - 16)} ${round1(px + 76)} ${round1(py + 4)} V${round1(py + 96)} Q${round1(px + 36)} ${round1(py + 76)} ${round1(px)} ${round1(py + 102)} Q${round1(px - 36)} ${round1(py + 76)} ${round1(px - 76)} ${round1(py + 96)} Z`
+      ),
+      svgPath(`M${round1(px)} ${round1(py + 12)} V${round1(py + 102)}`, 'none'),
+      svgStar(px, py - 46, 30),
+      svgSparkle(px - 46, py - 74, 16),
+    ].join('');
+  }
+
+  if (prop === 'sandcastle') {
+    return [
+      svgRect(px - 58, py + 18, 116, 76, 8),
+      svgRect(px - 30, py - 34, 60, 56, 6),
+      svgPath(
+        `M${round1(px - 36)} ${round1(py - 34)} L${round1(px)} ${round1(py - 84)} L${round1(px + 36)} ${round1(py - 34)} Z`
+      ),
+      svgPath(
+        `M${round1(px)} ${round1(py - 84)} V${round1(py - 122)} L${round1(px + 34)} ${round1(py - 108)} L${round1(px)} ${round1(py - 96)} Z`
+      ),
+      svgPath(
+        `M${round1(px - 18)} ${round1(py + 94)} V${round1(py + 58)} A18 18 0 0 1 ${round1(px + 18)} ${round1(py + 58)} V${round1(py + 94)} Z`
+      ),
+    ].join('');
+  }
+
+  if (prop === 'watering_can') {
+    return [
+      svgPath(
+        `M${round1(px - 24)} ${round1(py - 2)} C${round1(px - 32)} ${round1(py - 56)} ${round1(px + 32)} ${round1(py - 56)} ${round1(px + 26)} ${round1(py - 2)}`,
+        'none'
+      ),
+      svgPath(
+        `M${round1(px - 42)} ${round1(py + 46)} L${round1(px - 88)} ${round1(py - 12)} L${round1(px - 72)} ${round1(py - 26)} L${round1(px - 34)} ${round1(py + 18)} Z`
+      ),
+      svgRect(px - 42, py - 4, 84, 92, 16),
+      svgHeart(px, py + 42, 20),
+    ].join('');
   }
 
   return '';

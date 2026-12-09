@@ -3,6 +3,11 @@ import { renderSideProp } from './accessories';
 import { renderBackdrop } from './backdrops';
 import type { ProceduralRecipeV1 } from './recipe';
 import {
+  renderExtraPilotFeatures,
+  renderExtraSpaceSubject,
+  renderVehicleAccessoryDetail,
+} from './space-extra';
+import {
   round1,
   svgCircle,
   svgCloud,
@@ -21,6 +26,11 @@ const VEHICLE_NAMES: Record<string, string> = {
   submarine: 'Ocean Submarine',
   train: 'Adventure Train',
   sailboat: 'Sunny Sailboat',
+  hot_air_balloon: 'Sky Balloon',
+  astronaut: 'Space Explorer',
+  space_rover: 'Moon Rover',
+  biplane: 'Cloud Biplane',
+  pirate_ship: 'Starlight Ship',
 };
 
 const PILOT_NAMES: Record<string, string> = {
@@ -29,6 +39,8 @@ const PILOT_NAMES: Record<string, string> = {
   bunny_pilot: 'Captain Bunny',
   alien_pilot: 'Space Alien',
   bear_pilot: 'Captain Bear',
+  frog_pilot: 'Captain Froggy',
+  fox_pilot: 'Captain Fox',
 };
 
 function renderPilotInWindow(variant: string, cx: number, cy: number, r: number): string {
@@ -60,6 +72,8 @@ function renderPilotInWindow(variant: string, cx: number, cy: number, r: number)
       svgPath(`M${round1(cx)} ${round1(hy - headR * 0.85)} V${round1(hy - headR * 1.38)}`, 'none'),
       svgCircle(cx, hy - headR * 1.44, headR * 0.18)
     );
+  } else if (variant === 'frog_pilot' || variant === 'fox_pilot') {
+    parts.push(renderExtraPilotFeatures(variant, cx, hy, headR));
   } else {
     parts.push(
       svgCircle(cx - headR * 0.72, hy - headR * 0.72, headR * 0.3),
@@ -104,6 +118,15 @@ function renderSpaceProp(prop: string, complexity: number): string {
   if (prop === 'fish_school') {
     return renderSideProp('fish_friends', 1235, 585, complexity as 1 | 2 | 3);
   }
+  if (prop === 'shooting_star') {
+    return [
+      svgPath('M1125 385 Q1220 335 1335 300 M1155 435 Q1245 395 1355 370', 'none'),
+      svgStar(1105, 405, 44),
+    ].join('');
+  }
+  if (prop === 'floating_planet') {
+    return [svgCircle(1245, 465, 68), svgEllipse(1245, 470, 122, 26, 16, 'none')].join('');
+  }
   return [svgStar(420, 445, 36), svgHeart(1195, 465, 32)].join('');
 }
 
@@ -114,7 +137,24 @@ export function buildSpaceAdventurePage(
   const parts: string[] = [renderBackdrop(recipe.backdrop, recipe.complexity, prng)];
   const cx = 800;
 
-  if (recipe.subject === 'rocket') {
+  if (
+    recipe.subject === 'hot_air_balloon' ||
+    recipe.subject === 'astronaut' ||
+    recipe.subject === 'space_rover' ||
+    recipe.subject === 'biplane' ||
+    recipe.subject === 'pirate_ship'
+  ) {
+    parts.push(
+      renderExtraSpaceSubject(
+        recipe.subject,
+        recipe.variant,
+        recipe.accessory,
+        recipe.detail,
+        recipe.complexity,
+        renderPilotInWindow
+      )
+    );
+  } else if (recipe.subject === 'rocket') {
     // Blast-off cloud plumes + fins + rocket fuselage + stripes + pilot window
     parts.push(
       svgCloud(cx - 125, 920, 0.85),
@@ -206,6 +246,7 @@ export function buildSpaceAdventurePage(
     );
   }
 
+  parts.push(renderVehicleAccessoryDetail(recipe.subject, recipe.accessory, recipe.detail));
   parts.push(renderSpaceProp(recipe.prop, recipe.complexity));
   const title = `${PILOT_NAMES[recipe.variant] ?? 'Explorer'}'s ${VEHICLE_NAMES[recipe.subject] ?? 'Adventure'}`;
 

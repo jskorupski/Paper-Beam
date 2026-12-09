@@ -24,7 +24,11 @@ export type ProceduralBackdropId =
   | 'coral_reef'
   | 'garden_pond'
   | 'space_cosmos'
-  | 'ocean_waves';
+  | 'ocean_waves'
+  | 'starry_night'
+  | 'mountain_peaks'
+  | 'asteroid_belt'
+  | 'sunny_beach';
 
 export interface ProceduralThemeCatalog {
   subjects: readonly string[];
@@ -41,35 +45,139 @@ export interface ProceduralThemeCatalog {
  */
 export const PROCEDURAL_CATALOG: Record<ProceduralTheme, ProceduralThemeCatalog> = {
   animals: {
-    subjects: ['puppy', 'kitty', 'bunny', 'bear', 'frog', 'owl'],
-    variants: ['sit', 'wave', 'peek'],
-    accessories: ['none', 'crown', 'wizard', 'bow', 'party', 'flower_crown'],
-    props: ['balloon', 'ice_cream', 'flower_bouquet', 'star_wand', 'ladybug_friend', 'gift_box'],
-    backdrops: ['meadow', 'mushroom_grove', 'rainbow_clouds', 'garden_pond'],
+    subjects: ['puppy', 'kitty', 'bunny', 'bear', 'frog', 'owl', 'fox', 'panda', 'penguin', 'elephant'],
+    variants: ['sit', 'wave', 'peek', 'jump', 'hug_heart'],
+    accessories: ['none', 'crown', 'wizard', 'bow', 'party', 'flower_crown', 'beanie', 'beret'],
+    props: [
+      'balloon',
+      'ice_cream',
+      'flower_bouquet',
+      'star_wand',
+      'ladybug_friend',
+      'gift_box',
+      'kite',
+      'giant_brush',
+    ],
+    backdrops: [
+      'meadow',
+      'mushroom_grove',
+      'rainbow_clouds',
+      'garden_pond',
+      'starry_night',
+      'mountain_peaks',
+      'sunny_beach',
+    ],
     details: ['belly_oval', 'belly_hearts', 'belly_stripes', 'belly_wings'],
   },
   fantasy: {
-    subjects: ['unicorn', 'dragon', 'fairy_cat', 'castle', 'mushroom_house', 'treehouse'],
-    variants: ['happy', 'royal', 'cozy'],
-    accessories: ['none', 'crown', 'wizard', 'star_halo', 'flower_crown'],
-    props: ['potion_bottle', 'crystal_gem', 'rainbow_wand', 'cupcake', 'treasure_chest'],
-    backdrops: ['rainbow_clouds', 'castle_hills', 'mushroom_grove', 'meadow'],
+    subjects: [
+      'unicorn',
+      'dragon',
+      'fairy_cat',
+      'castle',
+      'mushroom_house',
+      'treehouse',
+      'mermaid',
+      'phoenix',
+      'gnome_wizard',
+      'gingerbread_house',
+    ],
+    variants: ['happy', 'royal', 'cozy', 'starry'],
+    accessories: ['none', 'crown', 'wizard', 'star_halo', 'flower_crown', 'crescent_crown'],
+    props: [
+      'potion_bottle',
+      'crystal_gem',
+      'rainbow_wand',
+      'cupcake',
+      'treasure_chest',
+      'lantern',
+      'magic_book',
+    ],
+    backdrops: [
+      'rainbow_clouds',
+      'castle_hills',
+      'mushroom_grove',
+      'meadow',
+      'starry_night',
+      'mountain_peaks',
+      'coral_reef',
+      'ocean_waves',
+      'sunny_beach',
+    ],
     details: ['sparkles', 'hearts', 'banners', 'stained_glass'],
   },
   nature: {
-    subjects: ['sea_turtle', 'octopus', 'whale', 'jellyfish', 'butterfly', 'snail'],
-    variants: ['gentle', 'swirl', 'mosaic'],
-    accessories: ['none', 'crown', 'sailor_hat', 'bow', 'flower_crown', 'goggles'],
-    props: ['starfish', 'pearl_shell', 'bubble_wand', 'tulip', 'mushroom_umbrella', 'fish_friends'],
-    backdrops: ['coral_reef', 'ocean_waves', 'garden_pond', 'meadow'],
+    subjects: [
+      'sea_turtle',
+      'octopus',
+      'whale',
+      'jellyfish',
+      'butterfly',
+      'snail',
+      'dolphin',
+      'seahorse',
+      'bumblebee',
+      'bronto_dino',
+    ],
+    variants: ['gentle', 'swirl', 'mosaic', 'playful'],
+    accessories: ['none', 'crown', 'sailor_hat', 'bow', 'flower_crown', 'goggles', 'sunhat'],
+    props: [
+      'starfish',
+      'pearl_shell',
+      'bubble_wand',
+      'tulip',
+      'mushroom_umbrella',
+      'fish_friends',
+      'sandcastle',
+      'watering_can',
+    ],
+    backdrops: ['coral_reef', 'ocean_waves', 'garden_pond', 'meadow', 'sunny_beach', 'mountain_peaks'],
     details: ['bands', 'petals', 'mosaic', 'mandala'],
   },
   space: {
-    subjects: ['rocket', 'ufo', 'submarine', 'train', 'sailboat'],
-    variants: ['kitty_pilot', 'puppy_pilot', 'bunny_pilot', 'alien_pilot', 'bear_pilot'],
+    subjects: [
+      'rocket',
+      'ufo',
+      'submarine',
+      'train',
+      'sailboat',
+      'hot_air_balloon',
+      'astronaut',
+      'space_rover',
+      'biplane',
+      'pirate_ship',
+    ],
+    variants: [
+      'kitty_pilot',
+      'puppy_pilot',
+      'bunny_pilot',
+      'alien_pilot',
+      'bear_pilot',
+      'frog_pilot',
+      'fox_pilot',
+    ],
     accessories: ['classic', 'striped', 'bubble_dome', 'star_crest'],
-    props: ['saturn_buddy', 'moon_flag', 'comet', 'fish_school', 'balloon_bunch', 'rainbow_trail'],
-    backdrops: ['space_cosmos', 'ocean_waves', 'rainbow_clouds'],
+    props: [
+      'saturn_buddy',
+      'moon_flag',
+      'comet',
+      'fish_school',
+      'balloon_bunch',
+      'rainbow_trail',
+      'shooting_star',
+      'floating_planet',
+    ],
+    backdrops: [
+      'space_cosmos',
+      'ocean_waves',
+      'rainbow_clouds',
+      'asteroid_belt',
+      'mountain_peaks',
+      'sunny_beach',
+      'starry_night',
+      'coral_reef',
+      'meadow',
+    ],
     details: ['portholes', 'fins', 'stars', 'waves'],
   },
 };
@@ -164,25 +272,63 @@ function pickCompatibleBackdrop(
   rng: () => number
 ): ProceduralBackdropId {
   if (theme === 'nature') {
-    if (subject === 'butterfly' || subject === 'snail') {
-      return pickFrom(['garden_pond', 'meadow'] as const, rng);
+    if (
+      subject === 'butterfly' ||
+      subject === 'snail' ||
+      subject === 'bumblebee' ||
+      subject === 'bronto_dino'
+    ) {
+      return pickFrom(['garden_pond', 'meadow', 'mountain_peaks'] as const, rng);
+    }
+    if (subject === 'dolphin' || subject === 'sea_turtle' || subject === 'whale') {
+      return pickFrom(['coral_reef', 'ocean_waves', 'sunny_beach'] as const, rng);
     }
     return pickFrom(['coral_reef', 'ocean_waves'] as const, rng);
   }
   if (theme === 'space') {
-    if (subject === 'submarine' || subject === 'sailboat') {
+    if (subject === 'submarine') {
       return pickFrom(['ocean_waves', 'coral_reef'] as const, rng);
     }
-    if (subject === 'train') {
-      return pickFrom(['meadow', 'rainbow_clouds'] as const, rng);
+    if (subject === 'sailboat' || subject === 'pirate_ship') {
+      return pickFrom(['ocean_waves', 'sunny_beach', 'starry_night'] as const, rng);
     }
-    return 'space_cosmos';
+    if (subject === 'train') {
+      return pickFrom(['meadow', 'mountain_peaks', 'rainbow_clouds'] as const, rng);
+    }
+    if (subject === 'hot_air_balloon' || subject === 'biplane') {
+      return pickFrom(['rainbow_clouds', 'mountain_peaks', 'sunny_beach', 'starry_night'] as const, rng);
+    }
+    return pickFrom(['space_cosmos', 'asteroid_belt', 'starry_night'] as const, rng);
   }
-  if (
-    theme === 'fantasy' &&
-    (subject === 'castle' || subject === 'mushroom_house' || subject === 'treehouse')
-  ) {
-    return pickFrom(['castle_hills', 'rainbow_clouds', 'mushroom_grove'] as const, rng);
+  if (theme === 'fantasy') {
+    if (subject === 'mermaid') {
+      return pickFrom(['coral_reef', 'ocean_waves', 'sunny_beach'] as const, rng);
+    }
+    if (
+      subject === 'castle' ||
+      subject === 'mushroom_house' ||
+      subject === 'treehouse' ||
+      subject === 'gingerbread_house'
+    ) {
+      return pickFrom(
+        ['castle_hills', 'rainbow_clouds', 'mushroom_grove', 'starry_night', 'mountain_peaks'] as const,
+        rng
+      );
+    }
+    return pickFrom(
+      [
+        'rainbow_clouds',
+        'castle_hills',
+        'mushroom_grove',
+        'meadow',
+        'starry_night',
+        'mountain_peaks',
+      ] as const,
+      rng
+    );
+  }
+  if (subject === 'penguin') {
+    return pickFrom(['mountain_peaks', 'ocean_waves', 'starry_night', 'rainbow_clouds'] as const, rng);
   }
   return pickFrom(PROCEDURAL_CATALOG[theme].backdrops, rng);
 }
@@ -195,8 +341,9 @@ export function rollProceduralRecipe(opts: {
 }): ProceduralRecipeV1 {
   const baseSeed =
     opts.seed !== undefined ? opts.seed >>> 0 || 1 : (Math.floor(Math.random() * 0x7fffffff) + 1) >>> 0;
+  const excluded = opts.excludeId ? parseProceduralRecipe(opts.excludeId) : null;
 
-  for (let attempt = 0; attempt < 8; attempt++) {
+  for (let attempt = 0; attempt < 16; attempt++) {
     const attemptSeed = (baseSeed + attempt * 2654435761) >>> 0 || 1;
     const prng = createPrng(attemptSeed);
     const rng = () => prng.nextFloat();
@@ -208,6 +355,11 @@ export function rollProceduralRecipe(opts: {
     const prop = pickFrom(cat.props, rng);
     const backdrop = pickCompatibleBackdrop(theme, subject, rng);
     const detail = pickFrom(cat.details, rng);
+
+    if (excluded && excluded.theme === theme) {
+      if (cat.subjects.length > 1 && subject === excluded.subject) continue;
+      if (attempt < 10 && backdrop === excluded.backdrop) continue;
+    }
 
     const recipe: ProceduralRecipeV1 = {
       version: 1,
@@ -227,18 +379,23 @@ export function rollProceduralRecipe(opts: {
     }
   }
 
-  const fallbackPrng = createPrng(baseSeed);
+  const fallbackPrng = createPrng((baseSeed + 99) >>> 0 || 1);
   const theme = opts.theme ?? 'animals';
   const cat = PROCEDURAL_CATALOG[theme];
+  let subjectIdx = fallbackPrng.nextU32() % cat.subjects.length;
+  if (excluded && excluded.theme === theme && cat.subjects[subjectIdx] === excluded.subject) {
+    subjectIdx = (subjectIdx + 1) % cat.subjects.length;
+  }
+  const subject = cat.subjects[subjectIdx];
   return {
     version: 1,
     theme,
     complexity: opts.complexity,
-    subject: cat.subjects[fallbackPrng.nextU32() % cat.subjects.length],
+    subject,
     variant: cat.variants[fallbackPrng.nextU32() % cat.variants.length],
     accessory: cat.accessories[fallbackPrng.nextU32() % cat.accessories.length],
     prop: cat.props[fallbackPrng.nextU32() % cat.props.length],
-    backdrop: cat.backdrops[fallbackPrng.nextU32() % cat.backdrops.length],
+    backdrop: pickCompatibleBackdrop(theme, subject, () => fallbackPrng.nextFloat()),
     detail: cat.details[fallbackPrng.nextU32() % cat.details.length],
     seed: (baseSeed + 99) >>> 0,
   };

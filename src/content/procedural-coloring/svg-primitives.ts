@@ -111,25 +111,83 @@ export function svgCrescent(cx: number, cy: number, r: number): string {
   );
 }
 
-export function svgCuteEyes(cx: number, cy: number, spread = 88, eyeR = 26, lashes = false): string {
+export type FaceMood = 'bright' | 'wink' | 'giggle' | 'starry';
+
+export function pickFaceMood(seed: number, variant = ''): FaceMood {
+  if (variant === 'jump' || variant === 'playful') return seed % 2 === 0 ? 'giggle' : 'wink';
+  if (variant === 'starry') return 'starry';
+  const bucket = (seed >>> 3) % 5;
+  if (bucket === 1) return 'wink';
+  if (bucket === 2) return 'giggle';
+  if (bucket === 3) return 'starry';
+  return 'bright';
+}
+
+export function svgCuteEyes(
+  cx: number,
+  cy: number,
+  spread = 88,
+  eyeR = 26,
+  lashes = false,
+  mood: FaceMood = 'bright'
+): string {
   const lx = cx - spread;
   const rx = cx + spread;
-  const parts: string[] = [
-    svgCircle(lx, cy, eyeR),
-    svgCircle(rx, cy, eyeR),
-    svgCircle(lx + 4, cy + 2, eyeR * 0.36, '#2B241D', true),
-    svgCircle(rx - 4, cy + 2, eyeR * 0.36, '#2B241D', true),
-  ];
+  const parts: string[] = [];
+
+  if (mood === 'giggle') {
+    parts.push(
+      svgPath(
+        `M${round1(lx - eyeR * 0.9)} ${round1(cy + eyeR * 0.2)} Q${round1(lx)} ${round1(cy - eyeR * 0.85)} ${round1(lx + eyeR * 0.9)} ${round1(cy + eyeR * 0.2)}`,
+        'none'
+      ),
+      svgPath(
+        `M${round1(rx - eyeR * 0.9)} ${round1(cy + eyeR * 0.2)} Q${round1(rx)} ${round1(cy - eyeR * 0.85)} ${round1(rx + eyeR * 0.9)} ${round1(cy + eyeR * 0.2)}`,
+        'none'
+      ),
+      svgCircle(lx - eyeR * 0.5, cy + eyeR * 0.95, Math.max(8, eyeR * 0.42)),
+      svgCircle(rx + eyeR * 0.5, cy + eyeR * 0.95, Math.max(8, eyeR * 0.42))
+    );
+    return parts.join('');
+  }
+
+  parts.push(svgCircle(lx, cy, eyeR), svgCircle(lx + 4, cy + 2, eyeR * 0.4, '#2B241D', true));
+  if (mood === 'starry') {
+    parts.push(svgCircle(lx - eyeR * 0.22, cy - eyeR * 0.24, Math.max(4, eyeR * 0.2), '#FCF9F2', true));
+  }
+
+  if (mood === 'wink') {
+    parts.push(
+      svgPath(
+        `M${round1(rx - eyeR * 0.9)} ${round1(cy + eyeR * 0.15)} Q${round1(rx)} ${round1(cy - eyeR * 0.78)} ${round1(rx + eyeR * 0.9)} ${round1(cy + eyeR * 0.15)}`,
+        'none'
+      ),
+      svgCircle(rx + eyeR * 0.4, cy + eyeR * 0.9, Math.max(7, eyeR * 0.36))
+    );
+  } else {
+    parts.push(svgCircle(rx, cy, eyeR), svgCircle(rx - 4, cy + 2, eyeR * 0.4, '#2B241D', true));
+    if (mood === 'starry') {
+      parts.push(svgCircle(rx - eyeR * 0.22, cy - eyeR * 0.24, Math.max(4, eyeR * 0.2), '#FCF9F2', true));
+    }
+  }
+
   if (lashes) {
     parts.push(
       svgPath(
         `M${round1(lx - eyeR + 2)} ${round1(cy - eyeR * 0.55)} L${round1(lx - eyeR - 14)} ${round1(cy - eyeR * 0.9)} ` +
-          `M${round1(lx - eyeR * 0.35)} ${round1(cy - eyeR)} L${round1(lx - eyeR * 0.55)} ${round1(cy - eyeR * 1.3)} ` +
-          `M${round1(rx + eyeR - 2)} ${round1(cy - eyeR * 0.55)} L${round1(rx + eyeR + 14)} ${round1(cy - eyeR * 0.9)} ` +
-          `M${round1(rx + eyeR * 0.35)} ${round1(cy - eyeR)} L${round1(rx + eyeR * 0.55)} ${round1(cy - eyeR * 1.3)}`,
+          `M${round1(lx - eyeR * 0.35)} ${round1(cy - eyeR)} L${round1(lx - eyeR * 0.55)} ${round1(cy - eyeR * 1.3)}`,
         'none'
       )
     );
+    if (mood !== 'wink') {
+      parts.push(
+        svgPath(
+          `M${round1(rx + eyeR - 2)} ${round1(cy - eyeR * 0.55)} L${round1(rx + eyeR + 14)} ${round1(cy - eyeR * 0.9)} ` +
+            `M${round1(rx + eyeR * 0.35)} ${round1(cy - eyeR)} L${round1(rx + eyeR * 0.55)} ${round1(cy - eyeR * 1.3)}`,
+          'none'
+        )
+      );
+    }
   }
   return parts.join('');
 }

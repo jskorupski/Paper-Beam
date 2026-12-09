@@ -10,7 +10,11 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ALL_COLORING_PAGES } from '../src/content/coloring';
-import { createSurpriseColoringPage, PROCEDURAL_THEMES } from '../src/content/procedural-coloring';
+import {
+  generateProceduralColoringPage,
+  PROCEDURAL_CATALOG,
+  PROCEDURAL_THEMES,
+} from '../src/content/procedural-coloring';
 import { SCENE_STAMPS } from '../src/content/scene-stamps';
 import { STARTER_PATTERNS } from '../src/content/starter-patterns';
 import { CURATED_STICKERS } from '../src/content/starter-stickers';
@@ -259,24 +263,31 @@ async function main(): Promise<void> {
       }
     );
 
-    // 1b. Audit 24 deterministic Procedural Surprise Coloring Pages (4 themes × 3 complexities × 2 seeds)
-    const proceduralSamplePages = PROCEDURAL_THEMES.flatMap((t, ti) =>
-      ([1, 2, 3] as const).flatMap((complexity) =>
-        [0, 1].map((si) => {
-          const pageDef = createSurpriseColoringPage({
-            theme: t.id,
-            complexity,
-            seed: 1009 + ti * 313 + complexity * 73 + si * 977,
-          });
-          return {
-            id: pageDef.id,
-            theme: pageDef.theme,
-            title: `${pageDef.title} (T${complexity})`,
-            svgBody: pageDef.svgBody,
-          };
-        })
-      )
-    );
+    // 1b. Audit all 40 Procedural Surprise Subjects across 4 themes, 12 backdrops & 3 complexities
+    const proceduralSamplePages = PROCEDURAL_THEMES.flatMap((t, ti) => {
+      const cat = PROCEDURAL_CATALOG[t.id];
+      return cat.subjects.map((subject, si) => {
+        const complexity = ((si % 3) + 1) as 1 | 2 | 3;
+        const pageDef = generateProceduralColoringPage({
+          version: 1,
+          theme: t.id,
+          complexity,
+          subject,
+          variant: cat.variants[si % cat.variants.length],
+          accessory: cat.accessories[(si + 1) % cat.accessories.length],
+          prop: cat.props[si % cat.props.length],
+          backdrop: cat.backdrops[si % cat.backdrops.length],
+          detail: cat.details[si % cat.details.length],
+          seed: 1009 + ti * 313 + complexity * 73 + si * 977,
+        });
+        return {
+          id: pageDef.id,
+          theme: pageDef.theme,
+          title: `${pageDef.title} (T${complexity})`,
+          svgBody: pageDef.svgBody,
+        };
+      });
+    });
 
     const proceduralResults = await page.evaluate(
       async ({ pages, viewBoxW, viewBoxH }) => {
@@ -680,7 +691,7 @@ async function main(): Promise<void> {
         })),
         6,
         join(outDir, 'artwork-procedural.jpg'),
-        'Paperbeam Artwork Audit — 24 Procedural Magic Surprise Pages (4 Themes × 3 Tiers)'
+        'Paperbeam Artwork Audit — 40 Procedural Magic Surprise Subjects (4 Themes × 3 Tiers)'
       );
       sheets.push(
         { name: basename(s1.path), ...s1 },
