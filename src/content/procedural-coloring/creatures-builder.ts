@@ -275,21 +275,22 @@ function renderCreatureBody(
 export function buildCreaturesPage(
   recipe: ProceduralRecipeV1,
   prng: Prng
-): { title: string; svgBody: string } {
-  const parts: string[] = [renderBackdrop(recipe.backdrop, recipe.complexity, prng)];
+): { title: string; svgBody: string; foregroundSvg: string; isWide: boolean } {
+  const backdropSvg = renderBackdrop(recipe.backdrop, recipe.complexity, prng);
+  const fgParts: string[] = [];
 
   const mood = pickFaceMood(recipe.seed, recipe.variant);
   const rig = renderCreatureBody(recipe.subject, recipe.variant, recipe.detail, mood, prng);
-  parts.push(rig.svg);
+  fgParts.push(rig.svg);
 
   // Accessory on head crown socket
   const accScale = recipe.subject === 'frog' ? 0.88 : 1;
-  parts.push(renderHeadAccessory(recipe.accessory, 800, rig.headTopY, accScale));
+  fgParts.push(renderHeadAccessory(recipe.accessory, 800, rig.headTopY, accScale));
 
   // Companion/Prop anchored beside paw (left or right alternating with seed)
   const propOnLeft = recipe.variant === 'wave' || recipe.variant === 'jump' ? false : prng.nextFloat() < 0.35;
   const propX = propOnLeft ? 455 : rig.propAnchor[0];
-  parts.push(renderSideProp(recipe.prop, propX, rig.propAnchor[1], recipe.complexity));
+  fgParts.push(renderSideProp(recipe.prop, propX, rig.propAnchor[1], recipe.complexity));
 
   const accWord = ACCESSORY_NAMES[recipe.accessory] ?? '';
   const subjWord = SUBJECT_NAMES[recipe.subject] ?? 'Friend';
@@ -303,9 +304,12 @@ export function buildCreaturesPage(
           ? 'Loving '
           : '';
   const title = `${accWord}${peekWord}${subjWord}${propWord}`.trim();
+  const foregroundSvg = fgParts.join('');
 
   return {
     title,
-    svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${parts.join('')}</g>`,
+    svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${backdropSvg}${foregroundSvg}</g>`,
+    foregroundSvg,
+    isWide: recipe.subject === 'elephant' || recipe.variant === 'peek' || recipe.detail === 'belly_wings',
   };
 }

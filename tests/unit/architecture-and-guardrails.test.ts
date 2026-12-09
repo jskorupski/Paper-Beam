@@ -285,23 +285,40 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
   it('SEO, Social Metadata, Manifest, License, Human README, and Zero Design-Option Metacommentary', () => {
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
     expect(indexHtml).toContain('<link rel="canonical" href="https://paperbeam.example.com/" />');
+    expect(indexHtml).toContain('name="description"');
+    expect(indexHtml).toContain('name="keywords"');
+    expect(indexHtml).toContain('property="og:type" content="website"');
+    expect(indexHtml).toContain('property="og:site_name" content="Paperbeam"');
     expect(indexHtml).toContain('property="og:title"');
     expect(indexHtml).toContain('property="og:description"');
     expect(indexHtml).toContain('property="og:image" content="https://paperbeam.example.com/og-image.png"');
     expect(indexHtml).toContain('property="og:image:width" content="1200"');
     expect(indexHtml).toContain('property="og:image:height" content="630"');
+    expect(indexHtml).toContain('property="og:image:alt"');
     expect(indexHtml).toContain('name="twitter:card" content="summary_large_image"');
+    expect(indexHtml).toContain('name="twitter:title"');
+    expect(indexHtml).toContain('name="twitter:description"');
     expect(indexHtml).toContain('name="twitter:image" content="https://paperbeam.example.com/og-image.png"');
+    expect(indexHtml).toContain('name="twitter:image:alt"');
+    expect(indexHtml).toContain('name="theme-color"');
+    expect(fs.existsSync(path.join(repoRoot, 'public', 'og-image.png'))).toBe(true);
 
     const manifestRaw = fs.readFileSync(path.join(repoRoot, 'public', 'manifest.webmanifest'), 'utf8');
     const manifest = JSON.parse(manifestRaw) as {
       name: string;
       short_name: string;
-      icons: Array<{ src: string; purpose?: string }>;
+      description?: string;
+      display?: string;
+      icons: Array<{ src: string; sizes?: string; purpose?: string }>;
     };
+    expect(manifest.name).toBeTruthy();
     expect(manifest.short_name).toBe('Paperbeam');
+    expect(manifest.description).toBeTruthy();
+    expect(manifest.display).toBe('standalone');
     expect(manifest.icons.some((i) => i.purpose === 'any')).toBe(true);
     expect(manifest.icons.some((i) => i.purpose === 'maskable')).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === '192x192')).toBe(true);
+    expect(manifest.icons.some((i) => i.sizes === '512x512')).toBe(true);
     for (const icon of manifest.icons) {
       const iconPath = path.join(repoRoot, 'public', icon.src.replace(/^\//, ''));
       expect(fs.existsSync(iconPath), `Missing manifest icon ${icon.src}`).toBe(true);

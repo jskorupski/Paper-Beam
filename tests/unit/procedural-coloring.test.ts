@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getColoringPageById } from '../../src/content/coloring';
+import { ALL_COLORING_PAGES, getColoringPageById } from '../../src/content/coloring';
 import {
   createSurpriseColoringPage,
   encodeProceduralRecipe,
@@ -13,6 +13,7 @@ import {
   tierToComplexity,
 } from '../../src/content/procedural-coloring';
 import { COLORING_CACHE_MAX_ENTRIES } from '../../src/core/constants';
+import { selectColoringSvgForDimensions } from '../../src/render/coloring-rasterizer';
 import { selectEvictedColoringCacheKeys } from '../../src/storage/studio-db';
 import { shouldAutoCoverFillViewport } from '../../src/ui/studio-viewport-sync';
 
@@ -133,11 +134,36 @@ describe('Procedural Storybook Coloring Generator & Cache LRU', () => {
         expect(built.svgBody).toContain('fill="#FCF9F2"');
         expect(built.svgBody.length).toBeGreaterThan(220);
         expect(built.svgBody).not.toMatch(/https?:\/\//i);
+        expect(built.portraitSvgBody).toContain('fill="#FCF9F2"');
+        expect((built.portraitSvgBody ?? '').length).toBeGreaterThan(220);
+        expect(built.portraitSvgBody).not.toMatch(/https?:\/\//i);
+        expect(selectColoringSvgForDimensions(built, 1200, 1600)).toEqual({
+          srcW: 1200,
+          srcH: 1600,
+          svgBody: built.portraitSvgBody,
+        });
+        expect(selectColoringSvgForDimensions(built, 1600, 1200)).toEqual({
+          srcW: 1600,
+          srcH: 1200,
+          svgBody: built.svgBody,
+        });
       });
     }
 
     expect(totalSubjects).toBe(40);
     expect(backdropsSeen.size).toBe(12);
+  });
+
+  it('provides valid portraitSvgBody (1200x1600) across all 36 curated coloring pages without external URLs', () => {
+    expect(ALL_COLORING_PAGES).toHaveLength(36);
+    for (const page of ALL_COLORING_PAGES) {
+      expect(page.portraitSvgBody).toBeTruthy();
+      expect(page.portraitSvgBody).not.toMatch(/https?:\/\//i);
+      const portraitChoice = selectColoringSvgForDimensions(page, 1200, 1600);
+      expect(portraitChoice.srcW).toBe(1200);
+      expect(portraitChoice.srcH).toBe(1600);
+      expect(portraitChoice.svgBody).toBe(page.portraitSvgBody);
+    }
   });
 
   it('bounds coloring_cache to COLORING_CACHE_MAX_ENTRIES (24) by evicting oldest lastUsedAt rows', () => {

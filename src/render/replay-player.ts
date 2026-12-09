@@ -256,7 +256,12 @@ export class ReplayPlayer {
     this.initialColoringPageId = hasSetColoring ? null : (meta.coloringSheetId ?? null);
     this.activePaper = this.initialPaperId;
     if (this.initialColoringPageId) {
-      await this.coloring.loadPage(this.initialColoringPageId, this.registry);
+      await this.coloring.loadPage(
+        this.initialColoringPageId,
+        this.registry,
+        this.logicalWidth,
+        this.logicalHeight
+      );
       if (seq !== this.openSeq) {
         this.teardownSurfaces();
         return;
@@ -377,7 +382,7 @@ export class ReplayPlayer {
   }
 
   private async stepColoringCommand(pageId: string | null, seq: number): Promise<boolean> {
-    await this.coloring.loadPage(pageId, this.registry);
+    await this.coloring.loadPage(pageId, this.registry, this.logicalWidth, this.logicalHeight);
     if (seq !== this.openSeq) return false;
     this.cursor += 1;
     this.maybeCaptureCheckpoint(this.cursor);
@@ -410,7 +415,12 @@ export class ReplayPlayer {
           if (cp.layerBlendMode[i] !== undefined) this.layerBlendMode[i] = cp.layerBlendMode[i];
         }
         if (this.coloring.getActivePageId() !== cp.coloringPageId) {
-          await this.coloring.loadPage(cp.coloringPageId, this.registry);
+          await this.coloring.loadPage(
+            cp.coloringPageId,
+            this.registry,
+            this.logicalWidth,
+            this.logicalHeight
+          );
           if (seq !== this.openSeq) return;
         }
         for (const layerCp of cp.layerCheckpoints) {
@@ -426,7 +436,12 @@ export class ReplayPlayer {
         this.activePaper = this.initialPaperId;
         if (this.initialColoringPageId) {
           if (this.coloring.getActivePageId() !== this.initialColoringPageId) {
-            await this.coloring.loadPage(this.initialColoringPageId, this.registry);
+            await this.coloring.loadPage(
+              this.initialColoringPageId,
+              this.registry,
+              this.logicalWidth,
+              this.logicalHeight
+            );
             if (seq !== this.openSeq) return;
           }
         } else {

@@ -53,6 +53,8 @@ export interface ColoringPageDef {
   complexity: ColoringComplexity;
   /** Compact SVG inner paths rendered inside canonical `viewBox="0 0 1600 1200"` */
   svgBody: string;
+  /** Optional portrait SVG inner paths rendered inside canonical `viewBox="0 0 1200 1600"` */
+  portraitSvgBody?: string;
 }
 
 export type ShapeKind =

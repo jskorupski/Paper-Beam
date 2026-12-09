@@ -322,7 +322,7 @@ export class NotebookController {
           }
           this.host.setStoredCommandCount(0);
           this.host.session.setArtworkState(id, 0, 0, 0);
-          const fallbackDims = initialColoringId ? ARTBOARD_LANDSCAPE : resolveScreenMatchedSheetDims();
+          const fallbackDims = resolveScreenMatchedSheetDims();
           this.host.stack.resizeArtboard(fallbackDims.width, fallbackDims.height, tier, false);
           this.host.stack.resetBlankArtboard(tier);
           if (initialColoringId) {
@@ -383,7 +383,9 @@ export class NotebookController {
     this.host.setActiveArtworkId(newId);
     this.host.setStoredCommandCount(0);
     this.host.session.setArtworkState(newId, 0, 0, 0);
-    const dims = pageId.startsWith('custom-coloring-') ? this.host.stack.getDimensions() : ARTBOARD_LANDSCAPE;
+    const dims = pageId.startsWith('custom-coloring-')
+      ? this.host.stack.getDimensions()
+      : resolveScreenMatchedSheetDims();
     this.host.stack.resizeArtboard(dims.width, dims.height, this.host.getPrefs().tier, false);
     this.host.stack.resetBlankArtboard(this.host.getPrefs().tier);
     await this.host.stack.setInitialColoringPage(pageId, this.host.getPrefs().tier);
@@ -406,8 +408,10 @@ export class NotebookController {
     const epoch = ++this.switchEpoch;
     this.host.closeStickerDrawer();
     const activeId = this.host.getActiveArtworkId();
+    const dims = resolveScreenMatchedSheetDims();
     this.colorPageByDraftId.set(activeId, pageId);
     this.draftColorArtworkId = activeId;
+    this.host.stack.resizeArtboard(dims.width, dims.height, this.host.getPrefs().tier, false);
     this.host.stack.resetBlankArtboard(this.host.getPrefs().tier);
     await this.host.stack.setInitialColoringPage(pageId, this.host.getPrefs().tier);
     if (epoch !== this.switchEpoch) return;
@@ -418,6 +422,26 @@ export class NotebookController {
     prefs.stayInsideLines = true;
     this.host.stack.setStayInsideLines(true);
     savePreferences(prefs);
+    this.host.syncAllUi();
+  }
+
+  async reloadEmptyColoringForDimensions(width: number, height: number): Promise<void> {
+    const activePageId = this.host.stack.getActiveColoringPageId();
+    if (
+      !activePageId ||
+      activePageId.startsWith('custom-coloring-') ||
+      hasUserSheetMarks(this.host.stack) ||
+      this.host.getStoredCommandCount() > 0
+    ) {
+      return;
+    }
+    const tier = this.host.getPrefs().tier;
+    const epoch = ++this.switchEpoch;
+    this.host.stack.resizeArtboard(width, height, tier, false);
+    this.host.stack.resetBlankArtboard(tier);
+    await this.host.stack.setInitialColoringPage(activePageId, tier);
+    if (epoch !== this.switchEpoch) return;
+    this.host.applySmartInitialCamera();
     this.host.syncAllUi();
   }
 

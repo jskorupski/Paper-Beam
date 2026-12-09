@@ -2,7 +2,11 @@ import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { isProceduralColoringId } from '../content/procedural-coloring';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
-import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
+import {
+  computeCoverFillZoom,
+  computeExpandedArtboardForViewport,
+  computeScreenMatchedArtboard,
+} from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
 import { isPhoneViewport, syncActiveColorVar } from './desk-toolbar';
 import type { ParentGateModal } from './parent-gate-modal';
@@ -122,16 +126,44 @@ export function syncPaperMatAndEmptyArtboard(params: {
   stack: CanvasStack;
   tier: StudioTier;
   canResizeBlankSheet: boolean;
+  canExpandActiveSheet?: boolean;
+  hasUserMarks?: boolean;
+  activeColoringPageId?: string | null;
+  onEmptyColoringOrientationChange?: (width: number, height: number) => void;
+  onExpandedArtboard?: () => void;
   autoFillPending: boolean;
 }): { metrics: CachedGridMetrics; consumedAutoFill: boolean } {
   const matRect = params.paperMat.getBoundingClientRect();
   if (matRect.width > 20 && matRect.height > 20) {
     params.stack.syncDisplayViewportSize(matRect.width, matRect.height, window.devicePixelRatio || 1);
+    const current = params.stack.getDimensions();
     if (params.canResizeBlankSheet) {
       const target = computeScreenMatchedArtboard(matRect.width, matRect.height);
-      const current = params.stack.getDimensions();
       if (current.width !== target.width || current.height !== target.height) {
         params.stack.resizeArtboard(target.width, target.height, params.tier);
+      }
+    } else if (
+      params.canExpandActiveSheet &&
+      params.activeColoringPageId &&
+      !params.activeColoringPageId.startsWith('custom-coloring-') &&
+      !params.hasUserMarks
+    ) {
+      const target = computeScreenMatchedArtboard(matRect.width, matRect.height);
+      const dispAr = matRect.width / matRect.height;
+      const curAr = current.width / current.height;
+      if (Math.max(dispAr / curAr, curAr / dispAr) > 1.15) {
+        params.onEmptyColoringOrientationChange?.(target.width, target.height);
+      }
+    } else if (params.canExpandActiveSheet && params.hasUserMarks) {
+      const expanded = computeExpandedArtboardForViewport(
+        current.width,
+        current.height,
+        matRect.width,
+        matRect.height
+      );
+      if (expanded) {
+        params.stack.expandArtboardPreserveContent(expanded, params.tier);
+        params.onExpandedArtboard?.();
       }
     }
     const metrics = measureViewportGridMetrics(params.viewportGrid, params.stack);
@@ -152,6 +184,44 @@ export function syncPaperMatAndEmptyArtboard(params: {
     metrics: measureViewportGridMetrics(params.viewportGrid, params.stack),
     consumedAutoFill: false,
   };
+}
+
+export function syncStudioViewportLayout(params: {
+  shell: HTMLElement;
+  paperMat: HTMLElement;
+  viewportGrid: HTMLElement;
+  stack: CanvasStack;
+  tier: StudioTier;
+  lastActiveArtworkId: string | undefined;
+  stickerStudioOpen: boolean;
+  hasUserMarks: boolean;
+  prevMetrics: CachedGridMetrics;
+  autoFillPending: boolean;
+  onEmptyColoringOrientationChange: (width: number, height: number) => void;
+  onExpandedArtboard: () => void;
+  onAfterSync: (coverChanged: boolean) => void;
+}): { metrics: CachedGridMetrics; autoFillPending: boolean } {
+  const ready =
+    (params.shell.dataset.restored === 'true' || !params.lastActiveArtworkId) &&
+    !params.stickerStudioOpen &&
+    !document.querySelector('dialog[open]');
+  const activeColoringId = params.stack.getActiveColoringPageId();
+  const prevCover = params.prevMetrics.coverRatio > 1.18;
+  const { metrics, consumedAutoFill } = syncPaperMatAndEmptyArtboard({
+    paperMat: params.paperMat,
+    viewportGrid: params.viewportGrid,
+    stack: params.stack,
+    tier: params.tier,
+    canResizeBlankSheet: ready && !params.hasUserMarks && !activeColoringId,
+    canExpandActiveSheet: ready,
+    hasUserMarks: params.hasUserMarks,
+    activeColoringPageId: activeColoringId,
+    onEmptyColoringOrientationChange: params.onEmptyColoringOrientationChange,
+    onExpandedArtboard: params.onExpandedArtboard,
+    autoFillPending: params.autoFillPending,
+  });
+  params.onAfterSync(metrics.coverRatio > 1.18 !== prevCover);
+  return { metrics, autoFillPending: consumedAutoFill ? false : params.autoFillPending };
 }
 
 export function attachStudioViewportObservers(params: {

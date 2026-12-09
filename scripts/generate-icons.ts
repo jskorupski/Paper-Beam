@@ -224,10 +224,10 @@ async function main(): Promise<void> {
             <div class="icon-wrap">${svgAny}</div>
             <div class="copy">
               <h1>Paperbeam</h1>
-              <p>Simple crayon strokes, folds &amp; cutouts spark into glowing creations on every screen.</p>
+              <p>Crayon strokes, Magic Surprise coloring, stickers &amp; paper cutouts — offline on every screen.</p>
               <div class="pills">
                 <span class="pill">Ages 5–9</span>
-                <span class="pill">Offline PWA</span>
+                <span class="pill">Calm Offline PWA</span>
                 <span class="pill">Draw &middot; Color &middot; Craft</span>
               </div>
               ${DISPLAY_DOMAIN ? `<div class="domain">${DISPLAY_DOMAIN}</div>` : ''}

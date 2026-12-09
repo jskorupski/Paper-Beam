@@ -3,11 +3,13 @@ import {
   ARTBOARD_TARGET_PIXELS,
   computeCoverFillZoom,
   computeDisplayBackingSize,
+  computeExpandedArtboardForViewport,
   computePanOverflowAxes,
   computeScreenMatchedArtboard,
   computeSheetCameraTransform,
   DISPLAY_MAX_PIXELS,
   displayToLogicalPoint,
+  EXPANDED_ARTBOARD_MAX_PIXELS,
   logicalToDisplayPoint,
   panFromRailNorm,
   resolvePanRailLayout,
@@ -175,5 +177,33 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
     const fullBleed = computeSheetCameraTransform(1080, 545, matched.width, matched.height, 1, 0, 0);
     expect(fullBleed.sheetWidth / 1080).toBeGreaterThanOrEqual(0.98);
     expect(fullBleed.sheetHeight / 545).toBeGreaterThanOrEqual(0.98);
+  });
+
+  it('expands artboards non-destructively on significant rotation within EXPANDED_ARTBOARD_MAX_PIXELS and ignores minor aspect drift', () => {
+    expect(computeExpandedArtboardForViewport(1600, 1200, 800, 620)).toBeNull();
+
+    const phoneToLand = computeExpandedArtboardForViewport(1200, 1600, 844, 390);
+    expect(phoneToLand).not.toBeNull();
+    if (phoneToLand) {
+      expect(phoneToLand.width).toBeGreaterThan(phoneToLand.height);
+      expect(phoneToLand.width % 16).toBe(0);
+      expect(phoneToLand.height % 16).toBe(0);
+      expect(phoneToLand.width * phoneToLand.height).toBeLessThanOrEqual(
+        EXPANDED_ARTBOARD_MAX_PIXELS + 90_000
+      );
+      expect(phoneToLand.dx).toBeGreaterThanOrEqual(0);
+      expect(phoneToLand.dy).toBeGreaterThanOrEqual(0);
+      expect(phoneToLand.dx * 2 + phoneToLand.drawW).toBeLessThanOrEqual(phoneToLand.width + 1);
+    }
+
+    const landToPortrait = computeExpandedArtboardForViewport(1600, 1200, 390, 844);
+    expect(landToPortrait).not.toBeNull();
+    if (landToPortrait) {
+      expect(landToPortrait.height).toBeGreaterThan(landToPortrait.width);
+      expect(landToPortrait.width * landToPortrait.height).toBeLessThanOrEqual(
+        EXPANDED_ARTBOARD_MAX_PIXELS + 90_000
+      );
+      expect(landToPortrait.dy).toBeGreaterThan(0);
+    }
   });
 });

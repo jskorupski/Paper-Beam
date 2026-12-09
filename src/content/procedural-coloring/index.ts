@@ -1,5 +1,6 @@
 import { createPrng } from '../../core/prng';
 import type { ColoringComplexity, ColoringPageDef } from '../../core/types';
+import { renderPortraitBackdrop } from './backdrops-portrait';
 import { buildCreaturesPage } from './creatures-builder';
 import { buildFantasyPage } from './fantasy-builder';
 import { buildNatureOceanPage } from './nature-ocean-builder';
@@ -38,7 +39,7 @@ export {
  */
 export function generateProceduralColoringPage(recipe: ProceduralRecipeV1): ColoringPageDef {
   const prng = createPrng(recipe.seed);
-  let built: { title: string; svgBody: string };
+  let built: { title: string; svgBody: string; foregroundSvg: string; isWide: boolean };
   switch (recipe.theme) {
     case 'animals':
       built = buildCreaturesPage(recipe, prng);
@@ -54,12 +55,24 @@ export function generateProceduralColoringPage(recipe: ProceduralRecipeV1): Colo
       break;
   }
 
+  const portraitBg = renderPortraitBackdrop(
+    recipe.backdrop,
+    recipe.complexity,
+    createPrng(recipe.seed ^ 0x51a7f31)
+  );
+  const scale = built.isWide ? 0.86 : 0.94;
+  const strokeW = built.isWide ? 11 : 10.5;
+  const portraitSvgBody =
+    `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${portraitBg}</g>` +
+    `<g stroke="#2B241D" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="translate(600 840) scale(${scale}) translate(-800 -610)">${built.foregroundSvg}</g>`;
+
   return {
     id: encodeProceduralRecipe(recipe),
     theme: recipe.theme,
     title: built.title,
     complexity: recipe.complexity,
     svgBody: built.svgBody,
+    portraitSvgBody,
   };
 }
 

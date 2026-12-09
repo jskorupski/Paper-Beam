@@ -159,11 +159,21 @@ export function performStackResizeArtboard(
   height: number,
   tier: StudioTier,
   maxLayersByTier: Readonly<Record<StudioTier, number>>,
-  ensureLayers: (count: number, preservePixels?: boolean) => void,
-  preservePixels = true
+  ensureLayers: (
+    count: number,
+    preservePixels?: boolean,
+    remap?: { dx: number; dy: number; drawW: number; drawH: number }
+  ) => void,
+  preservePixels = true,
+  remap?: { dx: number; dy: number; drawW: number; drawH: number; scale: number }
 ): void {
-  ensureLayers(Math.max(s.layers.length, maxLayersByTier[tier]), preservePixels);
-  s.stickers.clampInstancesToBounds(width, height);
+  ensureLayers(Math.max(s.layers.length, maxLayersByTier[tier]), preservePixels, remap);
+  if (remap) {
+    s.coloring.remapToDimensions(width, height, remap.dx, remap.dy, remap.drawW, remap.drawH, s.registry);
+    s.stickers.remapInstancesForResize(remap.dx, remap.dy, remap.scale, width, height);
+  } else {
+    s.stickers.clampInstancesToBounds(width, height);
+  }
   if (s.displayViewport.width <= 0 || s.displayViewport.height <= 0) {
     s.displayCanvas.width = width;
     s.displayCanvas.height = height;

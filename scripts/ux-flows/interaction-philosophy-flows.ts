@@ -196,6 +196,15 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   await page.locator('[data-page-id="animals-puppy"]').click();
   await page.locator('#btn-stay-inside').waitFor({ state: 'visible' });
 
+  const { colorDims, colorInitZoom } = await page.evaluate(() => ({
+    colorDims: window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 0, height: 0 },
+    colorInitZoom: window.__STUDIO_DEBUG__?.getZoom?.() ?? 1,
+  }));
+  const expectPortraitColoring = preset.height > preset.width;
+  const orientationMatched = expectPortraitColoring
+    ? colorDims.height > colorDims.width && colorInitZoom <= 1.01
+    : colorDims.width >= colorDims.height && colorInitZoom <= 1.01;
+
   let zoomToggleOk = true;
   let panRailOk = true;
   let panDiag = 'skipped';
@@ -407,6 +416,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     noLegacyOrient &&
     drawCoverage >= 0.98 &&
     hasBlankAndRandom &&
+    orientationMatched &&
     zoomToggleOk &&
     panRailOk &&
     quickStripMatchesViewport &&
@@ -424,7 +434,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     flow: 'two-notebooks-and-camera-viewport',
     viewport: preset.name,
     passed,
-    details: `coverage=${drawCoverage.toFixed(2)}, chooser=${hasBlankAndRandom}, random=${randomOpenedColoring}, zoomOk=${zoomToggleOk}, panRail=${panRailOk}(${panDiag}), thumbs=${layerThumbCount}, directReplay=${directReplayOk}, drawLossless=${drawAfterRoundtrip.hash === drawState.hash}, inkToggle=${inkHiddenPressed}`,
+    details: `coverage=${drawCoverage.toFixed(2)}, chooser=${hasBlankAndRandom}, orient=${orientationMatched}(${colorDims.width}x${colorDims.height}@${colorInitZoom.toFixed(2)}), random=${randomOpenedColoring}, zoomOk=${zoomToggleOk}, panRail=${panRailOk}(${panDiag}), thumbs=${layerThumbCount}, directReplay=${directReplayOk}, drawLossless=${drawAfterRoundtrip.hash === drawState.hash}, inkToggle=${inkHiddenPressed}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };

@@ -617,4 +617,9 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
     expect(getBrushDabMarginPx('crayon', 40)).toBeGreaterThanOrEqual(Math.ceil(40 * 1.9) + 10);
     expect(getBrushDabMarginPx('spray', 96)).toBeGreaterThanOrEqual(Math.ceil(96 * 1.5) + 10);
   });
+
+  it('preserves rich-core spray brush density and tight dab spacing', () => {
+    expect(BRUSH_SPECS.spray.defaultAlpha).toBeGreaterThanOrEqual(0.8);
+    expect(BRUSH_SPECS.spray.spacingFactor).toBeLessThanOrEqual(0.4);
+  });
 });

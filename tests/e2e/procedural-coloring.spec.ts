@@ -191,4 +191,73 @@ test.describe('Paperbeam Procedural Magic Surprise Coloring E2E', () => {
       )
     ).toBe(true);
   });
+
+  test('opens curated and procedural coloring sheets natively in portrait on phones and expands canvas with paintable whitespace on mid-drawing rotation', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitForReady(page);
+
+    // 1. Curated preset opens natively portrait (height > width) unzoomed without pan bars
+    await page.locator('#btn-quick-new-sheet').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await page.locator('.coloring-card-btn[data-page-id="animals-puppy"]').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
+
+    const curatedDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    expect(curatedDims?.height ?? 0).toBeGreaterThan(curatedDims?.width ?? 9999);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
+    await expect(page.locator('#pan-rail-h')).toBeHidden();
+
+    // 2. Procedural Magic Surprise also opens natively portrait unzoomed
+    await page.locator('#btn-quick-new-sheet').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
+    await page.locator('.sheet-magic-group [data-surprise-theme="animals"]').click();
+    await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
+
+    const procPortraitDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    expect(procPortraitDims?.height ?? 0).toBeGreaterThan(procPortraitDims?.width ?? 9999);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
+
+    // 3. Draw on the portrait coloring page, then rotate mid-drawing to landscape -> non-destructive expansion
+    await selectColorQuick(page, 'vermilion');
+    const portraitBox = await page.locator('#studio-canvas').boundingBox();
+    expect(portraitBox).not.toBeNull();
+    if (!portraitBox) return;
+
+    await page.mouse.move(portraitBox.x + portraitBox.width * 0.5, portraitBox.y + portraitBox.height * 0.52);
+    await page.mouse.down();
+    await page.mouse.move(
+      portraitBox.x + portraitBox.width * 0.56,
+      portraitBox.y + portraitBox.height * 0.56,
+      { steps: 5 }
+    );
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(1);
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(160);
+
+    const rotatedDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    expect(rotatedDims?.width ?? 0).toBeGreaterThan(rotatedDims?.height ?? 9999);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
+    await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
+
+    // 4. Newly expanded outer whitespace margin on the left is freely paintable even with No Spill ON
+    const expandedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const landBox = await page.locator('#studio-canvas').boundingBox();
+    expect(landBox).not.toBeNull();
+    if (!landBox) return;
+
+    await page.mouse.move(landBox.x + landBox.width * 0.08, landBox.y + landBox.height * 0.45);
+    await page.mouse.down();
+    await page.mouse.move(landBox.x + landBox.width * 0.14, landBox.y + landBox.height * 0.58, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
+      expandedHash
+    );
+  });
 });

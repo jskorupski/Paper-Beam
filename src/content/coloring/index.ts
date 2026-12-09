@@ -5,6 +5,7 @@ import { DINOS_OCEAN_COLORING_PAGES } from './dinos-ocean';
 import { EVERYDAY_COLORING_PAGES } from './everyday';
 import { FANTASY_COLORING_PAGES } from './fantasy';
 import { NATURE_COLORING_PAGES } from './nature';
+import { buildCuratedPortraitSvgBody } from './portrait-layouts';
 import { SPACE_COLORING_PAGES } from './space';
 
 export interface ThemeMeta {
@@ -29,7 +30,10 @@ export const ALL_COLORING_PAGES: readonly ColoringPageDef[] = [
   ...SPACE_COLORING_PAGES,
   ...DINOS_OCEAN_COLORING_PAGES,
   ...EVERYDAY_COLORING_PAGES,
-];
+].map((page) => ({
+  ...page,
+  portraitSvgBody: page.portraitSvgBody ?? buildCuratedPortraitSvgBody(page),
+}));
 
 export function getColoringPageById(pageId: string): ColoringPageDef | undefined {
   if (isProceduralColoringId(pageId)) {

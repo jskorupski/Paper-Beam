@@ -78,8 +78,9 @@ function renderShellOrBellDetail(
 export function buildNatureOceanPage(
   recipe: ProceduralRecipeV1,
   prng: Prng
-): { title: string; svgBody: string } {
-  const parts: string[] = [renderBackdrop(recipe.backdrop, recipe.complexity, prng)];
+): { title: string; svgBody: string; foregroundSvg: string; isWide: boolean } {
+  const backdropSvg = renderBackdrop(recipe.backdrop, recipe.complexity, prng);
+  const parts: string[] = [];
   const mood = pickFaceMood(recipe.seed, recipe.variant);
   const cx = 800;
   let headTopY = 260;
@@ -260,9 +261,16 @@ export function buildNatureOceanPage(
     );
   }
   parts.push(renderSideProp(recipe.prop, propPos[0], propPos[1], recipe.complexity));
+  const foregroundSvg = parts.join('');
 
   return {
     title: NATURE_TITLES[recipe.subject] ?? 'Nature Friend',
-    svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${parts.join('')}</g>`,
+    svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${backdropSvg}${foregroundSvg}</g>`,
+    foregroundSvg,
+    isWide:
+      recipe.subject === 'whale' ||
+      recipe.subject === 'butterfly' ||
+      recipe.subject === 'dolphin' ||
+      recipe.subject === 'bronto_dino',
   };
 }

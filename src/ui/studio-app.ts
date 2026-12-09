@@ -54,18 +54,7 @@ import {
   type StickerInteractionController,
   type StudioModalsContext,
 } from './studio-modals';
-import {
-  applyStudioBodyPrefs,
-  attachStudioViewportObservers,
-  type CachedGridMetrics,
-  measureViewportGridMetrics,
-  resolveCoverFillZoomFromMetrics,
-  resolveFreshSheetTool,
-  resolveToolForTier,
-  shouldAutoCoverFillViewport,
-  syncBrightsRackSelection,
-  syncPaperMatAndEmptyArtboard,
-} from './studio-viewport-sync';
+import * as VpSync from './studio-viewport-sync';
 import type { SymmetryPopover } from './symmetry-popover';
 import { installThemeListeners } from './theme-controller';
 import type { TierController } from './tier-controller';
@@ -111,7 +100,7 @@ export class StudioApp {
   private stickerInteraction: StickerInteractionController;
   private shapeInteraction: ShapeInteractionController;
   private syncSurpriseRoller?: (hasMarks: boolean) => void;
-  private cachedMetrics: CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
+  private cachedMetrics: VpSync.CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
   private cameraUiRaf = 0;
 
   constructor() {
@@ -171,12 +160,7 @@ export class StudioApp {
       closePopovers: () => this.closePopovers(),
       prepareToolForFreshSheet: () => this.prepareToolForFreshSheet(),
       applySmartInitialCamera: () => this.applySmartInitialCamera(),
-      syncAllUi: () => {
-        this.syncToolUi();
-        this.syncUndoRedoUi();
-        this.syncColoringUi();
-        this.tierController.sync(this.activePaletteTab);
-      },
+      syncAllUi: () => this.syncAllUi(),
       playClearFeedback: () => {
         this.sound.playClearWhoosh();
         this.haptics.trigger('tap');
@@ -388,26 +372,32 @@ export class StudioApp {
     };
 
     const syncDisplayAndEmptySheet = () => {
-      const prevCover = this.cachedMetrics.coverRatio > 1.18;
-      const { metrics, consumedAutoFill } = syncPaperMatAndEmptyArtboard({
+      const next = VpSync.syncStudioViewportLayout({
+        shell: this.shell,
         paperMat: this.paperMat,
         viewportGrid: this.viewportGrid,
         stack: this.stack,
         tier: this.prefs.tier,
-        canResizeBlankSheet:
-          (this.shell.dataset.restored === 'true' || !this.prefs.lastActiveArtworkId) &&
-          !hasUserSheetMarks(this.stack) &&
-          !this.stack.getActiveColoringPageId() &&
-          !this.stickerStudio.isOpen(),
+        lastActiveArtworkId: this.prefs.lastActiveArtworkId,
+        stickerStudioOpen: this.stickerStudio.isOpen(),
+        hasUserMarks: hasUserSheetMarks(this.stack),
+        prevMetrics: this.cachedMetrics,
         autoFillPending: this.autoFillPending,
+        onEmptyColoringOrientationChange: (w, h) =>
+          void this.notebooks.reloadEmptyColoringForDimensions(w, h),
+        onExpandedArtboard: () => {
+          void this.session.persistUndoRedoOrReorder(this.activeArtworkId, this.prefs);
+          this.syncUndoRedoUi();
+          this.syncColoringUi();
+        },
+        onAfterSync: (coverChanged) => {
+          this.panRailCtrl.sync();
+          if (coverChanged) this.syncColoringUi();
+          onViewportChange();
+        },
       });
-      this.cachedMetrics = metrics;
-      if (consumedAutoFill) this.autoFillPending = false;
-      this.panRailCtrl.sync();
-      if (metrics.coverRatio > 1.18 !== prevCover) {
-        this.syncColoringUi();
-      }
-      onViewportChange();
+      this.cachedMetrics = next.metrics;
+      this.autoFillPending = next.autoFillPending;
     };
     const onEscape = () => {
       if (this.stickerStudio.isOpen()) return this.stickerStudio.close();
@@ -415,7 +405,7 @@ export class StudioApp {
       this.closePopovers();
       if (trigger && !trigger.hidden && trigger.offsetParent !== null) trigger.focus();
     };
-    const scheduleViewportSync = attachStudioViewportObservers({
+    const scheduleViewportSync = VpSync.attachStudioViewportObservers({
       paperMat: this.paperMat,
       rack: this.rack,
       stack: this.stack,
@@ -476,7 +466,7 @@ export class StudioApp {
     savePreferences(this.prefs);
     this.syncToolUi();
     if (this.activePaletteTab === 'brights' && this.rack.children.length > 0) {
-      syncBrightsRackSelection(this.rack, hex, this.prefs);
+      VpSync.syncBrightsRackSelection(this.rack, hex, this.prefs);
     } else if (this.activePaletteTab !== 'mix') {
       this.renderSwatches();
     }
@@ -547,12 +537,12 @@ export class StudioApp {
   }
 
   private resolveCoverFillZoom(): number {
-    return resolveCoverFillZoomFromMetrics(this.cachedMetrics, this.stack);
+    return VpSync.resolveCoverFillZoomFromMetrics(this.cachedMetrics, this.stack);
   }
 
   private computeCoverRatio(): number {
     if (this.cachedMetrics.innerWidth <= 20 || this.cachedMetrics.innerHeight <= 20) {
-      this.cachedMetrics = measureViewportGridMetrics(this.viewportGrid, this.stack);
+      this.cachedMetrics = VpSync.measureViewportGridMetrics(this.viewportGrid, this.stack);
     }
     return this.cachedMetrics.coverRatio;
   }
@@ -563,12 +553,12 @@ export class StudioApp {
       this.stack.syncDisplayViewportSize(mr.width, mr.height, window.devicePixelRatio || 1);
     }
     this.lastFillPan = { x: 0, y: 0 };
-    this.cachedMetrics = measureViewportGridMetrics(this.viewportGrid, this.stack);
+    this.cachedMetrics = VpSync.measureViewportGridMetrics(this.viewportGrid, this.stack);
     const { innerWidth, innerHeight, coverRatio } = this.cachedMetrics;
     const autoFill =
       innerWidth > 20 &&
       innerHeight > 20 &&
-      shouldAutoCoverFillViewport(coverRatio, this.stack.getActiveColoringPageId());
+      VpSync.shouldAutoCoverFillViewport(coverRatio, this.stack.getActiveColoringPageId());
     this.autoFillPending = autoFill;
     this.stack.setZoom(autoFill ? this.resolveCoverFillZoom() : 1, 0, 0);
     this.panRailCtrl.sync();
@@ -602,7 +592,7 @@ export class StudioApp {
   }
 
   private applyBodyPrefs = () =>
-    applyStudioBodyPrefs({
+    VpSync.applyStudioBodyPrefs({
       shell: this.shell,
       prefs: this.prefs,
       mode: this.currentMode,
@@ -766,7 +756,11 @@ export class StudioApp {
 
   private prepareToolForFreshSheet(): void {
     this.disarmShapes();
-    const next = resolveFreshSheetTool(this.prefs.tier, this.prefs.activeTool, this.previousDrawingTool);
+    const next = VpSync.resolveFreshSheetTool(
+      this.prefs.tier,
+      this.prefs.activeTool,
+      this.previousDrawingTool
+    );
     if (next !== this.prefs.activeTool) {
       this.prefs.activeTool = next;
       savePreferences(this.prefs);
@@ -779,9 +773,16 @@ export class StudioApp {
     this.syncColoringUi();
   }
 
+  private syncAllUi(): void {
+    this.syncToolUi();
+    this.syncUndoRedoUi();
+    this.syncColoringUi();
+    this.tierController.sync(this.activePaletteTab);
+  }
+
   private setTier(tier: StudioTier): void {
     this.prefs.tier = tier;
-    this.prefs.activeTool = resolveToolForTier(tier, this.prefs.activeTool);
+    this.prefs.activeTool = VpSync.resolveToolForTier(tier, this.prefs.activeTool);
     savePreferences(this.prefs);
     this.stack.syncTier(tier);
     this.stickerStudio.setTier(tier);
@@ -791,9 +792,7 @@ export class StudioApp {
     this.syncPaletteTabsUi();
     this.renderSwatches();
     this.renderShapesUi();
-    this.syncToolUi();
-    this.syncColoringUi();
-    this.tierController.sync(this.activePaletteTab);
+    this.syncAllUi();
     syncContainerScrollCue(document.getElementById('tool-rail'));
   }
 }

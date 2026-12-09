@@ -138,8 +138,6 @@ export function executeSetLayerStyleOp(params: {
   return cmd;
 }
 
-import { ARTBOARD_LANDSCAPE } from '../core/constants';
-
 export async function loadColoringPageOp(params: {
   pageId: string | null;
   tier: StudioTier;
@@ -152,16 +150,9 @@ export async function loadColoringPageOp(params: {
   resizeArtboard: (w: number, h: number, tier: StudioTier) => void;
   setLineArtVisible: (v: boolean) => void;
 }): Promise<void> {
-  const { pageId, tier, recordCommand } = params;
-  if (
-    pageId &&
-    !pageId.startsWith('custom-coloring-') &&
-    (params.logicalWidth !== ARTBOARD_LANDSCAPE.width || params.logicalHeight !== ARTBOARD_LANDSCAPE.height)
-  ) {
-    params.resizeArtboard(ARTBOARD_LANDSCAPE.width, ARTBOARD_LANDSCAPE.height, tier);
-  }
+  const { pageId, tier, recordCommand, logicalWidth, logicalHeight } = params;
   params.setLineArtVisible(true);
-  await params.coloring.loadPage(pageId, params.registry);
+  await params.coloring.loadPage(pageId, params.registry, logicalWidth, logicalHeight);
   if (recordCommand) {
     params.history.pushCommand(
       { kind: 'set_coloring', id: params.history.allocateCommandId(), pageId },

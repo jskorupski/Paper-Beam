@@ -458,7 +458,7 @@ export async function restoreStackFromTileBundleOp(params: {
   params.stickers.setInstances(meta.stickers ?? []);
 
   if (meta.coloringSheetId) {
-    await params.coloring.loadPage(meta.coloringSheetId, params.registry);
+    await params.coloring.loadPage(meta.coloringSheetId, params.registry, w, h);
   } else {
     params.coloring.clear(params.registry);
   }

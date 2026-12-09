@@ -312,6 +312,15 @@ export class StickerLayerManager {
     }
   }
 
+  remapInstancesForResize(dx: number, dy: number, scale: number, width: number, height: number): void {
+    for (const inst of this.instances) {
+      inst.cx = Math.round(dx + inst.cx * scale);
+      inst.cy = Math.round(dy + inst.cy * scale);
+      inst.scale = Math.max(0.25, Math.min(2.6, inst.scale * scale));
+    }
+    this.clampInstancesToBounds(width, height);
+  }
+
   renderToContext(
     ctx: CanvasRenderingContext2D,
     selectedInstanceId: string | null = null,

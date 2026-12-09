@@ -133,8 +133,9 @@ function renderSpaceProp(prop: string, complexity: number): string {
 export function buildSpaceAdventurePage(
   recipe: ProceduralRecipeV1,
   prng: Prng
-): { title: string; svgBody: string } {
-  const parts: string[] = [renderBackdrop(recipe.backdrop, recipe.complexity, prng)];
+): { title: string; svgBody: string; foregroundSvg: string; isWide: boolean } {
+  const backdropSvg = renderBackdrop(recipe.backdrop, recipe.complexity, prng);
+  const parts: string[] = [];
   const cx = 800;
 
   if (
@@ -249,9 +250,17 @@ export function buildSpaceAdventurePage(
   parts.push(renderVehicleAccessoryDetail(recipe.subject, recipe.accessory, recipe.detail));
   parts.push(renderSpaceProp(recipe.prop, recipe.complexity));
   const title = `${PILOT_NAMES[recipe.variant] ?? 'Explorer'}'s ${VEHICLE_NAMES[recipe.subject] ?? 'Adventure'}`;
+  const foregroundSvg = parts.join('');
 
   return {
     title,
-    svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${parts.join('')}</g>`,
+    svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${backdropSvg}${foregroundSvg}</g>`,
+    foregroundSvg,
+    isWide:
+      recipe.subject === 'train' ||
+      recipe.subject === 'pirate_ship' ||
+      recipe.subject === 'sailboat' ||
+      recipe.subject === 'submarine' ||
+      recipe.subject === 'biplane',
   };
 }

@@ -4,6 +4,18 @@ import { ARTBOARD_LANDSCAPE } from './constants';
 export const ARTBOARD_TARGET_PIXELS = 1_920_000;
 /** Cap display canvas backing store to ~2.2 MP (<= 17.6 MB incl. 2x WebKit double-buffering). */
 export const DISPLAY_MAX_PIXELS = 2_200_000;
+/** Max backing pixels when non-destructively expanding artboard paper after device rotation (`CANVAS-MEM-01`). */
+export const EXPANDED_ARTBOARD_MAX_PIXELS = 2_400_000;
+
+export interface ExpandedArtboardLayout {
+  width: number;
+  height: number;
+  dx: number;
+  dy: number;
+  drawW: number;
+  drawH: number;
+  scale: number;
+}
 
 export interface SheetCameraTransform {
   fitScale: number;
@@ -37,6 +49,62 @@ export function computeScreenMatchedArtboard(
   const width = roundTile(Math.sqrt(ARTBOARD_TARGET_PIXELS * ar));
   const height = roundTile(Math.sqrt(ARTBOARD_TARGET_PIXELS / ar));
   return { width, height };
+}
+
+/**
+ * Expands the artboard with paintable whitespace (or uniformly scales within `EXPANDED_ARTBOARD_MAX_PIXELS`)
+ * when the viewport rotates significantly (`aspect mismatch > 1.15`), keeping existing artwork centered and uncropped.
+ */
+export function computeExpandedArtboardForViewport(
+  curW: number,
+  curH: number,
+  stageW: number,
+  stageH: number
+): ExpandedArtboardLayout | null {
+  if (
+    !Number.isFinite(curW) ||
+    !Number.isFinite(curH) ||
+    !Number.isFinite(stageW) ||
+    !Number.isFinite(stageH) ||
+    curW <= 0 ||
+    curH <= 0 ||
+    stageW <= 20 ||
+    stageH <= 20
+  ) {
+    return null;
+  }
+  const dispAr = clamp(stageW / stageH, 0.42, 2.75);
+  const curAr = curW / curH;
+  if (Math.max(dispAr / curAr, curAr / dispAr) <= 1.15) {
+    return null;
+  }
+
+  let rawW = Math.max(curW, curH * dispAr);
+  let rawH = Math.max(curH, curW / dispAr);
+  const pixels = rawW * rawH;
+  if (pixels > EXPANDED_ARTBOARD_MAX_PIXELS) {
+    const downScale = Math.sqrt(EXPANDED_ARTBOARD_MAX_PIXELS / pixels);
+    rawW *= downScale;
+    rawH *= downScale;
+  }
+
+  const roundTile = (v: number) => Math.max(640, Math.min(2304, Math.round(v / 16) * 16));
+  const width = roundTile(rawW);
+  const height = roundTile(rawH);
+  if (width === curW && height === curH) return null;
+
+  const scale = Math.min(1, width / curW, height / curH);
+  const drawW = Math.round(curW * scale);
+  const drawH = Math.round(curH * scale);
+  return {
+    width,
+    height,
+    dx: Math.round((width - drawW) / 2),
+    dy: Math.round((height - drawH) / 2),
+    drawW,
+    drawH,
+    scale,
+  };
 }
 
 /**
