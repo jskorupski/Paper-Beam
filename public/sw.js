@@ -33,6 +33,10 @@ const CRITICAL_SHELL_URLS = new Set([
   '/fonts/plus-jakarta-sans-latin-var.woff2',
 ]);
 
+function isCriticalShellUrl(url) {
+  return CRITICAL_SHELL_URLS.has(url) || url.startsWith('/assets/');
+}
+
 /**
  * Strips `redirected: true` before serving a cached navigation response so Chromium/Android WebAPK
  * never flashes `ERR_FAILED` on startup.
@@ -60,7 +64,7 @@ self.addEventListener('install', (event) => {
 
       await Promise.all(
         APP_SHELL_URLS.map(async (url) => {
-          const isCritical = CRITICAL_SHELL_URLS.has(url);
+          const isCritical = isCriticalShellUrl(url);
           try {
             const res = await fetch(url, { cache: 'no-cache' });
             if (!res?.ok) {
@@ -85,11 +89,13 @@ self.addEventListener('install', (event) => {
       }
       const html = await indexRes.clone().text();
       const assetMatches = html.match(/\/assets\/[^"'\s>]+/g) || [];
-      const alreadyCached = new Set(APP_SHELL_URLS);
-      const uniqueAssets = [...new Set(assetMatches)].filter((url) => !alreadyCached.has(url));
+      const uniqueAssets = [...new Set(assetMatches)];
       if (uniqueAssets.length > 0) {
         await Promise.all(
           uniqueAssets.map(async (url) => {
+            if (await cache.match(url)) {
+              return;
+            }
             const res = await fetch(url, { cache: 'no-cache' });
             if (!res?.ok) {
               throw new Error(

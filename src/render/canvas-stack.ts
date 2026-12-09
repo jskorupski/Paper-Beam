@@ -748,6 +748,7 @@ export class CanvasStack {
       (c) => this.ensureLayerCount(c),
       (p, t, rec) => this.loadColoringPage(p, t, rec)
     );
+    for (const cmd of commands) StackUndo.markCommandLayerHasPixels(this.layerHasPixels, cmd);
     this.renderImmediate();
   }
 

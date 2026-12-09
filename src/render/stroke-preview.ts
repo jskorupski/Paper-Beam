@@ -136,7 +136,7 @@ export function renderLiveStrokePreview(params: {
     >();
     const livePrevCopies = new Map<number, { x: number; y: number }>();
     if (stroke.prevCopies) {
-      for (const [k, v] of stroke.prevCopies) livePrevCopies.set(k, v);
+      for (const [k, v] of stroke.prevCopies) livePrevCopies.set(k, { x: v.x, y: v.y });
     }
     if (tailDabs.length > 0 && previewClipTileCtx && previewClipTileCanvas) {
       const margin = getWetTileDabMarginPx(stroke.tool, stroke.sizePx);
@@ -378,7 +378,7 @@ export function renderLiveStrokePreview(params: {
     ctx.globalAlpha = 1;
     const dryPrevCopies = new Map<number, { x: number; y: number }>();
     if (stroke.prevCopies) {
-      for (const [k, v] of stroke.prevCopies) dryPrevCopies.set(k, v);
+      for (const [k, v] of stroke.prevCopies) dryPrevCopies.set(k, { x: v.x, y: v.y });
     }
     for (let i = 0; i < tailDabs.length; i++) {
       const dab = tailDabs[i];

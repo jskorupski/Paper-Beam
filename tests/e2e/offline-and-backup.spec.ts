@@ -155,6 +155,12 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
     await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
     await expect(page.locator('#btn-parent-install-app')).toBeVisible();
+    const updateBtn = page.locator('#btn-parent-pwa-update');
+    await expect(updateBtn).toBeVisible();
+    await updateBtn.click();
+    const statusBanner = page.locator('.parent-status-banner');
+    await expect(statusBanner).toBeVisible();
+    await expect(statusBanner).not.toBeEmpty();
     await page.locator('#btn-close-parent-gate').click();
 
     await page.locator('#btn-desk-install').click();

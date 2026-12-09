@@ -80,6 +80,10 @@ export class ParentGateModal {
   private storageLabelEl: HTMLElement | null = null;
   private storageFillEl: HTMLElement | null = null;
   private statusEl: HTMLElement | null = null;
+  private updateBtnEl: HTMLButtonElement | null = null;
+  private updateBtnLabelEl: HTMLSpanElement | null = null;
+  private updateCheckInFlight = false;
+  private interactiveCheckPending = false;
   private rendered = false;
 
   constructor(shell: HTMLElement, callbacks: ParentGateCallbacks) {
@@ -580,19 +584,28 @@ export class ParentGateModal {
     const updateBtn = this.createActionButton(
       'btn-parent-pwa-update',
       '#icon-refresh',
-      'Apply Offline App Update',
+      'Check for App Updates',
       async () => {
         this.callbacks.onTapFeedback();
-        if (pwaCtrl?.applyPendingUpdate()) {
-          this.setStatus('Updating Paperbeam...');
+        const ctrl = getPwaUpdateController();
+        if (ctrl?.hasWaitingWorker()) {
+          if (ctrl.applyPendingUpdate()) {
+            this.setStatus('Updating Paperbeam...');
+          }
+          return;
         }
+        await this.runUpdateCheck(true);
       }
     );
-    updateBtn.hidden = !(pwaCtrl?.hasWaitingWorker() ?? false);
+    this.updateBtnEl = updateBtn;
+    this.updateBtnLabelEl = updateBtn.querySelector('span');
+    this.syncUpdateButton();
     pwaCtrl?.onWaitingChange((waiting) => {
-      updateBtn.hidden = !waiting;
-      if (!waiting && statusBanner.textContent === 'Updating Paperbeam...') {
-        this.setStatus('Offline app update check finished — no pending update.');
+      this.syncUpdateButton();
+      if (waiting && this.dialog.open) {
+        this.setStatus('New version ready — tap Update App Now.');
+      } else if (!waiting && statusBanner.textContent === 'Updating Paperbeam...') {
+        this.setStatus('App update check finished — no pending update.');
       }
     });
 
@@ -640,6 +653,78 @@ export class ParentGateModal {
     this.statusEl.hidden = msg.length === 0;
   }
 
+  private syncUpdateButton(): void {
+    if (!this.updateBtnEl) return;
+    const pwaCtrl = getPwaUpdateController();
+    const waiting = pwaCtrl?.hasWaitingWorker() ?? false;
+    const installing = pwaCtrl?.hasInstallingWorker() ?? false;
+    let label = 'Check for App Updates';
+    if (waiting) {
+      label = 'Update App Now';
+    } else if (this.updateCheckInFlight) {
+      label = 'Checking for Updates...';
+    } else if (installing) {
+      label = 'Downloading Update...';
+    }
+    if (this.updateBtnLabelEl) {
+      this.updateBtnLabelEl.textContent = label;
+    }
+    this.updateBtnEl.classList.toggle('is-update-ready', waiting);
+    this.updateBtnEl.setAttribute('aria-busy', this.updateCheckInFlight ? 'true' : 'false');
+  }
+
+  private async runUpdateCheck(interactive: boolean): Promise<void> {
+    const pwaCtrl = getPwaUpdateController();
+    if (!pwaCtrl) {
+      if (interactive) {
+        this.setStatus('App updates are unavailable in this browser session.');
+      }
+      return;
+    }
+    if (pwaCtrl.hasWaitingWorker()) {
+      this.syncUpdateButton();
+      if (interactive) {
+        this.setStatus('New version ready — tap Update App Now.');
+      }
+      return;
+    }
+    if (this.updateCheckInFlight) {
+      if (interactive) {
+        this.interactiveCheckPending = true;
+        this.setStatus('Checking for app updates...');
+      }
+      return;
+    }
+    this.updateCheckInFlight = true;
+    this.interactiveCheckPending = interactive;
+    this.syncUpdateButton();
+    if (interactive) {
+      this.setStatus('Checking for app updates...');
+    }
+    try {
+      const status = await pwaCtrl.checkForUpdate();
+      if (!this.dialog.open) return;
+      const showAllStatuses = interactive || this.interactiveCheckPending;
+      if (status === 'update-ready') {
+        this.setStatus('New version ready — tap Update App Now.');
+      } else if (status === 'downloading') {
+        this.setStatus('Downloading new version in background...');
+      } else if (showAllStatuses) {
+        if (status === 'up-to-date') {
+          this.setStatus('Paperbeam is up to date.');
+        } else if (status === 'offline') {
+          this.setStatus('Offline — connect to Wi-Fi to check for updates.');
+        } else {
+          this.setStatus('App updates are unavailable in this browser session.');
+        }
+      }
+    } finally {
+      this.updateCheckInFlight = false;
+      this.interactiveCheckPending = false;
+      this.syncUpdateButton();
+    }
+  }
+
   private syncToggleStates(): void {
     const prefs = this.callbacks.getPrefs();
     for (const [key, input] of this.toggleInputs) {
@@ -682,11 +767,13 @@ export class ParentGateModal {
     this.cancelHold();
     this.renderCard();
     this.syncToggleStates();
+    this.syncUpdateButton();
     this.setStatus('');
     if (!this.dialog.open) {
       this.dialog.showModal();
     }
     void this.refreshStorageMeter();
+    void this.runUpdateCheck(false);
   }
 
   close(): void {

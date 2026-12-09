@@ -8,15 +8,19 @@
 export const RELOAD_LOOP_GUARD_KEY = 'paperbeam.pwa.lastReloadAt';
 export const RELOAD_COOLDOWN_MS = 10_000;
 export const IDLE_RESUME_THRESHOLD_MS = 5 * 60_000;
+export const IDLE_RESUME_WINDOW_MS = 15_000;
 export const UPDATE_CHECK_THROTTLE_MS = 60_000;
 export const PERIODIC_UPDATE_CHECK_MS = 30 * 60_000;
+
+export type PwaUpdateCheckStatus = 'update-ready' | 'downloading' | 'up-to-date' | 'offline' | 'unsupported';
 
 export interface PwaUpdateController {
   hasUserInteracted(): boolean;
   isStrokeActive(): boolean;
   hasWaitingWorker(): boolean;
+  hasInstallingWorker(): boolean;
   applyPendingUpdate(): boolean;
-  checkForUpdate(): Promise<void>;
+  checkForUpdate(): Promise<PwaUpdateCheckStatus>;
   registerFlushHook(fn: () => Promise<void>): void;
   onWaitingChange(listener: (waiting: boolean) => void): () => void;
 }
@@ -33,6 +37,7 @@ export interface PwaLifecycleHost {
 
 export class PwaUpdateStateMachine {
   private interacted = false;
+  private idleResumeWindowOpen = false;
   private approved = false;
   private pendingActivationReload = false;
   private reloadTriggered = false;
@@ -43,10 +48,29 @@ export class PwaUpdateStateMachine {
 
   markUserInteracted(): void {
     this.interacted = true;
+    this.idleResumeWindowOpen = false;
   }
 
   hasUserInteracted(): boolean {
     return this.interacted;
+  }
+
+  isIdleResumeWindowOpen(): boolean {
+    return this.idleResumeWindowOpen;
+  }
+
+  beginIdleResumeWindow(hiddenDurationMs: number): boolean {
+    if (hiddenDurationMs < IDLE_RESUME_THRESHOLD_MS) return false;
+    if (this.reloadTriggered) return false;
+    if (this.host.isStrokeActive()) return false;
+    if (this.host.isModalOpen?.()) return false;
+    if (this.isInReloadCooldown()) return false;
+    this.idleResumeWindowOpen = true;
+    return true;
+  }
+
+  closeIdleResumeWindow(): void {
+    this.idleResumeWindowOpen = false;
   }
 
   isUpdateApproved(): boolean {
@@ -82,6 +106,14 @@ export class PwaUpdateStateMachine {
 
   canAutoReloadOnIdleResume(hiddenDurationMs: number): boolean {
     if (hiddenDurationMs < IDLE_RESUME_THRESHOLD_MS) return false;
+    if (this.waitingWorker === null || this.reloadTriggered) return false;
+    if (this.host.isStrokeActive()) return false;
+    if (this.host.isModalOpen?.()) return false;
+    return !this.isInReloadCooldown();
+  }
+
+  canAutoReloadPendingIdleResume(): boolean {
+    if (!this.idleResumeWindowOpen) return false;
     if (this.waitingWorker === null || this.reloadTriggered) return false;
     if (this.host.isStrokeActive()) return false;
     if (this.host.isModalOpen?.()) return false;
@@ -214,14 +246,47 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
 
   let flushHook: (() => Promise<void>) | null = null;
   let activeReg: ServiceWorkerRegistration | null = null;
+  let regPromise: Promise<ServiceWorkerRegistration | null> | null = null;
+  let installingWorker: ServiceWorker | null = null;
+  const watchedWorkers = new WeakSet<ServiceWorker>();
   let lastCheckMs = 0;
   let hiddenSinceMs: number | null =
     typeof document !== 'undefined' && document.visibilityState === 'hidden' ? Date.now() : null;
+  let idleResumeCleanup: (() => void) | null = null;
   let applying = false;
 
-  const latchInput = () => machine.markUserInteracted();
+  const clearIdleResumeWindow = () => {
+    machine.closeIdleResumeWindow();
+    if (idleResumeCleanup) {
+      const cleanup = idleResumeCleanup;
+      idleResumeCleanup = null;
+      cleanup();
+    }
+  };
+
+  const latchInput = () => {
+    machine.markUserInteracted();
+    clearIdleResumeWindow();
+  };
   window.addEventListener('pointerdown', latchInput, { capture: true, passive: true, once: true });
   window.addEventListener('keydown', latchInput, { capture: true, passive: true, once: true });
+
+  const openIdleResumeWindow = (hiddenDurationMs: number) => {
+    clearIdleResumeWindow();
+    if (!machine.beginIdleResumeWindow(hiddenDurationMs)) return;
+    const onInput = () => {
+      machine.markUserInteracted();
+      clearIdleResumeWindow();
+    };
+    window.addEventListener('pointerdown', onInput, { capture: true, passive: true });
+    window.addEventListener('keydown', onInput, { capture: true, passive: true });
+    const timerId = window.setTimeout(clearIdleResumeWindow, IDLE_RESUME_WINDOW_MS);
+    idleResumeCleanup = () => {
+      window.removeEventListener('pointerdown', onInput, { capture: true });
+      window.removeEventListener('keydown', onInput, { capture: true });
+      window.clearTimeout(timerId);
+    };
+  };
 
   const settleStroke = () => {
     window.setTimeout(() => machine.notifyStrokeSettled(), 0);
@@ -229,7 +294,10 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
   window.addEventListener('pointerup', settleStroke, { capture: true, passive: true });
   window.addEventListener('pointercancel', settleStroke, { capture: true, passive: true });
 
-  const applyWithFlush = async (explicit: boolean, idleDurationMs?: number): Promise<boolean> => {
+  const applyWithFlush = async (
+    mode: 'explicit' | 'cold-boot' | 'idle-resume' | 'pending-idle-resume',
+    idleDurationMs?: number
+  ): Promise<boolean> => {
     if (applying || !machine.hasWaitingWorker() || isStrokeActive()) return false;
     applying = true;
     try {
@@ -238,14 +306,16 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
       } catch {
         // Non-fatal: still evaluate waiting SW update
       }
-      if (!explicit) {
-        if (idleDurationMs !== undefined) {
-          if (!machine.canAutoReloadOnIdleResume(idleDurationMs)) return false;
-        } else if (!machine.canAutoReloadColdBoot()) {
-          return false;
-        }
+      if (mode === 'idle-resume') {
+        if (!machine.canAutoReloadOnIdleResume(idleDurationMs ?? 0)) return false;
+        clearIdleResumeWindow();
+      } else if (mode === 'pending-idle-resume') {
+        if (!machine.canAutoReloadPendingIdleResume()) return false;
+        clearIdleResumeWindow();
+      } else if (mode === 'cold-boot') {
+        if (!machine.canAutoReloadColdBoot()) return false;
       }
-      return machine.applyPendingUpdate(1500, explicit);
+      return machine.applyPendingUpdate(1500, mode === 'explicit');
     } finally {
       applying = false;
     }
@@ -254,36 +324,84 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
   const handleWaitingDiscovered = (worker: ServiceWorker | null) => {
     machine.setWaitingWorker(worker);
     if (worker && machine.canAutoReloadColdBoot()) {
-      void applyWithFlush(false);
+      void applyWithFlush('cold-boot');
+    } else if (worker && machine.canAutoReloadPendingIdleResume()) {
+      void applyWithFlush('pending-idle-resume');
     }
   };
 
-  const runThrottledCheck = async (force = false) => {
-    if (!activeReg) return;
+  const watchInstalling = (installing: ServiceWorker | null) => {
+    if (!installing) return;
+    if (installing.state === 'installing') {
+      installingWorker = installing;
+    }
+    if (watchedWorkers.has(installing)) return;
+    watchedWorkers.add(installing);
+    installing.addEventListener('statechange', () => {
+      if (
+        installingWorker === installing &&
+        (installing.state === 'installed' ||
+          installing.state === 'activated' ||
+          installing.state === 'redundant')
+      ) {
+        installingWorker = null;
+      }
+      if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+        handleWaitingDiscovered(installing);
+      }
+    });
+  };
+
+  const runThrottledCheck = async (force = false): Promise<PwaUpdateCheckStatus> => {
+    if (
+      typeof navigator === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      window.location.port === '8443'
+    ) {
+      return 'unsupported';
+    }
+    if (!activeReg && regPromise) {
+      await regPromise;
+    }
+    if (!activeReg) {
+      return navigator.onLine === false ? 'offline' : 'unsupported';
+    }
+    if (activeReg.waiting && !machine.hasWaitingWorker()) {
+      handleWaitingDiscovered(activeReg.waiting);
+    }
+    if (machine.hasWaitingWorker()) {
+      return 'update-ready';
+    }
+    if (navigator.onLine === false) {
+      return 'offline';
+    }
     const now = Date.now();
-    if (!force && now - lastCheckMs < UPDATE_CHECK_THROTTLE_MS) return;
+    if (!force && now - lastCheckMs < UPDATE_CHECK_THROTTLE_MS) {
+      return activeReg.installing || installingWorker ? 'downloading' : 'up-to-date';
+    }
     lastCheckMs = now;
     try {
       await activeReg.update();
     } catch {
-      // Offline — silently ignore
+      return 'offline';
     }
+    if (activeReg.waiting) {
+      handleWaitingDiscovered(activeReg.waiting);
+      return 'update-ready';
+    }
+    if (activeReg.installing) {
+      watchInstalling(activeReg.installing);
+      return 'downloading';
+    }
+    return machine.hasWaitingWorker() ? 'update-ready' : 'up-to-date';
   };
 
-  const registerServiceWorker = () => {
-    navigator.serviceWorker
+  const registerServiceWorker = (): Promise<ServiceWorkerRegistration | null> => {
+    return navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
       .then((reg) => {
         activeReg = reg;
         lastCheckMs = Date.now();
-        const watchInstalling = (installing: ServiceWorker | null) => {
-          if (!installing) return;
-          installing.addEventListener('statechange', () => {
-            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-              handleWaitingDiscovered(installing);
-            }
-          });
-        };
         if (reg.waiting) {
           handleWaitingDiscovered(reg.waiting);
         }
@@ -293,8 +411,9 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
         reg.addEventListener('updatefound', () => {
           watchInstalling(reg.installing);
         });
+        return reg;
       })
-      .catch(() => undefined);
+      .catch(() => null);
   };
 
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.location.port !== '8443') {
@@ -307,22 +426,28 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
       }
     });
 
-    if (document.readyState === 'complete') {
-      registerServiceWorker();
-    } else {
-      window.addEventListener('load', registerServiceWorker, { once: true });
-    }
+    regPromise = registerServiceWorker();
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {
         hiddenSinceMs = Date.now();
+        clearIdleResumeWindow();
         return;
       }
       if (document.visibilityState === 'visible') {
         const hiddenDuration = hiddenSinceMs !== null ? Date.now() - hiddenSinceMs : 0;
         hiddenSinceMs = null;
         if (machine.canAutoReloadOnIdleResume(hiddenDuration)) {
-          void applyWithFlush(false, hiddenDuration);
+          void applyWithFlush('idle-resume', hiddenDuration);
+          return;
+        }
+        if (hiddenDuration >= IDLE_RESUME_THRESHOLD_MS) {
+          openIdleResumeWindow(hiddenDuration);
+          void runThrottledCheck(true).then((status) => {
+            if (status !== 'downloading' && status !== 'update-ready') {
+              clearIdleResumeWindow();
+            }
+          });
           return;
         }
         void runThrottledCheck(false);
@@ -344,9 +469,10 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     hasUserInteracted: () => machine.hasUserInteracted(),
     isStrokeActive,
     hasWaitingWorker: () => machine.hasWaitingWorker(),
+    hasInstallingWorker: () => installingWorker !== null || Boolean(activeReg?.installing),
     applyPendingUpdate: () => {
       if (!machine.hasWaitingWorker() || isStrokeActive() || applying) return false;
-      void applyWithFlush(true);
+      void applyWithFlush('explicit');
       return true;
     },
     checkForUpdate: () => runThrottledCheck(true),

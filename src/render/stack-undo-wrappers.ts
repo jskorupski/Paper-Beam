@@ -635,6 +635,8 @@ export function stackPerformUndoWithFallback(
 ): boolean {
   if (stackRunTileUndoOrRedoWithCtx(c, 'undo')) return true;
   if (!allowHistoryFallback || !stackUndoOp(runnerHost, history)) return false;
+  for (let i = 0; i < c.layerHasPixels.length; i++) c.layerHasPixels[i] = false;
+  for (const cmd of history.getActiveCommands()) markCommandLayerHasPixels(c.layerHasPixels, cmd);
   c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: -1 });
   c.renderFull();
   return true;

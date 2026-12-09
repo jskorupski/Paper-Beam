@@ -643,6 +643,9 @@ export class ArtworkSessionManager {
     if (!parsed.ok) {
       return { ok: false, error: parsed.error, artworks: 0, stickers: 0, patterns: 0 };
     }
+    this.cancelPendingSnapshot();
+    await this.flushPendingPersistence();
+    this.cancelPendingSnapshot();
     this.warmCache.clear();
     this.stateByArtwork.clear();
     await this.db.replaceAllRecordsAtomic({

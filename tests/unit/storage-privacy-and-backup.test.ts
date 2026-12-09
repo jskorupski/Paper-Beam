@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getSwatchesForTier } from '../../src/core/color-palettes';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
@@ -9,6 +11,7 @@ import {
 } from '../../src/ui/pwa-install-controller';
 import {
   IDLE_RESUME_THRESHOLD_MS,
+  IDLE_RESUME_WINDOW_MS,
   PwaUpdateStateMachine,
   RELOAD_COOLDOWN_MS,
 } from '../../src/ui/pwa-update-lifecycle';
@@ -174,6 +177,67 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     strokeActive = false;
     sm.notifyStrokeSettled();
     expect(reloadFn).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports overnight idle-resume update window and closes immediately on interaction or modal', () => {
+    let strokeActive = false;
+    let modalOpen = false;
+    const sm = new PwaUpdateStateMachine({
+      hadControllerAtBoot: true,
+      isStrokeActive: () => strokeActive,
+      isModalOpen: () => modalOpen,
+      reloadPage: vi.fn(),
+    });
+    const mockWorker = {
+      state: 'installed',
+      postMessage: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as ServiceWorker;
+
+    expect(IDLE_RESUME_WINDOW_MS).toBeGreaterThanOrEqual(10_000);
+    // Child drew earlier in the previous session
+    sm.markUserInteracted();
+    expect(sm.canAutoReloadColdBoot()).toBe(false);
+
+    // Short switch does not open deferred idle-resume window
+    expect(sm.beginIdleResumeWindow(IDLE_RESUME_THRESHOLD_MS - 1000)).toBe(false);
+    expect(sm.isIdleResumeWindowOpen()).toBe(false);
+
+    // Returning after >= 5 minutes opens the window before any worker has finished downloading
+    expect(sm.beginIdleResumeWindow(IDLE_RESUME_THRESHOLD_MS)).toBe(true);
+    expect(sm.isIdleResumeWindowOpen()).toBe(true);
+
+    // Newly installed worker discovered while window is still open -> safe to auto-reload
+    sm.setWaitingWorker(mockWorker);
+    expect(sm.canAutoReloadColdBoot()).toBe(false);
+    expect(sm.canAutoReloadPendingIdleResume()).toBe(true);
+
+    // Open modal or active stroke blocks pending idle-resume auto-reload
+    modalOpen = true;
+    expect(sm.canAutoReloadPendingIdleResume()).toBe(false);
+    modalOpen = false;
+    strokeActive = true;
+    expect(sm.canAutoReloadPendingIdleResume()).toBe(false);
+    strokeActive = false;
+    expect(sm.canAutoReloadPendingIdleResume()).toBe(true);
+
+    // Explicit close stops pending auto-reload
+    sm.closeIdleResumeWindow();
+    expect(sm.canAutoReloadPendingIdleResume()).toBe(false);
+
+    // Child touching screen closes the window permanently until next long idle
+    expect(sm.beginIdleResumeWindow(IDLE_RESUME_THRESHOLD_MS)).toBe(true);
+    sm.markUserInteracted();
+    expect(sm.isIdleResumeWindowOpen()).toBe(false);
+    expect(sm.canAutoReloadPendingIdleResume()).toBe(false);
+  });
+
+  it('treats hashed /assets/* bundles as critical during service worker install precaching', () => {
+    const swSource = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
+    expect(swSource).toContain("url.startsWith('/assets/')");
+    expect(swSource).toContain('await cache.match(url)');
+    expect(swSource).not.toContain('const alreadyCached = new Set(APP_SHELL_URLS);');
   });
 
   it('accurately detects installed state, iOS/iPadOS Safari vs third-party browsers, and install menu visibility', () => {

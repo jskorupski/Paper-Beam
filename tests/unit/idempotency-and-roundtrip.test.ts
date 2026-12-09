@@ -19,6 +19,9 @@ import {
 } from '../../src/core/viewport-canvas-math';
 import { type RotationOriginSnapshot, syncRotatedArtboardOp } from '../../src/render/rotation-expansion';
 import { StickerLayerManager } from '../../src/render/sticker-layer';
+import type { ActiveStrokeState } from '../../src/render/stroke-executor';
+import { renderLiveStrokePreview } from '../../src/render/stroke-preview';
+import type { WetTilePool } from '../../src/render/wet-tile-pool';
 import { parseAndValidateStudioBackup, serializeStudioBackup } from '../../src/storage/backup-codec';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
 import { resolveFreshSheetTool, resolveToolForTier } from '../../src/ui/studio-viewport-sync';
@@ -352,5 +355,82 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
     expect(didRestore).toBe(true);
     expect(origin).toBeNull();
     expect(restoredSize).toEqual({ w: 960, h: 1984 });
+  });
+
+  it('does not mutate active stroke prevCopies during dry or wet live tail preview', () => {
+    const noop = () => undefined;
+    const fakeCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      save: noop,
+      restore: noop,
+      setTransform: noop,
+      clearRect: noop,
+      translate: noop,
+      rotate: noop,
+      beginPath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      quadraticCurveTo: noop,
+      roundRect: noop,
+      closePath: noop,
+      arc: noop,
+      ellipse: noop,
+      fill: noop,
+      stroke: noop,
+      drawImage: noop,
+    } as unknown as CanvasRenderingContext2D;
+    const fakePool = {
+      getStrokeTileMap: () => new Map(),
+    } as unknown as WetTilePool;
+
+    const pts = [
+      { x: 100, y: 100, p: 0.5, t: 0, a: 0, dt: 0 },
+      { x: 160, y: 120, p: 0.5, t: 0, a: 0, dt: 16 },
+    ];
+    for (const isWet of [false, true]) {
+      const prevCopies = new Map<number, { x: number; y: number }>([
+        [0, { x: 100, y: 100 }],
+        [1, { x: 220, y: 100 }],
+      ]);
+      const stroke: ActiveStrokeState = {
+        pointerId: 1,
+        slotIndex: 0,
+        layerIndex: 0,
+        tool: isWet ? 'marker' : 'rainbow_glitter',
+        subMode: 'rainbow',
+        color: '#EE3233',
+        sizePx: 26,
+        opacity: 1,
+        seed: 7126,
+        symmetry: 'mirror_x',
+        symmetryCenter: { x: 160, y: 100 },
+        points: pts,
+        committedSegIdx: 0,
+        carry: 0,
+        arcDist: 0,
+        dabIndex: 1,
+        prevX: 100,
+        prevY: 100,
+        prevCopies,
+        isWet,
+        lockedRegionId: 0,
+        clipMask: null,
+      };
+      renderLiveStrokePreview({
+        ctx: fakeCtx,
+        stroke,
+        wetPool: fakePool,
+        previewClipTileCtx: isWet ? fakeCtx : null,
+        previewClipTileCanvas: isWet ? ({} as HTMLCanvasElement) : null,
+        logicalWidth: 320,
+        logicalHeight: 200,
+      });
+      expect(stroke.prevCopies?.get(0)).toEqual({ x: 100, y: 100 });
+      expect(stroke.prevCopies?.get(1)).toEqual({ x: 220, y: 100 });
+    }
   });
 });
