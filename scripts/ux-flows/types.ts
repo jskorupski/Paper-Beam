@@ -80,9 +80,25 @@ export async function selectRainbowSub(page: Page, sub: 'rainbow' | 'glitter'): 
 }
 
 export async function openBoxControl(page: Page, selector: string): Promise<void> {
+  if (selector === '#btn-symmetry') {
+    const mirrorBtn = (await page.locator('#btn-dock-mirror').isVisible())
+      ? page.locator('#btn-dock-mirror')
+      : page.locator('#btn-tablet-mirror');
+    await mirrorBtn.waitFor({ state: 'visible' });
+    await mirrorBtn.click();
+    return;
+  }
+  if (selector === '#btn-shapes' && (await page.locator('#btn-tablet-shapes').isVisible())) {
+    await page.locator('#btn-tablet-shapes').click();
+    return;
+  }
+  if (selector === '#btn-drawing-to-coloring' && (await page.locator('#btn-tablet-outline').isVisible())) {
+    await page.locator('#btn-tablet-outline').click();
+    return;
+  }
   const target = page.locator(selector).first();
   if (!(await target.isVisible())) {
-    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-dock-addons').click();
   }
   await target.waitFor({ state: 'visible' });
   await target.click();
@@ -112,33 +128,24 @@ export async function openDeskMenuForControl(page: Page, targetSelector: string)
 }
 
 export async function openModeTab(page: Page, tabBtnSelector: string, dialogSelector: string): Promise<void> {
-  if (tabBtnSelector === '#btn-mode-stickers') {
-    const phoneBtn = page.locator('#btn-mode-stickers');
-    const tabletBtn = page.locator('#btn-tablet-stickers');
-    if (await phoneBtn.isVisible()) {
-      await phoneBtn.click();
-    } else if (await tabletBtn.isVisible()) {
-      await tabletBtn.click();
-    } else {
-      await page.locator('#btn-paper-sheet').click();
-      await phoneBtn.click();
-    }
+  if (tabBtnSelector === '#btn-mode-stickers' && (await page.locator('#btn-tablet-stickers').isVisible())) {
+    await page.locator('#btn-tablet-stickers').click();
+    await page.locator(dialogSelector).waitFor({ state: 'visible' });
+    return;
+  }
+  if (tabBtnSelector === '#btn-mode-fold' && (await page.locator('#btn-tablet-cutout').isVisible())) {
+    await page.locator('#btn-tablet-cutout').click();
+    await page.locator(dialogSelector).waitFor({ state: 'visible' });
+    return;
+  }
+  if (tabBtnSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
+    await page.locator('#btn-tablet-pattern').click();
     await page.locator(dialogSelector).waitFor({ state: 'visible' });
     return;
   }
   const btn = page.locator(tabBtnSelector).first();
   if (!(await btn.isVisible())) {
-    if (tabBtnSelector === '#btn-mode-fold' && (await page.locator('#btn-tablet-cutout').isVisible())) {
-      await page.locator('#btn-tablet-cutout').click();
-      await page.locator(dialogSelector).waitFor({ state: 'visible' });
-      return;
-    }
-    if (tabBtnSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
-      await page.locator('#btn-tablet-pattern').click();
-      await page.locator(dialogSelector).waitFor({ state: 'visible' });
-      return;
-    }
-    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-dock-addons').click();
   }
   await btn.waitFor({ state: 'visible' });
   await btn.click();

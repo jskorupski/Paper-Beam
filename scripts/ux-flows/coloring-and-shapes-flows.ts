@@ -359,10 +359,7 @@ export async function runShapesAndSceneStamps(ctx: {
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   // Regression guard: active Shape Trail dragged right over a placed sticker must not hijack sticker
-  const isPhoneLayout = preset.width <= 699 || (preset.height <= 450 && preset.width > preset.height);
-  const stickersTrigger = isPhoneLayout ? '#btn-mode-stickers' : '#btn-tablet-stickers';
-  await page.locator(stickersTrigger).click();
-  await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
+  await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
   await page.locator('.sticker-card-btn').first().click();
   await page.locator('#btn-close-sticker-studio').click();
   await page.waitForTimeout(60);

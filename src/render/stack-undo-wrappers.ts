@@ -51,6 +51,7 @@ import {
   type TileUndoManager,
   type UndoSceneSnapshot,
 } from './tile-undo';
+import { clearWatercolorStrokeCache } from './watercolor-compositor';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface StackMutationCtx {
@@ -358,6 +359,7 @@ export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number
   }
   c.activeStrokes.delete(pointerId);
   if (stroke.isWet) {
+    if (stroke.tool === 'watercolor') clearWatercolorStrokeCache(pointerId);
     c.wetPool.rollbackStroke(pointerId);
   } else if (undoSess?.dryTouchedCoordsByKey) {
     const { width, height } = c.getLogicalSize();

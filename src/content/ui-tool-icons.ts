@@ -253,6 +253,20 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <path d="m17 19 10 10-8 9.5H10L11.5 28Z" fill="#E9A825" stroke="#2D231B" stroke-width="2.4" stroke-linejoin="round"/>
     <path d="M7 39.5h32" stroke="#B5A186" stroke-width="3" stroke-linecap="round"/>
   </symbol>
+  <symbol id="icon-clear-sheet" viewBox="0 0 48 48" fill="none">
+    <path d="M18 11V8.5A2.5 2.5 0 0 1 20.5 6h7A2.5 2.5 0 0 1 30 8.5V11" stroke="#2D231B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="8.5" y="11" width="31" height="5.5" rx="2.5" fill="#D95D39" stroke="#2D231B" stroke-width="2.3"/>
+    <path d="M12.5 16.5h23l-2.4 22a3.5 3.5 0 0 1-3.5 3.1H18.4a3.5 3.5 0 0 1-3.5-3.1Z" fill="#FFFDF8" stroke="#2D231B" stroke-width="2.3" stroke-linejoin="round"/>
+    <path d="M19 22.5v13M24 22.5v13M29 22.5v13" stroke="var(--icon-shackle, #6C5B4D)" stroke-width="2.5" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-addons-menu" viewBox="0 0 48 48" fill="none">
+    <rect x="6" y="7" width="36" height="34" rx="8" fill="#FFFDF8" stroke="#2D231B" stroke-width="2.2"/>
+    <path d="M17 13.5c2.1-2.5 5.8-1.1 5.8 2.1 0 3.7-5.8 7.3-5.8 7.3s-5.8-3.6-5.8-7.3c0-3.2 3.7-4.6 5.8-2.1Z" fill="#FF69B4" stroke="#2D231B" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="m32 11.5 1.8 3.8 4.2.6-3 2.9.7 4.2-3.7-2-3.7 2 .7-4.2-3-2.9 4.2-.6Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M11 36.5 18.5 26.8l7.5 9.7Z" fill="#B8E4D3" stroke="#2D231B" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M18.5 27v9.5" stroke="#3E7C67" stroke-width="1.4" stroke-dasharray="2 2"/>
+    <circle cx="33" cy="32.2" r="4.5" fill="#00AEEF" stroke="#2D231B" stroke-width="1.8"/>
+  </symbol>
   <symbol id="icon-symmetry" viewBox="0 0 48 48" fill="none">
     <line x1="24" y1="5" x2="24" y2="43" stroke="var(--indigo-studio, #475896)" stroke-width="2.4" stroke-dasharray="4 3"/>
     <path d="M21 17c-6-6-13.5-3-13.5 4.5 0 6 6 9 13.5 4.5Z" fill="#FF69B4" stroke="#2D231B" stroke-width="2.2"/>

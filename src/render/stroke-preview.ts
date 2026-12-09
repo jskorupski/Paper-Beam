@@ -16,6 +16,47 @@ import { maskTileCtxWithClip, packTileKey, type StrokeTileEntry, type WetTilePoo
 
 const previewSymScratch: SymmetryCopy[] = [];
 
+interface TailDabItem {
+  dab: DabSample;
+  seed: number;
+  dabIndex: number;
+  prevX?: number;
+  prevY?: number;
+}
+
+function stampTailBucketDabs(
+  targetCtx: CanvasRenderingContext2D,
+  stroke: ActiveStrokeState,
+  items: readonly TailDabItem[],
+  originX: number,
+  originY: number
+): void {
+  const eraseAsMask = stroke.tool === 'eraser';
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    renderBrushDab(
+      targetCtx,
+      item.dab,
+      {
+        tool: stroke.tool,
+        subMode: stroke.subMode,
+        color: stroke.color,
+        sizePx: stroke.sizePx,
+        opacity: stroke.opacity,
+        slotIndex: stroke.slotIndex,
+        strokeSeed: item.seed,
+        dabIndex: item.dabIndex,
+        prevX: item.prevX,
+        prevY: item.prevY,
+        patternTile: stroke.patternTile,
+        eraseAsMask,
+      },
+      originX,
+      originY
+    );
+  }
+}
+
 function collectPendingTailDabs(stroke: ActiveStrokeState): DabSample[] {
   const pts = stroke.points;
   if (pts.length < 2 || stroke.committedSegIdx >= pts.length - 1 || stroke.tool === 'smudge') {
@@ -156,7 +197,7 @@ export function renderLiveStrokePreview(params: {
     }
 
     const wetOp = getWetCompositeOp(stroke.tool, stroke.color);
-    if (stroke.tool === 'watercolor') {
+    if (stroke.tool === 'watercolor' && stroke.symmetry === 'none') {
       const clonedTailTiles = new Map<number, HTMLCanvasElement>();
       const allEntries: StrokeTileEntry[] = [];
       if (committedByKey) {
@@ -175,29 +216,14 @@ export function renderLiveStrokePreview(params: {
         if (committed) slot.ctx.drawImage(committed.tile.canvas, 0, 0);
         const originX = bucket.tx * WET_TILE_SIZE;
         const originY = bucket.ty * WET_TILE_SIZE;
-        for (const item of bucket.items) {
-          renderBrushDab(
-            slot.ctx,
-            item.dab,
-            {
-              tool: stroke.tool,
-              subMode: stroke.subMode,
-              color: stroke.color,
-              sizePx: stroke.sizePx,
-              opacity: stroke.opacity,
-              slotIndex: stroke.slotIndex,
-              strokeSeed: item.seed,
-              dabIndex: item.dabIndex,
-              prevX: item.prevX,
-              prevY: item.prevY,
-              patternTile: stroke.patternTile,
-            },
-            originX,
-            originY
-          );
-        }
+        stampTailBucketDabs(slot.ctx, stroke, bucket.items, originX, originY);
         clonedTailTiles.set(key, slot.canvas);
-        allEntries.push({ tx: bucket.tx, ty: bucket.ty, tile: { canvas: slot.canvas, ctx: slot.ctx } });
+        allEntries.push({
+          tx: bucket.tx,
+          ty: bucket.ty,
+          tile: { canvas: slot.canvas, ctx: slot.ctx },
+          version: -2,
+        });
       }
       compositeWatercolorTiles({
         tiles: allEntries,
@@ -209,14 +235,36 @@ export function renderLiveStrokePreview(params: {
         compositeOp: wetOp,
         opacity: stroke.opacity,
         clipMask: stroke.clipMask,
+        strokeCacheId: stroke.pointerId,
+        isTransientTile: (tx, ty) => clonedTailTiles.has(packTileKey(tx, ty)),
+        getNeighborVersion: (tx, ty) => {
+          const k = packTileKey(tx, ty);
+          if (clonedTailTiles.has(k)) return -2;
+          return committedByKey?.get(k)?.version ?? -1;
+        },
       });
       return;
     }
 
     const passes =
-      stroke.tool === 'marker'
-        ? getMarkerGlazePasses(stroke.color, stroke.opacity)
-        : [{ op: wetOp, alpha: getWetCommitAlpha(stroke.tool, stroke.opacity) }];
+      stroke.tool === 'watercolor'
+        ? (() => {
+            const useHybrid = wetOp === 'multiply';
+            const washTopAlpha = Math.max(0.06, Math.min(0.95, (useHybrid ? 0.3 : 0.42) * stroke.opacity));
+            if (useHybrid) {
+              return [
+                {
+                  op: 'multiply' as GlobalCompositeOperation,
+                  alpha: Math.max(0.04, Math.min(0.95, 0.18 * stroke.opacity)),
+                },
+                { op: 'source-over' as GlobalCompositeOperation, alpha: washTopAlpha },
+              ];
+            }
+            return [{ op: wetOp, alpha: washTopAlpha }];
+          })()
+        : stroke.tool === 'marker'
+          ? getMarkerGlazePasses(stroke.color, stroke.opacity)
+          : [{ op: wetOp, alpha: getWetCommitAlpha(stroke.tool, stroke.opacity) }];
     const patAlpha = passes[0]?.alpha ?? stroke.opacity;
     const drawWithPasses = (srcCanvas: HTMLCanvasElement, dx: number, dy: number) => {
       if (stroke.tool === 'pattern_brush') {
@@ -240,39 +288,60 @@ export function renderLiveStrokePreview(params: {
 
     ctx.save();
 
+    if (!stroke.clipMask && stroke.tool !== 'pattern_brush') {
+      const allVisible: Array<{ canvas: HTMLCanvasElement; x: number; y: number }> = [];
+      if (committedByKey) {
+        for (const [key, entry] of committedByKey.entries()) {
+          if (tailByTile.has(key)) continue;
+          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
+          allVisible.push({
+            canvas: entry.tile.canvas,
+            x: entry.tx * WET_TILE_SIZE,
+            y: entry.ty * WET_TILE_SIZE,
+          });
+        }
+      }
+      let pooledIdx = 0;
+      for (const [key, bucket] of tailByTile.entries()) {
+        if (activeClipRects && !tileIntersectsClipRects(bucket.tx, bucket.ty, activeClipRects, 0)) continue;
+        const slot = acquireWatercolorTailTile(pooledIdx++);
+        if (!slot) continue;
+        const committed = committedByKey?.get(key);
+        if (committed) {
+          slot.ctx.drawImage(committed.tile.canvas, 0, 0);
+        }
+        const originX = bucket.tx * WET_TILE_SIZE;
+        const originY = bucket.ty * WET_TILE_SIZE;
+        stampTailBucketDabs(slot.ctx, stroke, bucket.items, originX, originY);
+        allVisible.push({ canvas: slot.canvas, x: originX, y: originY });
+      }
+      for (let pi = 0; pi < passes.length; pi++) {
+        const pass = passes[pi];
+        ctx.globalCompositeOperation = pass.op;
+        ctx.globalAlpha = pass.alpha;
+        for (let ei = 0; ei < allVisible.length; ei++) {
+          const item = allVisible[ei];
+          ctx.drawImage(item.canvas, item.x, item.y);
+        }
+      }
+      ctx.restore();
+      return;
+    }
+
     if (committedByKey) {
-      if (!stroke.clipMask && stroke.tool !== 'pattern_brush') {
-        const visibleCommitted: StrokeTileEntry[] = [];
-        for (const [key, entry] of committedByKey.entries()) {
-          if (tailByTile.has(key)) continue;
-          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
-          visibleCommitted.push(entry);
-        }
-        // Batch pass-outer / tile-inner so GPU composite op stays fixed across all visible tiles
-        for (let pi = 0; pi < passes.length; pi++) {
-          const pass = passes[pi];
-          ctx.globalCompositeOperation = pass.op;
-          ctx.globalAlpha = pass.alpha;
-          for (let ei = 0; ei < visibleCommitted.length; ei++) {
-            const entry = visibleCommitted[ei];
-            ctx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
+      for (const [key, entry] of committedByKey.entries()) {
+        if (tailByTile.has(key)) continue;
+        if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
+        if (stroke.clipMask && previewClipTileCtx && previewClipTileCanvas) {
+          previewClipTileCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+          previewClipTileCtx.globalCompositeOperation = 'source-over';
+          previewClipTileCtx.globalAlpha = 1;
+          previewClipTileCtx.drawImage(entry.tile.canvas, 0, 0);
+          if (maskTileCtxWithClip(previewClipTileCtx, entry.tx, entry.ty, stroke.clipMask)) {
+            drawWithPasses(previewClipTileCanvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
           }
-        }
-      } else {
-        for (const [key, entry] of committedByKey.entries()) {
-          if (tailByTile.has(key)) continue;
-          if (activeClipRects && !tileIntersectsClipRects(entry.tx, entry.ty, activeClipRects, 0)) continue;
-          if (stroke.clipMask && previewClipTileCtx && previewClipTileCanvas) {
-            previewClipTileCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
-            previewClipTileCtx.globalCompositeOperation = 'source-over';
-            previewClipTileCtx.globalAlpha = 1;
-            previewClipTileCtx.drawImage(entry.tile.canvas, 0, 0);
-            if (maskTileCtxWithClip(previewClipTileCtx, entry.tx, entry.ty, stroke.clipMask)) {
-              drawWithPasses(previewClipTileCanvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
-            }
-          } else {
-            drawWithPasses(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
-          }
+        } else {
+          drawWithPasses(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
         }
       }
     }
@@ -289,28 +358,7 @@ export function renderLiveStrokePreview(params: {
         }
         const originX = bucket.tx * WET_TILE_SIZE;
         const originY = bucket.ty * WET_TILE_SIZE;
-        for (const item of bucket.items) {
-          renderBrushDab(
-            previewClipTileCtx,
-            item.dab,
-            {
-              tool: stroke.tool,
-              subMode: stroke.subMode,
-              color: stroke.color,
-              sizePx: stroke.sizePx,
-              opacity: stroke.opacity,
-              slotIndex: stroke.slotIndex,
-              strokeSeed: item.seed,
-              dabIndex: item.dabIndex,
-              prevX: item.prevX,
-              prevY: item.prevY,
-              patternTile: stroke.patternTile,
-              eraseAsMask: stroke.tool === 'eraser',
-            },
-            originX,
-            originY
-          );
-        }
+        stampTailBucketDabs(previewClipTileCtx, stroke, bucket.items, originX, originY);
         if (
           !stroke.clipMask ||
           maskTileCtxWithClip(previewClipTileCtx, bucket.tx, bucket.ty, stroke.clipMask)

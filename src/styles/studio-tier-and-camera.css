@@ -451,7 +451,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   }
 
   .folio-status-label,
-  .tablet-craft-pills #btn-tablet-shapes,
+  .tablet-craft-pills .craft-pills-divider,
   #app-shell:not([data-tier="play"]) .tablet-craft-pills .create-only-tool,
   #app-shell[data-tier="studio"] .tablet-craft-pills .studio-only-tool {
     display: none;
@@ -516,13 +516,11 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     height: 22px;
   }
 
-  #btn-quick-mirror .cta-label,
   #btn-quick-shapes .cta-label,
   #btn-quick-pattern .cta-label {
     display: none;
   }
 
-  #btn-quick-mirror .btn-svg,
   #btn-quick-shapes .btn-svg,
   #btn-quick-pattern .btn-svg {
     width: 24px;
@@ -605,7 +603,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 
   #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"]) .studio-quick-strip {
     display: grid;
-    grid-template-columns: repeat(5, minmax(44px, 1fr));
+    grid-template-columns: repeat(4, minmax(44px, 1fr));
   }
 
   #app-shell:not([data-tier="play"]):not([data-sticker-drawer-open="true"])

@@ -10,6 +10,7 @@ import {
 } from '../core/die-cut';
 import type { CuratedStickerDef, StickerAsset, StickerFinish, StudioTier, ThemeId } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { syncDeskPopoverTriggers } from './desk-toolbar';
 
 export const STICKER_DRAW_BUFFER_PX = 320;
 const STICKER_STROKE_WIDTH_PX = 14;
@@ -202,6 +203,7 @@ export class StickerStudioModal {
         btn.setAttribute('aria-pressed', 'true');
       }
     }
+    syncDeskPopoverTriggers();
   }
 
   close(): void {
@@ -215,6 +217,7 @@ export class StickerStudioModal {
         btn.setAttribute('aria-pressed', 'false');
       }
     }
+    syncDeskPopoverTriggers();
   }
 
   private teardownBuffers(): void {

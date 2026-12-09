@@ -535,17 +535,22 @@ export async function auditViewportGeometry(
           ? [
               'btn-sheets-ribbon',
               'btn-quick-new-sheet',
+              'btn-clear-trigger',
               'btn-color-pot',
               'btn-active-brush',
-              'btn-mode-stickers',
+              'btn-dock-mirror',
+              'btn-dock-addons',
               'btn-paper-sheet',
               'btn-desk-menu',
             ]
           : [
               'btn-sheets-ribbon',
               'btn-quick-new-sheet',
+              'btn-clear-trigger',
               'btn-tablet-stickers',
+              'btn-tablet-shapes',
               'btn-tablet-cutout',
+              'btn-tablet-mirror',
               'btn-paper-sheet',
               'btn-tier',
             ];

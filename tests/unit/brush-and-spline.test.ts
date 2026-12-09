@@ -576,6 +576,7 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
             tx: 1,
             ty: 2,
             tile: { canvas: tileCanvas, ctx: {} as CanvasRenderingContext2D },
+            version: 1,
           },
         ],
         getNeighborCanvas: (tx, ty) => {
@@ -591,12 +592,14 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
       expect(ops[0]).toEqual({ op: 'multiply', alpha: 0.18, dx: 128, dy: 256 });
       expect(ops[1]).toEqual({ op: 'source-over', alpha: 0.3, dx: 128, dy: 256 });
       expect(ops[2]).toEqual({ op: 'source-over', alpha: 0.42, dx: 128, dy: 256 });
-      // Queries all 8 surrounding neighbors around (1,2)
-      expect(neighborQueries).toHaveLength(8);
+      // Queries the 4 cardinal surrounding neighbors around (1,2)
+      expect(neighborQueries).toHaveLength(4);
 
       ops.length = 0;
       compositeWatercolorTiles({
-        tiles: [{ tx: 0, ty: 0, tile: { canvas: tileCanvas, ctx: {} as CanvasRenderingContext2D } }],
+        tiles: [
+          { tx: 0, ty: 0, tile: { canvas: tileCanvas, ctx: {} as CanvasRenderingContext2D }, version: 1 },
+        ],
         getNeighborCanvas: () => null,
         targetCtx,
         compositeOp: 'source-over',

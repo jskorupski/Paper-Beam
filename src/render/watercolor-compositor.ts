@@ -1,18 +1,40 @@
 import { WET_TILE_SIZE } from '../core/constants';
 import type { RegionClipMask } from './coloring-layer-controller';
 import { getWatercolorGranulationPattern } from './paper-textures';
-import { maskTileCtxWithClip, type StrokeTileEntry } from './wet-tile-pool';
+import { maskTileCtxWithClip, packTileKey, type StrokeTileEntry } from './wet-tile-pool';
 
 const RIM_PAD_PX = 2;
 const PADDED_TILE_DIM = WET_TILE_SIZE + RIM_PAD_PX * 2;
+const MAX_CACHED_PAIR_POOL = 96;
+const WARM_FREE_PAIR_RESERVE = 24;
+const MAX_TAIL_TILE_POOL = 48;
+
+interface TileSurfacePair {
+  wash: HTMLCanvasElement;
+  washCtx: CanvasRenderingContext2D;
+  rim: HTMLCanvasElement;
+  rimCtx: CanvasRenderingContext2D;
+}
+
+interface CachedWcTile {
+  entry: StrokeTileEntry;
+  versions: [number, number, number, number, number];
+  clipMask: RegionClipMask | null;
+  pair: TileSurfacePair;
+}
 
 let rimScratchCanvas: HTMLCanvasElement | null = null;
 let rimScratchCtx: CanvasRenderingContext2D | null = null;
+let washScratchCanvas: HTMLCanvasElement | null = null;
+let washScratchCtx: CanvasRenderingContext2D | null = null;
 let padScratchCanvas: HTMLCanvasElement | null = null;
 let padScratchCtx: CanvasRenderingContext2D | null = null;
 let erodeScratchCanvas: HTMLCanvasElement | null = null;
 let erodeScratchCtx: CanvasRenderingContext2D | null = null;
 const tailTilePool: Array<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> = [];
+const freeCachedPairs: TileSurfacePair[] = [];
+let allocatedCachedPairs = 0;
+const cachedWcByStroke = new Map<number, Map<number, CachedWcTile>>();
 
 export function acquireWatercolorTailTile(
   index: number
@@ -36,6 +58,66 @@ export function acquireWatercolorTailTile(
   return slot;
 }
 
+function makeTileSurface(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = WET_TILE_SIZE;
+  canvas.height = WET_TILE_SIZE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    canvas.width = 0;
+    canvas.height = 0;
+    return null;
+  }
+  return { canvas, ctx };
+}
+
+function borrowCachedPair(): TileSurfacePair | null {
+  const recycled = freeCachedPairs.pop();
+  if (recycled) return recycled;
+  if (allocatedCachedPairs >= MAX_CACHED_PAIR_POOL) return null;
+  const wash = makeTileSurface();
+  const rim = makeTileSurface();
+  if (!wash || !rim) {
+    if (wash) {
+      wash.canvas.width = 0;
+      wash.canvas.height = 0;
+    }
+    if (rim) {
+      rim.canvas.width = 0;
+      rim.canvas.height = 0;
+    }
+    return null;
+  }
+  allocatedCachedPairs += 1;
+  return { wash: wash.canvas, washCtx: wash.ctx, rim: rim.canvas, rimCtx: rim.ctx };
+}
+
+function returnCachedPair(pair: TileSurfacePair): void {
+  if (freeCachedPairs.length >= WARM_FREE_PAIR_RESERVE) {
+    pair.wash.width = 0;
+    pair.wash.height = 0;
+    pair.rim.width = 0;
+    pair.rim.height = 0;
+    allocatedCachedPairs = Math.max(0, allocatedCachedPairs - 1);
+    return;
+  }
+  pair.washCtx.setTransform(1, 0, 0, 1, 0, 0);
+  pair.washCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+  pair.rimCtx.setTransform(1, 0, 0, 1, 0, 0);
+  pair.rimCtx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+  freeCachedPairs.push(pair);
+}
+
+export function clearWatercolorStrokeCache(strokeId: number): void {
+  const map = cachedWcByStroke.get(strokeId);
+  if (!map) return;
+  for (const item of map.values()) {
+    returnCachedPair(item.pair);
+  }
+  cachedWcByStroke.delete(strokeId);
+}
+
 function ensureScratchPair(
   dim: number,
   currentCanvas: HTMLCanvasElement | null,
@@ -55,24 +137,28 @@ function ensureScratchPair(
 
 function getWatercolorWorkScratches(): {
   rim: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+  wash: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
   pad: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
   erode: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
 } | null {
   const rim = ensureScratchPair(WET_TILE_SIZE, rimScratchCanvas, rimScratchCtx);
+  const wash = ensureScratchPair(WET_TILE_SIZE, washScratchCanvas, washScratchCtx);
   const pad = ensureScratchPair(PADDED_TILE_DIM, padScratchCanvas, padScratchCtx);
   const erode = ensureScratchPair(PADDED_TILE_DIM, erodeScratchCanvas, erodeScratchCtx);
-  if (!rim || !pad || !erode) return null;
+  if (!rim || !wash || !pad || !erode) return null;
   rimScratchCanvas = rim.canvas;
   rimScratchCtx = rim.ctx;
+  washScratchCanvas = wash.canvas;
+  washScratchCtx = wash.ctx;
   padScratchCanvas = pad.canvas;
   padScratchCtx = pad.ctx;
   erodeScratchCanvas = erode.canvas;
   erodeScratchCtx = erode.ctx;
-  return { rim, pad, erode };
+  return { rim, wash, pad, erode };
 }
 
 export function disposeWatercolorWorkScratches(): void {
-  for (const c of [rimScratchCanvas, padScratchCanvas, erodeScratchCanvas]) {
+  for (const c of [rimScratchCanvas, washScratchCanvas, padScratchCanvas, erodeScratchCanvas]) {
     if (c) {
       c.width = 0;
       c.height = 0;
@@ -83,12 +169,204 @@ export function disposeWatercolorWorkScratches(): void {
     slot.canvas.height = 0;
   }
   tailTilePool.length = 0;
+  for (const map of cachedWcByStroke.values()) {
+    for (const item of map.values()) {
+      item.pair.wash.width = 0;
+      item.pair.wash.height = 0;
+      item.pair.rim.width = 0;
+      item.pair.rim.height = 0;
+    }
+  }
+  cachedWcByStroke.clear();
+  for (const pair of freeCachedPairs) {
+    pair.wash.width = 0;
+    pair.wash.height = 0;
+    pair.rim.width = 0;
+    pair.rim.height = 0;
+  }
+  freeCachedPairs.length = 0;
+  allocatedCachedPairs = 0;
   rimScratchCanvas = null;
   rimScratchCtx = null;
+  washScratchCanvas = null;
+  washScratchCtx = null;
   padScratchCanvas = null;
   padScratchCtx = null;
   erodeScratchCanvas = null;
   erodeScratchCtx = null;
+}
+
+function buildWashAndRimIntoTargets(params: {
+  entry: StrokeTileEntry;
+  destX: number;
+  destY: number;
+  getNeighborCanvas: (tx: number, ty: number) => HTMLCanvasElement | null;
+  granulation: CanvasPattern | null;
+  clipMask: RegionClipMask | null | undefined;
+  pad: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+  erode: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+  washTarget: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+  rimTarget: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+}): boolean {
+  const { entry, destX, destY, getNeighborCanvas, granulation, clipMask, pad, erode, washTarget, rimTarget } =
+    params;
+
+  // Pass 1: Granulated interior wash
+  washTarget.ctx.save();
+  washTarget.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  washTarget.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+  washTarget.ctx.globalCompositeOperation = 'source-over';
+  washTarget.ctx.globalAlpha = 1;
+  washTarget.ctx.drawImage(entry.tile.canvas, 0, 0);
+
+  if (granulation) {
+    washTarget.ctx.save();
+    washTarget.ctx.globalCompositeOperation = 'destination-in';
+    washTarget.ctx.translate(-destX, -destY);
+    washTarget.ctx.fillStyle = granulation;
+    washTarget.ctx.fillRect(destX, destY, WET_TILE_SIZE, WET_TILE_SIZE);
+    washTarget.ctx.restore();
+  }
+
+  if (clipMask && !maskTileCtxWithClip(washTarget.ctx, entry.tx, entry.ty, clipMask)) {
+    washTarget.ctx.restore();
+    return false;
+  }
+  washTarget.ctx.restore();
+
+  // Pass 2: Build 2px-padded neighborhood strip for seamless tile-edge erosion
+  pad.ctx.save();
+  pad.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  pad.ctx.globalCompositeOperation = 'source-over';
+  pad.ctx.globalAlpha = 1;
+  pad.ctx.clearRect(0, 0, PADDED_TILE_DIM, PADDED_TILE_DIM);
+  pad.ctx.drawImage(entry.tile.canvas, RIM_PAD_PX, RIM_PAD_PX);
+
+  const CARDINAL_NEIGHBORS: ReadonlyArray<readonly [number, number]> = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1],
+  ];
+
+  for (let ni = 0; ni < CARDINAL_NEIGHBORS.length; ni++) {
+    const [dx, dy] = CARDINAL_NEIGHBORS[ni];
+    const neighborCanvas = getNeighborCanvas(entry.tx + dx, entry.ty + dy);
+    if (!neighborCanvas) continue;
+    const sx = dx < 0 ? WET_TILE_SIZE - RIM_PAD_PX : 0;
+    const sy = dy < 0 ? WET_TILE_SIZE - RIM_PAD_PX : 0;
+    const sw = dx === 0 ? WET_TILE_SIZE : RIM_PAD_PX;
+    const sh = dy === 0 ? WET_TILE_SIZE : RIM_PAD_PX;
+    const destPadX = dx < 0 ? 0 : dx > 0 ? RIM_PAD_PX + WET_TILE_SIZE : RIM_PAD_PX;
+    const destPadY = dy < 0 ? 0 : dy > 0 ? RIM_PAD_PX + WET_TILE_SIZE : RIM_PAD_PX;
+    pad.ctx.drawImage(neighborCanvas, sx, sy, sw, sh, destPadX, destPadY, sw, sh);
+  }
+
+  if (clipMask) {
+    const padLeft = destX - RIM_PAD_PX;
+    const padTop = destY - RIM_PAD_PX;
+    const ix0 = Math.max(padLeft, clipMask.offsetX);
+    const iy0 = Math.max(padTop, clipMask.offsetY);
+    const ix1 = Math.min(padLeft + PADDED_TILE_DIM, clipMask.offsetX + clipMask.width);
+    const iy1 = Math.min(padTop + PADDED_TILE_DIM, clipMask.offsetY + clipMask.height);
+    const w = ix1 - ix0;
+    const h = iy1 - iy0;
+    if (w > 0 && h > 0) {
+      if (ix0 > padLeft) pad.ctx.clearRect(0, 0, ix0 - padLeft, PADDED_TILE_DIM);
+      if (ix1 < padLeft + PADDED_TILE_DIM)
+        pad.ctx.clearRect(ix1 - padLeft, 0, padLeft + PADDED_TILE_DIM - ix1, PADDED_TILE_DIM);
+      if (iy0 > padTop) pad.ctx.clearRect(ix0 - padLeft, 0, w, iy0 - padTop);
+      if (iy1 < padTop + PADDED_TILE_DIM)
+        pad.ctx.clearRect(ix0 - padLeft, iy1 - padTop, w, padTop + PADDED_TILE_DIM - iy1);
+      pad.ctx.globalCompositeOperation = 'destination-in';
+      pad.ctx.drawImage(
+        clipMask.canvas,
+        ix0 - clipMask.offsetX,
+        iy0 - clipMask.offsetY,
+        w,
+        h,
+        ix0 - padLeft,
+        iy0 - padTop,
+        w,
+        h
+      );
+    } else {
+      pad.ctx.clearRect(0, 0, PADDED_TILE_DIM, PADDED_TILE_DIM);
+    }
+  }
+  pad.ctx.restore();
+
+  erode.ctx.save();
+  erode.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  erode.ctx.clearRect(0, 0, PADDED_TILE_DIM, PADDED_TILE_DIM);
+  erode.ctx.globalCompositeOperation = 'source-over';
+  erode.ctx.globalAlpha = 1;
+  erode.ctx.drawImage(pad.canvas, 0, 0);
+  erode.ctx.globalCompositeOperation = 'destination-in';
+  erode.ctx.drawImage(pad.canvas, -RIM_PAD_PX, 0);
+  erode.ctx.drawImage(pad.canvas, RIM_PAD_PX, 0);
+  erode.ctx.drawImage(pad.canvas, 0, -RIM_PAD_PX);
+  erode.ctx.drawImage(pad.canvas, 0, RIM_PAD_PX);
+  erode.ctx.restore();
+
+  rimTarget.ctx.save();
+  rimTarget.ctx.setTransform(1, 0, 0, 1, 0, 0);
+  rimTarget.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+  rimTarget.ctx.globalCompositeOperation = 'source-over';
+  rimTarget.ctx.globalAlpha = 1;
+  rimTarget.ctx.drawImage(
+    pad.canvas,
+    RIM_PAD_PX,
+    RIM_PAD_PX,
+    WET_TILE_SIZE,
+    WET_TILE_SIZE,
+    0,
+    0,
+    WET_TILE_SIZE,
+    WET_TILE_SIZE
+  );
+  rimTarget.ctx.globalCompositeOperation = 'destination-out';
+  rimTarget.ctx.globalAlpha = 0.84;
+  rimTarget.ctx.drawImage(
+    erode.canvas,
+    RIM_PAD_PX,
+    RIM_PAD_PX,
+    WET_TILE_SIZE,
+    WET_TILE_SIZE,
+    0,
+    0,
+    WET_TILE_SIZE,
+    WET_TILE_SIZE
+  );
+  rimTarget.ctx.restore();
+  return true;
+}
+
+function readNeighborVersions(
+  tx: number,
+  ty: number,
+  ownVersion: number,
+  getNeighborVersion: (tx: number, ty: number) => number
+): {
+  hasTransient: boolean;
+  versions: [number, number, number, number, number];
+} {
+  const vw = getNeighborVersion(tx - 1, ty);
+  const ve = getNeighborVersion(tx + 1, ty);
+  const vn = getNeighborVersion(tx, ty - 1);
+  const vs = getNeighborVersion(tx, ty + 1);
+  const hasTransient = vw === -2 || ve === -2 || vn === -2 || vs === -2;
+  return { hasTransient, versions: [ownVersion, vw, ve, vn, vs] };
+}
+
+function versionsMatch(
+  a: readonly [number, number, number, number, number],
+  b: readonly [number, number, number, number, number]
+): boolean {
+  for (let i = 0; i < 5; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
 }
 
 /**
@@ -96,7 +374,8 @@ export function disposeWatercolorWorkScratches(): void {
  * - Colored wash (`compositeOp === 'multiply'`): 2-pass non-commutative hybrid glaze (`multiply` 0.18 +
  *   `source-over` 0.30) + `source-over` capillary backrun rim (0.42) so later strokes layer on top cleanly.
  * - Near-white wash (`compositeOp === 'source-over'`): single wash (`0.42`) + capillary rim (`0.42`).
- * Shared identically by live stroke previews, commits, and replay (`FLICKER-ZERO-01`).
+ * Reuses versioned cached wash/rim surfaces per settled tile (`CANVAS-MEM-01`) while matching uncached
+ * live vs committed output identically (`FLICKER-ZERO-01`).
  */
 export function compositeWatercolorTiles(params: {
   tiles: Iterable<StrokeTileEntry>;
@@ -105,167 +384,153 @@ export function compositeWatercolorTiles(params: {
   compositeOp: GlobalCompositeOperation;
   opacity: number;
   clipMask?: RegionClipMask | null;
+  strokeCacheId?: number;
+  getNeighborVersion?: (tx: number, ty: number) => number;
+  isTransientTile?: (tx: number, ty: number) => boolean;
 }): void {
-  const { tiles, getNeighborCanvas, targetCtx, compositeOp, opacity, clipMask } = params;
+  const {
+    tiles,
+    getNeighborCanvas,
+    targetCtx,
+    compositeOp,
+    opacity,
+    clipMask,
+    strokeCacheId,
+    getNeighborVersion,
+    isTransientTile,
+  } = params;
   const scratches = getWatercolorWorkScratches();
   if (!scratches) return;
 
-  const { rim, pad, erode } = scratches;
+  const { rim, wash, pad, erode } = scratches;
   const granulation = getWatercolorGranulationPattern(rim.ctx);
   const useHybridGlaze = compositeOp === 'multiply';
   const glazeAlpha = Math.max(0.04, Math.min(0.95, 0.18 * opacity));
   const washTopAlpha = Math.max(0.06, Math.min(0.95, (useHybridGlaze ? 0.3 : 0.42) * opacity));
   const rimAlpha = Math.max(0.06, Math.min(0.95, 0.42 * opacity));
 
+  let strokeCache: Map<number, CachedWcTile> | null = null;
+  if (strokeCacheId !== undefined && getNeighborVersion) {
+    strokeCache = cachedWcByStroke.get(strokeCacheId) ?? null;
+    if (!strokeCache) {
+      strokeCache = new Map();
+      cachedWcByStroke.set(strokeCacheId, strokeCache);
+    }
+  }
+
+  const cachedReady: Array<{ destX: number; destY: number; pair: TileSurfacePair }> = [];
+  const transientEntries: StrokeTileEntry[] = [];
+
   for (const entry of tiles) {
     const destX = entry.tx * WET_TILE_SIZE;
     const destY = entry.ty * WET_TILE_SIZE;
 
-    // Pass 1: Granulated interior wash
-    rim.ctx.save();
-    rim.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    rim.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
-    rim.ctx.globalCompositeOperation = 'source-over';
-    rim.ctx.globalAlpha = 1;
-    rim.ctx.drawImage(entry.tile.canvas, 0, 0);
-
-    if (granulation) {
-      rim.ctx.save();
-      rim.ctx.globalCompositeOperation = 'destination-in';
-      rim.ctx.translate(-destX, -destY);
-      rim.ctx.fillStyle = granulation;
-      rim.ctx.fillRect(destX, destY, WET_TILE_SIZE, WET_TILE_SIZE);
-      rim.ctx.restore();
-    }
-
-    if (clipMask && !maskTileCtxWithClip(rim.ctx, entry.tx, entry.ty, clipMask)) {
-      rim.ctx.restore();
-      continue;
-    }
-    rim.ctx.restore();
-
-    // Pass 2: Build 2px-padded neighborhood strip for seamless tile-edge erosion
-    pad.ctx.save();
-    pad.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    pad.ctx.globalCompositeOperation = 'source-over';
-    pad.ctx.globalAlpha = 1;
-    pad.ctx.clearRect(0, 0, PADDED_TILE_DIM, PADDED_TILE_DIM);
-    pad.ctx.drawImage(entry.tile.canvas, RIM_PAD_PX, RIM_PAD_PX);
-
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        const neighborCanvas = getNeighborCanvas(entry.tx + dx, entry.ty + dy);
-        if (!neighborCanvas) continue;
-        const sx = dx < 0 ? WET_TILE_SIZE - RIM_PAD_PX : 0;
-        const sy = dy < 0 ? WET_TILE_SIZE - RIM_PAD_PX : 0;
-        const sw = dx === 0 ? WET_TILE_SIZE : RIM_PAD_PX;
-        const sh = dy === 0 ? WET_TILE_SIZE : RIM_PAD_PX;
-        const destPadX = dx < 0 ? 0 : dx > 0 ? RIM_PAD_PX + WET_TILE_SIZE : RIM_PAD_PX;
-        const destPadY = dy < 0 ? 0 : dy > 0 ? RIM_PAD_PX + WET_TILE_SIZE : RIM_PAD_PX;
-        pad.ctx.drawImage(neighborCanvas, sx, sy, sw, sh, destPadX, destPadY, sw, sh);
+    if (strokeCache && getNeighborVersion && !isTransientTile?.(entry.tx, entry.ty)) {
+      const nv = readNeighborVersions(entry.tx, entry.ty, entry.version, getNeighborVersion);
+      if (!nv.hasTransient) {
+        const key = packTileKey(entry.tx, entry.ty);
+        const existing = strokeCache.get(key);
+        if (
+          existing &&
+          existing.entry === entry &&
+          existing.clipMask === (clipMask ?? null) &&
+          versionsMatch(existing.versions, nv.versions)
+        ) {
+          cachedReady.push({ destX, destY, pair: existing.pair });
+          continue;
+        }
+        const pair = existing?.pair ?? borrowCachedPair();
+        if (pair) {
+          const ok = buildWashAndRimIntoTargets({
+            entry,
+            destX,
+            destY,
+            getNeighborCanvas,
+            granulation,
+            clipMask,
+            pad,
+            erode,
+            washTarget: { canvas: pair.wash, ctx: pair.washCtx },
+            rimTarget: { canvas: pair.rim, ctx: pair.rimCtx },
+          });
+          if (!ok) {
+            strokeCache.delete(key);
+            returnCachedPair(pair);
+            continue;
+          }
+          strokeCache.set(key, {
+            entry,
+            versions: nv.versions,
+            clipMask: clipMask ?? null,
+            pair,
+          });
+          cachedReady.push({ destX, destY, pair });
+          continue;
+        }
       }
     }
+    transientEntries.push(entry);
+  }
 
-    if (clipMask) {
-      const padLeft = destX - RIM_PAD_PX;
-      const padTop = destY - RIM_PAD_PX;
-      const ix0 = Math.max(padLeft, clipMask.offsetX);
-      const iy0 = Math.max(padTop, clipMask.offsetY);
-      const ix1 = Math.min(padLeft + PADDED_TILE_DIM, clipMask.offsetX + clipMask.width);
-      const iy1 = Math.min(padTop + PADDED_TILE_DIM, clipMask.offsetY + clipMask.height);
-      const w = ix1 - ix0;
-      const h = iy1 - iy0;
-      if (w > 0 && h > 0) {
-        if (ix0 > padLeft) pad.ctx.clearRect(0, 0, ix0 - padLeft, PADDED_TILE_DIM);
-        if (ix1 < padLeft + PADDED_TILE_DIM)
-          pad.ctx.clearRect(ix1 - padLeft, 0, padLeft + PADDED_TILE_DIM - ix1, PADDED_TILE_DIM);
-        if (iy0 > padTop) pad.ctx.clearRect(ix0 - padLeft, 0, w, iy0 - padTop);
-        if (iy1 < padTop + PADDED_TILE_DIM)
-          pad.ctx.clearRect(ix0 - padLeft, iy1 - padTop, w, padTop + PADDED_TILE_DIM - iy1);
-        pad.ctx.globalCompositeOperation = 'destination-in';
-        pad.ctx.drawImage(
-          clipMask.canvas,
-          ix0 - clipMask.offsetX,
-          iy0 - clipMask.offsetY,
-          w,
-          h,
-          ix0 - padLeft,
-          iy0 - padTop,
-          w,
-          h
-        );
-      } else {
-        pad.ctx.clearRect(0, 0, PADDED_TILE_DIM, PADDED_TILE_DIM);
-      }
-    }
-    pad.ctx.restore();
-
-    erode.ctx.save();
-    erode.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    erode.ctx.clearRect(0, 0, PADDED_TILE_DIM, PADDED_TILE_DIM);
-    erode.ctx.globalCompositeOperation = 'source-over';
-    erode.ctx.globalAlpha = 1;
-    erode.ctx.drawImage(pad.canvas, 0, 0);
-    erode.ctx.globalCompositeOperation = 'destination-in';
-    erode.ctx.drawImage(pad.canvas, -RIM_PAD_PX, 0);
-    erode.ctx.drawImage(pad.canvas, RIM_PAD_PX, 0);
-    erode.ctx.drawImage(pad.canvas, 0, -RIM_PAD_PX);
-    erode.ctx.drawImage(pad.canvas, 0, RIM_PAD_PX);
-    erode.ctx.restore();
-
-    targetCtx.save();
+  targetCtx.save();
+  if (cachedReady.length > 0) {
     if (useHybridGlaze) {
       targetCtx.globalCompositeOperation = 'multiply';
       targetCtx.globalAlpha = glazeAlpha;
-      targetCtx.drawImage(rim.canvas, destX, destY);
+      for (let i = 0; i < cachedReady.length; i++) {
+        const item = cachedReady[i];
+        targetCtx.drawImage(item.pair.wash, item.destX, item.destY);
+      }
+    }
+    targetCtx.globalCompositeOperation = useHybridGlaze ? 'source-over' : compositeOp;
+    targetCtx.globalAlpha = washTopAlpha;
+    for (let i = 0; i < cachedReady.length; i++) {
+      const item = cachedReady[i];
+      targetCtx.drawImage(item.pair.wash, item.destX, item.destY);
+    }
+    targetCtx.globalAlpha = rimAlpha;
+    for (let i = 0; i < cachedReady.length; i++) {
+      const item = cachedReady[i];
+      targetCtx.drawImage(item.pair.rim, item.destX, item.destY);
+    }
+  }
+
+  for (let i = 0; i < transientEntries.length; i++) {
+    const entry = transientEntries[i];
+    const destX = entry.tx * WET_TILE_SIZE;
+    const destY = entry.ty * WET_TILE_SIZE;
+    const ok = buildWashAndRimIntoTargets({
+      entry,
+      destX,
+      destY,
+      getNeighborCanvas,
+      granulation,
+      clipMask,
+      pad,
+      erode,
+      washTarget: wash,
+      rimTarget: rim,
+    });
+    if (!ok) continue;
+    if (useHybridGlaze) {
+      targetCtx.globalCompositeOperation = 'multiply';
+      targetCtx.globalAlpha = glazeAlpha;
+      targetCtx.drawImage(wash.canvas, destX, destY);
       targetCtx.globalCompositeOperation = 'source-over';
       targetCtx.globalAlpha = washTopAlpha;
-      targetCtx.drawImage(rim.canvas, destX, destY);
+      targetCtx.drawImage(wash.canvas, destX, destY);
     } else {
       targetCtx.globalCompositeOperation = compositeOp;
       targetCtx.globalAlpha = washTopAlpha;
-      targetCtx.drawImage(rim.canvas, destX, destY);
+      targetCtx.drawImage(wash.canvas, destX, destY);
     }
-
-    // Isolate outer capillary backrun rim onto rim.canvas
-    rim.ctx.save();
-    rim.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    rim.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
-    rim.ctx.globalCompositeOperation = 'source-over';
-    rim.ctx.globalAlpha = 1;
-    rim.ctx.drawImage(
-      pad.canvas,
-      RIM_PAD_PX,
-      RIM_PAD_PX,
-      WET_TILE_SIZE,
-      WET_TILE_SIZE,
-      0,
-      0,
-      WET_TILE_SIZE,
-      WET_TILE_SIZE
-    );
-    rim.ctx.globalCompositeOperation = 'destination-out';
-    rim.ctx.globalAlpha = 0.84;
-    rim.ctx.drawImage(
-      erode.canvas,
-      RIM_PAD_PX,
-      RIM_PAD_PX,
-      WET_TILE_SIZE,
-      WET_TILE_SIZE,
-      0,
-      0,
-      WET_TILE_SIZE,
-      WET_TILE_SIZE
-    );
-    rim.ctx.restore();
-
     targetCtx.globalCompositeOperation = useHybridGlaze ? 'source-over' : compositeOp;
     targetCtx.globalAlpha = rimAlpha;
     targetCtx.drawImage(rim.canvas, destX, destY);
-    targetCtx.restore();
   }
-  while (tailTilePool.length > 12) {
+  targetCtx.restore();
+
+  while (tailTilePool.length > MAX_TAIL_TILE_POOL) {
     const excess = tailTilePool.pop();
     if (!excess) break;
     excess.canvas.width = 0;

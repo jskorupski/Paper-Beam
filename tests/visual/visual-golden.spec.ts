@@ -39,13 +39,8 @@ async function dragStroke(
 }
 
 async function openModeDialog(page: Page, tabBtnSelector: string, dialogSelector: string): Promise<void> {
-  if (tabBtnSelector === '#btn-mode-stickers') {
-    const phoneBtn = page.locator('#btn-mode-stickers');
-    if (await phoneBtn.isVisible()) {
-      await phoneBtn.click();
-    } else {
-      await page.locator('#btn-tablet-stickers').click();
-    }
+  if (tabBtnSelector === '#btn-mode-stickers' && (await page.locator('#btn-tablet-stickers').isVisible())) {
+    await page.locator('#btn-tablet-stickers').click();
     await page.locator(dialogSelector).waitFor({ state: 'visible' });
     return;
   }
@@ -61,7 +56,7 @@ async function openModeDialog(page: Page, tabBtnSelector: string, dialogSelector
   }
   const btn = page.locator(tabBtnSelector).first();
   if (!(await btn.isVisible())) {
-    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-dock-addons').click();
   }
   await btn.waitFor({ state: 'visible' });
   await btn.click();
@@ -95,8 +90,24 @@ async function selectTool(page: Page, toolId: string): Promise<void> {
 }
 
 async function openBoxControl(page: Page, selector: string): Promise<void> {
+  if (selector === '#btn-symmetry') {
+    const mirrorBtn = (await page.locator('#btn-dock-mirror').isVisible())
+      ? page.locator('#btn-dock-mirror')
+      : page.locator('#btn-tablet-mirror');
+    await mirrorBtn.waitFor({ state: 'visible' });
+    await mirrorBtn.click();
+    return;
+  }
+  if (selector === '#btn-shapes' && (await page.locator('#btn-tablet-shapes').isVisible())) {
+    await page.locator('#btn-tablet-shapes').click();
+    return;
+  }
+  if (selector === '#btn-drawing-to-coloring' && (await page.locator('#btn-tablet-outline').isVisible())) {
+    await page.locator('#btn-tablet-outline').click();
+    return;
+  }
   const target = page.locator(selector).first();
-  if (!(await target.isVisible())) await page.locator('#btn-paper-sheet').click();
+  if (!(await target.isVisible())) await page.locator('#btn-dock-addons').click();
   await target.waitFor({ state: 'visible' });
   await target.click();
 }
@@ -463,8 +474,7 @@ test.describe('golden-iphone-pro', () => {
       box.y + box.height * 0.65,
       8
     );
-    await page.locator('#btn-paper-sheet').click();
-    await page.locator('#btn-new-sheet').click();
+    await page.locator('#btn-quick-new-sheet').click();
     await page.locator('[data-sheet-choice="blank"]').click();
     await dragStroke(
       page,

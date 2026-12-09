@@ -31,15 +31,29 @@ let eraserMaskCanvas: HTMLCanvasElement | null = null;
 const WATERCOLOR_SPRITE_DIM = 128;
 const WATERCOLOR_SPRITE_HALF = WATERCOLOR_SPRITE_DIM * 0.5;
 const WATERCOLOR_SPRITE_VARIANTS = 4;
+const WATERCOLOR_ROT_STEPS = 7;
+const WATERCOLOR_ROT_STEP_RAD = 0.897598;
 const watercolorMasks: HTMLCanvasElement[] = [];
 const watercolorTintedSprites = new Map<string, HTMLCanvasElement[]>();
-const MARKER_SPRITE_W = 132;
-const MARKER_SPRITE_H = 50;
+let lastWcKey = '';
+let lastWcSprites: HTMLCanvasElement[] | null = null;
+
+const MARKER_SPRITE_W = 136;
+const MARKER_SPRITE_H = 114;
 const MARKER_NIB_W0 = 126;
 const MARKER_NIB_H0 = 43.2;
 const MARKER_NIB_R0 = 15;
 let markerNibMask: HTMLCanvasElement | null = null;
 const markerTintedSprites = new Map<string, HTMLCanvasElement>();
+let lastMarkerKey = '';
+let lastMarkerSprite: HTMLCanvasElement | null = null;
+
+function sampleDabFloat(strokeSeed: number, dabIndex: number): number {
+  const state = (deriveSeed(strokeSeed, dabIndex + 1) + 0x6d2b79f5) >>> 0;
+  let t = Math.imul(state ^ (state >>> 15), 1 | state);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 
 function getMarkerNibSprite(color: string): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -51,14 +65,20 @@ function getMarkerNibSprite(color: string): HTMLCanvasElement | null {
     if (!mCtx || typeof mCtx.fill !== 'function') return null;
     mCtx.fillStyle = '#FFFFFF';
     mCtx.translate(MARKER_SPRITE_W * 0.5, MARKER_SPRITE_H * 0.5);
+    mCtx.rotate(MARKER_CHISEL_RAD);
     drawRoundedRectNib(mCtx, MARKER_NIB_W0, MARKER_NIB_H0, MARKER_NIB_R0);
     markerNibMask = c;
   }
   const key = color.toUpperCase();
+  if (key === lastMarkerKey && lastMarkerSprite) {
+    return lastMarkerSprite;
+  }
   const cached = markerTintedSprites.get(key);
   if (cached) {
     markerTintedSprites.delete(key);
     markerTintedSprites.set(key, cached);
+    lastMarkerKey = key;
+    lastMarkerSprite = cached;
     return cached;
   }
   const [r, g, b] = hexToRgba(color);
@@ -80,6 +100,10 @@ function getMarkerNibSprite(color: string): HTMLCanvasElement | null {
     if (oldest) {
       const drop = markerTintedSprites.get(oldest);
       if (drop) {
+        if (lastMarkerSprite === drop) {
+          lastMarkerKey = '';
+          lastMarkerSprite = null;
+        }
         drop.width = 0;
         drop.height = 0;
       }
@@ -87,6 +111,8 @@ function getMarkerNibSprite(color: string): HTMLCanvasElement | null {
     }
   }
   markerTintedSprites.set(key, c);
+  lastMarkerKey = key;
+  lastMarkerSprite = c;
   return c;
 }
 
@@ -94,10 +120,10 @@ function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
   if (typeof document === 'undefined') return null;
   if (watercolorMasks.length === 0) {
     for (let v = 0; v < WATERCOLOR_SPRITE_VARIANTS; v++) {
-      const c = document.createElement('canvas');
-      c.width = WATERCOLOR_SPRITE_DIM;
-      c.height = WATERCOLOR_SPRITE_DIM;
-      const mCtx = c.getContext('2d');
+      const base = document.createElement('canvas');
+      base.width = WATERCOLOR_SPRITE_DIM;
+      base.height = WATERCOLOR_SPRITE_DIM;
+      const mCtx = base.getContext('2d');
       if (!mCtx || typeof mCtx.createRadialGradient !== 'function') return null;
       const baseR = 54;
       const grad = mCtx.createRadialGradient(
@@ -124,14 +150,39 @@ function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
       }
       mCtx.closePath();
       mCtx.fill();
-      watercolorMasks.push(c);
+
+      for (let rot = 0; rot < WATERCOLOR_ROT_STEPS; rot++) {
+        if (rot === 0) {
+          watercolorMasks.push(base);
+          continue;
+        }
+        const rc = document.createElement('canvas');
+        rc.width = WATERCOLOR_SPRITE_DIM;
+        rc.height = WATERCOLOR_SPRITE_DIM;
+        const rCtx = rc.getContext('2d');
+        if (!rCtx) {
+          rc.width = 0;
+          rc.height = 0;
+          watercolorMasks.push(base);
+          continue;
+        }
+        rCtx.translate(WATERCOLOR_SPRITE_HALF, WATERCOLOR_SPRITE_HALF);
+        rCtx.rotate(rot * WATERCOLOR_ROT_STEP_RAD);
+        rCtx.drawImage(base, -WATERCOLOR_SPRITE_HALF, -WATERCOLOR_SPRITE_HALF);
+        watercolorMasks.push(rc);
+      }
     }
   }
   const key = color.toUpperCase();
+  if (key === lastWcKey && lastWcSprites) {
+    return lastWcSprites;
+  }
   const cached = watercolorTintedSprites.get(key);
   if (cached) {
     watercolorTintedSprites.delete(key);
     watercolorTintedSprites.set(key, cached);
+    lastWcKey = key;
+    lastWcSprites = cached;
     return cached;
   }
   const [r, g, b] = hexToRgba(color);
@@ -149,11 +200,15 @@ function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
     tinted.push(c);
   }
   if (tinted.length === 0) return null;
-  if (watercolorTintedSprites.size >= 8) {
+  if (watercolorTintedSprites.size >= 2) {
     const oldest = watercolorTintedSprites.keys().next().value;
     if (oldest) {
       const drop = watercolorTintedSprites.get(oldest);
       if (drop) {
+        if (lastWcSprites === drop) {
+          lastWcKey = '';
+          lastWcSprites = null;
+        }
         for (const c of drop) {
           c.width = 0;
           c.height = 0;
@@ -163,6 +218,8 @@ function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
     }
   }
   watercolorTintedSprites.set(key, tinted);
+  lastWcKey = key;
+  lastWcSprites = tinted;
   return tinted;
 }
 
@@ -227,6 +284,8 @@ export function disposeReusableDabScratch(): void {
     }
   }
   watercolorTintedSprites.clear();
+  lastWcKey = '';
+  lastWcSprites = null;
   if (markerNibMask) {
     markerNibMask.width = 0;
     markerNibMask.height = 0;
@@ -237,6 +296,8 @@ export function disposeReusableDabScratch(): void {
     c.height = 0;
   }
   markerTintedSprites.clear();
+  lastMarkerKey = '';
+  lastMarkerSprite = null;
 }
 
 function drawFourPointStar(
@@ -369,8 +430,6 @@ export function renderBrushDab(
     dab.a,
     dab.velocityPxPerMs
   );
-  const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
-  const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
 
   switch (params.tool) {
     case 'eraser': {
@@ -395,40 +454,43 @@ export function renderBrushDab(
     }
 
     case 'marker': {
+      const nibW = geom.radiusX * 2.1;
+      const sprite = typeof ctx.drawImage === 'function' ? getMarkerNibSprite(params.color) : null;
+      if (sprite && geom.radiusX >= 3.34) {
+        const scale = nibW / MARKER_NIB_W0;
+        const drawW = MARKER_SPRITE_W * scale;
+        const drawH = MARKER_SPRITE_H * scale;
+        if (ctx.globalCompositeOperation !== 'source-over') ctx.globalCompositeOperation = 'source-over';
+        if (ctx.globalAlpha !== 1) ctx.globalAlpha = 1;
+        ctx.drawImage(sprite, lx - drawW * 0.5, ly - drawH * 0.5, drawW, drawH);
+        return;
+      }
+      const nibH = Math.max(2.4, geom.radiusX * 0.72);
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.translate(lx, ly);
       ctx.rotate(MARKER_CHISEL_RAD);
-      const nibW = geom.radiusX * 2.1;
-      const nibH = Math.max(2.4, geom.radiusX * 0.72);
-      const sprite = typeof ctx.drawImage === 'function' ? getMarkerNibSprite(params.color) : null;
-      if (sprite) {
-        const drawW = nibW * (MARKER_SPRITE_W / MARKER_NIB_W0);
-        const drawH = nibH * (MARKER_SPRITE_H / MARKER_NIB_H0);
-        ctx.drawImage(sprite, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
-      } else {
-        ctx.fillStyle = params.color;
-        drawRoundedRectNib(ctx, nibW, nibH, Math.max(1.2, geom.radiusX * 0.25));
-      }
+      ctx.fillStyle = params.color;
+      drawRoundedRectNib(ctx, nibW, nibH, Math.max(1.2, geom.radiusX * 0.25));
       ctx.restore();
       return;
     }
 
     case 'watercolor': {
-      const baseR = geom.radiusX * rng.range(0.92, 1.12);
+      const baseR = geom.radiusX * (0.92 + sampleDabFloat(params.strokeSeed, params.dabIndex) * 0.2);
       const sprites = getWatercolorSprites(params.color);
       if (sprites && sprites.length > 0) {
-        const sprite = sprites[params.dabIndex % sprites.length];
+        const variantIdx = params.dabIndex % WATERCOLOR_SPRITE_VARIANTS;
+        const rotIdx = params.dabIndex % WATERCOLOR_ROT_STEPS;
+        const sprite = sprites[variantIdx * WATERCOLOR_ROT_STEPS + rotIdx] ?? sprites[0];
         const halfDraw = (baseR * WATERCOLOR_SPRITE_HALF) / 54;
-        ctx.save();
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.translate(lx, ly);
-        ctx.rotate((params.dabIndex % 7) * 0.897598);
-        ctx.drawImage(sprite, -halfDraw, -halfDraw, halfDraw * 2, halfDraw * 2);
-        ctx.restore();
+        if (ctx.globalCompositeOperation !== 'source-over') ctx.globalCompositeOperation = 'source-over';
+        if (ctx.globalAlpha !== 1) ctx.globalAlpha = 1;
+        ctx.drawImage(sprite, lx - halfDraw, ly - halfDraw, halfDraw * 2, halfDraw * 2);
         return;
       }
+      const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
       const [r, g, b] = hexToRgba(params.color);
@@ -453,6 +515,8 @@ export function renderBrushDab(
     }
 
     case 'rainbow_glitter': {
+      const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
+      const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
       const sub = params.subMode ?? 'rainbow';
       const alphaScale = Math.max(0.08, Math.min(1, params.opacity));
       if (sub === 'glitter') {
@@ -513,6 +577,8 @@ export function renderBrushDab(
     case 'fineliner':
     case 'smudge':
     case 'pattern_brush': {
+      const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
+      const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
       renderAdvancedBrushDab(
         ctx,
         dab,
@@ -542,6 +608,8 @@ export function renderBrushDab(
     }
 
     case 'crayon': {
+      const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
+      const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
       const rx = geom.radiusX * 1.1;
       const ry = geom.radiusY * 0.88;
       const [r, g, b] = hexToRgba(params.color);

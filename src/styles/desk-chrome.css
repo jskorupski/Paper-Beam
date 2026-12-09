@@ -179,6 +179,20 @@
   border-color: var(--terracotta);
 }
 
+.top-history-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--touch-gap);
+  flex-shrink: 0;
+}
+
+.clear-top-btn {
+  background: var(--danger-chip-bg);
+  border-color: var(--danger-chip-border);
+  box-shadow: 0 3px 0 var(--danger-chip-lip);
+  color: var(--danger-chip-ink);
+}
+
 .history-rocker {
   display: inline-flex;
   align-items: center;

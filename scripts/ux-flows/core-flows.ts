@@ -468,7 +468,6 @@ export async function runAndroidPostStrokeTapAndUndo(ctx: {
   await page.locator('#btn-redo').click();
   const afterRedoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  await page.locator('#btn-paper-sheet').click();
   await page.locator('#btn-clear-trigger').click();
   await page.locator('#btn-confirm-clear-yes').click();
   const clearedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');

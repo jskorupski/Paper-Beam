@@ -402,7 +402,6 @@
   .palette-tab,
   .size-pebble,
   .paper-chip,
-  .sheet-new-btn,
   .danger-chip,
   .compact-only-tier-btn,
   .craft-tile-btn,
@@ -533,7 +532,8 @@
     padding: 10px;
   }
 
-  .paper-popover {
+  .paper-popover,
+  .addons-popover {
     overflow: hidden;
   }
 
@@ -580,10 +580,6 @@
 
   #color-tray-popover .palette-dots {
     width: 18px;
-  }
-
-  .sheet-actions-row {
-    flex-wrap: wrap;
   }
 
   .paper-swatches-grid {
@@ -650,7 +646,8 @@
     gap: 8px;
   }
 
-  .paper-popover {
+  .paper-popover,
+  .addons-popover {
     overflow: hidden;
   }
 

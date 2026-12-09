@@ -438,8 +438,7 @@ const GOLDEN_SCENARIOS: readonly VisualGoldenScenario[] = [
         box.y + box.height * 0.65,
         8
       );
-      await page.locator('#btn-paper-sheet').click();
-      await page.locator('#btn-new-sheet').click();
+      await page.locator('#btn-quick-new-sheet').click();
       await page.locator('[data-sheet-choice="blank"]').click();
       await dragStroke(
         page,

@@ -234,9 +234,15 @@ async function runAllStatesForViewport(
   await record('4d-sheets-ribbon', { stateKind: 'popover', capture: true });
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
-  // 5. Paper Box Drawer + Confirm Clear
+  // 5. Paper Selector + Add-ons Menu + Top Bar Confirm Clear
   await page.locator('#btn-paper-sheet').click();
-  await record('5a-paper-box', { stateKind: 'popover' });
+  await record('5a-paper-box', { stateKind: 'popover', capture: true });
+  await page.locator('#btn-close-paper-popover').click();
+  if (isPhone && (await page.locator('#btn-dock-addons').isVisible())) {
+    await page.locator('#btn-dock-addons').click();
+    await record('5a2-addons-menu', { stateKind: 'popover', capture: true });
+    await page.locator('#btn-close-addons-popover').click();
+  }
   await page.locator('#btn-clear-trigger').click();
   await page.locator('#confirm-clear-dialog[open]').waitFor({ state: 'visible' });
   await record('5b-confirm-clear', { stateKind: 'modal', capture: true });
@@ -293,11 +299,18 @@ async function runAllStatesForViewport(
     await page.locator('#btn-layers').click();
   }
   await record('8d-studio-layers', { stateKind: 'popover', capture: true });
-  await page.locator('#btn-paper-sheet').click();
-  await page.locator('#btn-symmetry').click();
+  if (await page.locator('#btn-dock-mirror').isVisible()) {
+    await page.locator('#btn-dock-mirror').click();
+  } else {
+    await page.locator('#btn-tablet-mirror').click();
+  }
   await record('8e-studio-symmetry', { stateKind: 'popover', capture: true });
-  await page.locator('#btn-paper-sheet').click();
-  await page.locator('#btn-shapes').click();
+  if (await page.locator('#btn-tablet-shapes').isVisible()) {
+    await page.locator('#btn-tablet-shapes').click();
+  } else {
+    await page.locator('#btn-dock-addons').click();
+    await page.locator('#btn-shapes').click();
+  }
   await record('8f-studio-shapes', { stateKind: 'popover', capture: true });
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
@@ -310,10 +323,11 @@ async function runAllStatesForViewport(
   // 9. Modals + Live Stickers Drawer
   await drawQuickStroke(page);
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
-  if (isPhone) {
-    await page.locator('#btn-mode-stickers').click();
-  } else {
+  if (await page.locator('#btn-tablet-stickers').isVisible()) {
     await page.locator('#btn-tablet-stickers').click();
+  } else {
+    await page.locator('#btn-dock-addons').click();
+    await page.locator('#btn-mode-stickers').click();
   }
   await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
   await record('9c-live-stickers', { stateKind: 'popover', capture: true });
@@ -332,15 +346,23 @@ async function runAllStatesForViewport(
     [
       '9b-modal-fold',
       async () => {
-        await page.locator('#btn-paper-sheet').click();
-        await page.locator('#btn-mode-fold').click();
+        if (await page.locator('#btn-tablet-cutout').isVisible()) {
+          await page.locator('#btn-tablet-cutout').click();
+        } else {
+          await page.locator('#btn-dock-addons').click();
+          await page.locator('#btn-mode-fold').click();
+        }
       },
     ],
     [
       '9d-modal-pattern',
       async () => {
-        await page.locator('#btn-paper-sheet').click();
-        await page.locator('#btn-mode-pattern').click();
+        if (await page.locator('#btn-tablet-pattern').isVisible()) {
+          await page.locator('#btn-tablet-pattern').click();
+        } else {
+          await page.locator('#btn-dock-addons').click();
+          await page.locator('#btn-mode-pattern').click();
+        }
       },
     ],
     [
@@ -352,13 +374,11 @@ async function runAllStatesForViewport(
     [
       '9e-modal-gallery',
       async () => {
-        await page.locator('#btn-paper-sheet').click();
-        await page.locator('#btn-new-sheet').click();
+        await page.locator('#btn-quick-new-sheet').click();
         await page.locator('[data-sheet-choice="blank"]').click();
         await page.waitForTimeout(140);
         await drawQuickStroke(page);
-        await page.locator('#btn-paper-sheet').click();
-        await page.locator('#btn-new-sheet').click();
+        await page.locator('#btn-quick-new-sheet').click();
         await page.locator('[data-sheet-choice="blank"]').click();
         await page.waitForTimeout(140);
         await drawQuickStroke(page);

@@ -80,9 +80,25 @@ async function selectSwatch(page: Page, swatchId: string): Promise<void> {
 }
 
 async function openBoxControl(page: Page, selector: string): Promise<void> {
+  if (selector === '#btn-symmetry') {
+    const mirrorBtn = (await page.locator('#btn-dock-mirror').isVisible())
+      ? page.locator('#btn-dock-mirror')
+      : page.locator('#btn-tablet-mirror');
+    await mirrorBtn.waitFor({ state: 'visible' });
+    await mirrorBtn.click();
+    return;
+  }
+  if (selector === '#btn-shapes' && (await page.locator('#btn-tablet-shapes').isVisible())) {
+    await page.locator('#btn-tablet-shapes').click();
+    return;
+  }
+  if (selector === '#btn-drawing-to-coloring' && (await page.locator('#btn-tablet-outline').isVisible())) {
+    await page.locator('#btn-tablet-outline').click();
+    return;
+  }
   const target = page.locator(selector).first();
   if (!(await target.isVisible())) {
-    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-dock-addons').click();
   }
   await target.waitFor({ state: 'visible' });
   await target.click();
@@ -110,12 +126,7 @@ async function openDeskMenuTrigger(page: Page, selector: string): Promise<string
 }
 
 async function openCreativeMode(page: Page, tabSelector: string): Promise<void> {
-  if (tabSelector === '#btn-mode-stickers') {
-    const phoneBtn = page.locator('#btn-mode-stickers');
-    if (await phoneBtn.isVisible()) {
-      await phoneBtn.click();
-      return;
-    }
+  if (tabSelector === '#btn-mode-stickers' && (await page.locator('#btn-tablet-stickers').isVisible())) {
     await page.locator('#btn-tablet-stickers').click();
     return;
   }
@@ -129,7 +140,7 @@ async function openCreativeMode(page: Page, tabSelector: string): Promise<void> 
   }
   const btn = page.locator(tabSelector).first();
   if (!(await btn.isVisible())) {
-    await page.locator('#btn-paper-sheet').click();
+    await page.locator('#btn-dock-addons').click();
   }
   await btn.waitFor({ state: 'visible' });
   await btn.click();
@@ -191,7 +202,6 @@ test.describe('Paperbeam Studio Core Flows', () => {
     const afterRedosHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(afterRedosHash).toBe(afterBothStrokesHash);
 
-    await page.locator('#btn-paper-sheet').click();
     await page.locator('#btn-clear-trigger').click();
     await expect(page.locator('#confirm-clear-dialog[open]')).toBeVisible();
     await page.locator('#btn-confirm-clear-yes').click();

@@ -111,13 +111,6 @@ const QUICK_STRIP_SPECS: ReadonlyArray<{
     hasPressed: true,
   },
   {
-    id: 'btn-quick-mirror',
-    icon: '#icon-symmetry',
-    label: 'Mirror',
-    aria: 'Mirror Symmetry',
-    hasPressed: true,
-  },
-  {
     id: 'btn-quick-shapes',
     icon: '#icon-shapes',
     label: 'Shapes',
@@ -185,7 +178,8 @@ export function renderDynamicDeskControls(): void {
 
   const toolRail = document.getElementById('tool-rail');
   const bucketBtn = toolRail?.querySelector('[data-tool="bucket"]') ?? null;
-  const mobileStickersBtn = document.getElementById('btn-mode-stickers');
+  const paperAnchor =
+    document.getElementById('btn-dock-mirror') ?? document.getElementById('btn-paper-sheet');
   if (toolRail && !toolRail.querySelector('[data-tool="chalk"]')) {
     for (const s of POPOVER_BRUSH_SPECS) {
       const isPlayExtra = s.tool === 'chalk' || s.tool === 'spray';
@@ -200,7 +194,7 @@ export function renderDynamicDeskControls(): void {
         tool: s.tool,
       });
       if (isPlayExtra && bucketBtn) toolRail.insertBefore(btn, bucketBtn);
-      else if (mobileStickersBtn) toolRail.insertBefore(btn, mobileStickersBtn);
+      else if (paperAnchor) toolRail.insertBefore(btn, paperAnchor);
       else toolRail.appendChild(btn);
     }
   }

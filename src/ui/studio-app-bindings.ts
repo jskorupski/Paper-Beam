@@ -253,6 +253,11 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
       h.togglePopover('paper-popover');
     },
+    onToggleAddonsPopover: () => {
+      h.stickerStudio.close();
+      tapFeedback();
+      h.togglePopover('addons-popover');
+    },
     onSelectPaperStock: (paperId) => {
       const prefs = h.getPrefs();
       prefs.activePaper = paperId;

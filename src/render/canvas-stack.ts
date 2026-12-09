@@ -765,7 +765,9 @@ export class CanvasStack {
       if (this.dirty) this.renderImmediate();
     });
   };
-
+  flushRenderIfDirty = () => {
+    if (this.dirty) this.renderImmediate();
+  };
   renderImmediate(includeTransientOverlays = true): void {
     this.dirty = false;
     const dirtyRects = this.dirtyTracker.consumeCompositeRects(

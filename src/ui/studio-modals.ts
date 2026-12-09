@@ -485,6 +485,7 @@ export function bindAppDebugApi(
 export function dismissOpenDeskPopoverIfAny(): boolean {
   for (const id of [
     'sheets-ribbon-popover',
+    'addons-popover',
     'paper-popover',
     'shapes-popover',
     'symmetry-popover',
@@ -511,15 +512,22 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
 export function findActiveDeskPopoverTrigger(): HTMLElement | null {
   const candidates: ReadonlyArray<readonly [string, () => HTMLElement | null]> = [
     ['sheets-ribbon-popover', () => document.getElementById('btn-sheets-ribbon')],
+    ['addons-popover', () => document.getElementById('btn-dock-addons')],
     ['paper-popover', () => document.getElementById('btn-paper-sheet')],
     ['desk-menu-popover', () => document.getElementById('btn-desk-menu')],
     [
       'shapes-popover',
-      () => document.getElementById('btn-shapes') ?? document.getElementById('btn-paper-sheet'),
+      () =>
+        isPhoneViewport()
+          ? document.getElementById('btn-dock-addons')
+          : document.getElementById('btn-tablet-shapes'),
     ],
     [
       'symmetry-popover',
-      () => document.getElementById('btn-symmetry') ?? document.getElementById('btn-paper-sheet'),
+      () =>
+        isPhoneViewport()
+          ? document.getElementById('btn-dock-mirror')
+          : document.getElementById('btn-tablet-mirror'),
     ],
     ['layers-popover', () => document.getElementById('btn-layers')],
     [

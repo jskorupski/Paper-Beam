@@ -138,6 +138,7 @@ export function buildCompositeBaseFromState(s: StackInternalState) {
     layerVisible: s.layerVisible,
     layerOpacity: s.layerOpacity,
     layerBlendMode: s.layerBlendMode,
+    layerHasPixels: s.layerHasPixels,
     activeStrokes: s.activeStrokes,
     wetPool: s.wetPool,
     previewClipTileCtx: s.previewClipTileCtx,

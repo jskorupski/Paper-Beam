@@ -25,7 +25,8 @@
   display: none;
 }
 
-.paper-popover {
+.paper-popover,
+.addons-popover {
   overflow: hidden;
 }
 
@@ -221,27 +222,6 @@
 .paper-chip[data-paper-stock="starry_midnight"] {
   background: #1e2542;
   color: #fffdf8;
-}
-
-.sheet-actions-row {
-  display: flex;
-  align-items: center;
-  gap: var(--touch-gap);
-  flex-shrink: 0;
-}
-
-.sheet-new-btn {
-  width: auto;
-  height: 56px;
-  min-height: 56px;
-  background: linear-gradient(180deg, var(--sheet-new-top) 0%, var(--sheet-new-bottom) 100%);
-  border-color: var(--sheet-new-border);
-  box-shadow: 0 3px 0 var(--sheet-new-lip);
-  color: #ffffff;
-}
-
-.sheet-new-btn .cta-label {
-  color: #ffffff;
 }
 
 .danger-chip {

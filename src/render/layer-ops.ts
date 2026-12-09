@@ -31,12 +31,14 @@ import { disposePaperTextureCaches } from './paper-textures';
 import { applyPatternBucketFill } from './pattern-renderer';
 import { disposeTileStoreScratch } from './tile-store';
 import { disposeTileUndoScratch } from './tile-undo';
+import { disposeWatercolorWorkScratches } from './watercolor-compositor';
 
 export function disposeAllTransientRenderCaches(): void {
   disposeStarryInkTintCache();
   disposeAdvancedBrushCaches();
   disposePaperTextureCaches();
   disposeReusableDabScratch();
+  disposeWatercolorWorkScratches();
   disposeTileStoreScratch();
   disposeTileUndoScratch();
   releaseFloodScratch();

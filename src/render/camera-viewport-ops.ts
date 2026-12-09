@@ -284,6 +284,7 @@ export function buildStackCompositeBaseOp(state: {
   layerVisible: readonly boolean[];
   layerOpacity: readonly number[];
   layerBlendMode: readonly LayerBlendMode[];
+  layerHasPixels?: readonly boolean[];
   activeStrokes: Map<number, ActiveStrokeState>;
   wetPool: WetTilePool;
   previewClipTileCtx: CanvasRenderingContext2D | null;
@@ -308,6 +309,7 @@ export function buildStackCompositeBaseOp(state: {
     layerVisible: state.layerVisible,
     layerOpacity: state.layerOpacity,
     layerBlendMode: state.layerBlendMode,
+    layerHasPixels: state.layerHasPixels,
     activeStrokes: state.activeStrokes,
     wetPool: state.wetPool,
     previewClipTileCtx: state.previewClipTileCtx,

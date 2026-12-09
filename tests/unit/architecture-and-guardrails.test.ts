@@ -265,6 +265,7 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
       'btn-close-sticker-studio',
       'btn-close-color-tray',
       'btn-close-brush-popover',
+      'btn-close-addons-popover',
       'btn-close-paper-popover',
     ]) {
       const btnMatch = indexHtml.match(new RegExp(`id="${id}"[\\s\\S]*?<\\/button>`));

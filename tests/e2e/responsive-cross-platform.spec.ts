@@ -171,14 +171,24 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       }
 
       await page.locator('#btn-paper-sheet').click();
-      const craftRep = await auditViewportGeometry(page, `${preset.name}-craft`, {
-        state: 'craft-box',
+      const craftRep = await auditViewportGeometry(page, `${preset.name}-paper`, {
+        state: 'paper-popover',
         stateKind: 'popover',
       });
-      expect(craftRep.railClips, `${preset.name} craft clips`).toEqual([]);
+      expect(craftRep.railClips, `${preset.name} paper clips`).toEqual([]);
       await page.locator('#btn-close-paper-popover').click();
 
-      await page.locator(isPhone ? '#btn-mode-stickers' : '#btn-tablet-stickers').click();
+      if (isPhone) {
+        await page.locator('#btn-dock-addons').click();
+        const addonsRep = await auditViewportGeometry(page, `${preset.name}-addons`, {
+          state: 'addons-popover',
+          stateKind: 'popover',
+        });
+        expect(addonsRep.railClips, `${preset.name} addons clips`).toEqual([]);
+        await page.locator('#btn-mode-stickers').click();
+      } else {
+        await page.locator('#btn-tablet-stickers').click();
+      }
       const stickerRep = await auditViewportGeometry(page, `${preset.name}-stickers`, {
         state: 'stickers-drawer',
         stateKind: 'popover',

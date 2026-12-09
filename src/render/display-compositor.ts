@@ -45,6 +45,7 @@ export interface DisplayCompositeInput {
   layerVisible: readonly boolean[];
   layerOpacity?: readonly number[];
   layerBlendMode?: readonly LayerBlendMode[];
+  layerHasPixels?: readonly boolean[];
   activeStrokes: Map<number, ActiveStrokeState>;
   wetPool: WetTilePool;
   previewClipTileCtx: CanvasRenderingContext2D | null;
@@ -385,22 +386,18 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     const scratch = needsScratch ? input.getPreviewScratch?.() : null;
 
     if (scratch) {
+      const layerNonEmpty = input.layerHasPixels?.[i] !== false;
       scratch.ctx.save();
       scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
       scratch.ctx.globalCompositeOperation = 'source-over';
       scratch.ctx.globalAlpha = 1;
-      if (dirtyClips) {
-        scratch.ctx.beginPath();
-        for (const rc of dirtyClips) {
-          scratch.ctx.rect(rc.minX, rc.minY, Math.max(1, rc.maxX - rc.minX), Math.max(1, rc.maxY - rc.minY));
-        }
-        scratch.ctx.clip();
-      }
       for (const rc of drawRegions) {
         const rw = Math.max(1, rc.maxX - rc.minX);
         const rh = Math.max(1, rc.maxY - rc.minY);
         scratch.ctx.clearRect(rc.minX, rc.minY, rw, rh);
-        scratch.ctx.drawImage(input.layers[i], rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+        if (layerNonEmpty) {
+          scratch.ctx.drawImage(input.layers[i], rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+        }
       }
       for (const stroke of layerStrokes) {
         renderLiveStrokePreview({

@@ -36,6 +36,7 @@ export interface DeskToolbarActions {
   onRedo: () => void;
   onToggleMute: () => void;
   onTogglePaperPopover: () => void;
+  onToggleAddonsPopover: () => void;
   onSelectPaperStock: (paperId: PaperId) => void;
   onNewSheet: () => void;
   onConvertDrawingToColoring: () => void;
@@ -153,9 +154,9 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-shapes', 'shapes-popover'],
     ['btn-tablet-shapes', 'shapes-popover'],
     ['btn-quick-shapes', 'shapes-popover'],
-    ['btn-symmetry', 'symmetry-popover'],
+    ['btn-dock-mirror', 'symmetry-popover'],
     ['btn-tablet-mirror', 'symmetry-popover'],
-    ['btn-quick-mirror', 'symmetry-popover'],
+    ['btn-dock-addons', 'addons-popover'],
     ['btn-paper-sheet', 'paper-popover'],
     ['btn-layers', 'layers-popover'],
     ['btn-desk-layers', 'layers-popover'],
@@ -165,19 +166,22 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-sheets-ribbon', 'sheets-ribbon-popover'],
   ];
   const phone = isPhoneViewport();
+  const drawerOpen = document.getElementById('app-shell')?.dataset.stickerDrawerOpen === 'true';
+  const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
   for (const [btnId, popId] of map) {
     const pop = document.getElementById(popId);
     const btn = document.getElementById(btnId);
     if (btn && pop) {
       const isOpen = !pop.hidden;
       setAttrIfChanged(btn, 'aria-pressed', isOpen ? 'true' : 'false');
-      if (btnId === 'btn-sheets-ribbon') {
+      if (btnId === 'btn-sheets-ribbon' || btnId === 'btn-dock-addons') {
         setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
       }
       if (btnId === 'btn-active-brush') {
-        const isEraser = btn.dataset.eraserActive === 'true';
         const isExtra = btn.dataset.extraBrushActive === 'true';
-        toggleClassIfChanged(btn, 'active', phone ? !isEraser || isOpen : isExtra || isOpen);
+        toggleClassIfChanged(btn, 'active', phone ? true : isExtra || isOpen);
+      } else if (btnId === 'btn-dock-addons') {
+        toggleClassIfChanged(btn, 'active', isOpen || shapeArmed || drawerOpen);
       } else if (btnId === 'btn-shapes' || btnId === 'btn-tablet-shapes' || btnId === 'btn-quick-shapes') {
         toggleClassIfChanged(btn, 'active', isOpen || btn.dataset.shapeArmed === 'true');
       } else {
@@ -241,8 +245,7 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
   const activeBrushBtn = document.getElementById('btn-active-brush');
   if (activeBrushBtn) {
     const isExtra = !CORE_TABLET_TOOLS.has(activeTool);
-    const displayTool: BrushToolId =
-      !phone && !isExtra ? 'chalk' : activeTool === 'eraser' ? 'crayon' : activeTool;
+    const displayTool: BrushToolId = !phone && !isExtra ? 'chalk' : activeTool;
     const meta = TOOL_BUTTON_META[displayTool];
     const nextEraser = activeTool === 'eraser' ? 'true' : 'false';
     const nextExtra = isExtra ? 'true' : 'false';
@@ -296,9 +299,8 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boo
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   for (const symBtn of [
-    document.getElementById('btn-symmetry'),
+    document.getElementById('btn-dock-mirror'),
     document.getElementById('btn-tablet-mirror'),
-    document.getElementById('btn-quick-mirror'),
   ]) {
     if (symBtn) {
       symBtn.classList.toggle('active', symmetryActive);
@@ -637,9 +639,9 @@ export function bindDeskToolbarEvents(
     ['btn-tablet-shapes', actions.onToggleShapesPopover],
     ['btn-tablet-mirror', actions.onToggleSymmetryPopover],
     ['btn-tablet-pattern', actions.onOpenPatternStudio],
+    ['btn-tablet-outline', actions.onConvertDrawingToColoring],
     ['btn-tablet-ink-lines', () => actions.onToggleLineArt?.()],
     ['btn-quick-layers', actions.onToggleLayersPopover],
-    ['btn-quick-mirror', actions.onToggleSymmetryPopover],
     ['btn-quick-shapes', actions.onToggleShapesPopover],
     ['btn-quick-pattern', actions.onOpenPatternStudio],
     ['btn-quick-opacity', () => actions.onQuickOpacityTap?.()],
@@ -659,17 +661,16 @@ export function bindDeskToolbarEvents(
     ['btn-desk-zoom', actions.onTogglePhoneZoom],
     ['btn-desk-layers', actions.onToggleLayersPopover],
     ['btn-close-color-tray', actions.onClosePopovers],
+    ['btn-close-addons-popover', actions.onClosePopovers],
     ['btn-close-paper-popover', actions.onClosePopovers],
-    ['btn-dish-paper', actions.onTogglePaperPopover],
-    ['btn-dish-new', actions.onNewSheet],
-    ['btn-symmetry', actions.onToggleSymmetryPopover],
+    ['btn-dock-mirror', actions.onToggleSymmetryPopover],
+    ['btn-dock-addons', actions.onToggleAddonsPopover],
     ['btn-stay-inside', actions.onToggleStayInside],
     ['btn-shapes', actions.onToggleShapesPopover],
     ['btn-undo', actions.onUndo],
     ['btn-redo', actions.onRedo],
     ['btn-mute', actions.onToggleMute],
     ['btn-paper-sheet', actions.onTogglePaperPopover],
-    ['btn-new-sheet', actions.onNewSheet],
     ['btn-quick-new-sheet', actions.onNewSheet],
     ['btn-sheets-ribbon', actions.onToggleSheetsRibbon],
     ['btn-drawing-to-coloring', actions.onConvertDrawingToColoring],

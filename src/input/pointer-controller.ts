@@ -84,6 +84,7 @@ export class PointerController {
         this.stack.extendStroke(pid, pending.points);
         this.callbacks.onStrokeSample(pending.tool, 0.7);
       }
+      this.stack.flushRenderIfDirty();
       return;
     }
     const pending = this.pendingExtendByPointer.get(onlyPointerId);

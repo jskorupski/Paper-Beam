@@ -10,6 +10,7 @@ export interface StrokeTileEntry {
   tx: number;
   ty: number;
   tile: PoolTile;
+  version: number;
 }
 
 export interface ClipTileIntersection {
@@ -175,7 +176,7 @@ export class WetTilePool {
         if (!entry) {
           const tile = this.borrowTile();
           if (!tile) continue;
-          entry = { tx, ty, tile };
+          entry = { tx, ty, tile, version: 0 };
           map.set(key, entry);
         }
         out[count++] = entry;

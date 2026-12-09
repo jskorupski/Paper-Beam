@@ -14,7 +14,7 @@ import { renderBrushDab } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
 import { compositePatternWetTiles } from './pattern-wet-compositor';
-import { compositeWatercolorTiles } from './watercolor-compositor';
+import { clearWatercolorStrokeCache, compositeWatercolorTiles } from './watercolor-compositor';
 import type { StrokeTileEntry, WetTilePool } from './wet-tile-pool';
 
 export { renderLiveStrokePreview } from './stroke-preview';
@@ -195,7 +195,10 @@ function commitWetToolStroke(params: {
       compositeOp: getWetCompositeOp(tool, color),
       opacity,
       clipMask,
+      strokeCacheId: pointerId >= 0 ? pointerId : undefined,
+      getNeighborVersion: (tx, ty) => wetPool.getStrokeTile(pointerId, tx, ty)?.version ?? -1,
     });
+    if (pointerId >= 0) clearWatercolorStrokeCache(pointerId);
     wetPool.rollbackStroke(pointerId);
     return;
   }
@@ -349,6 +352,7 @@ export function stampStrokeDab(params: {
       );
       for (let ti = 0; ti < touchedCount; ti++) {
         const entry = tileEntryScratch[ti];
+        entry.version += 1;
         renderBrushDab(
           entry.tile.ctx,
           copyDab,
@@ -513,6 +517,7 @@ function stampDabBatch(params: {
   }
 
   for (const [entry, queue] of tileQueues) {
+    entry.version += 1;
     const originX = entry.tx * WET_TILE_SIZE;
     const originY = entry.ty * WET_TILE_SIZE;
     const tileCtx = entry.tile.ctx;
