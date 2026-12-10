@@ -233,11 +233,27 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     expect(sm.canAutoReloadPendingIdleResume()).toBe(false);
   });
 
-  it('treats hashed /assets/* bundles as critical during service worker install precaching', () => {
+  it('treats hashed /assets/* bundles as critical and prevents MIME-poisoned SW shells', () => {
     const swSource = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
     expect(swSource).toContain("url.startsWith('/assets/')");
     expect(swSource).toContain('await cache.match(url)');
     expect(swSource).not.toContain('const alreadyCached = new Set(APP_SHELL_URLS);');
+    expect(swSource).toContain('isValidResponseForPath');
+    expect(swSource).toContain("cache: isCritical ? 'reload' : 'no-cache'");
+    expect(swSource).toContain('expectedAssets');
+    expect(swSource).toContain('matchValidFromVersionedCaches');
+    expect(swSource).toContain('hasPoisonedPreviousShellCache');
+
+    const wrangler = JSON.parse(readFileSync(resolve(process.cwd(), 'wrangler.jsonc'), 'utf8')) as {
+      assets?: { not_found_handling?: string };
+    };
+    expect(wrangler.assets?.not_found_handling).toBe('none');
+
+    const earlyInstall = readFileSync(resolve(process.cwd(), 'public/early-install.js'), 'utf8');
+    expect(earlyInstall).toContain('paperbeam.pwa.bootRecoveryAt');
+    expect(earlyInstall).toContain('__PB_APP_BOOTED');
+    expect(earlyInstall).not.toContain('indexedDB');
+    expect(earlyInstall).not.toContain('localStorage');
   });
 
   it('accurately detects installed state, iOS/iPadOS Safari vs third-party browsers, and install menu visibility', () => {

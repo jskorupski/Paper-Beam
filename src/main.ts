@@ -9,4 +9,5 @@ applyThemePreference(loadPreferences().themePreference);
 initPwaUpdateLifecycle();
 initPwaInstallController();
 mountUiIconSprite();
+(window as Window & { __PB_APP_BOOTED?: boolean }).__PB_APP_BOOTED = true;
 new StudioApp();

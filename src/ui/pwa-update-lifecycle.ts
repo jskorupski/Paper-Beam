@@ -152,7 +152,7 @@ export class PwaUpdateStateMachine {
     this.host.reloadPage();
   }
 
-  applyPendingUpdate(fallbackTimerMs = 1500, explicit = true): boolean {
+  applyPendingUpdate(fallbackTimerMs = 4000, explicit = true): boolean {
     const waiting = this.waitingWorker;
     if (!waiting || this.host.isStrokeActive()) return false;
     if (explicit) {
@@ -315,7 +315,7 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
       } else if (mode === 'cold-boot') {
         if (!machine.canAutoReloadColdBoot()) return false;
       }
-      return machine.applyPendingUpdate(1500, mode === 'explicit');
+      return machine.applyPendingUpdate(4000, mode === 'explicit');
     } finally {
       applying = false;
     }

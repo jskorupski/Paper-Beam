@@ -37,6 +37,99 @@ function isCriticalShellUrl(url) {
   return CRITICAL_SHELL_URLS.has(url) || url.startsWith('/assets/');
 }
 
+function getPathnameFromUrl(urlOrRequest) {
+  const raw = typeof urlOrRequest === 'string' ? urlOrRequest : urlOrRequest?.url;
+  if (!raw) return '';
+  try {
+    return new URL(raw, self.location.origin).pathname;
+  } catch {
+    return raw;
+  }
+}
+
+function isValidResponseForPath(pathOrUrl, response) {
+  if (!response?.ok) return false;
+  const pathname = getPathnameFromUrl(pathOrUrl).toLowerCase();
+  const ct = (response.headers?.get('content-type') || '').toLowerCase();
+  if (pathname === '/' || pathname === '/index.html') {
+    return ct.includes('text/html');
+  }
+  if (pathname.endsWith('.js') || pathname.endsWith('.mjs')) {
+    return (ct.includes('javascript') || ct.includes('ecmascript')) && !ct.includes('text/html');
+  }
+  if (pathname.endsWith('.css')) {
+    return ct.includes('text/css') && !ct.includes('text/html');
+  }
+  if (pathname.endsWith('.json') || pathname.endsWith('.webmanifest')) {
+    return (ct.includes('json') || ct.includes('manifest')) && !ct.includes('text/html');
+  }
+  if (pathname.endsWith('.svg')) {
+    return ct.includes('svg') && !ct.includes('text/html');
+  }
+  if (
+    pathname.endsWith('.png') ||
+    pathname.endsWith('.ico') ||
+    pathname.endsWith('.jpg') ||
+    pathname.endsWith('.jpeg') ||
+    pathname.endsWith('.webp')
+  ) {
+    return ct.includes('image/') && !ct.includes('text/html');
+  }
+  return !ct.includes('text/html');
+}
+
+async function hasPoisonedPreviousShellCache() {
+  try {
+    const keys = await caches.keys();
+    for (const key of keys) {
+      if (key !== SHELL_CACHE && key.endsWith('-shell')) {
+        const prevCache = await caches.open(key);
+        const prevIndex = await prevCache.match('/');
+        if (!isValidResponseForPath('/', prevIndex)) {
+          return true;
+        }
+        const prevHtml = await prevIndex.clone().text();
+        const prevAssets = [...new Set(prevHtml.match(/\/assets\/[^"'\s>]+/g) || [])];
+        for (const assetUrl of prevAssets) {
+          const prevAsset = await prevCache.match(assetUrl);
+          if (!isValidResponseForPath(assetUrl, prevAsset)) {
+            return true;
+          }
+        }
+      }
+      if (key !== RUNTIME_CACHE && key.endsWith('-runtime')) {
+        const prevRuntime = await caches.open(key);
+        const reqs = await prevRuntime.keys();
+        for (const req of reqs) {
+          const pathname = getPathnameFromUrl(req.url);
+          if (!pathname.startsWith('/assets/')) continue;
+          const cached = await prevRuntime.match(req);
+          if (!isValidResponseForPath(pathname, cached)) {
+            return true;
+          }
+        }
+      }
+    }
+  } catch {
+    return true;
+  }
+  return false;
+}
+
+async function matchValidFromVersionedCaches(requestOrUrl) {
+  const pathname = getPathnameFromUrl(requestOrUrl);
+  for (const cacheName of [SHELL_CACHE, RUNTIME_CACHE]) {
+    const cache = await caches.open(cacheName);
+    const cached = await cache.match(requestOrUrl);
+    if (!cached) continue;
+    if (isValidResponseForPath(pathname, cached)) {
+      return cached;
+    }
+    await cache.delete(requestOrUrl);
+  }
+  return null;
+}
+
 /**
  * Strips `redirected: true` before serving a cached navigation response so Chromium/Android WebAPK
  * never flashes `ERR_FAILED` on startup.
@@ -66,8 +159,8 @@ self.addEventListener('install', (event) => {
         APP_SHELL_URLS.map(async (url) => {
           const isCritical = isCriticalShellUrl(url);
           try {
-            const res = await fetch(url, { cache: 'no-cache' });
-            if (!res?.ok) {
+            const res = await fetch(url, { cache: isCritical ? 'reload' : 'no-cache' });
+            if (!isValidResponseForPath(url, res)) {
               if (isCritical) {
                 throw new Error(
                   `Critical app shell fetch failed (${url}: ${res ? res.status : 'no response'})`
@@ -84,20 +177,33 @@ self.addEventListener('install', (event) => {
       );
 
       const indexRes = await cache.match('/');
-      if (!indexRes) {
-        throw new Error('Critical app shell HTML missing from cache');
+      if (!isValidResponseForPath('/', indexRes)) {
+        throw new Error('Critical app shell HTML missing or invalid in cache');
       }
       const html = await indexRes.clone().text();
+      if (!html.includes('id="app-shell"')) {
+        throw new Error('Critical app shell HTML missing #app-shell root');
+      }
       const assetMatches = html.match(/\/assets\/[^"'\s>]+/g) || [];
       const uniqueAssets = [...new Set(assetMatches)];
+      const expectedAssets = APP_SHELL_URLS.filter((u) => u.startsWith('/assets/'));
+      if (expectedAssets.length > 0) {
+        const assetSet = new Set(uniqueAssets);
+        for (const expectedAsset of expectedAssets) {
+          if (!assetSet.has(expectedAsset)) {
+            throw new Error(`App shell HTML asset skew detected (missing ${expectedAsset})`);
+          }
+        }
+      }
       if (uniqueAssets.length > 0) {
         await Promise.all(
           uniqueAssets.map(async (url) => {
-            if (await cache.match(url)) {
+            const existing = await cache.match(url);
+            if (isValidResponseForPath(url, existing)) {
               return;
             }
-            const res = await fetch(url, { cache: 'no-cache' });
-            if (!res?.ok) {
+            const res = await fetch(url, { cache: 'reload' });
+            if (!isValidResponseForPath(url, res)) {
               throw new Error(
                 `Critical hashed asset fetch failed (${url}: ${res ? res.status : 'no response'})`
               );
@@ -108,8 +214,8 @@ self.addEventListener('install', (event) => {
         );
       }
 
-      // Only skipWaiting automatically on initial install; never interrupt active child strokes!
-      if (!self.registration.active) {
+      // Only skipWaiting automatically on initial install or to heal a poisoned shell cache!
+      if (!self.registration.active || (await hasPoisonedPreviousShellCache())) {
         await self.skipWaiting();
       }
     })()
@@ -164,12 +270,15 @@ self.addEventListener('fetch', (event) => {
         const shellCache = await caches.open(SHELL_CACHE);
         const cachedRoot = await shellCache.match('/');
         if (cachedRoot) {
-          return stripRedirectFlag(cachedRoot);
+          if (isValidResponseForPath('/', cachedRoot)) {
+            return stripRedirectFlag(cachedRoot);
+          }
+          await shellCache.delete('/');
         }
 
         const networkResponse = await fetch(request)
           .then(async (response) => {
-            if (response?.ok) {
+            if (isValidResponseForPath('/', response)) {
               const cleanResponse = await stripRedirectFlag(response);
               await shellCache.put('/', cleanResponse.clone());
               return cleanResponse;
@@ -181,7 +290,7 @@ self.addEventListener('fetch', (event) => {
         if (networkResponse) return stripRedirectFlag(networkResponse);
 
         const anyCachedShell = (await caches.match('/')) || (await caches.match('/index.html'));
-        if (anyCachedShell) {
+        if (isValidResponseForPath('/', anyCachedShell)) {
           return stripRedirectFlag(anyCachedShell);
         }
 
@@ -196,23 +305,26 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     (async () => {
-      const cached = await caches.match(request);
+      const cached = await matchValidFromVersionedCaches(request);
       if (cached) {
         return stripRedirectFlag(cached);
       }
 
       try {
         const response = await fetch(request);
-        if (response?.ok && response.type === 'basic') {
+        if (response?.ok && response.type === 'basic' && isValidResponseForPath(url.pathname, response)) {
           const cleanResponse = await stripRedirectFlag(response);
           const targetCacheName = APP_SHELL_URLS.includes(url.pathname) ? SHELL_CACHE : RUNTIME_CACHE;
           const cache = await caches.open(targetCacheName);
           await cache.put(request, cleanResponse.clone());
           return cleanResponse;
         }
+        if (url.pathname.startsWith('/assets/') && !isValidResponseForPath(url.pathname, response)) {
+          return new Response('', { status: 404, statusText: 'Asset Not Found' });
+        }
         return response;
       } catch {
-        const fallback = await caches.match(url.pathname);
+        const fallback = await matchValidFromVersionedCaches(url.pathname);
         if (fallback) return stripRedirectFlag(fallback);
         return new Response('', { status: 504, statusText: 'Offline' });
       }
