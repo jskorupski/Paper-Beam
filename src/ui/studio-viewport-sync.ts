@@ -1,6 +1,5 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
-import { isProceduralColoringId } from '../content/procedural-coloring';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
@@ -104,13 +103,9 @@ export function measureViewportGridMetrics(viewportGrid: HTMLElement, stack: Can
   return { innerWidth, innerHeight, coverRatio: fit > 0 ? cover / fit : 1 };
 }
 
-/** Skips initial Cover Fill zoom on procedural Magic Surprise pages so full framing stays visible. */
-export function shouldAutoCoverFillViewport(coverRatio: number, coloringPageId: string | null): boolean {
-  if (coverRatio <= 1.18) return false;
-  if (coloringPageId !== null && isProceduralColoringId(coloringPageId)) {
-    return false;
-  }
-  return true;
+/** Returns `false` for user-only detail zoom: sheets always open cleanly at 1× Fit-All without auto-zoom. */
+export function shouldAutoCoverFillViewport(_coverRatio: number, _coloringPageId: string | null): boolean {
+  return false;
 }
 
 /** Computes Cover Fill zoom using cached stage metrics minus pan rail width. */
@@ -123,6 +118,16 @@ export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stac
   return computeCoverFillZoom(metrics.innerWidth, metrics.innerHeight, dims.width, dims.height, slot);
 }
 
+/** Syncs `#studio-canvas` backing buffer directly to its rendered CSS content box to prevent stretching. */
+export function syncCanvasBackingToDom(paperMat: HTMLElement, stack: CanvasStack): void {
+  const canvasEl =
+    document.getElementById('studio-canvas') ?? paperMat.querySelector('#studio-canvas') ?? paperMat;
+  const r = canvasEl.getBoundingClientRect();
+  if (r.width > 20 && r.height > 20) {
+    stack.syncDisplayViewportSize(r.width, r.height, window.devicePixelRatio || 1);
+  }
+}
+
 /** Matches display backing resolution and triggers non-destructive orientation resizing/expansion. */
 export function syncPaperMatAndEmptyArtboard(params: {
   paperMat: HTMLElement;
@@ -131,59 +136,59 @@ export function syncPaperMatAndEmptyArtboard(params: {
   tier: StudioTier;
   canResizeBlankSheet: boolean;
   canExpandActiveSheet?: boolean;
+  allowRotationExpand?: boolean;
+  isSheetLoading?: boolean;
   hasUserMarks?: boolean;
   activeColoringPageId?: string | null;
   onEmptyColoringOrientationChange?: (width: number, height: number) => void;
   onExpandedArtboard?: () => void;
-  autoFillPending: boolean;
-}): { metrics: CachedGridMetrics; consumedAutoFill: boolean } {
-  const matRect = params.paperMat.getBoundingClientRect();
-  if (matRect.width > 20 && matRect.height > 20) {
-    params.stack.syncDisplayViewportSize(matRect.width, matRect.height, window.devicePixelRatio || 1);
+}): { metrics: CachedGridMetrics } {
+  syncCanvasBackingToDom(params.paperMat, params.stack);
+  const metrics = measureViewportGridMetrics(params.viewportGrid, params.stack);
+  const zoomed = params.stack.getZoom() > 1.01;
+  if (!zoomed && !params.isSheetLoading && metrics.innerWidth > 20 && metrics.innerHeight > 20) {
+    const vpLandscape = typeof window !== 'undefined' && window.innerWidth > window.innerHeight * 1.05;
+    const vpPortrait = typeof window !== 'undefined' && window.innerHeight > window.innerWidth * 1.05;
+    const gridMatchesVp =
+      (!vpLandscape || metrics.innerWidth >= metrics.innerHeight * 0.95) &&
+      (!vpPortrait || metrics.innerHeight >= metrics.innerWidth * 0.95);
     const current = params.stack.getDimensions();
     if (params.canResizeBlankSheet) {
-      const target = computeScreenMatchedArtboard(matRect.width, matRect.height);
+      const target = computeScreenMatchedArtboard(metrics.innerWidth, metrics.innerHeight);
       if (current.width !== target.width || current.height !== target.height) {
         params.stack.resizeArtboard(target.width, target.height, params.tier);
       }
     } else if (
+      params.allowRotationExpand &&
+      gridMatchesVp &&
       params.canExpandActiveSheet &&
       params.activeColoringPageId &&
       !params.activeColoringPageId.startsWith('custom-coloring-') &&
       !params.hasUserMarks
     ) {
-      const target = computeScreenMatchedArtboard(matRect.width, matRect.height);
-      const dispAr = matRect.width / matRect.height;
+      const target = computeScreenMatchedArtboard(metrics.innerWidth, metrics.innerHeight);
+      const dispAr = metrics.innerWidth / metrics.innerHeight;
       const curAr = current.width / current.height;
       if (Math.max(dispAr / curAr, curAr / dispAr) > 1.15) {
         params.onEmptyColoringOrientationChange?.(target.width, target.height);
       }
-    } else if (params.canExpandActiveSheet && params.hasUserMarks) {
-      if (params.stack.syncRotatedArtboardForViewport(matRect.width, matRect.height, params.tier)) {
+    } else if (
+      params.allowRotationExpand &&
+      gridMatchesVp &&
+      params.canExpandActiveSheet &&
+      params.hasUserMarks
+    ) {
+      if (params.stack.syncRotatedArtboardForViewport(metrics.innerWidth, metrics.innerHeight, params.tier)) {
         params.onExpandedArtboard?.();
       }
     }
-    const metrics = measureViewportGridMetrics(params.viewportGrid, params.stack);
-    let consumedAutoFill = false;
-    if (params.autoFillPending) {
-      consumedAutoFill = true;
-      if (metrics.coverRatio > 1.18) {
-        const targetFill = resolveCoverFillZoomFromMetrics(metrics, params.stack);
-        if (Math.abs(targetFill - params.stack.getZoom()) > 0.02) {
-          params.stack.setZoom(targetFill, 0, 0);
-        }
-      }
-    }
     params.stack.invalidateCachedRect();
-    return { metrics, consumedAutoFill };
+    return { metrics: measureViewportGridMetrics(params.viewportGrid, params.stack) };
   }
-  return {
-    metrics: measureViewportGridMetrics(params.viewportGrid, params.stack),
-    consumedAutoFill: false,
-  };
+  return { metrics };
 }
 
-/** Coordinates safe artboard resizing, orientation rotation expansion, and Cover Fill updates. */
+/** Coordinates safe artboard resizing, orientation rotation expansion, and final backing sync. */
 export function syncStudioViewportLayout(params: {
   shell: HTMLElement;
   paperMat: HTMLElement;
@@ -193,51 +198,73 @@ export function syncStudioViewportLayout(params: {
   lastActiveArtworkId: string | undefined;
   stickerStudioOpen: boolean;
   hasUserMarks: boolean;
+  isSheetLoading: boolean;
+  allowRotationExpand: boolean;
   prevMetrics: CachedGridMetrics;
-  autoFillPending: boolean;
   onEmptyColoringOrientationChange: (width: number, height: number) => void;
   onExpandedArtboard: () => void;
   onAfterSync: (coverChanged: boolean) => void;
-}): { metrics: CachedGridMetrics; autoFillPending: boolean } {
+}): { metrics: CachedGridMetrics } {
   const ready =
     (params.shell.dataset.restored === 'true' || !params.lastActiveArtworkId) &&
     !params.stickerStudioOpen &&
     !document.querySelector('dialog[open]');
   const activeColoringId = params.stack.getActiveColoringPageId();
   const prevCover = params.prevMetrics.coverRatio > 1.18;
-  const { metrics, consumedAutoFill } = syncPaperMatAndEmptyArtboard({
+  const { metrics } = syncPaperMatAndEmptyArtboard({
     paperMat: params.paperMat,
     viewportGrid: params.viewportGrid,
     stack: params.stack,
     tier: params.tier,
     canResizeBlankSheet: ready && !params.hasUserMarks && !activeColoringId,
     canExpandActiveSheet: ready,
+    allowRotationExpand: ready && params.allowRotationExpand,
+    isSheetLoading: params.isSheetLoading,
     hasUserMarks: params.hasUserMarks,
     activeColoringPageId: activeColoringId,
     onEmptyColoringOrientationChange: params.onEmptyColoringOrientationChange,
     onExpandedArtboard: params.onExpandedArtboard,
-    autoFillPending: params.autoFillPending,
   });
   params.onAfterSync(metrics.coverRatio > 1.18 !== prevCover);
-  return { metrics, autoFillPending: consumedAutoFill ? false : params.autoFillPending };
+  // Re-sync display backing after header/pan-rail changes inside `onAfterSync` so DOM box never stretches
+  syncCanvasBackingToDom(params.paperMat, params.stack);
+  params.stack.invalidateCachedRect();
+  return { metrics };
 }
 
-/** Attaches rAF-coalesced window/container resize observers and returns a manual sync trigger. */
+/** Attaches rAF-coalesced resize observers plus settled orientation-change detection. */
 export function attachStudioViewportObservers(params: {
   paperMat: HTMLElement;
   rack: HTMLElement;
   stack: CanvasStack;
-  syncDisplay: () => void;
+  syncDisplay: (allowRotationExpand: boolean) => void;
   onEscape: () => void;
   onScrollOrResize: () => void;
-}): () => void {
+}): (isWindowResize?: boolean) => void {
   let resizeRaf = 0;
-  const scheduleViewportSync = () => {
+  let rotationSettleTimer = 0;
+  let lastVpW = window.innerWidth;
+  let lastVpH = window.innerHeight;
+
+  const scheduleViewportSync = (isWindowResize = false) => {
     params.stack.invalidateCachedRect();
+    if (isWindowResize) {
+      const curW = window.innerWidth;
+      const curH = window.innerHeight;
+      if (Math.abs(curW - lastVpW) > 24 || Math.abs(curH - lastVpH) > 24) {
+        lastVpW = curW;
+        lastVpH = curH;
+        window.clearTimeout(rotationSettleTimer);
+        rotationSettleTimer = window.setTimeout(() => {
+          rotationSettleTimer = 0;
+          params.syncDisplay(true);
+        }, 75);
+      }
+    }
     if (resizeRaf !== 0) return;
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0;
-      params.syncDisplay();
+      params.syncDisplay(false);
     });
   };
 
@@ -245,14 +272,27 @@ export function attachStudioViewportObservers(params: {
     .getElementById('tool-rail')
     ?.addEventListener('scroll', params.onScrollOrResize, { passive: true });
   params.rack.addEventListener('scroll', params.onScrollOrResize, { passive: true });
-  window.addEventListener('resize', scheduleViewportSync, { passive: true });
+  window.addEventListener('resize', () => scheduleViewportSync(true), { passive: true });
+  window.addEventListener(
+    'orientationchange',
+    () => {
+      window.clearTimeout(rotationSettleTimer);
+      rotationSettleTimer = window.setTimeout(() => {
+        rotationSettleTimer = 0;
+        lastVpW = window.innerWidth;
+        lastVpH = window.innerHeight;
+        params.syncDisplay(true);
+      }, 95);
+    },
+    { passive: true }
+  );
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
       params.onEscape();
     }
   });
   if (typeof ResizeObserver !== 'undefined') {
-    const matObserver = new ResizeObserver(() => scheduleViewportSync());
+    const matObserver = new ResizeObserver(() => scheduleViewportSync(false));
     matObserver.observe(params.paperMat);
   }
   return scheduleViewportSync;

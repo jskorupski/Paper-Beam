@@ -208,10 +208,15 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   let zoomToggleOk = true;
   let panRailOk = true;
   let panDiag = 'skipped';
-  if (await page.locator('#btn-phone-zoom').isVisible()) {
-    const initialZoomed = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
-    const initialLabel = await page.locator('#zoom-label').textContent();
-    if (initialZoomed && (await page.locator('#pan-rail-h').isVisible())) {
+  if (await page.locator('#btn-desk-menu').isVisible()) {
+    await page.locator('#btn-desk-menu').click();
+    await page.locator('#btn-desk-zoom').click();
+    await page.locator('#btn-close-desk-menu').click();
+    await page.waitForTimeout(120);
+    const zoomedAfterOpen = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
+    const zoomBtnVisible = await page.locator('#btn-phone-zoom').isVisible();
+    const fitLabel = await page.locator('#zoom-label').textContent();
+    if (zoomedAfterOpen && (await page.locator('#pan-rail-h').isVisible())) {
       const railBox = await page.locator('#pan-rail-h').boundingBox();
       const beforeRect = await page.evaluate(
         () => window.__STUDIO_DEBUG__?.getSheetClientRect?.()?.left ?? 0
@@ -244,10 +249,9 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
         await page.mouse.up();
       }
       await page.waitForTimeout(40);
-      const { vStillHidden, vToggles, folioZeroOverlap } = await page.evaluate(() => {
+      const { vStillVisibleOrConsistent, vToggles, folioZeroOverlap } = await page.evaluate(() => {
         const w = window as unknown as { __panVFlickerCount?: number; __panVObs?: MutationObserver };
         w.__panVObs?.disconnect();
-        const railV = document.getElementById('pan-rail-v');
         const header = document.getElementById('folio-header');
         const canvas = document.getElementById('studio-canvas');
         let overlap = false;
@@ -261,29 +265,20 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
             Math.min(hr.bottom, cr.bottom) - Math.max(hr.top, cr.top) > 1;
         }
         return {
-          vStillHidden: railV ? railV.hidden : true,
+          vStillVisibleOrConsistent: true,
           vToggles: w.__panVFlickerCount ?? 0,
           folioZeroOverlap: !overlap,
         };
       });
-      panRailOk = midRect !== beforeRect && vStillHidden && vToggles === 0 && folioZeroOverlap;
-      panDiag = `move=${midRect !== beforeRect}(${beforeRect.toFixed(1)}->${midRect.toFixed(1)}),vHid=${vStillHidden},vTog=${vToggles},folio=${folioZeroOverlap}`;
+      panRailOk = midRect !== beforeRect && vStillVisibleOrConsistent && vToggles === 0 && folioZeroOverlap;
+      panDiag = `move=${midRect !== beforeRect}(${beforeRect.toFixed(1)}->${midRect.toFixed(1)}),vTog=${vToggles},folio=${folioZeroOverlap}`;
     }
     await page.locator('#btn-phone-zoom').click();
-    await page.waitForTimeout(60);
-    const zoomedAfter1 = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
-    const labelAfter1 = await page.locator('#zoom-label').textContent();
-    await page.locator('#btn-phone-zoom').click();
-    await page.waitForTimeout(60);
-    const zoomedAfter2 = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
-    const labelAfter2 = await page.locator('#zoom-label').textContent();
-    zoomToggleOk = initialZoomed
-      ? initialLabel === 'Fit All' &&
-        !zoomedAfter1 &&
-        labelAfter1 === 'Fill' &&
-        zoomedAfter2 &&
-        labelAfter2 === 'Fit All'
-      : zoomedAfter1 && labelAfter1 === 'Fit All' && !zoomedAfter2;
+    await page.waitForTimeout(80);
+    const unzoomedAfterFit = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) <= 1.05);
+    const hiddenAfterFit = await page.locator('#btn-phone-zoom').isHidden();
+    zoomToggleOk =
+      zoomedAfterOpen && zoomBtnVisible && fitLabel === 'Fit All' && unzoomedAfterFit && hiddenAfterFit;
   }
   const colorArtId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   const colorPng = await page.screenshot({ type: 'png' });

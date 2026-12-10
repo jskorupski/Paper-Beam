@@ -212,9 +212,29 @@ export function renderViewportCompositeOp(
   includeTransientOverlays: boolean,
   dirtyLogicalRects?: readonly LogicalDirtyBounds[] | null
 ): { hasActiveRipples: boolean } {
+  let activeDirtyRects = dirtyLogicalRects ?? null;
+  let activeBaseInput = baseInput;
+  if (typeof window !== 'undefined') {
+    const cw = h.displayCanvas.clientWidth;
+    const ch = h.displayCanvas.clientHeight;
+    if (cw > 20 && ch > 20) {
+      const expected = computeDisplayBackingSize(cw, ch, window.devicePixelRatio || 1);
+      if (
+        h.vp.width <= 0 ||
+        h.vp.height <= 0 ||
+        Math.abs(h.vp.width - expected.width) > 2 ||
+        Math.abs(h.vp.height - expected.height) > 2
+      ) {
+        syncViewportCanvasBackingOp(h, cw, ch, window.devicePixelRatio || 1);
+        const clampedCam = getCameraTransformOp(h, h.zoom, h.panX, h.panY);
+        activeBaseInput = { ...baseInput, panX: clampedCam.panX, panY: clampedCam.panY };
+        activeDirtyRects = null;
+      }
+    }
+  }
   const isDarkTheme = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
   const result = compositeDisplayFrame({
-    ...baseInput,
+    ...activeBaseInput,
     ctx: h.displayCtx,
     displayWidth: h.vp.width || undefined,
     displayHeight: h.vp.height || undefined,
@@ -222,7 +242,7 @@ export function renderViewportCompositeOp(
     isDarkTheme,
     displayScale: resolveDisplayBackingScale(h),
     includeTransientOverlays,
-    dirtyLogicalRects: dirtyLogicalRects ?? null,
+    dirtyLogicalRects: activeDirtyRects,
   });
   const nextInset = result.isInset ? 'true' : 'false';
   if (h.displayCanvas.dataset.sheetInset !== nextInset) {

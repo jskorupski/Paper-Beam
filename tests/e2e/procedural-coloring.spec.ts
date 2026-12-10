@@ -49,13 +49,16 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
     await expect(page.locator('#pan-rail-h')).toBeHidden();
 
-    // If on a cropped portrait viewport where Fill zoom toggle is shown, confirm zooming in works before re-roll resets to Fit-All
-    const phoneZoomBtn = page.locator('#btn-phone-zoom');
-    if (await phoneZoomBtn.isVisible()) {
-      await expect(phoneZoomBtn).toHaveAttribute('aria-pressed', 'false');
-      await phoneZoomBtn.click();
-      await page.waitForTimeout(40);
+    // On phone viewports where Desk Menu exposes 2x Zoom, verify manual zoom engages cleanly before re-roll resets to 1x Fit-All
+    const deskMenuBtn = page.locator('#btn-desk-menu');
+    if (await deskMenuBtn.isVisible()) {
+      await deskMenuBtn.click();
+      await page.locator('#btn-desk-zoom').click();
+      await page.locator('#btn-close-desk-menu').click();
+      await page.waitForTimeout(80);
       expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1)).toBeGreaterThan(1.05);
+      await expect(page.locator('#btn-phone-zoom')).toBeVisible();
+      await expect(page.locator('#btn-phone-zoom')).toHaveAttribute('aria-pressed', 'true');
     }
 
     const fantasyId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? null);

@@ -191,7 +191,7 @@ export function computeSheetCameraTransform(
   const safeZoom = clamp(Number.isFinite(zoom) ? zoom : 1, 1, 4);
   const dispAr = safeDispW / safeDispH;
   const logAr = safeLogW / safeLogH;
-  const isLetterboxedAtFit = safeZoom <= 1.001 && Math.abs(logAr - dispAr) / Math.max(logAr, dispAr) > 0.04;
+  const isLetterboxedAtFit = safeZoom <= 1.001 && Math.abs(logAr - dispAr) / Math.max(logAr, dispAr) > 0.07;
   let padX = 0;
   let padTop = 0;
   let padBottom = 0;

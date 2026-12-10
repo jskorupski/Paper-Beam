@@ -46,6 +46,17 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
   const themePreference =
     obj.themePreference === 'light' || obj.themePreference === 'dark' ? obj.themePreference : 'system';
 
+  const rawLastW = typeof obj.lastActiveWidth === 'number' ? Math.round(obj.lastActiveWidth) : 0;
+  const rawLastH = typeof obj.lastActiveHeight === 'number' ? Math.round(obj.lastActiveHeight) : 0;
+  const lastDimsValid =
+    rawLastW >= 640 &&
+    rawLastW <= 2304 &&
+    rawLastH >= 640 &&
+    rawLastH <= 2304 &&
+    rawLastW * rawLastH <= 2_400_000 &&
+    rawLastW / rawLastH >= 0.42 &&
+    rawLastW / rawLastH <= 2.75;
+
   return {
     schemaVersion: 1,
     tier,
@@ -91,10 +102,8 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
       typeof obj.lastActiveArtworkId === 'string' && obj.lastActiveArtworkId.length > 0
         ? obj.lastActiveArtworkId
         : undefined,
-    lastActiveWidth:
-      typeof obj.lastActiveWidth === 'number' && obj.lastActiveWidth > 0 ? obj.lastActiveWidth : undefined,
-    lastActiveHeight:
-      typeof obj.lastActiveHeight === 'number' && obj.lastActiveHeight > 0 ? obj.lastActiveHeight : undefined,
+    lastActiveWidth: lastDimsValid ? rawLastW : undefined,
+    lastActiveHeight: lastDimsValid ? rawLastH : undefined,
     lastActiveColoringSheetId:
       typeof obj.lastActiveColoringSheetId === 'string' && obj.lastActiveColoringSheetId.length > 0
         ? obj.lastActiveColoringSheetId

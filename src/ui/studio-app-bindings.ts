@@ -33,7 +33,7 @@ export interface StudioAppActionHost {
   getPrefs: () => StudioPreferences;
   getLastFillPan: () => { x: number; y: number };
   setLastFillPan: (pan: { x: number; y: number }) => void;
-  getCoverFillZoom: () => number;
+  getCoverFillZoom?: () => number;
   getActiveArtworkId: () => string;
   getPreviousDrawingTool: () => BrushToolId;
   setPreviousDrawingTool: (tool: BrushToolId) => void;
@@ -59,7 +59,7 @@ export interface StudioAppActionHost {
   flushIfDirty: () => Promise<void>;
   persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>;
   persistUndoRedo: () => Promise<void>;
-  clearAutoFillPending: () => void;
+  clearAutoFillPending?: () => void;
 }
 
 let infoToastTimerId = 0;
@@ -306,16 +306,14 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.haptics.trigger('clear');
     },
     onTogglePhoneZoom: () => {
-      h.clearAutoFillPending();
+      h.clearAutoFillPending?.();
       const zoomed = h.stack.getZoom() > 1.05;
       if (zoomed) {
         h.setLastFillPan(h.stack.getPan());
         h.stack.setZoom(1, 0, 0);
       } else {
-        const fillZoom = h.getCoverFillZoom();
-        const nextZoom = fillZoom > 1.05 ? fillZoom : 2;
         const savedPan = h.getLastFillPan();
-        h.stack.setZoom(nextZoom, savedPan.x, savedPan.y);
+        h.stack.setZoom(2, savedPan.x, savedPan.y);
       }
       h.syncColoringUi();
       tapFeedback();

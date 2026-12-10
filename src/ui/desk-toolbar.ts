@@ -426,7 +426,6 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   const { prefs, coloringPageId, symmetryMode, layerIndex, layerCount, zoom } = state;
   const hasColoring = coloringPageId !== null;
   const isPhone = isPhoneViewport();
-  const canCoverFill = (state.coverRatio ?? 1) > 1.18;
   const canReplay = Boolean(state.canReplay);
 
   const stayBtn = document.getElementById('btn-stay-inside');
@@ -456,26 +455,18 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   }
 
   const zoomed = zoom > 1.05;
-  const drawerOpen = document.getElementById('app-shell')?.dataset.stickerDrawerOpen === 'true';
-  const showCoverZoom = canCoverFill && (!isPhone || !drawerOpen);
   const zoomIconHref = zoomed ? '#icon-zoom-out' : '#icon-zoom';
   const zoomBtn = document.getElementById('btn-phone-zoom');
   if (zoomBtn) {
-    setElementHidden(zoomBtn, !zoomed && !showCoverZoom);
+    setElementHidden(zoomBtn, !zoomed);
     toggleClassIfChanged(zoomBtn, 'active', zoomed);
     setAttrIfChanged(zoomBtn, 'aria-pressed', zoomed ? 'true' : 'false');
     setAttrIfChanged(zoomBtn.querySelector('use'), 'href', zoomIconHref);
   }
   const deskZoomBtn = document.getElementById('btn-desk-zoom');
   setAttrIfChanged(deskZoomBtn?.querySelector('use') ?? null, 'href', zoomIconHref);
-  setTextIfChanged(
-    document.getElementById('zoom-label'),
-    zoomed ? 'Fit All' : canCoverFill ? 'Fill' : 'Zoom'
-  );
-  setTextIfChanged(
-    document.getElementById('desk-zoom-label'),
-    zoomed ? 'Fit All' : `${Math.round(zoom * 10) / 10}\u00d7 Fill`
-  );
+  setTextIfChanged(document.getElementById('zoom-label'), zoomed ? 'Fit All' : '2\u00d7 Zoom');
+  setTextIfChanged(document.getElementById('desk-zoom-label'), zoomed ? 'Fit All' : '2\u00d7 Zoom');
 
   const layerBadgeText = `L${layerIndex + 1}/${Math.max(1, layerCount)}`;
   setTextIfChanged(document.getElementById('layers-label'), layerBadgeText);
@@ -522,7 +513,7 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
 
   const folioHeader = document.getElementById('folio-header');
   if (folioHeader) {
-    const nextHud = isPhone ? (hasColoring || zoomed || showCoverZoom ? 'true' : 'false') : 'true';
+    const nextHud = isPhone ? (hasColoring || zoomed ? 'true' : 'false') : 'true';
     if (folioHeader.dataset.hasPhoneHud !== nextHud) folioHeader.dataset.hasPhoneHud = nextHud;
   }
 }

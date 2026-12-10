@@ -181,10 +181,10 @@ describe('Procedural Storybook Coloring Generator & Cache LRU', () => {
     expect(evicted).toEqual(['key-1', 'key-2', 'key-3', 'key-4', 'key-5', 'key-6']);
   });
 
-  it('opens Magic generated pages unzoomed on cropped viewports while preserving Cover-Fill for presets and blank sheets', () => {
+  it('opens all sheets cleanly unzoomed at 1x Fit-All under user-only detail zoom', () => {
     expect(shouldAutoCoverFillViewport(1.75, 'proc:v1:fantasy:1:abc')).toBe(false);
-    expect(shouldAutoCoverFillViewport(1.75, 'animals-puppy')).toBe(true);
+    expect(shouldAutoCoverFillViewport(1.75, 'animals-puppy')).toBe(false);
     expect(shouldAutoCoverFillViewport(1.05, 'animals-puppy')).toBe(false);
-    expect(shouldAutoCoverFillViewport(1.75, null)).toBe(true);
+    expect(shouldAutoCoverFillViewport(1.75, null)).toBe(false);
   });
 });

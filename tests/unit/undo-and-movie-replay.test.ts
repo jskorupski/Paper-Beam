@@ -6,13 +6,20 @@ import {
   REPLAY_MAX_OPS,
   UNDO_CHECKPOINT_STRIDE,
 } from '../../src/core/constants';
+import { encodeColoringInkAlpha, encodeRegionIdsRle } from '../../src/core/region-mask';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
 import type { StrokeCommand, StudioCommand } from '../../src/core/types';
 import type { CanvasStack } from '../../src/render/canvas-stack';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import { sanitizeColoringPlacement } from '../../src/render/coloring-rasterizer';
 import { type CommandRunnerHost, executeStudioCommand } from '../../src/render/command-runner';
 import { ReplayStrokeAnimator } from '../../src/render/replay-stroke-animator';
+import {
+  type RotationSyncHost,
+  revertPendingRotationOriginOp,
+  syncRotatedArtboardOp,
+} from '../../src/render/rotation-expansion';
 import type { ActiveStrokeState } from '../../src/render/stroke-executor';
 import { WetTilePool } from '../../src/render/wet-tile-pool';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
@@ -376,6 +383,136 @@ describe('Synchronous RLE Codec, Bounded Undo Checkpoints & Replay History', () 
       expect(builtLive?.meta.customStickers?.map((s) => s.id)).toContain('custom-coloring-1');
     } finally {
       (globalThis as { window: unknown }).window = prevWin;
+    }
+  });
+
+  it('heals stretched coloring placements, avoids full-row distortion in restoreFromCompiledRow, and preserves rotation sync guarantees', () => {
+    const page = {
+      id: 'animals-puppy',
+      theme: 'animals' as const,
+      title: 'Puppy',
+      complexity: 1 as const,
+      svgBody: '<rect x="100" y="100" width="200" height="200" fill="none" stroke="#111" stroke-width="8"/>',
+      portraitSvgBody:
+        '<rect x="100" y="100" width="200" height="200" fill="none" stroke="#111" stroke-width="8"/>',
+    };
+    const healed = sanitizeColoringPlacement(page, 1008, 1920, {
+      orientation: 'portrait',
+      dx: 0,
+      dy: 0,
+      drawW: 1008,
+      drawH: 1920,
+    });
+    expect(healed.drawW).toBe(1008);
+    expect(healed.drawH).toBe(1344);
+    expect(healed.dy).toBe(288);
+
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => {
+        let curW = 1008;
+        let curH = 1920;
+        return {
+          get width() {
+            return curW;
+          },
+          set width(v: number) {
+            curW = v;
+          },
+          get height() {
+            return curH;
+          },
+          set height(v: number) {
+            curH = v;
+          },
+          getContext: () => ({
+            clearRect: () => undefined,
+            drawImage: () => undefined,
+            putImageData: () => undefined,
+            createImageData: (w: number, h: number) => ({
+              width: w,
+              height: h,
+              data: new Uint8ClampedArray(w * h * 4),
+            }),
+          }),
+        };
+      },
+    } as unknown as Document;
+
+    try {
+      const reg = new CanvasSurfaceRegistry();
+      const ctrl = new ColoringLayerController();
+      const cw = 336;
+      const ch = 640;
+      const alphaRle = encodeColoringInkAlpha(new Uint8ClampedArray(cw * ch * 4));
+      const regRle = encodeRegionIdsRle(new Uint16Array(cw * ch));
+      ctrl.restoreFromCompiledRow(
+        'animals-puppy',
+        {
+          pageKey: 'k',
+          width: cw,
+          height: ch,
+          alphaRleBytes: alphaRle.slice().buffer,
+          regionIsU16: regRle.isU16,
+          regionIdsRleBytes: regRle.bytes.slice().buffer,
+          regions: [],
+        },
+        reg
+      );
+      const fallbackPlace = ctrl.getPlacementLayout();
+      expect(fallbackPlace?.drawW).toBe(336);
+      expect(fallbackPlace?.drawH).toBe(448);
+
+      let origin: ReturnType<RotationSyncHost['getRotationOrigin']> = {
+        width: 1008,
+        height: 1920,
+        layersRle: [null],
+        layerHasPixels: [false],
+        lineArtAlphaRle: null,
+        regionMap: null,
+        coloringPageId: null,
+        coloringLayout: null,
+        stickers: [],
+      };
+      let zoomOneCalls = 0;
+      let resizedTo = { w: 1920, h: 1008 };
+      const host: RotationSyncHost = {
+        state: {
+          logicalWidth: resizedTo.w,
+          logicalHeight: resizedTo.h,
+          zoom: 2,
+          activeStrokes: new Map(),
+          layers: [{} as HTMLCanvasElement],
+          layerCtxs: [undefined as unknown as CanvasRenderingContext2D],
+          layerHasPixels: [false],
+          coloring: ctrl,
+          stickers: {
+            getInstances: () => [],
+            setInstances: () => undefined,
+          } as never,
+          registry: reg,
+        } as never,
+        getRotationOrigin: () => origin,
+        setRotationOrigin: (snap) => {
+          origin = snap;
+        },
+        resizeArtboardWithRemap: (w, h) => {
+          resizedTo = { w, h };
+        },
+        setZoomOne: () => {
+          zoomOneCalls += 1;
+        },
+        markReplaceAllTilesDelta: () => undefined,
+      };
+      // Never mutate artboard while zoomed in
+      expect(syncRotatedArtboardOp(host, 390, 844, 'play')).toBe(false);
+      // Reverting pending rotation restores lossless origin snapshot cleanly
+      expect(revertPendingRotationOriginOp(host, 'play')).toBe(true);
+      expect(resizedTo).toEqual({ w: 1008, h: 1920 });
+      expect(origin).toBeNull();
+      expect(zoomOneCalls).toBe(1);
+    } finally {
+      globalThis.document = prevDoc;
     }
   });
 });

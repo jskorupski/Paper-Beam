@@ -4,6 +4,7 @@
  */
 
 export function installViewportGuard(onResizeCallback: () => void): void {
+  let orientTimer = 0;
   const syncHeight = (): void => {
     const openModal = document.querySelector('dialog[open]');
     if (openModal) return;
@@ -14,8 +15,13 @@ export function installViewportGuard(onResizeCallback: () => void): void {
 
   syncHeight();
   window.addEventListener('resize', syncHeight);
-  window.addEventListener('orientationchange', syncHeight);
+  window.addEventListener('orientationchange', () => {
+    syncHeight();
+    window.clearTimeout(orientTimer);
+    orientTimer = window.setTimeout(syncHeight, 140);
+  });
   window.visualViewport?.addEventListener('resize', syncHeight);
+  document.addEventListener('close', () => requestAnimationFrame(syncHeight), true);
 
   // Prevent Safari pinch/gesture zoom & desktop ctrl+wheel zoom (touch-action handles touch scrolling on compositor)
   const prevent = (e: Event) => e.preventDefault();

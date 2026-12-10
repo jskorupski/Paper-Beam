@@ -93,7 +93,6 @@ export class StudioApp {
   private recentColors: string[] = ['#EE3233', '#00AEEF', '#275DAD'];
   private lastPhoneViewport = isPhoneViewport();
   private lastFillPan: { x: number; y: number } = { x: 0, y: 0 };
-  private autoFillPending = false;
   private activeArtworkId: string;
   private storedCommandCount = 0;
   private persistenceRequested = false;
@@ -204,7 +203,7 @@ export class StudioApp {
       },
       launchReplayForArtwork: (id, speed) => this.launchReplayForArtwork(id, speed),
       startFreshSheet: () => this.startFreshSheet(),
-      restoreLatestArtwork: (force) => this.restoreLatestArtwork(force),
+      restoreLatestArtwork: (force) => this.restoreLatestArtwork(undefined, force),
       setOrientation: (o) => {
         this.stack.setArtboardOrientation(o, this.prefs.tier);
         this.syncColoringUi();
@@ -266,10 +265,9 @@ export class StudioApp {
         color: this.prefs.activeColor,
         sizePx: this.prefs.brushSizePx,
         opacity: this.prefs.brushOpacity,
-        pinchZoomEnabled:
-          this.prefs.tier !== 'play' || this.stack.getZoom() > 1.05 || this.computeCoverRatio() > 1.18,
+        pinchZoomEnabled: this.prefs.tier !== 'play' || this.stack.getZoom() > 1.05,
         allowTwoFingerPan: this.stack.getZoom() > 1,
-        maxPinchZoom: this.prefs.tier === 'play' ? Math.max(this.stack.getFillZoom(), 2) : 4,
+        maxPinchZoom: this.prefs.tier === 'play' ? 2.5 : 4,
       }),
       shouldSuppressCanvasTap: () => dismissOpenDeskPopoverIfAny(),
       onFirstPointerDown: () => {
@@ -371,7 +369,7 @@ export class StudioApp {
       syncContainerScrollCue(this.rack);
     };
 
-    const syncDisplayAndEmptySheet = () => {
+    const syncDisplayAndEmptySheet = (allowRotationExpand = false) => {
       const next = VpSync.syncStudioViewportLayout({
         shell: this.shell,
         paperMat: this.paperMat,
@@ -381,12 +379,13 @@ export class StudioApp {
         lastActiveArtworkId: this.prefs.lastActiveArtworkId,
         stickerStudioOpen: this.stickerStudio.isOpen(),
         hasUserMarks: hasUserSheetMarks(this.stack),
+        isSheetLoading: this.notebooks.isLoadingSheet(),
+        allowRotationExpand,
         prevMetrics: this.cachedMetrics,
-        autoFillPending: this.autoFillPending,
         onEmptyColoringOrientationChange: (w, h) =>
           void this.notebooks.reloadEmptyColoringForDimensions(w, h),
         onExpandedArtboard: () => {
-          void this.session.persistUndoRedoOrReorder(this.activeArtworkId, this.prefs);
+          // Defer IDB write until user draws so accidental rotations stay 100% lossless across reload
           this.syncUndoRedoUi();
           this.syncColoringUi();
         },
@@ -397,7 +396,6 @@ export class StudioApp {
         },
       });
       this.cachedMetrics = next.metrics;
-      this.autoFillPending = next.autoFillPending;
     };
     const onEscape = () => {
       if (this.stickerStudio.isOpen()) return this.stickerStudio.close();
@@ -413,11 +411,11 @@ export class StudioApp {
       onEscape,
       onScrollOrResize: onViewportChange,
     });
-    installViewportGuard(() => scheduleViewportSync());
+    installViewportGuard(() => scheduleViewportSync(true));
     getPwaUpdateController()?.registerFlushHook(() => this.notebooks.flushIfDirty());
     bindDeskInstallUi();
-    syncDisplayAndEmptySheet();
-    void this.restoreLatestArtwork();
+    syncDisplayAndEmptySheet(false);
+    void this.restoreLatestArtwork(() => syncDisplayAndEmptySheet(false));
     bindAppDebugApi(modalsCtx, modals, {
       getMode: () => this.currentMode,
       setMode: (m) => {
@@ -536,31 +534,11 @@ export class StudioApp {
     await this.notebooks.openArtworkById(id);
   }
 
-  private resolveCoverFillZoom(): number {
-    return VpSync.resolveCoverFillZoomFromMetrics(this.cachedMetrics, this.stack);
-  }
-
-  private computeCoverRatio(): number {
-    if (this.cachedMetrics.innerWidth <= 20 || this.cachedMetrics.innerHeight <= 20) {
-      this.cachedMetrics = VpSync.measureViewportGridMetrics(this.viewportGrid, this.stack);
-    }
-    return this.cachedMetrics.coverRatio;
-  }
-
   private applySmartInitialCamera(): void {
-    const mr = this.paperMat.getBoundingClientRect();
-    if (mr.width > 20 && mr.height > 20) {
-      this.stack.syncDisplayViewportSize(mr.width, mr.height, window.devicePixelRatio || 1);
-    }
     this.lastFillPan = { x: 0, y: 0 };
+    this.stack.setZoom(1, 0, 0);
+    VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
     this.cachedMetrics = VpSync.measureViewportGridMetrics(this.viewportGrid, this.stack);
-    const { innerWidth, innerHeight, coverRatio } = this.cachedMetrics;
-    const autoFill =
-      innerWidth > 20 &&
-      innerHeight > 20 &&
-      VpSync.shouldAutoCoverFillViewport(coverRatio, this.stack.getActiveColoringPageId());
-    this.autoFillPending = autoFill;
-    this.stack.setZoom(autoFill ? this.resolveCoverFillZoom() : 1, 0, 0);
     this.panRailCtrl.sync();
   }
 
@@ -579,13 +557,14 @@ export class StudioApp {
     if (payload) await this.replayPlayer.open(payload.replay, payload.meta, { speed, autoPlay: true });
   }
 
-  private async restoreLatestArtwork(force = false): Promise<void> {
+  private async restoreLatestArtwork(onRestored?: () => void, force = false): Promise<void> {
     try {
       await this.notebooks.restoreLatestOnBoot(force);
     } catch {
       // Fresh canvas on storage unavailable
     } finally {
       this.shell.dataset.restored = 'true';
+      onRestored?.();
       window.setTimeout(() => void this.session.ensureCustomAssetsHydrated(), 1500);
       window.setTimeout(() => void this.session.enforceStorageQuotaGuard(), 5000);
     }
@@ -644,7 +623,6 @@ export class StudioApp {
       setLastFillPan: (pan) => {
         this.lastFillPan = { ...pan };
       },
-      getCoverFillZoom: () => this.resolveCoverFillZoom(),
       getActiveArtworkId: () => this.activeArtworkId,
       getPreviousDrawingTool: () => this.previousDrawingTool,
       setPreviousDrawingTool: (t) => {
@@ -677,9 +655,6 @@ export class StudioApp {
       flushIfDirty: () => this.notebooks.flushIfDirty(),
       persistCommand: (cmd) => this.persistCommand(cmd),
       persistUndoRedo: () => this.persistUndoRedo(),
-      clearAutoFillPending: () => {
-        this.autoFillPending = false;
-      },
     });
     bindDeskToolbarEvents(
       this.shell,
@@ -701,7 +676,7 @@ export class StudioApp {
       layerIndex: this.stack.getActiveLayerIndex(),
       layerCount: this.stack.getLayerCount(),
       zoom: this.stack.getZoom(),
-      coverRatio: this.computeCoverRatio(),
+      coverRatio: this.cachedMetrics.coverRatio,
       canReplay,
       lineArtVisible: this.stack.isLineArtVisible(),
       isPortraitSheet: dims.height >= dims.width,

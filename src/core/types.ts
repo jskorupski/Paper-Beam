@@ -437,6 +437,7 @@ export interface CompiledColoringCacheRow {
   regionIsU16: boolean;
   regionIdsRleBytes: ArrayBuffer;
   regions: RegionBounds[];
+  placement?: ColoringPlacementLayout;
   lastUsedAt?: number;
 }
 

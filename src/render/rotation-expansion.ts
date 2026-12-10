@@ -313,7 +313,7 @@ export function syncRotatedArtboardOp(
   tier: StudioTier
 ): boolean {
   const s = host.state;
-  if (s.activeStrokes.size > 0 || stageW <= 20 || stageH <= 20) return false;
+  if (s.activeStrokes.size > 0 || s.zoom > 1.01 || stageW <= 20 || stageH <= 20) return false;
   const dispAr = Math.max(0.42, Math.min(2.75, stageW / stageH));
   const origin = host.getRotationOrigin();
 
@@ -390,6 +390,15 @@ export function commitRotationOriginOp(params: {
     params.clearTileUndoAndMarkBundle();
   }
   return { origin: null, pendingUndo: false };
+}
+
+/** Restores a pending unmarked rotation back to its lossless pre-rotation origin snapshot. */
+export function revertPendingRotationOriginOp(host: RotationSyncHost, tier: StudioTier): boolean {
+  const origin = host.getRotationOrigin();
+  if (!origin) return false;
+  restoreHostOrigin(host, origin, tier);
+  host.setZoomOne();
+  return true;
 }
 
 /**

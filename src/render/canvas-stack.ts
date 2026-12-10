@@ -88,6 +88,7 @@ export class CanvasStack {
   private readonly activeStrokeUndo = new Map<number, ActiveStrokeUndoSession>();
   private rotationOrigin: RotExp.RotationOriginSnapshot | null = null;
   private rotationModifiedUndoPending = false;
+  private pendingReplaceAllTiles = false;
   private pendingPrependCommands: T.StudioCommand[] = [];
   private lastMutationDelta: StackTileMutationDelta = {
     dirtyPersistTiles: [],
@@ -175,6 +176,10 @@ export class CanvasStack {
   consumeLastMutationDelta = (): StackTileMutationDelta => {
     const out = this.lastMutationDelta;
     this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 0 };
+    if (this.pendingReplaceAllTiles) {
+      out.replaceAllTiles = true;
+      this.pendingReplaceAllTiles = false;
+    }
     if (this.pendingPrependCommands.length > 0) out.prependCommands = this.pendingPrependCommands.splice(0);
     return out;
   };
@@ -405,9 +410,11 @@ export class CanvasStack {
   private clearRotationOriginState(): void {
     this.rotationOrigin = null;
     this.rotationModifiedUndoPending = false;
+    this.pendingReplaceAllTiles = false;
   }
 
   private commitRotationOriginIfNeeded(): void {
+    const hadOrigin = this.rotationOrigin !== null;
     const res = RotExp.commitRotationOriginOp({
       origin: this.rotationOrigin,
       pendingUndo: this.rotationModifiedUndoPending,
@@ -419,6 +426,7 @@ export class CanvasStack {
         this.restoredFromTileBundle = true;
       },
     });
+    if (hadOrigin) this.pendingReplaceAllTiles = true;
     this.rotationOrigin = res.origin;
     this.rotationModifiedUndoPending = res.pendingUndo;
   }
@@ -442,6 +450,9 @@ export class CanvasStack {
   syncRotatedArtboardForViewport(stageW: number, stageH: number, tier: T.StudioTier): boolean {
     return RotExp.syncRotatedArtboardOp(this.getRotationHost(), stageW, stageH, tier);
   }
+
+  revertPendingRotationOrigin = (): boolean =>
+    RotExp.revertPendingRotationOriginOp(this.getRotationHost(), this.currentTier);
 
   releaseTransientCaches = () =>
     HostBuild.performStackReleaseTransientCaches(
