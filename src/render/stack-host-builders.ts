@@ -1,4 +1,5 @@
 import type { CommandHistory } from '../core/command-log';
+import { trimReplayAfterFullClear } from '../core/replay-trim';
 import type {
   LayerBlendMode,
   PaperId,
@@ -99,14 +100,13 @@ export function clearStackCustomAssetsOp(s: StackInternalState, resetActivePatte
   resetActivePattern();
 }
 
-/** Returns true when L1 paint layers, L3 stickers, or active non-setup history commands exist. */
+/** Returns true when L1 paint layers, L3 stickers, or non-setup commands exist after any full Clear. */
 export function stackHasVisualMarksOp(s: StackInternalState): boolean {
-  return (
-    s.layerHasPixels.some(Boolean) ||
-    s.stickers.getInstances().length > 0 ||
-    s.history
-      .getActiveCommands()
-      .some((c) => c.kind !== 'set_paper' && c.kind !== 'set_coloring' && c.kind !== 'remap_artboard')
+  if (s.layerHasPixels.some(Boolean) || s.stickers.getInstances().length > 0) return true;
+  const active = s.history.getActiveCommands();
+  if (active.length === 0) return false;
+  return trimReplayAfterFullClear(active, {}).commands.some(
+    (c) => c.kind !== 'set_paper' && c.kind !== 'set_coloring' && c.kind !== 'remap_artboard'
   );
 }
 

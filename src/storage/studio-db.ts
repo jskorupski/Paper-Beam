@@ -1,4 +1,10 @@
-import { COLORING_CACHE_MAX_ENTRIES, IDB_NAME, IDB_VERSION, REPLAY_MAX_OPS } from '../core/constants';
+import {
+  COLORING_CACHE_MAX_ENTRIES,
+  CURRENT_REPLAY_VERSION,
+  IDB_NAME,
+  IDB_VERSION,
+  REPLAY_MAX_OPS,
+} from '../core/constants';
 import type {
   CompiledColoringCacheRow,
   PaperId,
@@ -255,6 +261,7 @@ export class StudioDatabase {
           thumbnailBytes: emptyBuf,
           compositeBytes: emptyBuf,
           commandCursor: count,
+          replayVersion: existing ? existing.replayVersion : CURRENT_REPLAY_VERSION,
           revision: (existing?.revision ?? 0) + 1,
           thumbnailRevision: existing?.thumbnailRevision ?? 0,
         } satisfies StoredArtworkMeta);
@@ -315,6 +322,7 @@ export class StudioDatabase {
           thumbnailBytes: emptyBuf,
           compositeBytes: emptyBuf,
           commandCursor: commands.length,
+          replayVersion: existing ? existing.replayVersion : CURRENT_REPLAY_VERSION,
           revision: (existing?.revision ?? 0) + 1,
           thumbnailRevision: existing?.thumbnailRevision ?? 0,
         } satisfies StoredArtworkMeta);
@@ -369,6 +377,7 @@ export class StudioDatabase {
           referencedAssetIds: extra?.referencedAssetIds ?? existing?.referencedAssetIds ?? [],
           thumbnailBytes: emptyBuf,
           compositeBytes: emptyBuf,
+          replayVersion: existing ? existing.replayVersion : CURRENT_REPLAY_VERSION,
           thumbnailRevision: existing?.revision ?? 0,
         } satisfies StoredArtworkMeta);
         tx.objectStore('artwork_thumbnails').put({ artworkId, thumbnailBytes } satisfies ArtworkThumbnailRow);

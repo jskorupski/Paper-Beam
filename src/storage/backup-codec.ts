@@ -291,6 +291,9 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
   ) {
     meta.commandCursor = raw.commandCursor;
   }
+  if (typeof raw.replayVersion === 'number' && Number.isFinite(raw.replayVersion)) {
+    meta.replayVersion = raw.replayVersion;
+  }
   if (Array.isArray(raw.layers)) {
     const layers: LayerMetaSnapshot[] = [];
     for (const item of raw.layers) {

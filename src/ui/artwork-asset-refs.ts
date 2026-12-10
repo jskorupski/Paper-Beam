@@ -1,3 +1,5 @@
+import { isReplayVersionSupported } from '../core/constants';
+import { trimReplayAfterFullClear } from '../core/replay-trim';
 import type { PatternAsset, StickerAsset, StudioCommand } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import type { ReplayArtworkMeta } from '../render/replay-player';
@@ -100,28 +102,44 @@ export async function loadReplayPayloadOp(params: {
   const { artworkId, db, stack, customPatternsById } = params;
   const [replay, artMeta] = await Promise.all([db.getReplay(artworkId), db.getArtworkMeta(artworkId)]);
   if (!replay) return null;
+  if (artMeta && !isReplayVersionSupported(artMeta.replayVersion)) return null;
+
+  const trimmed = trimReplayAfterFullClear(replay.commands, {
+    width: artMeta?.width,
+    height: artMeta?.height,
+    paperId: artMeta?.paperId,
+    coloringSheetId: artMeta?.coloringSheetId,
+    coloringLayout: artMeta?.coloringLayout,
+    initialWidth: artMeta?.initialWidth,
+    initialHeight: artMeta?.initialHeight,
+    initialPaperId: artMeta?.initialPaperId,
+    initialColoringSheetId: artMeta?.initialColoringSheetId,
+    initialColoringLayout: artMeta?.initialColoringLayout,
+    layerCount: artMeta?.layerCount,
+  });
+  if (trimmed.commands.length === 0) return null;
 
   const { stickerIds, patternIds } = collectCustomAssetIds({
-    commands: replay.commands,
-    coloringSheetId: artMeta?.coloringSheetId,
-    initialColoringSheetId: artMeta?.initialColoringSheetId,
+    commands: trimmed.commands,
+    coloringSheetId: trimmed.meta.coloringSheetId,
+    initialColoringSheetId: trimmed.meta.initialColoringSheetId,
     referencedAssetIds: artMeta?.referencedAssetIds,
   });
   const assets = await resolveReplayAssets({ db, stack, customPatternsById, stickerIds, patternIds });
   return {
-    replay,
+    replay: { artworkId: replay.artworkId, seed: replay.seed, commands: trimmed.commands },
     meta: {
-      width: artMeta?.width,
-      height: artMeta?.height,
-      paperId: artMeta?.paperId,
-      coloringSheetId: artMeta?.coloringSheetId,
-      coloringLayout: artMeta?.coloringLayout,
-      initialWidth: artMeta?.initialWidth,
-      initialHeight: artMeta?.initialHeight,
-      initialPaperId: artMeta?.initialPaperId,
-      initialColoringSheetId: artMeta?.initialColoringSheetId,
-      initialColoringLayout: artMeta?.initialColoringLayout,
-      layerCount: artMeta?.layerCount,
+      width: trimmed.meta.width,
+      height: trimmed.meta.height,
+      paperId: trimmed.meta.paperId,
+      coloringSheetId: trimmed.meta.coloringSheetId,
+      coloringLayout: trimmed.meta.coloringLayout,
+      initialWidth: trimmed.meta.initialWidth,
+      initialHeight: trimmed.meta.initialHeight,
+      initialPaperId: trimmed.meta.initialPaperId,
+      initialColoringSheetId: trimmed.meta.initialColoringSheetId,
+      initialColoringLayout: trimmed.meta.initialColoringLayout,
+      layerCount: trimmed.meta.layerCount,
       ...assets,
     },
   };
@@ -135,13 +153,14 @@ export async function buildReplayForOpenOp(params: {
   db: StudioDatabase;
   stack: CanvasStack;
   customPatternsById: ReadonlyMap<string, PatternAsset>;
-  sessionState?: { commandCursor: number; baseRestoredCursor: number };
+  sessionState?: { commandCursor: number; baseRestoredCursor: number; replayVersion?: number };
   referencedAssetIds: readonly string[];
 }): Promise<{
   replay: NonNullable<Awaited<ReturnType<StudioDatabase['getReplay']>>>;
   meta: ReplayArtworkMeta;
 } | null> {
   const { artworkId, liveCommands, restoredFromTiles, db, stack, customPatternsById, sessionState } = params;
+  if (sessionState && !isReplayVersionSupported(sessionState.replayVersion)) return null;
   const payload = await loadReplayPayloadOp({ artworkId, db, stack, customPatternsById });
   const live = liveCommands ?? [];
   let cmds: StudioCommand[] | null = null;
@@ -163,30 +182,35 @@ export async function buildReplayForOpenOp(params: {
   const dims = stack.getDimensions();
   const initialSnap = stack.getInitialSnapshot();
   const coloringId = stack.getActiveColoringPageId() ?? undefined;
-  const { stickerIds, patternIds } = collectCustomAssetIds({
-    commands: cmds,
+  const trimmed = trimReplayAfterFullClear(cmds, {
+    width: dims.width,
+    height: dims.height,
+    paperId: stack.getActivePaper(),
     coloringSheetId: coloringId,
-    initialColoringSheetId: initialSnap.coloringSheetId,
+    coloringLayout: stack.getColoringPlacementLayout() ?? undefined,
+    initialWidth: payload?.meta.initialWidth ?? initialSnap.width,
+    initialHeight: payload?.meta.initialHeight ?? initialSnap.height,
+    initialPaperId: payload?.meta.initialPaperId ?? initialSnap.paperId,
+    initialColoringSheetId:
+      payload?.meta.initialColoringSheetId !== undefined
+        ? payload.meta.initialColoringSheetId
+        : initialSnap.coloringSheetId,
+    initialColoringLayout: payload?.meta.initialColoringLayout ?? initialSnap.coloringLayout,
+    layerCount: stack.getLayerCount(),
+  });
+  if (trimmed.commands.length === 0) return null;
+
+  const { stickerIds, patternIds } = collectCustomAssetIds({
+    commands: trimmed.commands,
+    coloringSheetId: trimmed.meta.coloringSheetId,
+    initialColoringSheetId: trimmed.meta.initialColoringSheetId,
     referencedAssetIds: params.referencedAssetIds,
   });
   const assets = await resolveReplayAssets({ db, stack, customPatternsById, stickerIds, patternIds });
   return {
-    replay: { artworkId, seed: payload?.replay.seed ?? 1337, commands: cmds },
+    replay: { artworkId, seed: payload?.replay.seed ?? 1337, commands: trimmed.commands },
     meta: {
-      width: dims.width,
-      height: dims.height,
-      paperId: stack.getActivePaper(),
-      coloringSheetId: coloringId,
-      coloringLayout: stack.getColoringPlacementLayout() ?? undefined,
-      initialWidth: payload?.meta.initialWidth ?? initialSnap.width,
-      initialHeight: payload?.meta.initialHeight ?? initialSnap.height,
-      initialPaperId: payload?.meta.initialPaperId ?? initialSnap.paperId,
-      initialColoringSheetId:
-        payload?.meta.initialColoringSheetId !== undefined
-          ? payload.meta.initialColoringSheetId
-          : initialSnap.coloringSheetId,
-      initialColoringLayout: payload?.meta.initialColoringLayout ?? initialSnap.coloringLayout,
-      layerCount: stack.getLayerCount(),
+      ...trimmed.meta,
       ...assets,
     },
   };

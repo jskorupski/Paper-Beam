@@ -2,6 +2,7 @@ import { PAPER_STOCKS } from '../core/color-palettes';
 import {
   GALLERY_DELETE_HOLD_MS as CONST_GALLERY_DELETE_HOLD_MS,
   GALLERY_DELETE_UNDO_MS,
+  isReplayVersionSupported,
 } from '../core/constants';
 import type { StoredArtworkMeta } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
@@ -360,19 +361,24 @@ export class GalleryView {
     const actions = document.createElement('div');
     actions.className = 'gallery-card-actions';
 
-    const playBtn = document.createElement('button');
-    playBtn.type = 'button';
-    playBtn.className = 'clay-btn gallery-action-btn gallery-play-btn';
-    playBtn.dataset.action = 'replay';
-    playBtn.dataset.touchRole = 'primary';
-    playBtn.setAttribute('aria-label', 'Play Drawing Movie');
-    playBtn.appendChild(createSvgIcon('#icon-play'));
-    bindTactileButtonTap(playBtn, this.shell, () => {
-      this.callbacks.onTapFeedback();
-      this.close();
-      void this.callbacks.onPlayReplay(art.id);
-    });
-    actions.appendChild(playBtn);
+    if (
+      isReplayVersionSupported(art.replayVersion) &&
+      (art.commandCursor === undefined || art.commandCursor > 0)
+    ) {
+      const playBtn = document.createElement('button');
+      playBtn.type = 'button';
+      playBtn.className = 'clay-btn gallery-action-btn gallery-play-btn';
+      playBtn.dataset.action = 'replay';
+      playBtn.dataset.touchRole = 'primary';
+      playBtn.setAttribute('aria-label', 'Play Drawing Movie');
+      playBtn.appendChild(createSvgIcon('#icon-play'));
+      bindTactileButtonTap(playBtn, this.shell, () => {
+        this.callbacks.onTapFeedback();
+        this.close();
+        void this.callbacks.onPlayReplay(art.id);
+      });
+      actions.appendChild(playBtn);
+    }
 
     const dupBtn = document.createElement('button');
     dupBtn.type = 'button';

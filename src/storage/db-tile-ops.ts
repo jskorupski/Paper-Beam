@@ -1,4 +1,4 @@
-import { REPLAY_MAX_OPS } from '../core/constants';
+import { CURRENT_REPLAY_VERSION, REPLAY_MAX_OPS } from '../core/constants';
 import type {
   ColoringPlacementLayout,
   LayerMetaSnapshot,
@@ -36,6 +36,7 @@ export interface CommitArtworkDeltaParams {
   lineArtVisible: boolean;
   stickers: StickerInstance[];
   referencedAssetIds: string[];
+  replayVersion?: number;
   upserts: StoredTileRecord[];
   deletes: TileCoord[];
   replaceAllTiles?: boolean;
@@ -64,6 +65,7 @@ export interface CommitUndoDeltaParams {
   lineArtVisible: boolean;
   stickers: StickerInstance[];
   referencedAssetIds: string[];
+  replayVersion?: number;
   upserts: StoredTileRecord[];
   deletes: TileCoord[];
   replaceAllTiles?: boolean;
@@ -128,6 +130,7 @@ function applyDeltaMetaOnStore(
       lineArtVisible: p.lineArtVisible,
       stickers: p.stickers.map((s) => ({ ...s })),
       commandCursor: p.commandCursor,
+      replayVersion: p.replayVersion ?? (existing ? existing.replayVersion : CURRENT_REPLAY_VERSION),
       revision: p.revision,
       thumbnailRevision: existing?.thumbnailRevision ?? 0,
     };

@@ -473,6 +473,7 @@ export interface StoredArtworkMeta {
   lineArtVisible?: boolean;
   stickers?: StickerInstance[];
   commandCursor?: number;
+  replayVersion?: number;
   revision?: number;
   thumbnailRevision?: number;
 }

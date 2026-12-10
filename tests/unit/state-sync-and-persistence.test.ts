@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CommandHistory } from '../../src/core/command-log';
-import type { PatternAsset, StickerAsset, StoredArtworkMeta, StudioCommand } from '../../src/core/types';
+import { CURRENT_REPLAY_VERSION, isReplayVersionSupported } from '../../src/core/constants';
+import { hasReplayableCommandsAfterClear, trimReplayAfterFullClear } from '../../src/core/replay-trim';
+import type {
+  PatternAsset,
+  StickerAsset,
+  StoredArtworkMeta,
+  StrokeCommand,
+  StudioCommand,
+} from '../../src/core/types';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { ensureResizedPaintLayers } from '../../src/render/command-runner';
 import { reorderLayerOp } from '../../src/render/layer-ops';
@@ -319,7 +327,7 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
       stack: mockStack as never,
       customPatternsById: new Map(),
       // User started from 10 cmds, undid 2 (-> 8), and drew 1 live cmd (-> cursor 9)
-      sessionState: { commandCursor: 9, baseRestoredCursor: 10 },
+      sessionState: { commandCursor: 9, baseRestoredCursor: 10, replayVersion: CURRENT_REPLAY_VERSION },
       referencedAssetIds: ['pat-custom-777', 'stk-custom-888'],
     });
     expect(res).not.toBeNull();
@@ -354,5 +362,90 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
     expect(history.getCursor()).toBe(1);
     const step = history.stepUndo();
     expect(step?.targetCursor).toBe(0);
+  });
+
+  it('trims replay after full-sheet Clear while preserving partial multi-layer clears and pre-clear Undo', () => {
+    const strokeA: StrokeCommand = {
+      kind: 'stroke',
+      id: 1,
+      tool: 'crayon',
+      color: '#D9443A',
+      size: 20,
+      opacity: 1,
+      symmetry: 'none',
+      slotIndex: 0,
+      layerIndex: 0,
+      points: [{ x: 100, y: 100, p: 0.5, t: 0, a: 0, dt: 0 }],
+      seed: 1,
+    };
+    const strokeB: StrokeCommand = {
+      ...strokeA,
+      id: 5,
+      layerIndex: 0,
+      points: [{ x: 400, y: 400, p: 0.5, t: 0, a: 0, dt: 0 }],
+    };
+    const clearAll: StudioCommand = { kind: 'clear_layer', id: 2, layerIndex: 0, allLayers: true };
+    const setPaper: StudioCommand = { kind: 'set_paper', id: 3, paperId: 'kraft_tan' };
+    const setColor: StudioCommand = { kind: 'set_coloring', id: 4, pageId: 'animals-puppy' };
+
+    // Play full-sheet Clear drops prior strokes and carries forward post-clear setup
+    const afterClear = trimReplayAfterFullClear([strokeA, setPaper, clearAll, setColor, strokeB], {});
+    expect(afterClear.hadFullClear).toBe(true);
+    expect(afterClear.commands.map((c) => c.id)).toEqual([4, 5]);
+    expect(afterClear.meta.initialPaperId).toBe('kraft_tan');
+    expect(hasReplayableCommandsAfterClear([strokeA, clearAll])).toBe(false);
+    expect(hasReplayableCommandsAfterClear([strokeA, clearAll, strokeB])).toBe(true);
+
+    // Undoing the Clear restores pre-clear strokeA
+    const undone = trimReplayAfterFullClear([strokeA, setPaper], {});
+    expect(undone.hadFullClear).toBe(false);
+    expect(undone.commands.map((c) => c.id)).toEqual([1, 3]);
+
+    // Create/Studio single-layer Clear with another painted layer or sticker preserves history
+    const layer1Paint: StrokeCommand = { ...strokeA, id: 10, layerIndex: 1 };
+    const clearL1Only: StudioCommand = {
+      kind: 'clear_layer',
+      id: 11,
+      layerIndex: 1,
+      allLayers: false,
+      clearStickers: false,
+    };
+    const partial = trimReplayAfterFullClear([strokeA, layer1Paint, clearL1Only, strokeB], {});
+    expect(partial.hadFullClear).toBe(false);
+    expect(partial.commands).toHaveLength(4);
+  });
+
+  it('gates replayVersion cleanly and preserves legacy vs v2 across backups', () => {
+    expect(isReplayVersionSupported(undefined)).toBe(false);
+    expect(isReplayVersionSupported(1)).toBe(false);
+    expect(isReplayVersionSupported(CURRENT_REPLAY_VERSION)).toBe(true);
+
+    const basePrefs = createDefaultPreferences();
+    const legacyMeta: StoredArtworkMeta = {
+      id: 'legacy-1',
+      createdAt: 1,
+      updatedAt: 2,
+      width: 1600,
+      height: 1200,
+      layerCount: 1,
+      paperId: 'warm_ivory',
+      referencedAssetIds: [],
+      thumbnailBytes: new ArrayBuffer(0),
+      compositeBytes: new ArrayBuffer(0),
+      commandCursor: 3,
+    };
+    const v2Meta: StoredArtworkMeta = { ...legacyMeta, id: 'v2-1', replayVersion: CURRENT_REPLAY_VERSION };
+    const json = serializeStudioBackup({
+      preferences: basePrefs,
+      artworks: [legacyMeta, v2Meta],
+      replays: [],
+      stickers: [],
+      patterns: [],
+    });
+    const parsed = parseAndValidateStudioBackup(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.artworks.find((a) => a.id === 'legacy-1')?.replayVersion).toBeUndefined();
+    expect(parsed.artworks.find((a) => a.id === 'v2-1')?.replayVersion).toBe(CURRENT_REPLAY_VERSION);
   });
 });

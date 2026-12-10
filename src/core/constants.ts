@@ -48,6 +48,11 @@ export const UNDO_CHECKPOINT_STRIDE = 10;
 export const MAX_CHECKPOINTS = 6;
 export const REPLAY_MAX_OPS = 4000;
 export const REPLAY_BAKE_COUNT = 2000;
+export const CURRENT_REPLAY_VERSION = 2;
+
+export function isReplayVersionSupported(version?: number): boolean {
+  return typeof version === 'number' && version >= CURRENT_REPLAY_VERSION;
+}
 
 /** Smart Coloring parameters */
 export const COLORING_BARRIER_ALPHA = 96;

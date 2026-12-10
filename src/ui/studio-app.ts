@@ -1,5 +1,6 @@
 import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
+import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type {
   BrushToolId,
   StudioCommand,
@@ -501,14 +502,14 @@ export class StudioApp {
     await this.notebooks.selectColoringPage(pageId, true);
   }
 
-  private async persistCommand(cmd: StudioCommand | readonly StudioCommand[]): Promise<void> {
-    const targetId = this.activeArtworkId;
+  private async finishPersist(targetId: string, op: Promise<number>, requestPersist = false): Promise<void> {
     try {
-      const nextCount = await this.session.persistCommand(targetId, cmd, this.prefs);
+      const nextCount = await op;
       if (this.activeArtworkId !== targetId) return;
       this.storedCommandCount = nextCount;
       this.notebooks.markActiveNotebookPersisted();
-      if (!this.persistenceRequested) {
+      this.syncColoringUi();
+      if (requestPersist && !this.persistenceRequested) {
         this.persistenceRequested = true;
         void this.db.requestPersistence();
       }
@@ -517,17 +518,18 @@ export class StudioApp {
     }
   }
 
-  private async persistUndoRedo(): Promise<void> {
-    const targetId = this.activeArtworkId;
-    try {
-      const nextCount = await this.session.persistUndoRedoOrReorder(targetId, this.prefs);
-      if (this.activeArtworkId !== targetId) return;
-      this.storedCommandCount = nextCount;
-      this.notebooks.markActiveNotebookPersisted();
-    } catch {
-      // Non-fatal in private browsing without IDB
-    }
-  }
+  private persistCommand = (cmd: StudioCommand | readonly StudioCommand[]) =>
+    this.finishPersist(
+      this.activeArtworkId,
+      this.session.persistCommand(this.activeArtworkId, cmd, this.prefs),
+      true
+    );
+
+  private persistUndoRedo = () =>
+    this.finishPersist(
+      this.activeArtworkId,
+      this.session.persistUndoRedoOrReorder(this.activeArtworkId, this.prefs)
+    );
 
   private persistSceneMetaOnly = async (): Promise<void> => {
     if (!hasUserSheetMarks(this.stack) && this.storedCommandCount === 0) return;
@@ -687,7 +689,11 @@ export class StudioApp {
 
   private syncColoringUi(): void {
     const dims = this.stack.getDimensions();
-    const canReplay = hasUserSheetMarks(this.stack) || this.storedCommandCount > 0;
+    const hasMarks = hasUserSheetMarks(this.stack);
+    const liveCmds = this.stack.history.getActiveCommands();
+    const canReplay =
+      this.session.isArtworkReplaySupported(this.activeArtworkId) &&
+      (hasMarks || (liveCmds.length > 0 && hasReplayableCommandsAfterClear(liveCmds)));
     syncFolioHeaderUi({
       prefs: this.prefs,
       coloringPageId: this.stack.getActiveColoringPageId(),
@@ -701,7 +707,7 @@ export class StudioApp {
       isPortraitSheet: dims.height >= dims.width,
       hasSelectedSticker: this.stickerInteraction.getSelectedStickerId() !== null,
     });
-    this.syncSurpriseRoller?.(canReplay);
+    this.syncSurpriseRoller?.(hasMarks || this.storedCommandCount > 0);
   }
 
   private syncToolUi(): void {

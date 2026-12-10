@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { serializeStudioBackup } from '../../src/storage/backup-codec';
+import { computeCrc32Hex, serializeStudioBackup } from '../../src/storage/backup-codec';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
 
 async function waitForReady(page: Page): Promise<void> {
@@ -396,5 +396,118 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
       });
     }, sheetAId);
     expect(isNonUniformThumb).toBe(true);
+  });
+
+  test('trims Movie Replay on full-sheet Clear while keeping Undo rescue before reload', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await waitForReady(page);
+
+    // Draw Stroke A near top -> Replay enabled
+    await drawOnCanvas(page, 0.25, 0.25, 0.75, 0.25);
+    await expect(page.locator('#btn-top-replay')).toBeEnabled();
+
+    // Clear canvas -> Replay disables immediately; Undo brings Stroke A & Replay back
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+    await expect(page.locator('#btn-top-replay')).toBeDisabled();
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.triggerUndo());
+    await expect(page.locator('#btn-top-replay')).toBeEnabled();
+
+    // Redo Clear, then draw Stroke B near bottom -> Replay plays only Stroke B (top stays paper-clean)
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.triggerRedo());
+    await expect(page.locator('#btn-top-replay')).toBeDisabled();
+    await drawOnCanvas(page, 0.25, 0.75, 0.75, 0.75);
+    await expect(page.locator('#btn-top-replay')).toBeEnabled();
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    await page.waitForFunction(() => {
+      const s = document.querySelector('#replay-dialog input[type="range"]') as HTMLInputElement | null;
+      return Boolean(s && Number(s.max) > 0 && Number(s.value) >= Number(s.max));
+    });
+
+    const bandInk = await page.evaluate(() => {
+      const c = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+      const ctx = c?.getContext('2d');
+      if (!c || !ctx) return { topInk: -1, bottomInk: 0 };
+      const countBand = (yf: number) => {
+        const y = Math.round(c.height * yf);
+        const row = ctx.getImageData(0, y, c.width, 1).data;
+        let hits = 0;
+        for (let i = 0; i < row.length; i += 4) {
+          if (row[i] < 225 || row[i + 1] < 215 || row[i + 2] < 200) hits += 1;
+        }
+        return hits;
+      };
+      return { topInk: countBand(0.25), bottomInk: countBand(0.75) };
+    });
+    expect(bandInk.topInk).toBe(0);
+    expect(bandInk.bottomInk).toBeGreaterThan(20);
+  });
+
+  test('hides Replay on legacy pre-v2 backups while preserving canvas and upgrading on Clear', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await waitForReady(page);
+
+    await drawOnCanvas(page, 0.3, 0.4, 0.7, 0.4);
+    await page.waitForTimeout(150);
+    const drawnHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const rawBackup = await page.evaluate(
+      async () => (await window.__STUDIO_DEBUG__?.exportBackupJson()) ?? ''
+    );
+    const obj = JSON.parse(rawBackup) as {
+      exportedAt: number;
+      preferences: unknown;
+      artworks: Array<Record<string, unknown>>;
+      replays: unknown[];
+      stickers: unknown[];
+      patterns: unknown[];
+    };
+    delete obj.artworks[0].replayVersion;
+    const legacyBackup = JSON.stringify({
+      schemaVersion: 1,
+      exportedAt: obj.exportedAt,
+      crc32: computeCrc32Hex(
+        JSON.stringify({
+          schemaVersion: 1,
+          exportedAt: obj.exportedAt,
+          preferences: obj.preferences,
+          artworks: obj.artworks,
+          replays: obj.replays,
+          stickers: obj.stickers,
+          patterns: obj.patterns,
+        })
+      ),
+      preferences: obj.preferences,
+      artworks: obj.artworks,
+      replays: obj.replays,
+      stickers: obj.stickers,
+      patterns: obj.patterns,
+    });
+
+    const imported = await page.evaluate(
+      (json) => window.__STUDIO_DEBUG__?.importBackupJson(json),
+      legacyBackup
+    );
+    expect(imported?.ok).toBe(true);
+    await page.waitForTimeout(180);
+
+    // Canvas art stays intact, but Replay is hidden in toolbar and Gallery
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(drawnHash);
+    await expect(page.locator('#btn-top-replay')).toBeDisabled();
+    await openGallery(page);
+    await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
+    expect(await page.locator('.gallery-play-btn').count()).toBe(0);
+    await page.locator('#btn-close-gallery').click();
+
+    // Full-sheet Clear + new stroke upgrades the sheet to v2 and re-enables Replay
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+    await page.waitForTimeout(120);
+    await drawOnCanvas(page, 0.3, 0.6, 0.7, 0.6);
+    await expect(page.locator('#btn-top-replay')).toBeEnabled();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
   });
 });

@@ -211,7 +211,8 @@ export class NotebookController {
       id,
       meta?.revision ?? 0,
       replay.commands.length,
-      meta?.thumbnailRevision ?? 0
+      meta?.thumbnailRevision ?? 0,
+      meta?.replayVersion ?? 1
     );
     await this.host.stack.replayFromCommands(replay.commands, tier, initColoringId, initColoringLayout);
     if (epoch !== this.switchEpoch) return false;
@@ -266,7 +267,8 @@ export class NotebookController {
           bundle.meta.id,
           bundle.meta.revision ?? 0,
           cmdCount,
-          bundle.meta.thumbnailRevision ?? 0
+          bundle.meta.thumbnailRevision ?? 0,
+          bundle.meta.replayVersion ?? 1
         );
         await this.host.stack.restoreFromTileBundle(bundle.meta, bundle.tiles, tier);
         if (epoch !== this.switchEpoch) return;
@@ -351,7 +353,8 @@ export class NotebookController {
         id,
         warm.revision,
         warm.storedCommandCount,
-        warm.meta.thumbnailRevision ?? 0
+        warm.meta.thumbnailRevision ?? 0,
+        warm.meta.replayVersion ?? 1
       );
       await this.host.stack.restoreFromTileBundle(warm.meta, warm.tiles, tier);
       if (epoch !== this.switchEpoch) return;
@@ -376,7 +379,8 @@ export class NotebookController {
           id,
           bundle.meta.revision ?? 0,
           cmdCount,
-          bundle.meta.thumbnailRevision ?? 0
+          bundle.meta.thumbnailRevision ?? 0,
+          bundle.meta.replayVersion ?? 1
         );
         await this.host.stack.restoreFromTileBundle(bundle.meta, bundle.tiles, tier);
         if (epoch !== this.switchEpoch) return;
@@ -398,7 +402,7 @@ export class NotebookController {
           }
           this.host.setActiveArtworkId(id);
           this.host.setStoredCommandCount(0);
-          this.host.session.setArtworkState(id, 0, 0, 0);
+          this.host.session.setArtworkState(id, 0, 0, 0, meta ? (meta.replayVersion ?? 1) : undefined);
           const fallbackDims = resolveScreenMatchedSheetDims();
           this.host.stack.resizeArtboard(fallbackDims.width, fallbackDims.height, tier, false);
           this.host.stack.resetBlankArtboard(tier);

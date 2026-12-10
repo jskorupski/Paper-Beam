@@ -99,9 +99,15 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     },
     clearCanvasConfirmed: () => {
       const tier = adapter.getTierForClear?.() ?? adapter.getTier();
-      const cmd = adapter.stack.clearActiveLayer(tier);
-      void adapter.persistCommand?.(cmd);
+      if (tier === 'play') {
+        const cmds = adapter.stack.clearAllLayersAndStickers(tier);
+        if (cmds[0]) void adapter.persistCommand?.(cmds[0]);
+      } else {
+        const cmd = adapter.stack.clearActiveLayer(tier);
+        void adapter.persistCommand?.(cmd);
+      }
       adapter.syncUndoRedoUi();
+      adapter.syncFolioHeader?.();
     },
     loadColoringPage: adapter.handleSelectColoringPage,
     getActiveColoringPageId: () => adapter.stack.getActiveColoringPageId(),
