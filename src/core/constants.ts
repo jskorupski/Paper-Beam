@@ -46,8 +46,8 @@ export const UNDO_DEPTH_BY_TIER = {
 export const UNDO_MAX_BYTES = 24 * 1024 * 1024;
 export const UNDO_CHECKPOINT_STRIDE = 10;
 export const MAX_CHECKPOINTS = 6;
-export const REPLAY_MAX_OPS = 600;
-export const REPLAY_BAKE_COUNT = 300;
+export const REPLAY_MAX_OPS = 4000;
+export const REPLAY_BAKE_COUNT = 2000;
 
 /** Smart Coloring parameters */
 export const COLORING_BARRIER_ALPHA = 96;

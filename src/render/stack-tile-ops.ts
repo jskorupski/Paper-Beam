@@ -9,6 +9,7 @@ import type {
   QuantizedPoint,
   StoredArtworkMeta,
   StoredTileRecord,
+  StudioCommand,
   StudioTier,
   SymmetryMode,
 } from '../core/types';
@@ -150,6 +151,7 @@ export interface StackTileMutationDelta {
   dirtyPersistTiles: TileCoord[];
   replaceAllTiles: boolean;
   commandCursorDelta: number;
+  prependCommands?: StudioCommand[];
 }
 
 export function captureSceneSnapshotFromFields(params: {

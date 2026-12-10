@@ -108,6 +108,7 @@ export function runDuplicateArtworkOp(params: {
       createdAt: now,
       updatedAt: now,
       deletedAt: undefined,
+      commandCursor: replay ? replay.commands.length : 0,
       thumbnailBytes: emptyBuf,
       compositeBytes: emptyBuf,
     } satisfies StoredArtworkMeta);

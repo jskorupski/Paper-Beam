@@ -1,20 +1,24 @@
 import { BRUSH_SPECS, getDabStepPx } from '../core/brush-math';
 import { MAX_CHECKPOINTS } from '../core/constants';
-import { compressRgba32 } from '../core/rle-codec';
+import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
 import { type SampledDab, sampleSplineDabs } from '../core/spline';
 import type {
+  ColoringPlacementLayout,
   LayerBlendMode,
   PaperId,
   PatternAsset,
+  RemapArtboardCommand,
   RleLayerCheckpoint,
   StickerInstance,
   StrokeCommand,
   StudioCommand,
 } from '../core/types';
+import { resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import { resolvePatternTileCanvas } from './command-runner';
-import type { LogicalDirtyBounds } from './display-compositor';
+import { ensureResizedPaintLayers, resolvePatternTileCanvas } from './command-runner';
+import type { LogicalDirtyBounds, RippleEffect } from './display-compositor';
+import { resetLayerStylesOp } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import { type ActiveStrokeState, commitActiveStrokeWetTiles, stampStrokeDab } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
@@ -27,8 +31,11 @@ export const REPLAY_BASE_STEP_MS = 450;
 
 export interface ReplayCheckpointData {
   commandCursor: number;
+  width: number;
+  height: number;
   paperId: PaperId;
   coloringPageId: string | null;
+  coloringLayout: ColoringPlacementLayout | null;
   layerCheckpoints: RleLayerCheckpoint[];
   stickerInstances: StickerInstance[];
   layerVisible: boolean[];
@@ -61,9 +68,164 @@ export function getReplayMaxLayerIndex(commands: readonly StudioCommand[]): numb
   for (const cmd of commands) {
     if ('layerIndex' in cmd && typeof cmd.layerIndex === 'number' && cmd.layerIndex > maxLayer) {
       maxLayer = cmd.layerIndex;
+    } else if (cmd.kind === 'reorder_layer') {
+      maxLayer = Math.max(maxLayer, cmd.fromIndex, cmd.toIndex);
     }
   }
   return maxLayer;
+}
+
+/** Syncs replay layer surfaces, L2/L3 coordinates (on `remap`), and display canvas metrics cleanly. */
+export function applyReplayResizeOp(params: {
+  width: number;
+  height: number;
+  maxDisplayDim: number;
+  preservePixels: boolean;
+  layerCount?: number;
+  remap?: RemapArtboardCommand;
+  registry: CanvasSurfaceRegistry;
+  coloring: ColoringLayerController;
+  stickers: StickerLayerManager;
+  layers: HTMLCanvasElement[];
+  layerCtxs: CanvasRenderingContext2D[];
+  replayCanvas: HTMLCanvasElement;
+  card: HTMLElement;
+}): { logicalWidth: number; logicalHeight: number; displayWidth: number; displayHeight: number } {
+  const {
+    width,
+    height,
+    maxDisplayDim,
+    preservePixels,
+    layerCount,
+    remap,
+    registry,
+    coloring,
+    stickers,
+    layers,
+    layerCtxs,
+    replayCanvas,
+    card,
+  } = params;
+  registry.releaseCanvas('l1-preview-scratch');
+  ensureResizedPaintLayers(
+    layers,
+    layerCtxs,
+    Math.max(1, layerCount ?? layers.length),
+    width,
+    height,
+    registry,
+    preservePixels,
+    remap
+  );
+  if (remap) {
+    coloring.remapToDimensions(width, height, remap, registry);
+    stickers.remapInstancesForResize(remap.dx, remap.dy, remap.scale, width, height, remap.sx, remap.sy);
+  }
+  const displayScale = Math.min(1, maxDisplayDim / Math.max(width, height));
+  const displayWidth = Math.max(1, Math.round(width * displayScale));
+  const displayHeight = Math.max(1, Math.round(height * displayScale));
+  replayCanvas.width = displayWidth;
+  replayCanvas.height = displayHeight;
+  replayCanvas.style.setProperty('aspect-ratio', `${width} / ${height}`);
+  replayCanvas.style.setProperty('--replay-aspect', String(width / height));
+  const stageEl = document.getElementById('canvas-stage');
+  const stageRect = stageEl?.getBoundingClientRect();
+  const rawW = stageRect && stageRect.width > 120 ? stageRect.width : displayWidth;
+  const rawH = stageRect && stageRect.height > 120 ? stageRect.height : displayHeight;
+  const targetH = Math.min(rawH, Math.round(rawW * (height / width)));
+  const targetW = Math.min(rawW, Math.round(targetH * (width / height)));
+  card.style.setProperty('--replay-canvas-w', `${Math.round(targetW)}px`);
+  card.style.setProperty('--replay-canvas-h', `${Math.round(targetH)}px`);
+  registry.trackExistingDisplayCanvas('replay-display', replayCanvas);
+  return { logicalWidth: width, logicalHeight: height, displayWidth, displayHeight };
+}
+
+/** Restores either the nearest RLE checkpoint or initial sheet state when seeking backward. */
+export async function restoreReplayStateForSeekOp(params: {
+  cp: ReplayCheckpointData | null;
+  initialWidth: number;
+  initialHeight: number;
+  initialPaperId: PaperId;
+  initialColoringPageId: string | null;
+  initialColoringLayout?: ColoringPlacementLayout;
+  logicalWidth: number;
+  logicalHeight: number;
+  applyResize: (w: number, h: number) => void;
+  isStale: () => boolean;
+  layerCtxs: readonly CanvasRenderingContext2D[];
+  layerVisible: boolean[];
+  layerOpacity: number[];
+  layerBlendMode: LayerBlendMode[];
+  stickers: StickerLayerManager;
+  coloring: ColoringLayerController;
+  registry: CanvasSurfaceRegistry;
+  ripples: RippleEffect[];
+}): Promise<{ aborted: boolean; activePaper?: PaperId; cursor?: number }> {
+  const { cp } = params;
+  resetSmudgeCache();
+  const targetW = cp ? cp.width : params.initialWidth;
+  const targetH = cp ? cp.height : params.initialHeight;
+  if (params.logicalWidth !== targetW || params.logicalHeight !== targetH) {
+    params.applyResize(targetW, targetH);
+  }
+  const w = targetW;
+  const h = targetH;
+  for (const ctx of params.layerCtxs) ctx.clearRect(0, 0, w, h);
+  params.stickers.clearInstances();
+  params.ripples.length = 0;
+  resetLayerStylesOp(params.layerVisible, params.layerOpacity, params.layerBlendMode);
+
+  if (cp) {
+    for (let i = 0; i < 3; i++) {
+      if (cp.layerVisible[i] !== undefined) params.layerVisible[i] = cp.layerVisible[i];
+      if (cp.layerOpacity[i] !== undefined) params.layerOpacity[i] = cp.layerOpacity[i];
+      if (cp.layerBlendMode[i] !== undefined) params.layerBlendMode[i] = cp.layerBlendMode[i];
+    }
+    const curInk = params.coloring.getLineArtCanvas();
+    if (
+      params.coloring.getActivePageId() !== cp.coloringPageId ||
+      (cp.coloringPageId && (curInk?.width !== cp.width || curInk?.height !== cp.height))
+    ) {
+      await params.coloring.loadPage(
+        cp.coloringPageId,
+        params.registry,
+        w,
+        h,
+        cp.coloringLayout ?? undefined
+      );
+      if (params.isStale()) return { aborted: true };
+    }
+    for (const layerCp of cp.layerCheckpoints) {
+      const ctx = params.layerCtxs[layerCp.layerIndex];
+      if (!ctx) continue;
+      const imgData = ctx.createImageData(layerCp.width, layerCp.height);
+      decompressRgba32Into(layerCp.rleBytes, new Uint32Array(imgData.data.buffer));
+      ctx.putImageData(imgData, 0, 0);
+    }
+    params.stickers.setInstances(cp.stickerInstances);
+    return { aborted: false, activePaper: cp.paperId, cursor: cp.commandCursor };
+  }
+
+  if (params.initialColoringPageId) {
+    const curInk = params.coloring.getLineArtCanvas();
+    if (
+      params.coloring.getActivePageId() !== params.initialColoringPageId ||
+      curInk?.width !== w ||
+      curInk?.height !== h
+    ) {
+      await params.coloring.loadPage(
+        params.initialColoringPageId,
+        params.registry,
+        w,
+        h,
+        params.initialColoringLayout
+      );
+      if (params.isStale()) return { aborted: true };
+    }
+  } else {
+    params.coloring.clear(params.registry);
+  }
+  return { aborted: false, activePaper: params.initialPaperId, cursor: 0 };
 }
 
 export function captureReplayCheckpointData(params: {
@@ -107,10 +269,14 @@ export function captureReplayCheckpointData(params: {
     staging.width = 0;
     staging.height = 0;
   }
+  const pl = params.coloring.getPlacementLayout();
   return {
     commandCursor: params.commandCursor,
+    width: params.logicalWidth,
+    height: params.logicalHeight,
     paperId: params.paperId,
     coloringPageId: params.coloring.getActivePageId(),
+    coloringLayout: pl ? { ...pl } : null,
     layerCheckpoints,
     stickerInstances: params.stickers.getInstances().map((inst) => ({ ...inst })),
     layerVisible: [...params.layerVisible],
@@ -171,7 +337,7 @@ export class ReplayStrokeAnimator {
 
     const clipMask =
       cmd.lockedRegionId && cmd.tool !== 'eraser'
-        ? deps.coloring.getOrBuildRegionClipMask(cmd.lockedRegionId, deps.registry)
+        ? deps.coloring.resolveReplayRegionClipMask(cmd.lockedRegionId, cmd.points[0], deps.registry)
         : null;
     const isWet = spec.isWetComposite || clipMask !== null;
     if (isWet) deps.wetPool.beginStroke(REPLAY_ANIM_POINTER_ID);

@@ -510,9 +510,8 @@ export function executeBucketFillOp(params: {
     const tile = params.resolvePatternTile(params.patternId);
     if (!tile) return null;
     const regionMap = params.coloring.getRegionMap();
-    const clipMask = regionMap
-      ? params.coloring.getLockedStrokeRegion(params.x, params.y, params.registry).clipMask
-      : null;
+    const rid = regionMap ? params.coloring.getRegionAt(params.x, params.y) : 0;
+    const clipMask = rid > 0 ? params.coloring.getOrBuildRegionClipMask(rid, params.registry) : null;
     const changed = applyPatternBucketFill(
       params.layerCtx,
       params.logicalWidth,

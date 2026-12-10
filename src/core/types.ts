@@ -296,6 +296,29 @@ export interface SetLayerStyleCommand {
   visible?: boolean;
 }
 
+export interface ReorderLayerCommand {
+  kind: 'reorder_layer';
+  id: number;
+  fromIndex: number;
+  toIndex: number;
+}
+
+export interface RemapArtboardCommand {
+  kind: 'remap_artboard';
+  id: number;
+  width: number;
+  height: number;
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+  dx: number;
+  dy: number;
+  drawW: number;
+  drawH: number;
+  scale: number;
+}
+
 export type StudioCommand =
   | StrokeCommand
   | FillCommand
@@ -308,7 +331,9 @@ export type StudioCommand =
   | SetColoringCommand
   | ClearLayerCommand
   | SetPaperCommand
-  | SetLayerStyleCommand;
+  | SetLayerStyleCommand
+  | ReorderLayerCommand
+  | RemapArtboardCommand;
 
 export interface RleLayerCheckpoint {
   commandCursor: number;
@@ -433,6 +458,11 @@ export interface StoredArtworkMeta {
   paperId: PaperId;
   coloringSheetId?: string;
   coloringLayout?: ColoringPlacementLayout;
+  initialWidth?: number;
+  initialHeight?: number;
+  initialPaperId?: PaperId;
+  initialColoringSheetId?: string | null;
+  initialColoringLayout?: ColoringPlacementLayout;
   deletedAt?: number;
   referencedAssetIds: string[];
   thumbnailBytes: ArrayBuffer;

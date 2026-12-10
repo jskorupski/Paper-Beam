@@ -110,10 +110,9 @@ export class NotebookController {
   private async stashActiveForSwitch(): Promise<void> {
     await this.host.session.flushPendingPersistence();
     const activeId = this.host.getActiveArtworkId();
-    const cmdCount = Math.max(
-      this.host.getStoredCommandCount(),
-      this.host.session.getArtworkCommandCursor(activeId)
-    );
+    const cmdCount = this.host.session.hasArtworkState(activeId)
+      ? this.host.session.getArtworkCommandCursor(activeId)
+      : this.host.getStoredCommandCount();
     const hasMarks = hasUserSheetMarks(this.host.stack) || cmdCount > 0;
     if (!hasMarks) {
       this.host.session.cancelPendingSnapshot();
@@ -126,10 +125,9 @@ export class NotebookController {
   async flushIfDirty(): Promise<void> {
     await this.host.session.flushPendingPersistence();
     const activeId = this.host.getActiveArtworkId();
-    const cmdCount = Math.max(
-      this.host.getStoredCommandCount(),
-      this.host.session.getArtworkCommandCursor(activeId)
-    );
+    const cmdCount = this.host.session.hasArtworkState(activeId)
+      ? this.host.session.getArtworkCommandCursor(activeId)
+      : this.host.getStoredCommandCount();
     const hasMarks = hasUserSheetMarks(this.host.stack) || cmdCount > 0;
     if (!hasMarks) {
       this.host.session.cancelPendingSnapshot();

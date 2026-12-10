@@ -11,13 +11,20 @@ import {
   buildStackCompositeBaseOp,
   type CachedCanvasRect,
   type DisplayViewportSize,
+  renderCleanExportToCanvasOp,
+  sampleDisplayColorOp,
   type ViewportCameraHost,
 } from './camera-viewport-ops';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import type { CommandRunnerHost } from './command-runner';
 import type { RippleEffect } from './display-compositor';
-import { applyLayerStyleToArrays, resetLayerStylesOp } from './layer-ops';
+import {
+  applyLayerStyleToArrays,
+  extractColoringLineArtBytesOp,
+  reorderLayerOp,
+  resetLayerStylesOp,
+} from './layer-ops';
 import type { StackCommandOpsHost } from './stack-command-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
@@ -125,6 +132,22 @@ export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHo
     setLayerStyle: (idx, style) =>
       applyLayerStyleToArrays(s.layerVisible, s.layerOpacity, s.layerBlendMode, idx, style),
     resetLayerStyles: () => resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode),
+    reorderLayer: (fromIndex, toIndex) => {
+      reorderLayerOp(
+        s.layers,
+        s.layerCtxs,
+        s.layerVisible,
+        0,
+        fromIndex,
+        toIndex,
+        s.layers.length,
+        s.layerOpacity,
+        s.layerBlendMode
+      );
+      const tmp = s.layerHasPixels[fromIndex] ?? false;
+      s.layerHasPixels[fromIndex] = s.layerHasPixels[toIndex] ?? false;
+      s.layerHasPixels[toIndex] = tmp;
+    },
     clearSelectedSticker: s.clearSelectedSticker,
     isLayerBlank: (idx) => !s.layerHasPixels[idx],
   };
@@ -228,6 +251,130 @@ export function performStackResetBlank(s: StackInternalState): void {
     ctx.clearRect(0, 0, s.logicalWidth, s.logicalHeight);
   }
 }
+
+/** Sets layer visibility, opacity, or blend mode and records undo snapshots when requested. */
+export function performStackSetLayerStyle(
+  s: StackInternalState,
+  index: number,
+  style: { opacity?: number; blendMode?: LayerBlendMode; visible?: boolean },
+  recordCommand: boolean,
+  recordSceneUndo: (
+    before: ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>
+  ) => void,
+  captureScene: () => ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>,
+  executeStyleOp: typeof import('./layer-ops').executeSetLayerStyleOp,
+  markAndRender: () => void
+) {
+  const beforeScene = recordCommand ? captureScene() : null;
+  const cmd = executeStyleOp({
+    layerIndex: index,
+    style,
+    recordCommand,
+    tier: s.currentTier,
+    layerVisible: s.layerVisible,
+    layerOpacity: s.layerOpacity,
+    layerBlendMode: s.layerBlendMode,
+    history: s.history,
+  });
+  if (index >= 0 && index < s.layers.length) {
+    if (cmd && beforeScene) recordSceneUndo(beforeScene);
+    markAndRender();
+  }
+  return cmd;
+}
+
+/** Loads a coloring template into L2 and records an undo snapshot + history entry when tracked. */
+export async function performStackLoadColoringPage(params: {
+  pageId: string | null;
+  tier: StudioTier;
+  recordCommand: boolean;
+  opsHost: StackCommandOpsHost;
+  resizeArtboard: (w: number, h: number, t: StudioTier) => void;
+  setLineArtVisible: (v: boolean) => void;
+  captureScene: () => ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>;
+  recordSceneUndo: (
+    before: ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>
+  ) => void;
+  loadOp: (
+    host: StackCommandOpsHost,
+    pageId: string | null,
+    tier: StudioTier,
+    recordCommand: boolean,
+    resizeArtboard: (w: number, h: number, t: StudioTier) => void,
+    setLineArtVisible: (v: boolean) => void
+  ) => Promise<void>;
+  markAndRender: () => void;
+}): Promise<void> {
+  const beforeScene = params.recordCommand ? params.captureScene() : null;
+  await params.loadOp(
+    params.opsHost,
+    params.pageId,
+    params.tier,
+    params.recordCommand,
+    params.resizeArtboard,
+    params.setLineArtVisible
+  );
+  if (params.recordCommand && beforeScene) params.recordSceneUndo(beforeScene);
+  params.markAndRender();
+}
+
+/** Releases transient offscreen caches and backup surfaces held on the stack. */
+export function performStackReleaseTransientCaches(
+  s: StackInternalState,
+  releasePreviewScratch: () => void,
+  disposeGlobalCaches: () => void
+): void {
+  s.coloring.clearRegionMaskCache(s.registry);
+  s.stickers.clearCache();
+  s.wetPool.setSymmetryWarmReserve(false);
+  s.wetPool.disposeAll();
+  for (let i = 0; i < s.layers.length; i++) s.registry.releaseCanvas(`l1-dry-backup-${i}`);
+  releasePreviewScratch();
+  disposeGlobalCaches();
+}
+
+/** Synchronizes layer count, symmetry eligibility, and active layer index on tier changes. */
+export function performStackSyncTier(
+  s: StackInternalState,
+  tier: StudioTier,
+  neededLayers: number,
+  allowedSymmetry: readonly SymmetryMode[],
+  ensureLayerCount: (count: number) => void,
+  resetSymmetry: () => void,
+  resolveActiveLayer: (tier: StudioTier, count: number, visible: boolean[], activeIdx: number) => number
+): number {
+  if (neededLayers > s.layers.length) ensureLayerCount(neededLayers);
+  if (!allowedSymmetry.includes(s.symmetryMode)) resetSymmetry();
+  return resolveActiveLayer(tier, s.layers.length, s.layerVisible, s.activeLayerIndex);
+}
+
+/** Extracts L1 ink lines as monochrome PNG/RLE bytes from active stack state. */
+export const extractStackColoringLinesOp = (s: StackInternalState) =>
+  extractColoringLineArtBytesOp(
+    s.layers,
+    s.layerVisible,
+    s.layers.length,
+    s.logicalWidth,
+    s.logicalHeight,
+    s.registry
+  );
+
+/** Samples the composited pixel hex color at logical `(x, y)` on active stack state. */
+export const sampleStackDisplayColorOp = (s: StackInternalState, x: number, y: number) =>
+  sampleDisplayColorOp(
+    buildCompositeBaseFromState(s),
+    s.getPreviewScratch(),
+    x,
+    y,
+    s.logicalWidth,
+    s.logicalHeight
+  );
+
+/** Renders a clean unzoomed export canvas from active stack state. */
+export const renderStackCleanExportOp = (s: StackInternalState): HTMLCanvasElement => {
+  const scratch = s.getPreviewScratch();
+  return scratch ? renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), scratch) : s.displayCanvas;
+};
 
 /** Marks the canvas full-dirty, composites synchronously, and queues deferred checkpointing. */
 export function performCommitPixelOps(

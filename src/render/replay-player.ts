@@ -1,9 +1,10 @@
 import { ARTBOARD_LANDSCAPE, MAX_PAINT_LAYERS_BY_TIER, WET_TILE_SIZE } from '../core/constants';
-import { decompressRgba32Into } from '../core/rle-codec';
 import type {
+  ColoringPlacementLayout,
   LayerBlendMode,
   PaperId,
   PatternAsset,
+  RemapArtboardCommand,
   StickerAsset,
   StoredArtworkReplay,
   StudioCommand,
@@ -13,8 +14,14 @@ import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
 import { executeStudioCommand, resolvePatternTileCanvas } from './command-runner';
 import { compositeDisplayFrame, type LogicalDirtyBounds, type RippleEffect } from './display-compositor';
-import { applyLayerStyleToArrays, ensureScratchSurface, resetLayerStylesOp } from './layer-ops';
 import {
+  applyLayerStyleToArrays,
+  ensureScratchSurface,
+  reorderLayerOp,
+  resetLayerStylesOp,
+} from './layer-ops';
+import {
+  applyReplayResizeOp,
   captureReplayCheckpointData,
   computeReplayDurationMs,
   getReplayMaxLayerIndex,
@@ -24,6 +31,7 @@ import {
   REPLAY_MIN_DURATION_MS,
   type ReplayCheckpointData,
   ReplayStrokeAnimator,
+  restoreReplayStateForSeekOp,
 } from './replay-stroke-animator';
 import { buildReplayDialogUi } from './replay-ui-builder';
 import { StickerLayerManager } from './sticker-layer';
@@ -52,6 +60,12 @@ export interface ReplayArtworkMeta {
   height?: number;
   paperId?: PaperId;
   coloringSheetId?: string;
+  coloringLayout?: ColoringPlacementLayout;
+  initialWidth?: number;
+  initialHeight?: number;
+  initialPaperId?: PaperId;
+  initialColoringSheetId?: string | null;
+  initialColoringLayout?: ColoringPlacementLayout;
   layerCount?: number;
   customStickers?: readonly StickerAsset[];
   customPatterns?: readonly PatternAsset[];
@@ -106,6 +120,8 @@ export class ReplayPlayer {
   private previewScratchCanvas: HTMLCanvasElement | null = null;
   private previewScratchCtx: CanvasRenderingContext2D | null = null;
 
+  private initialWidth: number = ARTBOARD_LANDSCAPE.width;
+  private initialHeight: number = ARTBOARD_LANDSCAPE.height;
   private logicalWidth: number = ARTBOARD_LANDSCAPE.width;
   private logicalHeight: number = ARTBOARD_LANDSCAPE.height;
   private displayWidth = 800;
@@ -113,6 +129,7 @@ export class ReplayPlayer {
   private initialPaperId: PaperId = 'warm_ivory';
   private activePaper: PaperId = 'warm_ivory';
   private initialColoringPageId: string | null = null;
+  private initialColoringLayout: ColoringPlacementLayout | undefined = undefined;
 
   private commands: StudioCommand[] = [];
   private cursor = 0;
@@ -191,8 +208,21 @@ export class ReplayPlayer {
     this.stopAnimationLoop();
     this.teardownSurfaces();
 
-    this.logicalWidth = meta.width && meta.width > 0 ? meta.width : ARTBOARD_LANDSCAPE.width;
-    this.logicalHeight = meta.height && meta.height > 0 ? meta.height : ARTBOARD_LANDSCAPE.height;
+    const hasRemap = replay.commands.some((cmd) => cmd.kind === 'remap_artboard');
+    this.initialWidth =
+      meta.initialWidth && meta.initialWidth > 0
+        ? meta.initialWidth
+        : meta.width && meta.width > 0
+          ? meta.width
+          : ARTBOARD_LANDSCAPE.width;
+    this.initialHeight =
+      meta.initialHeight && meta.initialHeight > 0
+        ? meta.initialHeight
+        : meta.height && meta.height > 0
+          ? meta.height
+          : ARTBOARD_LANDSCAPE.height;
+    this.logicalWidth = this.initialWidth;
+    this.logicalHeight = this.initialHeight;
 
     const maxLayerInCmds = getReplayMaxLayerIndex(replay.commands);
     const layerCount = Math.min(
@@ -200,33 +230,22 @@ export class ReplayPlayer {
       Math.max(1, meta.layerCount ?? 1, maxLayerInCmds + 1)
     );
 
-    const displayScale = Math.min(
-      1,
-      REPLAY_MAX_DISPLAY_DIM / Math.max(this.logicalWidth, this.logicalHeight)
-    );
-    this.displayWidth = Math.max(1, Math.round(this.logicalWidth * displayScale));
-    this.displayHeight = Math.max(1, Math.round(this.logicalHeight * displayScale));
-    this.replayCanvas.width = this.displayWidth;
-    this.replayCanvas.height = this.displayHeight;
-    this.replayCanvas.style.setProperty('aspect-ratio', `${this.logicalWidth} / ${this.logicalHeight}`);
-    this.replayCanvas.style.setProperty('--replay-aspect', String(this.logicalWidth / this.logicalHeight));
-    const stageEl = document.getElementById('canvas-stage');
-    const stageRect = stageEl?.getBoundingClientRect();
-    const rawW = stageRect && stageRect.width > 120 ? stageRect.width : this.displayWidth;
-    const rawH = stageRect && stageRect.height > 120 ? stageRect.height : this.displayHeight;
-    const targetH = Math.min(rawH, Math.round(rawW * (this.logicalHeight / this.logicalWidth)));
-    const targetW = Math.min(rawW, Math.round(targetH * (this.logicalWidth / this.logicalHeight)));
-    this.card.style.setProperty('--replay-canvas-w', `${Math.round(targetW)}px`);
-    this.card.style.setProperty('--replay-canvas-h', `${Math.round(targetH)}px`);
-    this.registry.trackExistingDisplayCanvas('replay-display', this.replayCanvas);
-
-    for (let i = 0; i < layerCount; i++) {
-      const canvas = this.registry.allocateCanvas(`replay-layer-${i}`, this.logicalWidth, this.logicalHeight);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error(`Failed creating replay layer ${i}`);
-      this.layers.push(canvas);
-      this.layerCtxs.push(ctx);
-    }
+    const sized = applyReplayResizeOp({
+      width: this.logicalWidth,
+      height: this.logicalHeight,
+      maxDisplayDim: REPLAY_MAX_DISPLAY_DIM,
+      preservePixels: false,
+      layerCount,
+      registry: this.registry,
+      coloring: this.coloring,
+      stickers: this.stickers,
+      layers: this.layers,
+      layerCtxs: this.layerCtxs,
+      replayCanvas: this.replayCanvas,
+      card: this.card,
+    });
+    this.displayWidth = sized.displayWidth;
+    this.displayHeight = sized.displayHeight;
     resetLayerStylesOp(this.layerVisible, this.layerOpacity, this.layerBlendMode);
     this.previewClipTileCanvas = this.registry.allocateCanvas(
       'replay-clip-preview',
@@ -252,15 +271,23 @@ export class ReplayPlayer {
 
     const hasSetPaper = replay.commands.some((cmd) => cmd.kind === 'set_paper');
     const hasSetColoring = replay.commands.some((cmd) => cmd.kind === 'set_coloring');
-    this.initialPaperId = hasSetPaper ? 'warm_ivory' : (meta.paperId ?? 'warm_ivory');
-    this.initialColoringPageId = hasSetColoring ? null : (meta.coloringSheetId ?? null);
+    this.initialPaperId =
+      meta.initialPaperId ?? (hasSetPaper ? 'warm_ivory' : (meta.paperId ?? 'warm_ivory'));
+    this.initialColoringPageId =
+      meta.initialColoringSheetId !== undefined
+        ? meta.initialColoringSheetId
+        : hasSetColoring
+          ? null
+          : (meta.coloringSheetId ?? null);
+    this.initialColoringLayout = meta.initialColoringLayout ?? (hasRemap ? undefined : meta.coloringLayout);
     this.activePaper = this.initialPaperId;
     if (this.initialColoringPageId) {
       await this.coloring.loadPage(
         this.initialColoringPageId,
         this.registry,
         this.logicalWidth,
-        this.logicalHeight
+        this.logicalHeight,
+        this.initialColoringLayout
       );
       if (seq !== this.openSeq) {
         this.teardownSurfaces();
@@ -400,55 +427,29 @@ export class ReplayPlayer {
     }
 
     if (dirtyDry || targetCursor < this.cursor) {
-      resetSmudgeCache();
-      const cp = this.findNearestCheckpoint(targetCursor);
-      for (const ctx of this.layerCtxs) ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
-      this.stickers.clearInstances();
-      this.ripples.length = 0;
-      resetLayerStylesOp(this.layerVisible, this.layerOpacity, this.layerBlendMode);
-
-      if (cp) {
-        this.activePaper = cp.paperId;
-        for (let i = 0; i < 3; i++) {
-          if (cp.layerVisible[i] !== undefined) this.layerVisible[i] = cp.layerVisible[i];
-          if (cp.layerOpacity[i] !== undefined) this.layerOpacity[i] = cp.layerOpacity[i];
-          if (cp.layerBlendMode[i] !== undefined) this.layerBlendMode[i] = cp.layerBlendMode[i];
-        }
-        if (this.coloring.getActivePageId() !== cp.coloringPageId) {
-          await this.coloring.loadPage(
-            cp.coloringPageId,
-            this.registry,
-            this.logicalWidth,
-            this.logicalHeight
-          );
-          if (seq !== this.openSeq) return;
-        }
-        for (const layerCp of cp.layerCheckpoints) {
-          const ctx = this.layerCtxs[layerCp.layerIndex];
-          if (!ctx) continue;
-          const imgData = ctx.createImageData(layerCp.width, layerCp.height);
-          decompressRgba32Into(layerCp.rleBytes, new Uint32Array(imgData.data.buffer));
-          ctx.putImageData(imgData, 0, 0);
-        }
-        this.stickers.setInstances(cp.stickerInstances);
-        this.cursor = cp.commandCursor;
-      } else {
-        this.activePaper = this.initialPaperId;
-        if (this.initialColoringPageId) {
-          if (this.coloring.getActivePageId() !== this.initialColoringPageId) {
-            await this.coloring.loadPage(
-              this.initialColoringPageId,
-              this.registry,
-              this.logicalWidth,
-              this.logicalHeight
-            );
-            if (seq !== this.openSeq) return;
-          }
-        } else {
-          this.coloring.clear(this.registry);
-        }
-        this.cursor = 0;
-      }
+      const restored = await restoreReplayStateForSeekOp({
+        cp: this.findNearestCheckpoint(targetCursor),
+        initialWidth: this.initialWidth,
+        initialHeight: this.initialHeight,
+        initialPaperId: this.initialPaperId,
+        initialColoringPageId: this.initialColoringPageId,
+        initialColoringLayout: this.initialColoringLayout,
+        logicalWidth: this.logicalWidth,
+        logicalHeight: this.logicalHeight,
+        applyResize: (w, h) => this.applyReplayResize(w, h, undefined, false),
+        isStale: () => seq !== this.openSeq,
+        layerCtxs: this.layerCtxs,
+        layerVisible: this.layerVisible,
+        layerOpacity: this.layerOpacity,
+        layerBlendMode: this.layerBlendMode,
+        stickers: this.stickers,
+        coloring: this.coloring,
+        registry: this.registry,
+        ripples: this.ripples,
+      });
+      if (restored.aborted) return;
+      if (restored.activePaper) this.activePaper = restored.activePaper;
+      if (restored.cursor !== undefined) this.cursor = restored.cursor;
     }
 
     while (this.cursor < targetCursor) {
@@ -464,6 +465,34 @@ export class ReplayPlayer {
 
     this.renderFrame();
     this.syncControlsUi();
+  }
+
+  private applyReplayResize(
+    width: number,
+    height: number,
+    remap?: RemapArtboardCommand,
+    preservePixels = true
+  ): void {
+    this.previewScratchCanvas = null;
+    this.previewScratchCtx = null;
+    const sized = applyReplayResizeOp({
+      width,
+      height,
+      maxDisplayDim: REPLAY_MAX_DISPLAY_DIM,
+      preservePixels,
+      remap,
+      registry: this.registry,
+      coloring: this.coloring,
+      stickers: this.stickers,
+      layers: this.layers,
+      layerCtxs: this.layerCtxs,
+      replayCanvas: this.replayCanvas,
+      card: this.card,
+    });
+    this.logicalWidth = sized.logicalWidth;
+    this.logicalHeight = sized.logicalHeight;
+    this.displayWidth = sized.displayWidth;
+    this.displayHeight = sized.displayHeight;
   }
 
   private executeSyncCommand(cmd: StudioCommand): void {
@@ -486,6 +515,19 @@ export class ReplayPlayer {
         setLayerStyle: (idx, style) =>
           applyLayerStyleToArrays(this.layerVisible, this.layerOpacity, this.layerBlendMode, idx, style),
         resetLayerStyles: () => resetLayerStylesOp(this.layerVisible, this.layerOpacity, this.layerBlendMode),
+        reorderLayer: (fromIndex, toIndex) =>
+          reorderLayerOp(
+            this.layers,
+            this.layerCtxs,
+            this.layerVisible,
+            0,
+            fromIndex,
+            toIndex,
+            this.layers.length,
+            this.layerOpacity,
+            this.layerBlendMode
+          ),
+        remapArtboard: (remap) => this.applyReplayResize(remap.width, remap.height, remap, true),
         clearSelectedSticker: () => undefined,
       },
       cmd

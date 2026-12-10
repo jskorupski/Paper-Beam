@@ -181,6 +181,10 @@ export class ColoringLayerController {
     this.customAssets.set(asset.id, asset);
   }
 
+  getCustomAsset(id: string): StickerAsset | undefined {
+    return this.customAssets.get(id);
+  }
+
   async loadPage(
     pageId: string | null,
     registry: CanvasSurfaceRegistry,
@@ -559,6 +563,37 @@ export class ColoringLayerController {
     const clipMask =
       lockedRegionId > 0 ? this.getOrBuildRegionClipMask(lockedRegionId, registry, pinnedRegionIds) : null;
     return { lockedRegionId, clipMask };
+  }
+
+  /** Resolves region clip mask safely for replay, falling back to `startPt` region if IDs shifted. */
+  resolveReplayRegionClipMask(
+    lockedRegionId: number | undefined,
+    startPt: { x: number; y: number } | undefined,
+    registry: CanvasSurfaceRegistry
+  ): RegionClipMask | null {
+    if (!this.regionMap || !lockedRegionId || lockedRegionId <= 0) return null;
+    if (startPt) {
+      const cx = Math.max(0, Math.min(this.regionMap.width - 1, Math.round(startPt.x)));
+      const cy = Math.max(0, Math.min(this.regionMap.height - 1, Math.round(startPt.y)));
+      const exactAtStart = this.regionMap.ids[cy * this.regionMap.width + cx];
+      if (exactAtStart > 0 && exactAtStart !== lockedRegionId) {
+        return this.getOrBuildRegionClipMask(exactAtStart, registry);
+      }
+      if (exactAtStart === 0) {
+        const direct = snapToNearestRegion(this.regionMap, startPt.x, startPt.y);
+        const bounds = this.regionMap.regions[lockedRegionId - 1];
+        const nearLockedBounds =
+          Boolean(bounds) &&
+          startPt.x >= bounds.minX - 12 &&
+          startPt.x <= bounds.maxX + 12 &&
+          startPt.y >= bounds.minY - 12 &&
+          startPt.y <= bounds.maxY + 12;
+        if (!nearLockedBounds && direct > 0) {
+          return this.getOrBuildRegionClipMask(direct, registry);
+        }
+      }
+    }
+    return this.getOrBuildRegionClipMask(lockedRegionId, registry);
   }
 
   getOrBuildRegionClipMask(

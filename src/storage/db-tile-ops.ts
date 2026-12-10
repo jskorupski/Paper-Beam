@@ -26,6 +26,11 @@ export interface CommitArtworkDeltaParams {
   paperId: PaperId;
   coloringSheetId?: string;
   coloringLayout?: ColoringPlacementLayout;
+  initialWidth?: number;
+  initialHeight?: number;
+  initialPaperId?: PaperId;
+  initialColoringSheetId?: string | null;
+  initialColoringLayout?: ColoringPlacementLayout;
   activeLayerIndex: number;
   layers: LayerMetaSnapshot[];
   lineArtVisible: boolean;
@@ -36,6 +41,7 @@ export interface CommitArtworkDeltaParams {
   replaceAllTiles?: boolean;
   truncateFromSeq?: number;
   appendCmd?: { seq: number; seed: number; cmd: StudioCommand };
+  appendCmds?: Array<{ seq: number; seed: number; cmd: StudioCommand }>;
 }
 
 export interface CommitUndoDeltaParams {
@@ -48,6 +54,11 @@ export interface CommitUndoDeltaParams {
   paperId: PaperId;
   coloringSheetId?: string;
   coloringLayout?: ColoringPlacementLayout;
+  initialWidth?: number;
+  initialHeight?: number;
+  initialPaperId?: PaperId;
+  initialColoringSheetId?: string | null;
+  initialColoringLayout?: ColoringPlacementLayout;
   activeLayerIndex: number;
   layers: LayerMetaSnapshot[];
   lineArtVisible: boolean;
@@ -94,6 +105,14 @@ function applyDeltaMetaOnStore(
       paperId: p.paperId,
       coloringSheetId: p.coloringSheetId,
       coloringLayout: p.coloringLayout,
+      initialWidth: existing?.initialWidth ?? p.initialWidth,
+      initialHeight: existing?.initialHeight ?? p.initialHeight,
+      initialPaperId: existing?.initialPaperId ?? p.initialPaperId,
+      initialColoringSheetId:
+        existing && existing.initialColoringSheetId !== undefined
+          ? existing.initialColoringSheetId
+          : p.initialColoringSheetId,
+      initialColoringLayout: existing?.initialColoringLayout ?? p.initialColoringLayout,
       deletedAt: undefined,
       referencedAssetIds: [...p.referencedAssetIds],
       thumbnailBytes: emptyBuf,
@@ -135,9 +154,20 @@ export function runGetArtworkFastBundleOp(
   artworkId: string
 ): Promise<ArtworkFastBundle | null> {
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(['artworks', 'artwork_tiles'], 'readonly');
+    const tx = db.transaction(['artworks', 'artwork_tiles', 'artwork_commands'], 'readonly');
     const aReq = tx.objectStore('artworks').get(artworkId);
     const tReq = tx.objectStore('artwork_tiles').getAll(artworkTileRange(artworkId));
+    let recoveredCursor: number | undefined;
+    aReq.onsuccess = () => {
+      const meta = aReq.result as StoredArtworkMeta | undefined;
+      if (meta && !meta.deletedAt && typeof meta.commandCursor !== 'number') {
+        const cReq = tx.objectStore('artwork_commands').openCursor(artworkCommandRange(artworkId), 'prev');
+        cReq.onsuccess = () => {
+          const cur = cReq.result;
+          recoveredCursor = cur ? (cur.value as StoredCommandEnvelope).seq + 1 : 0;
+        };
+      }
+    };
     tx.oncomplete = () => {
       const meta = aReq.result as StoredArtworkMeta | undefined;
       if (!meta || meta.deletedAt) {
@@ -146,7 +176,11 @@ export function runGetArtworkFastBundleOp(
       }
       const tiles = (tReq.result as StoredTileRecord[] | undefined) ?? [];
       resolve({
-        meta: { ...meta, compositeBytes: emptyArrayBuffer() },
+        meta: {
+          ...meta,
+          commandCursor: recoveredCursor !== undefined ? recoveredCursor : meta.commandCursor,
+          compositeBytes: emptyArrayBuffer(),
+        },
         tiles,
       });
     };
@@ -175,14 +209,17 @@ export function runCommitArtworkDeltaOp(
       cmdStore.delete(artworkCommandRange(p.artworkId, p.truncateFromSeq));
       nextSeq = p.truncateFromSeq;
     }
-    if (p.appendCmd && p.appendCmd.seq < REPLAY_MAX_OPS) {
-      cmdStore.put({
-        artworkId: p.artworkId,
-        seq: p.appendCmd.seq,
-        seed: p.appendCmd.seed,
-        cmd: encodeStoredCommand(p.appendCmd.cmd),
-      } satisfies StoredCommandEnvelope);
-      nextSeq = p.appendCmd.seq + 1;
+    const batch = p.appendCmds ?? (p.appendCmd ? [p.appendCmd] : []);
+    for (const item of batch) {
+      if (item.seq < REPLAY_MAX_OPS) {
+        cmdStore.put({
+          artworkId: p.artworkId,
+          seq: item.seq,
+          seed: item.seed,
+          cmd: encodeStoredCommand(item.cmd),
+        } satisfies StoredCommandEnvelope);
+        nextSeq = Math.max(nextSeq, item.seq + 1);
+      }
     }
 
     tx.oncomplete = () => {

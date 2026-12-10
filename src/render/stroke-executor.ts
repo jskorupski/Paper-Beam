@@ -708,7 +708,7 @@ export function replayStrokeCommand(params: {
   const dabs = sampleSplineDabs(cmd.points, step);
   const clipMask =
     cmd.lockedRegionId && cmd.tool !== 'eraser'
-      ? coloring.getOrBuildRegionClipMask(cmd.lockedRegionId, registry)
+      ? coloring.resolveReplayRegionClipMask(cmd.lockedRegionId, cmd.points[0], registry)
       : null;
   const useWet = spec.isWetComposite || clipMask !== null;
   const tempId = -1000 - cmd.id;

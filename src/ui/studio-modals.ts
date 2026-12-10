@@ -58,7 +58,7 @@ export interface StudioModalsContext {
   setTier: (tier: StudioTier) => void;
   setSymmetryMode: (mode: SymmetryMode) => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
-  persistCommand: (cmd: StudioCommand) => Promise<void>;
+  persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>;
   persistUndoRedo: () => Promise<void>;
   syncUndoRedoUi: () => void;
   syncToolUi: () => void;
@@ -166,7 +166,11 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.stack.setLineArtVisible(!ctx.stack.isLineArtVisible());
     },
     onReorderLayer: (from, to) => {
-      if (ctx.stack.reorderLayer(from, to)) void ctx.persistUndoRedo();
+      const cmd = ctx.stack.reorderLayer(from, to);
+      if (cmd) {
+        void ctx.persistCommand(cmd);
+        ctx.syncUndoRedoUi();
+      }
     },
     closePopovers: ctx.closePopovers,
     onLayersChanged: ctx.syncFolioHeader,

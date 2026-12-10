@@ -62,7 +62,7 @@ export class ShapeInteractionController {
     private readonly sound: SoundEngine,
     private readonly haptics: HapticsController,
     private readonly getPrefs: () => StudioPreferences,
-    private readonly persistCommand: (cmd: StudioCommand) => Promise<void>,
+    private readonly persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>,
     private readonly onSyncUi: () => void
   ) {}
 
@@ -348,9 +348,7 @@ export class ShapeInteractionController {
       this.lastTrailPt = null;
       const cmds = this.stack.endShapeTrail(prefs.tier);
       this.onSyncUi();
-      for (const cmd of cmds) {
-        void this.persistCommand(cmd);
-      }
+      if (cmds.length > 0) void this.persistCommand(cmds);
       return;
     }
 
@@ -407,9 +405,7 @@ export class ShapeInteractionController {
       this.lastTrailPt = null;
       const cmds = this.stack.endShapeTrail(this.getPrefs().tier);
       this.onSyncUi();
-      for (const cmd of cmds) {
-        void this.persistCommand(cmd);
-      }
+      if (cmds.length > 0) void this.persistCommand(cmds);
     }
   }
 }

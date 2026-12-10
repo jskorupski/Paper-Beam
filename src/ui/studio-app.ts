@@ -496,7 +496,7 @@ export class StudioApp {
     await this.notebooks.selectColoringPage(pageId, true);
   }
 
-  private async persistCommand(cmd: StudioCommand): Promise<void> {
+  private async persistCommand(cmd: StudioCommand | readonly StudioCommand[]): Promise<void> {
     const targetId = this.activeArtworkId;
     try {
       const nextCount = await this.session.persistCommand(targetId, cmd, this.prefs);

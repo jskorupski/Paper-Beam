@@ -27,6 +27,7 @@ export interface RotationOriginSnapshot {
   coloringPageId: string | null;
   coloringLayout: ColoringPlacementLayout | null;
   stickers: StickerInstance[];
+  appliedLayout?: ExpandedArtboardLayout;
 }
 
 function createStagingCanvas(
@@ -355,11 +356,40 @@ export function syncRotatedArtboardOp(
     coloring: s.coloring,
     stickers: s.stickers,
   });
+  capturedOrigin.appliedLayout = { ...layout };
   host.setRotationOrigin(capturedOrigin, true);
   host.resizeArtboardWithRemap(layout.width, layout.height, tier, true, layout);
   host.setZoomOne();
   host.markReplaceAllTilesDelta();
   return true;
+}
+
+/** Commits pending rotation remap into command history before a new mutating command is recorded. */
+export function commitRotationOriginOp(params: {
+  origin: RotationOriginSnapshot | null;
+  pendingUndo: boolean;
+  history: {
+    allocateCommandId: () => number;
+    pushCommand: (cmd: import('../core/types').StudioCommand, tier: StudioTier) => void;
+  };
+  tier: StudioTier;
+  pendingPrepend: import('../core/types').StudioCommand[];
+  clearTileUndoAndMarkBundle: () => void;
+}): { origin: null; pendingUndo: false } {
+  const layout = params.origin?.appliedLayout;
+  if (layout) {
+    const cmd: import('../core/types').RemapArtboardCommand = {
+      kind: 'remap_artboard',
+      id: params.history.allocateCommandId(),
+      ...layout,
+    };
+    params.history.pushCommand(cmd, params.tier);
+    params.pendingPrepend.push(cmd);
+  }
+  if (params.pendingUndo) {
+    params.clearTileUndoAndMarkBundle();
+  }
+  return { origin: null, pendingUndo: false };
 }
 
 /**

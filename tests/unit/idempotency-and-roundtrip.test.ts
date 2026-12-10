@@ -210,6 +210,11 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
       paperId: 'warm_ivory',
       coloringSheetId: 'animals-puppy',
       coloringLayout: placement,
+      initialWidth: 1200,
+      initialHeight: 1600,
+      initialPaperId: 'cold_press',
+      initialColoringSheetId: 'animals-puppy',
+      initialColoringLayout: placement,
       referencedAssetIds: [],
       thumbnailBytes: new ArrayBuffer(0),
       compositeBytes: new ArrayBuffer(0),
@@ -228,6 +233,11 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) return;
       expect(parsed.artworks[0]?.coloringLayout).toEqual(placement);
+      expect(parsed.artworks[0]?.initialWidth).toBe(1200);
+      expect(parsed.artworks[0]?.initialHeight).toBe(1600);
+      expect(parsed.artworks[0]?.initialPaperId).toBe('cold_press');
+      expect(parsed.artworks[0]?.initialColoringSheetId).toBe('animals-puppy');
+      expect(parsed.artworks[0]?.initialColoringLayout).toEqual(placement);
       json = serializeStudioBackup({
         preferences: parsed.preferences,
         artworks: parsed.artworks,

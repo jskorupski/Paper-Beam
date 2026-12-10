@@ -127,12 +127,18 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
       adapter.syncFolioHeader?.();
     },
     toggleLayerVisibility: (i) => {
-      adapter.stack.toggleLayerVisibility(i);
+      const cmd = adapter.stack.toggleLayerVisibility(i);
+      if (cmd) {
+        void adapter.persistCommand?.(cmd);
+        adapter.syncUndoRedoUi();
+      }
       adapter.syncFolioHeader?.();
     },
     reorderLayer: (from, to) => {
-      if (adapter.stack.reorderLayer(from, to)) {
-        void adapter.persistUndoRedo?.();
+      const cmd = adapter.stack.reorderLayer(from, to);
+      if (cmd) {
+        void adapter.persistCommand?.(cmd);
+        adapter.syncUndoRedoUi();
       }
       adapter.syncFolioHeader?.();
     },

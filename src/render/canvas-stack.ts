@@ -51,6 +51,9 @@ export class CanvasStack {
   private initialPaper: T.PaperId = 'warm_ivory';
   private activePaper: T.PaperId = 'warm_ivory';
   private initialColoringPageId: string | null = null;
+  private initialWidth: number = ARTBOARD_LANDSCAPE.width;
+  private initialHeight: number = ARTBOARD_LANDSCAPE.height;
+  private initialColoringLayout: T.ColoringPlacementLayout | null = null;
   private lineArtVisible = true;
   private logicalWidth: number = ARTBOARD_LANDSCAPE.width;
   private logicalHeight: number = ARTBOARD_LANDSCAPE.height;
@@ -85,6 +88,7 @@ export class CanvasStack {
   private readonly activeStrokeUndo = new Map<number, ActiveStrokeUndoSession>();
   private rotationOrigin: RotExp.RotationOriginSnapshot | null = null;
   private rotationModifiedUndoPending = false;
+  private pendingPrependCommands: T.StudioCommand[] = [];
   private lastMutationDelta: StackTileMutationDelta = {
     dirtyPersistTiles: [],
     replaceAllTiles: false,
@@ -111,6 +115,8 @@ export class CanvasStack {
         : initialSizeOrPortrait
           ? ARTBOARD_PORTRAIT
           : ARTBOARD_LANDSCAPE;
+    this.initialWidth = dims.width;
+    this.initialHeight = dims.height;
     this.resizeArtboard(dims.width, dims.height, 'play');
   }
 
@@ -118,6 +124,13 @@ export class CanvasStack {
   getPan = () => ({ x: this.panX, y: this.panY });
   getFillZoom = (railSlotPx = 0) => CamOps.getCoverFillZoomOp(this.getCamHost(), railSlotPx);
   getSheetClientRect = () => CamOps.getSheetClientRectOp(this.getCamHost());
+  getInitialSnapshot = () => ({
+    width: this.initialWidth,
+    height: this.initialHeight,
+    paperId: this.initialPaper,
+    coloringSheetId: this.initialColoringPageId,
+    coloringLayout: this.initialColoringLayout ?? undefined,
+  });
   getDimensions = () => ({ width: this.logicalWidth, height: this.logicalHeight });
   getActivePaper = (): T.PaperId => this.activePaper;
   getActiveColoringPageId = () => this.coloring.getActivePageId();
@@ -137,12 +150,8 @@ export class CanvasStack {
   getLayerCanvases = (): readonly HTMLCanvasElement[] => this.layers;
   isLineArtVisible = () => this.lineArtVisible;
   getActiveStrokeCount = () => this.activeStrokes.size;
-  setSeed = (seed: number) => {
-    this.baseSeed = seed >>> 0;
-  };
-  invalidateCachedRect = () => {
-    this.cachedCanvasRect = null;
-  };
+  setSeed = (seed: number) => (this.baseSeed = seed >>> 0);
+  invalidateCachedRect = () => (this.cachedCanvasRect = null);
   setColoringCacheStore = (store: ColoringCacheStore | null) => this.coloring.setCacheStore(store);
   isRestoredFromTileBundle = () => this.restoredFromTileBundle;
   canUndo = () => this.tileUndo.canUndo() || (!this.restoredFromTileBundle && this.history.canUndo());
@@ -154,7 +163,9 @@ export class CanvasStack {
   hasVisualMarks = () =>
     this.layerHasPixels.some(Boolean) ||
     this.stickers.getInstances().length > 0 ||
-    this.history.getActiveCommands().some((c) => c.kind !== 'set_paper' && c.kind !== 'set_coloring');
+    this.history
+      .getActiveCommands()
+      .some((c) => c.kind !== 'set_paper' && c.kind !== 'set_coloring' && c.kind !== 'remap_artboard');
   getLayerMetaSnapshots = (): T.LayerMetaSnapshot[] =>
     this.layers.map((_, i) => ({
       visible: this.layerVisible[i] ?? true,
@@ -164,6 +175,7 @@ export class CanvasStack {
   consumeLastMutationDelta = (): StackTileMutationDelta => {
     const out = this.lastMutationDelta;
     this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 0 };
+    if (this.pendingPrependCommands.length > 0) out.prependCommands = this.pendingPrependCommands.splice(0);
     return out;
   };
   captureAllPersistTiles = (artworkId: string) =>
@@ -178,7 +190,6 @@ export class CanvasStack {
   private recordSceneOnlyUndo(beforeScene: UndoSceneSnapshot, commandCursorDelta = 1): void {
     StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), beforeScene, commandCursorDelta);
   }
-
   getTotalBackingStoreBytes(): number {
     return (
       this.registry.getTotalBytes() +
@@ -257,11 +268,8 @@ export class CanvasStack {
     if (recordCommand) {
       this.history.pushCommand({ kind: 'set_paper', id: this.history.allocateCommandId(), paperId }, 'play');
       if (beforeScene) this.recordSceneOnlyUndo(beforeScene, 1);
-    } else {
-      this.initialPaper = paperId;
-    }
-    this.dirtyTracker.markFullDirty();
-    this.markDirty();
+    } else this.initialPaper = paperId;
+    this.redraw();
   }
 
   private getOrMeasureCanvasRect(): CamOps.CachedCanvasRect {
@@ -366,7 +374,13 @@ export class CanvasStack {
     remap?: Parameters<typeof CmdRun.ensureResizedPaintLayers>[7] & { scale?: number }
   ): void {
     if (this.activeStrokes.size > 0) return;
-    if (!remap) this.clearRotationOriginState();
+    if (!remap) {
+      this.clearRotationOriginState();
+      if (!preservePixels || !this.hasVisualMarks()) {
+        this.initialWidth = width;
+        this.initialHeight = height;
+      }
+    }
     this.cachedCanvasRect = null;
     this.logicalWidth = width;
     this.logicalHeight = height;
@@ -394,12 +408,19 @@ export class CanvasStack {
   }
 
   private commitRotationOriginIfNeeded(): void {
-    if (this.rotationOrigin) this.rotationOrigin = null;
-    if (this.rotationModifiedUndoPending) {
-      this.tileUndo.clear();
-      this.restoredFromTileBundle = true;
-      this.rotationModifiedUndoPending = false;
-    }
+    const res = RotExp.commitRotationOriginOp({
+      origin: this.rotationOrigin,
+      pendingUndo: this.rotationModifiedUndoPending,
+      history: this.history,
+      tier: this.currentTier,
+      pendingPrepend: this.pendingPrependCommands,
+      clearTileUndoAndMarkBundle: () => {
+        this.tileUndo.clear();
+        this.restoredFromTileBundle = true;
+      },
+    });
+    this.rotationOrigin = res.origin;
+    this.rotationModifiedUndoPending = res.pendingUndo;
   }
 
   private getRotationHost(): RotExp.RotationSyncHost {
@@ -422,17 +443,12 @@ export class CanvasStack {
     return RotExp.syncRotatedArtboardOp(this.getRotationHost(), stageW, stageH, tier);
   }
 
-  releaseTransientCaches = () => {
-    this.coloring.clearRegionMaskCache(this.registry);
-    this.stickers.clearCache();
-    this.wetPool.setSymmetryWarmReserve(false);
-    this.wetPool.disposeAll();
-    for (let i = 0; i < this.layers.length; i++) {
-      this.registry.releaseCanvas(`l1-dry-backup-${i}`);
-    }
-    this.releasePreviewScratch();
-    LayerOps.disposeAllTransientRenderCaches();
-  };
+  releaseTransientCaches = () =>
+    HostBuild.performStackReleaseTransientCaches(
+      this.getInternalState(),
+      this.releasePreviewScratch,
+      LayerOps.disposeAllTransientRenderCaches
+    );
 
   private releasePreviewScratch = () => {
     this.previewScratchCanvas = null;
@@ -440,37 +456,32 @@ export class CanvasStack {
     this.registry.releaseCanvas('l1-preview-scratch');
   };
 
-  private getOrAllocPreviewScratch(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
-    const surface =
+  private getOrAllocPreviewScratch = () => {
+    const s =
       this.previewScratchCanvas && this.previewScratchCtx
         ? { canvas: this.previewScratchCanvas, ctx: this.previewScratchCtx }
         : null;
-    const allocated = LayerOps.ensureScratchSurface(
-      this.registry,
-      surface,
-      this.logicalWidth,
-      this.logicalHeight
-    );
-    if (!allocated) return null;
-    this.previewScratchCanvas = allocated.canvas;
-    this.previewScratchCtx = allocated.ctx;
-    return allocated;
-  }
+    const alloc = LayerOps.ensureScratchSurface(this.registry, s, this.logicalWidth, this.logicalHeight);
+    if (!alloc) return null;
+    this.previewScratchCanvas = alloc.canvas;
+    this.previewScratchCtx = alloc.ctx;
+    return alloc;
+  };
 
   syncTier(tier: T.StudioTier): void {
     this.currentTier = tier;
-    const needed = MAX_PAINT_LAYERS_BY_TIER[tier];
-    if (needed > this.layers.length) this.ensureLayerCount(needed);
-    if (!SYMMETRY_MODES_BY_TIER[tier].includes(this.symmetryMode)) {
-      this.symmetryMode = 'none';
-      this.symmetryGuideFade.reset();
-      this.wetPool.setSymmetryWarmReserve(false);
-    }
-    this.activeLayerIndex = CmdRun.resolveActiveLayerForTier(
+    this.activeLayerIndex = HostBuild.performStackSyncTier(
+      this.getInternalState(),
       tier,
-      this.layers.length,
-      this.layerVisible,
-      this.activeLayerIndex
+      MAX_PAINT_LAYERS_BY_TIER[tier],
+      SYMMETRY_MODES_BY_TIER[tier],
+      (c) => this.ensureLayerCount(c),
+      () => {
+        this.symmetryMode = 'none';
+        this.symmetryGuideFade.reset();
+        this.wetPool.setSymmetryWarmReserve(false);
+      },
+      CmdRun.resolveActiveLayerForTier
     );
     this.dirtyTracker.markFullDirty();
     this.markDirty();
@@ -489,23 +500,19 @@ export class CanvasStack {
     recordCommand = true
   ): T.SetLayerStyleCommand | null {
     if (recordCommand) this.commitRotationOriginIfNeeded();
-    const beforeScene = recordCommand ? this.captureSceneSnapshot() : null;
-    const cmd = LayerOps.executeSetLayerStyleOp({
-      layerIndex: index,
+    return HostBuild.performStackSetLayerStyle(
+      this.getInternalState(),
+      index,
       style,
       recordCommand,
-      tier: this.currentTier,
-      layerVisible: this.layerVisible,
-      layerOpacity: this.layerOpacity,
-      layerBlendMode: this.layerBlendMode,
-      history: this.history,
-    });
-    if (index >= 0 && index < this.layers.length) {
-      if (cmd && beforeScene) this.recordSceneOnlyUndo(beforeScene, 1);
-      this.dirtyTracker.markFullDirty();
-      this.renderImmediate();
-    }
-    return cmd;
+      (before) => this.recordSceneOnlyUndo(before, 1),
+      () => this.captureSceneSnapshot(),
+      LayerOps.executeSetLayerStyleOp,
+      () => {
+        this.dirtyTracker.markFullDirty();
+        this.renderImmediate();
+      }
+    );
   }
 
   toggleLayerVisibility(index: number): T.SetLayerStyleCommand | null {
@@ -513,7 +520,7 @@ export class CanvasStack {
     return this.setLayerStyle(index, { visible: !this.layerVisible[index] }, true);
   }
 
-  reorderLayer = (fromIndex: number, toIndex: number): boolean =>
+  reorderLayer = (fromIndex: number, toIndex: number): T.ReorderLayerCommand | null =>
     StackUndo.stackReorderLayerWithUndo(this.getMutationCtx(), fromIndex, toIndex);
 
   setLineArtVisible(visible: boolean): void {
@@ -522,41 +529,23 @@ export class CanvasStack {
     this.renderImmediate();
   }
 
-  extractDrawingColoringLines = () =>
-    LayerOps.extractColoringLineArtBytesOp(
-      this.layers,
-      this.layerVisible,
-      this.layers.length,
-      this.logicalWidth,
-      this.logicalHeight,
-      this.registry
-    );
+  extractDrawingColoringLines = () => HostBuild.extractStackColoringLinesOp(this.getInternalState());
 
   registerCustomColoringAsset = (asset: T.StickerAsset) => this.coloring.registerCustomAsset(asset);
   flushProceduralColoringCache = () => this.coloring.flushPendingProceduralCache();
   sampleDisplayColorAt = (x: number, y: number): string | null =>
-    CamOps.sampleDisplayColorOp(
-      this.buildCompositeBase(),
-      this.getOrAllocPreviewScratch(),
-      x,
-      y,
-      this.logicalWidth,
-      this.logicalHeight
-    );
+    HostBuild.sampleStackDisplayColorOp(this.getInternalState(), x, y);
 
   captureSnapshotBuffers = () => LayerOps.captureCleanSnapshotBuffersOp(this.buildCompositeBase());
 
-  renderCleanForExport(): HTMLCanvasElement {
-    const scratch = this.getOrAllocPreviewScratch();
-    return scratch
-      ? CamOps.renderCleanExportToCanvasOp(this.buildCompositeBase(), scratch)
-      : this.displayCanvas;
-  }
+  renderCleanForExport = (): HTMLCanvasElement => HostBuild.renderStackCleanExportOp(this.getInternalState());
 
   async setInitialColoringPage(pageId: string | null, tier: T.StudioTier): Promise<void> {
     this.initialColoringPageId = pageId;
     this.lineArtVisible = true;
     await this.loadColoringPage(pageId, tier, false);
+    const pl = this.coloring.getPlacementLayout();
+    this.initialColoringLayout = pl ? { ...pl } : null;
   }
 
   private ensureLayerCount(
@@ -579,20 +568,18 @@ export class CanvasStack {
   async loadColoringPage(pageId: string | null, tier: T.StudioTier, recordCommand = true): Promise<void> {
     if (recordCommand) this.commitRotationOriginIfNeeded();
     else this.clearRotationOriginState();
-    const beforeScene = recordCommand ? this.captureSceneSnapshot() : null;
-    await stackLoadColoringPageOp(
-      this.getOpsHost(),
+    await HostBuild.performStackLoadColoringPage({
       pageId,
       tier,
       recordCommand,
-      (w, h, t) => this.resizeArtboard(w, h, t),
-      (v) => {
-        this.lineArtVisible = v;
-      }
-    );
-    if (recordCommand && beforeScene) this.recordSceneOnlyUndo(beforeScene, 1);
-    this.dirtyTracker.markFullDirty();
-    this.renderImmediate();
+      opsHost: this.getOpsHost(),
+      resizeArtboard: (w, h, t) => this.resizeArtboard(w, h, t),
+      setLineArtVisible: (v) => (this.lineArtVisible = v),
+      captureScene: () => this.captureSceneSnapshot(),
+      recordSceneUndo: (b) => this.recordSceneOnlyUndo(b, 1),
+      loadOp: stackLoadColoringPageOp,
+      markAndRender: () => this.redraw(true),
+    });
   }
 
   clientToLogical = (clientX: number, clientY: number) =>
@@ -707,6 +694,10 @@ export class CanvasStack {
 
   resetBlankArtboard(tier: T.StudioTier): void {
     this.clearRotationOriginState();
+    this.pendingPrependCommands.length = 0;
+    this.initialWidth = this.logicalWidth;
+    this.initialHeight = this.logicalHeight;
+    this.initialColoringLayout = null;
     this.symmetryMode = 'none';
     this.symmetryGuideFade.reset();
     this.wetPool.setSymmetryWarmReserve(false);
@@ -723,6 +714,10 @@ export class CanvasStack {
     tier: T.StudioTier
   ): Promise<void> {
     this.clearRotationOriginState();
+    this.pendingPrependCommands.length = 0;
+    this.initialWidth = meta.initialWidth ?? meta.width;
+    this.initialHeight = meta.initialHeight ?? meta.height;
+    this.initialColoringLayout = meta.initialColoringLayout ?? meta.coloringLayout ?? null;
     this.symmetryGuideFade.reset();
     this.restoredFromTileBundle = true;
     return StackUndo.stackRestoreTileBundleWithCtx(this.getMutationCtx(false), meta, tiles, tier);

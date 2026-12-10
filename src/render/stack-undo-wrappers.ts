@@ -74,6 +74,7 @@ export interface StackMutationCtx {
   ripples: RippleEffect[];
   getActiveLayerIndex: () => number;
   setActiveLayerIndex: (idx: number) => void;
+  getHistory: () => StackInternalState['history'];
   setActivePaper: (p: T.PaperId) => void;
   setInitialPaper: (p: T.PaperId) => void;
   setInitialColoringPageId: (p: string | null) => void;
@@ -441,7 +442,11 @@ export function stackClearAllWithUndo(c: StackMutationCtx, tier: T.StudioTier): 
   return cmds;
 }
 
-export function stackReorderLayerWithUndo(c: StackMutationCtx, fromIndex: number, toIndex: number): boolean {
+export function stackReorderLayerWithUndo(
+  c: StackMutationCtx,
+  fromIndex: number,
+  toIndex: number
+): T.ReorderLayerCommand | null {
   if (
     fromIndex < 0 ||
     fromIndex >= c.layers.length ||
@@ -449,7 +454,7 @@ export function stackReorderLayerWithUndo(c: StackMutationCtx, fromIndex: number
     toIndex >= c.layers.length ||
     fromIndex === toIndex
   ) {
-    return false;
+    return null;
   }
   const { width, height } = c.getLogicalSize();
   const beforeScene = c.captureSceneSnapshot();
@@ -468,9 +473,17 @@ export function stackReorderLayerWithUndo(c: StackMutationCtx, fromIndex: number
   const prevFlag = c.layerHasPixels[fromIndex] ?? false;
   c.layerHasPixels[fromIndex] = c.layerHasPixels[toIndex] ?? false;
   c.layerHasPixels[toIndex] = prevFlag;
+  const history = c.getHistory();
+  const cmd: T.ReorderLayerCommand = {
+    kind: 'reorder_layer',
+    id: history.allocateCommandId(),
+    fromIndex,
+    toIndex,
+  };
+  history.pushCommand(cmd, c.getCurrentTier());
   c.tileUndo.push(
     {
-      commandCursorDelta: 0,
+      commandCursorDelta: 1,
       beforeScene,
       afterScene: c.captureSceneSnapshot(),
       beforeTiles: [],
@@ -487,10 +500,10 @@ export function stackReorderLayerWithUndo(c: StackMutationCtx, fromIndex: number
       [fromIndex, toIndex]
     ),
     replaceAllTiles: false,
-    commandCursorDelta: 0,
+    commandCursorDelta: 1,
   });
   c.renderFull();
-  return true;
+  return cmd;
 }
 
 export function stackRunTileUndoOrRedoWithCtx(c: StackMutationCtx, dir: 'undo' | 'redo'): boolean {
@@ -608,6 +621,7 @@ export function buildStackMutationCtxOp(
     ripples: s.ripples,
     getActiveLayerIndex: () => s.activeLayerIndex,
     setActiveLayerIndex: extra.setActiveLayerIndex,
+    getHistory: () => s.history,
     setActivePaper: s.setActivePaper,
     setInitialPaper: extra.setInitialPaper,
     setInitialColoringPageId: extra.setInitialColoringPageId,
@@ -634,7 +648,9 @@ export function stackPerformUndoWithFallback(
   allowHistoryFallback = true
 ): boolean {
   if (stackRunTileUndoOrRedoWithCtx(c, 'undo')) return true;
-  if (!allowHistoryFallback || !stackUndoOp(runnerHost, history)) return false;
+  if (!allowHistoryFallback) return false;
+  c.tileUndo.clear();
+  if (!stackUndoOp(runnerHost, history)) return false;
   for (let i = 0; i < c.layerHasPixels.length; i++) c.layerHasPixels[i] = false;
   for (const cmd of history.getActiveCommands()) markCommandLayerHasPixels(c.layerHasPixels, cmd);
   c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: -1 });

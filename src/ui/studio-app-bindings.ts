@@ -57,7 +57,7 @@ export interface StudioAppActionHost {
   convertDrawingToColoring: () => Promise<number>;
   openCurrentReplay: () => Promise<void>;
   flushIfDirty: () => Promise<void>;
-  persistCommand: (cmd: StudioCommand) => Promise<void>;
+  persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>;
   persistUndoRedo: () => Promise<void>;
   clearAutoFillPending: () => void;
 }

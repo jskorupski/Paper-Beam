@@ -7,6 +7,7 @@ import type {
   LayerBlendMode,
   PaperId,
   PatternAsset,
+  RemapArtboardCommand,
   RleLayerCheckpoint,
   StudioCommand,
   StudioTier,
@@ -42,6 +43,8 @@ export interface CommandRunnerHost {
     style: { opacity?: number; blendMode?: LayerBlendMode; visible?: boolean }
   ) => void;
   resetLayerStyles?: () => void;
+  reorderLayer?: (fromIndex: number, toIndex: number) => void;
+  remapArtboard?: (cmd: RemapArtboardCommand) => void;
   clearSelectedSticker(): void;
   isLayerBlank?: (layerIndex: number) => boolean;
 }
@@ -113,6 +116,14 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     });
     return;
   }
+  if (cmd.kind === 'reorder_layer') {
+    host.reorderLayer?.(cmd.fromIndex, cmd.toIndex);
+    return;
+  }
+  if (cmd.kind === 'remap_artboard') {
+    host.remapArtboard?.(cmd);
+    return;
+  }
   if (cmd.kind === 'set_coloring') {
     host.coloring.applyCachedPageSync(cmd.pageId, host.registry);
     return;
@@ -140,13 +151,23 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     const tile = resolvePatternTileCanvas(cmd.patternId, host.customPatternTiles, host.customPatternAssets);
     if (layerCtx && tile) {
       const regionMap = host.coloring.getRegionMap();
-      const clipMask = regionMap
-        ? host.coloring.getLockedStrokeRegion(cmd.x, cmd.y, host.registry).clipMask
-        : null;
-      applyPatternBucketFill(layerCtx, width, height, cmd.x, cmd.y, tile, regionMap, undefined, {
-        layerIsBlank: host.isLayerBlank?.(cmd.layerIndex),
-        clipMask,
-      });
+      const useRegions = regionMap !== null && cmd.stayInsideLines !== false;
+      const rid = useRegions && regionMap ? host.coloring.getRegionAt(cmd.x, cmd.y) : 0;
+      const clipMask = rid > 0 ? host.coloring.getOrBuildRegionClipMask(rid, host.registry) : null;
+      applyPatternBucketFill(
+        layerCtx,
+        width,
+        height,
+        cmd.x,
+        cmd.y,
+        tile,
+        useRegions ? regionMap : null,
+        undefined,
+        {
+          layerIsBlank: host.isLayerBlank?.(cmd.layerIndex),
+          clipMask,
+        }
+      );
     }
     return;
   }
@@ -544,6 +565,9 @@ export function getReplayMaxLayer(commands: readonly StudioCommand[]): number {
   let maxLayer = 0;
   for (const cmd of commands) {
     if ('layerIndex' in cmd && cmd.layerIndex > maxLayer) maxLayer = cmd.layerIndex;
+    else if (cmd.kind === 'reorder_layer') {
+      maxLayer = Math.max(maxLayer, cmd.fromIndex, cmd.toIndex);
+    }
   }
   return maxLayer;
 }

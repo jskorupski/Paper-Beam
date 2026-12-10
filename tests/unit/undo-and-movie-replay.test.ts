@@ -1,13 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { CommandHistory } from '../../src/core/command-log';
-import { MAX_CHECKPOINTS, UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
+import {
+  ARTBOARD_LANDSCAPE,
+  MAX_CHECKPOINTS,
+  REPLAY_MAX_OPS,
+  UNDO_CHECKPOINT_STRIDE,
+} from '../../src/core/constants';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
-import type { StrokeCommand } from '../../src/core/types';
+import type { StrokeCommand, StudioCommand } from '../../src/core/types';
+import type { CanvasStack } from '../../src/render/canvas-stack';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import { type CommandRunnerHost, executeStudioCommand } from '../../src/render/command-runner';
 import { ReplayStrokeAnimator } from '../../src/render/replay-stroke-animator';
 import type { ActiveStrokeState } from '../../src/render/stroke-executor';
 import { WetTilePool } from '../../src/render/wet-tile-pool';
+import { createDefaultPreferences } from '../../src/storage/prefs-store';
+import type { StudioDatabase } from '../../src/storage/studio-db';
+import { ArtworkSessionManager } from '../../src/ui/artwork-session';
 
 function makeStroke(id: number): StrokeCommand {
   return {
@@ -180,6 +190,192 @@ describe('Synchronous RLE Codec, Bounded Undo Checkpoints & Replay History', () 
     } finally {
       animator.dispose();
       globalThis.document = prevDoc;
+    }
+  });
+
+  it('recovers shifted region IDs via startPt and routes reorder_layer and remap_artboard in replay host', async () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => {
+        let curW = 32;
+        let curH = 32;
+        return {
+          get width() {
+            return curW;
+          },
+          set width(v: number) {
+            curW = v;
+          },
+          get height() {
+            return curH;
+          },
+          set height(v: number) {
+            curH = v;
+          },
+          getContext: () => ({
+            clearRect: () => undefined,
+            drawImage: () => undefined,
+            putImageData: () => undefined,
+            createImageData: (w: number, h: number) => ({
+              width: w,
+              height: h,
+              data: new Uint8ClampedArray(w * h * 4),
+            }),
+          }),
+        };
+      },
+    } as unknown as Document;
+
+    try {
+      const reg = new CanvasSurfaceRegistry();
+      const coloring = new ColoringLayerController();
+      const W = 24;
+      const H = 24;
+      const ink = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y++) {
+        ink[(y * W + 12) * 4 + 3] = 255;
+      }
+      coloring.registerCustomAsset({
+        id: 'custom-coloring-shift',
+        createdAt: 1,
+        trayVisible: false,
+        width: W,
+        height: H,
+        finish: 'matte',
+        rgbaBytes: ink.buffer,
+      });
+      await coloring.loadPage('custom-coloring-shift', reg, W, H);
+      expect(coloring.getCustomAsset('custom-coloring-shift')?.id).toBe('custom-coloring-shift');
+
+      const regLeft = coloring.getRegionAt(4, 10);
+      const regRight = coloring.getRegionAt(20, 10);
+      expect(regLeft).toBeGreaterThan(0);
+      expect(regRight).toBeGreaterThan(0);
+      expect(regLeft).not.toBe(regRight);
+
+      // Even if a persisted lockedRegionId shifted (e.g. regLeft vs regRight), startPt resolves right region
+      const recovered = coloring.resolveReplayRegionClipMask(regLeft, { x: 20, y: 10 }, reg);
+      expect(recovered).not.toBeNull();
+      expect(recovered?.offsetX).toBeGreaterThanOrEqual(8);
+
+      const reorders: Array<[number, number]> = [];
+      const remaps: number[] = [];
+      const host: CommandRunnerHost = {
+        registry: reg,
+        wetPool: new WetTilePool(),
+        coloring,
+        stickers: { clearInstances: () => undefined, addInstance: () => undefined } as never,
+        customPatternTiles: new Map(),
+        getLogicalSize: () => ({ width: W, height: H }),
+        getLayerCtx: () => undefined,
+        getAllLayerCtxs: () => [],
+        setActivePaper: () => undefined,
+        reorderLayer: (from, to) => reorders.push([from, to]),
+        remapArtboard: (cmd) => remaps.push(cmd.width),
+        clearSelectedSticker: () => undefined,
+      };
+      executeStudioCommand(host, { kind: 'reorder_layer', id: 10, fromIndex: 0, toIndex: 1 });
+      executeStudioCommand(host, {
+        kind: 'remap_artboard',
+        id: 11,
+        width: 1600,
+        height: 1200,
+        sx: 0,
+        sy: 0,
+        sw: 24,
+        sh: 24,
+        dx: 0,
+        dy: 0,
+        drawW: 1600,
+        drawH: 1200,
+        scale: 1,
+      });
+      expect(reorders).toEqual([[0, 1]]);
+      expect(remaps).toEqual([1600]);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('batches prependCommands + array commands atomically and reconciles buildReplayForOpen', async () => {
+    expect(REPLAY_MAX_OPS).toBeGreaterThanOrEqual(4000);
+    const prevWin = (globalThis as { window?: unknown }).window;
+    (globalThis as { window: unknown }).window = {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    };
+    try {
+      let attempt = 0;
+      const committedSeqs: number[][] = [];
+      const mockDb = {
+        commitArtworkDelta: async (p: { appendCmds?: Array<{ seq: number; cmd: StudioCommand }> }) => {
+          attempt += 1;
+          if (attempt === 1) throw new Error('Transient IDB abort');
+          committedSeqs.push((p.appendCmds ?? []).map((b) => b.seq));
+        },
+        getReplay: async () => null,
+        getArtworkMeta: async () => null,
+        saveArtworkThumbnail: async () => undefined,
+        saveArtworkSnapshot: async () => undefined,
+      } as unknown as StudioDatabase;
+      const mkCmd = (id: number): StudioCommand => ({ kind: 'set_paper', id, paperId: 'warm_ivory' });
+      const mockStack = {
+        getDimensions: () => ARTBOARD_LANDSCAPE,
+        getActiveColoringPageId: () => 'custom-coloring-1',
+        getColoringPlacementLayout: () => null,
+        getInitialSnapshot: () => ({
+          width: 1200,
+          height: 1600,
+          paperId: 'warm_ivory' as const,
+          coloringSheetId: null,
+        }),
+        getActivePaper: () => 'warm_ivory' as const,
+        getActiveStrokeCount: () => 0,
+        getActivePatternId: () => null,
+        getLayerCount: () => 1,
+        getLayerCanvases: () => [],
+        getActiveLayerIndex: () => 0,
+        getLayerMetaSnapshots: () => [{ visible: true, opacity: 1, blendMode: 'normal' as const }],
+        isLineArtVisible: () => true,
+        stickers: { getInstances: () => [], getCustomAsset: () => undefined },
+        coloring: {
+          getCustomAsset: (id: string) =>
+            id === 'custom-coloring-1'
+              ? {
+                  id,
+                  createdAt: 1,
+                  trayVisible: false,
+                  width: 10,
+                  height: 10,
+                  finish: 'matte' as const,
+                  rgbaBytes: new ArrayBuffer(0),
+                }
+              : undefined,
+        },
+        consumeLastMutationDelta: () => ({
+          dirtyPersistTiles: [],
+          replaceAllTiles: false,
+          commandCursorDelta: 1,
+          prependCommands: [mkCmd(90)],
+        }),
+      } as unknown as CanvasStack;
+      const session = new ArtworkSessionManager(mockDb, mockStack);
+      const nextCursor = await session.persistCommand(
+        'art-x',
+        [mkCmd(91), mkCmd(92)],
+        createDefaultPreferences()
+      );
+      expect({ attempt, nextCursor, committedSeqs }).toEqual({
+        attempt: 2,
+        nextCursor: 3,
+        committedSeqs: [[0, 1, 2]],
+      });
+      const builtLive = await session.buildReplayForOpen('art-x', [mkCmd(90), mkCmd(91)], false);
+      expect(builtLive?.replay.commands.map((c) => c.id)).toEqual([90, 91]);
+      expect(builtLive?.meta.initialWidth).toBe(1200);
+      expect(builtLive?.meta.customStickers?.map((s) => s.id)).toContain('custom-coloring-1');
+    } finally {
+      (globalThis as { window: unknown }).window = prevWin;
     }
   });
 });

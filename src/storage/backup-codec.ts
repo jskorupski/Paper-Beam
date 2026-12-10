@@ -241,24 +241,37 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
     compositeBytes,
   };
   if (typeof raw.coloringSheetId === 'string') meta.coloringSheetId = raw.coloringSheetId;
-  if (isPlainObject(raw.coloringLayout)) {
-    const cl = raw.coloringLayout;
+  const parseLayout = (val: unknown) => {
+    if (!isPlainObject(val)) return undefined;
     if (
-      (cl.orientation === 'portrait' || cl.orientation === 'landscape') &&
-      typeof cl.dx === 'number' &&
-      typeof cl.dy === 'number' &&
-      typeof cl.drawW === 'number' &&
-      typeof cl.drawH === 'number'
+      (val.orientation === 'portrait' || val.orientation === 'landscape') &&
+      typeof val.dx === 'number' &&
+      typeof val.dy === 'number' &&
+      typeof val.drawW === 'number' &&
+      typeof val.drawH === 'number'
     ) {
-      meta.coloringLayout = {
-        orientation: cl.orientation,
-        dx: cl.dx,
-        dy: cl.dy,
-        drawW: cl.drawW,
-        drawH: cl.drawH,
-      };
+      return {
+        orientation: val.orientation,
+        dx: val.dx,
+        dy: val.dy,
+        drawW: val.drawW,
+        drawH: val.drawH,
+      } as const;
     }
+    return undefined;
+  };
+  const parsedCl = parseLayout(raw.coloringLayout);
+  if (parsedCl) meta.coloringLayout = parsedCl;
+  if (typeof raw.initialWidth === 'number' && raw.initialWidth > 0) meta.initialWidth = raw.initialWidth;
+  if (typeof raw.initialHeight === 'number' && raw.initialHeight > 0) meta.initialHeight = raw.initialHeight;
+  if (typeof raw.initialPaperId === 'string' && VALID_PAPERS.has(raw.initialPaperId as PaperId)) {
+    meta.initialPaperId = raw.initialPaperId as PaperId;
   }
+  if (typeof raw.initialColoringSheetId === 'string' || raw.initialColoringSheetId === null) {
+    meta.initialColoringSheetId = raw.initialColoringSheetId;
+  }
+  const parsedInitCl = parseLayout(raw.initialColoringLayout);
+  if (parsedInitCl) meta.initialColoringLayout = parsedInitCl;
   if (typeof raw.deletedAt === 'number') meta.deletedAt = raw.deletedAt;
   return meta;
 }
