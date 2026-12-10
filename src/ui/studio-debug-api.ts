@@ -110,6 +110,7 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     getColoringRegionAt: (x, y) => adapter.stack.getColoringRegionAt(x, y),
     placeShape: adapter.placeShape,
     getSymmetryMode: () => adapter.stack.getSymmetryMode(),
+    getSymmetryGuideOpacity: () => adapter.stack.getSymmetryGuideOpacity(),
     setSymmetryMode: adapter.setSymmetryMode,
     stampFoldCutout: adapter.stampFoldCutout,
     getStickerCount: () => adapter.stack.stickers.getInstances().length,

@@ -56,6 +56,7 @@ export interface DisplayCompositeInput {
   stickers: StickerLayerManager;
   selectedStickerId: string | null;
   symmetryMode: SymmetryMode;
+  symmetryGuideOpacity?: number;
   ripples: RippleEffect[];
   includeTransientOverlays?: boolean;
   dirtyLogicalRect?: LogicalDirtyBounds | null;
@@ -492,11 +493,13 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   const cssScale = cam ? cam.scale / dpr : 1;
   input.stickers.renderToContext(ctx, showOverlays ? input.selectedStickerId : null, cssScale);
 
-  if (showOverlays && input.symmetryMode !== 'none') {
+  const guideOpacity = input.symmetryGuideOpacity ?? 1;
+  if (showOverlays && input.symmetryMode !== 'none' && guideOpacity > 0.005) {
     const cx = logicalWidth * 0.5;
     const cy = logicalHeight * 0.5;
     const guides = getSymmetryGuideLines(cx, cy, logicalWidth, logicalHeight, input.symmetryMode);
     ctx.save();
+    ctx.globalAlpha = guideOpacity;
     ctx.strokeStyle = 'rgba(232, 106, 51, 0.34)';
     ctx.lineWidth = 3;
     ctx.setLineDash([12, 10]);

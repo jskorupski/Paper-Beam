@@ -166,9 +166,9 @@ export async function runSymmetryMandalaLive(ctx: {
     !createSymModes.includes('spiral');
   await page.locator('[data-symmetry-mode="radial_6"]').click();
   await page.waitForTimeout(40);
+  const idleOpacity = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1);
   const beforeDrawHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const symBefore = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryMode());
-  const guidePng = await page.screenshot({ type: 'png' });
 
   const box = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
   if (!box) throw new Error('Missing getSheetClientRect');
@@ -176,12 +176,27 @@ export async function runSymmetryMandalaLive(ctx: {
   await selectSwatch(page, 'violet');
   await selectTool(page, 'marker');
 
-  // Stroke strictly inside top-right area around center
+  // Stroke strictly inside top-right area around center; pause mid-drag to confirm symmetry guidelines fade in smoothly
   const startX = box.left + box.width * 0.62;
   const startY = box.top + box.height * 0.36;
+  const midX = box.left + box.width * 0.66;
+  const midY = box.top + box.height * 0.4;
   const endX = box.left + box.width * 0.7;
   const endY = box.top + box.height * 0.44;
-  await dragStroke(page, startX, startY, endX, endY, 10);
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(midX, midY, { steps: 5 });
+  await page.waitForTimeout(160);
+  const midStrokeOpacity = await page.evaluate(
+    () => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1
+  );
+  const guidePng = await page.screenshot({ type: 'png' });
+  await page.mouse.move(endX, endY, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(600);
+  const settledOpacity = await page.evaluate(
+    () => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1
+  );
   const mandalaPng = await page.screenshot({ type: 'png' });
 
   // Verify violet ink (#7B4BB7 -> B > G + 25) painted BOTH the touched top-right area AND its left-side reflection across cx
@@ -233,6 +248,17 @@ export async function runSymmetryMandalaLive(ctx: {
       remainingVioletPixels,
     };
   });
+
+  // Verify Eraser does not summon symmetry guides even while radial_6 is enabled
+  await selectTool(page, 'eraser');
+  await page.mouse.move(box.left + box.width * 0.42, box.top + box.height * 0.42);
+  await page.mouse.down();
+  await page.mouse.move(box.left + box.width * 0.52, box.top + box.height * 0.46, { steps: 4 });
+  await page.waitForTimeout(160);
+  const eraserOpacity = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1);
+  await page.mouse.up();
+  await page.locator('#btn-undo').click();
+  await page.waitForTimeout(60);
   const undoPng = await page.screenshot({ type: 'png' });
 
   // Verify bit-exact underlying canvas match once guide overlay is turned off
@@ -244,13 +270,15 @@ export async function runSymmetryMandalaLive(ctx: {
   const filmstrip = await saveActionFilmstrip(
     browser,
     [
-      { label: '6-Way Mandala Guides', png: guidePng },
-      { label: 'Symmetric Strokes', png: mandalaPng },
+      { label: 'Mid-Stroke Guides', png: guidePng },
+      { label: 'Art (Guides Faded)', png: mandalaPng },
       { label: 'After Undo', png: undoPng },
     ],
     join(outDir, `filmstrip-symmetry-${preset.name}.jpg`)
   );
 
+  const guidesFadeOk =
+    idleOpacity === 0 && midStrokeOpacity >= 0.85 && settledOpacity === 0 && eraserOpacity === 0;
   const undoClearedStroke =
     afterUndoInfo.undoDepth === 0 &&
     afterUndoInfo.redoDepth === 1 &&
@@ -261,6 +289,7 @@ export async function runSymmetryMandalaLive(ctx: {
     playSymGateOk &&
     playMirroredUndo >= 1 &&
     createSymExpanded &&
+    guidesFadeOk &&
     Boolean(probe?.rightInk) &&
     Boolean(probe?.leftMirrorInk) &&
     probe?.symMode === 'radial_6' &&
@@ -271,7 +300,7 @@ export async function runSymmetryMandalaLive(ctx: {
     flow: 'symmetry-mandala-live',
     viewport: preset.name,
     passed,
-    details: `playSym=${playSymGateOk}(u=${playMirroredUndo}), createSym=${createSymExpanded}, sym=${symBefore}->${probe?.symMode}, right=${probe?.rightInk}, left=${probe?.leftMirrorInk}, remViolet=${afterUndoInfo.remainingVioletPixels}, exactBlank=${finalBlankHash === initialBlankHash}, d=${afterUndoInfo.undoDepth}/${afterUndoInfo.redoDepth}`,
+    details: `playSym=${playSymGateOk}(u=${playMirroredUndo}), createSym=${createSymExpanded}, fade=${guidesFadeOk}(${idleOpacity}/${midStrokeOpacity.toFixed(2)}/${settledOpacity}/e=${eraserOpacity}), sym=${symBefore}->${probe?.symMode}, right=${probe?.rightInk}, left=${probe?.leftMirrorInk}, remViolet=${afterUndoInfo.remainingVioletPixels}, exactBlank=${finalBlankHash === initialBlankHash}, d=${afterUndoInfo.undoDepth}/${afterUndoInfo.redoDepth}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

@@ -488,6 +488,7 @@ export interface StudioDebugApi {
   getColoringRegionAt: (x: number, y: number) => number;
   placeShape: (kind: ShapeKind, cx: number, cy: number, rx: number, ry: number) => void;
   getSymmetryMode: () => SymmetryMode;
+  getSymmetryGuideOpacity?: () => number;
   setSymmetryMode: (mode: SymmetryMode) => void;
   stampFoldCutout: (foldMode: FoldMode, paperColor: string, cuts: FoldCutOp[]) => void;
   getStickerCount: () => number;

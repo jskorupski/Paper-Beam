@@ -22,6 +22,7 @@ import type { ActiveStrokeUndoSession, StackTileMutationDelta } from './stack-ti
 import * as StackUndo from './stack-undo-wrappers';
 import { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
+import { SymmetryGuideFadeController } from './symmetry-guide-fade';
 import { captureAllPersistTiles } from './tile-store';
 import { TileUndoManager, type UndoSceneSnapshot } from './tile-undo';
 import { WetTilePool } from './wet-tile-pool';
@@ -67,6 +68,7 @@ export class CanvasStack {
   readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
   readonly tileUndo = new TileUndoManager();
   private symmetryMode: T.SymmetryMode = 'none';
+  private symmetryGuideFade = new SymmetryGuideFadeController();
   private currentTier: T.StudioTier = 'play';
   private selectedStickerId: string | null = null;
   private activePatternId: string | null = null;
@@ -124,6 +126,7 @@ export class CanvasStack {
   setStayInsideLines = (enabled: boolean) => this.coloring.setStayInsideLines(enabled);
   getColoringRegionAt = (x: number, y: number) => this.coloring.getRegionAt(x, y);
   getSymmetryMode = (): T.SymmetryMode => this.symmetryMode;
+  getSymmetryGuideOpacity = (): number => this.symmetryGuideFade.getOpacity();
   getActivePatternId = () => this.activePatternId;
   getSelectedStickerId = () => this.selectedStickerId;
   getActiveLayerIndex = () => this.activeLayerIndex;
@@ -192,6 +195,7 @@ export class CanvasStack {
 
   setSymmetryMode(mode: T.SymmetryMode): void {
     this.symmetryMode = mode;
+    if (mode === 'none') this.symmetryGuideFade.reset();
     this.wetPool.setSymmetryWarmReserve(mode !== 'none');
     this.redraw(true);
   }
@@ -270,20 +274,7 @@ export class CanvasStack {
     return this.cachedCanvasRect;
   }
 
-  private getCamHost(): CamOps.ViewportCameraHost {
-    return {
-      displayCanvas: this.displayCanvas,
-      displayCtx: this.displayCtx,
-      registry: this.registry,
-      vp: this.displayViewport,
-      logicalWidth: this.logicalWidth,
-      logicalHeight: this.logicalHeight,
-      zoom: this.zoom,
-      panX: this.panX,
-      panY: this.panY,
-      cachedCanvasRect: this.getOrMeasureCanvasRect(),
-    };
-  }
+  private getCamHost = () => HostBuild.buildCamHostFromState(this.getInternalState());
 
   getInternalState(): HostBuild.StackInternalState {
     return {
@@ -319,6 +310,7 @@ export class CanvasStack {
       panX: this.panX,
       panY: this.panY,
       symmetryMode: this.symmetryMode,
+      symmetryGuideOpacity: this.symmetryGuideFade.getOpacity(),
       currentTier: this.currentTier,
       selectedStickerId: this.selectedStickerId,
       activePatternId: this.activePatternId,
@@ -336,7 +328,8 @@ export class CanvasStack {
 
   private getOpsHost = () => HostBuild.buildOpsHostFromState(this.getInternalState());
   private getRunnerHost = () => HostBuild.buildRunnerHostFromState(this.getInternalState());
-  private buildCompositeBase = () => HostBuild.buildCompositeBaseFromState(this.getInternalState());
+  private buildCompositeBase = (guideOpacity = this.symmetryGuideFade.getOpacity()) =>
+    HostBuild.buildCompositeBaseFromState({ ...this.getInternalState(), symmetryGuideOpacity: guideOpacity });
 
   setZoom(zoom: number, panX = 0, panY = 0): void {
     const clampedZoom = Math.max(1, Math.min(4, zoom));
@@ -470,6 +463,7 @@ export class CanvasStack {
     if (needed > this.layers.length) this.ensureLayerCount(needed);
     if (!SYMMETRY_MODES_BY_TIER[tier].includes(this.symmetryMode)) {
       this.symmetryMode = 'none';
+      this.symmetryGuideFade.reset();
       this.wetPool.setSymmetryWarmReserve(false);
     }
     this.activeLayerIndex = CmdRun.resolveActiveLayerForTier(
@@ -714,6 +708,7 @@ export class CanvasStack {
   resetBlankArtboard(tier: T.StudioTier): void {
     this.clearRotationOriginState();
     this.symmetryMode = 'none';
+    this.symmetryGuideFade.reset();
     this.wetPool.setSymmetryWarmReserve(false);
     this.transientShapePreview = null;
     this.shapeTrailSession = null;
@@ -728,6 +723,7 @@ export class CanvasStack {
     tier: T.StudioTier
   ): Promise<void> {
     this.clearRotationOriginState();
+    this.symmetryGuideFade.reset();
     this.restoredFromTileBundle = true;
     return StackUndo.stackRestoreTileBundleWithCtx(this.getMutationCtx(false), meta, tiles, tier);
   }
@@ -771,20 +767,17 @@ export class CanvasStack {
   };
   renderImmediate(includeTransientOverlays = true): void {
     this.dirty = false;
-    const dirtyRects = this.dirtyTracker.consumeCompositeRects(
+    const keepAnimating = CamOps.renderStackFrameOp({
+      camHost: this.getCamHost(),
+      buildBase: (opacity) => this.buildCompositeBase(opacity),
       includeTransientOverlays,
-      this.activeStrokes.size,
-      this.symmetryMode,
-      this.ripples.length
-    );
-    const { hasActiveRipples } = CamOps.renderViewportCompositeOp(
-      this.getCamHost(),
-      this.buildCompositeBase(),
-      includeTransientOverlays,
-      dirtyRects
-    );
-    this.dirtyTracker.finishRender(hasActiveRipples);
-    if (includeTransientOverlays && hasActiveRipples) this.markDirty();
+      dirtyTracker: this.dirtyTracker,
+      activeStrokes: this.activeStrokes,
+      symmetryMode: this.symmetryMode,
+      rippleCount: this.ripples.length,
+      symmetryGuideFade: this.symmetryGuideFade,
+    });
+    if (keepAnimating) this.markDirty();
   }
 
   getPixelHash = (): string => {

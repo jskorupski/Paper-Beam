@@ -20,8 +20,10 @@ import {
   MAT_BG_LIGHT,
   type RippleEffect,
 } from './display-compositor';
+import type { DirtyRectTracker } from './stack-dirty-rect';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
+import { hasActiveSymmetricStroke, type SymmetryGuideFadeController } from './symmetry-guide-fade';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface DisplayViewportSize {
@@ -221,6 +223,46 @@ export function renderViewportCompositeOp(
   return { hasActiveRipples: result.hasActiveRipples };
 }
 
+export function renderStackFrameOp(params: {
+  camHost: ViewportCameraHost;
+  buildBase: (symmetryGuideOpacity: number) => Omit<DisplayCompositeInput, 'ctx'>;
+  includeTransientOverlays: boolean;
+  dirtyTracker: DirtyRectTracker;
+  activeStrokes: ReadonlyMap<number, ActiveStrokeState>;
+  symmetryMode: SymmetryMode;
+  rippleCount: number;
+  symmetryGuideFade: SymmetryGuideFadeController;
+}): boolean {
+  const {
+    camHost,
+    buildBase,
+    includeTransientOverlays,
+    dirtyTracker,
+    activeStrokes,
+    symmetryMode,
+    rippleCount,
+    symmetryGuideFade,
+  } = params;
+  const guide = includeTransientOverlays
+    ? symmetryGuideFade.step(symmetryMode, hasActiveSymmetricStroke(activeStrokes, symmetryMode))
+    : { opacity: 0, animating: false, changed: false };
+  const dirtyRects = dirtyTracker.consumeCompositeRects(
+    includeTransientOverlays,
+    activeStrokes.size,
+    symmetryMode,
+    rippleCount + (guide.animating || guide.changed ? 1 : 0)
+  );
+  const { hasActiveRipples } = renderViewportCompositeOp(
+    camHost,
+    buildBase(guide.opacity),
+    includeTransientOverlays,
+    dirtyRects
+  );
+  const keepAnimating = hasActiveRipples || guide.animating;
+  dirtyTracker.finishRender(keepAnimating);
+  return includeTransientOverlays && keepAnimating;
+}
+
 export function renderCleanExportToCanvasOp(
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
   scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
@@ -295,6 +337,7 @@ export function buildStackCompositeBaseOp(state: {
   stickers: StickerLayerManager;
   selectedStickerId: string | null;
   symmetryMode: SymmetryMode;
+  symmetryGuideOpacity?: number;
   ripples: RippleEffect[];
   transientShapePreview?: ShapeCommand | null;
 }): Omit<DisplayCompositeInput, 'ctx'> {
@@ -320,6 +363,7 @@ export function buildStackCompositeBaseOp(state: {
     stickers: state.stickers,
     selectedStickerId: state.selectedStickerId,
     symmetryMode: state.symmetryMode,
+    symmetryGuideOpacity: state.symmetryGuideOpacity,
     ripples: state.ripples,
     transientShapePreview: state.transientShapePreview ?? null,
   };

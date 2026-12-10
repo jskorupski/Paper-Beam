@@ -26,6 +26,13 @@ import {
   allocateDryStrokeUndoSession,
   snapshotDryStrokeUndoArea,
 } from '../../src/render/stack-tile-ops';
+import {
+  hasActiveSymmetricStroke,
+  SYMMETRY_GUIDE_FADE_IN_MS,
+  SYMMETRY_GUIDE_FADE_OUT_MS,
+  SYMMETRY_GUIDE_HOLD_MS,
+  SymmetryGuideFadeController,
+} from '../../src/render/symmetry-guide-fade';
 import { packTileKey, WetTilePool } from '../../src/render/wet-tile-pool';
 
 describe('Symmetry Transforms & Studio Tier Isolation', () => {
@@ -348,5 +355,63 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
       if (prevDoc === undefined) delete (globalThis as { document?: unknown }).document;
       else (globalThis as { document: unknown }).document = prevDoc;
     }
+  });
+
+  it('fades symmetry guidelines smoothly on active symmetric strokes and hides when idle or erasing', () => {
+    expect(hasActiveSymmetricStroke(new Map(), 'radial_6')).toBe(false);
+    expect(hasActiveSymmetricStroke(new Map([[1, { symmetry: 'none' }]]), 'radial_6')).toBe(false);
+    expect(hasActiveSymmetricStroke(new Map([[1, { symmetry: 'radial_6' }]]), 'none')).toBe(false);
+    expect(hasActiveSymmetricStroke(new Map([[1, { symmetry: 'radial_6' }]]), 'radial_6')).toBe(true);
+
+    const ctrl = new SymmetryGuideFadeController();
+    let t = 1000;
+
+    // Idle with radial_6 selected -> stays hidden (0)
+    const idleStep = ctrl.step('radial_6', false, t, false);
+    expect(idleStep).toEqual({ opacity: 0, animating: false, changed: false });
+
+    // Start symmetric stroke -> smooth ease-out fade-in across SYMMETRY_GUIDE_FADE_IN_MS
+    const beginStep = ctrl.step('radial_6', true, t, false);
+    expect(beginStep.opacity).toBeGreaterThan(0);
+    expect(beginStep.animating).toBe(true);
+    t += 48;
+    const midIn = ctrl.step('radial_6', true, t, false);
+    expect(midIn.opacity).toBeGreaterThan(beginStep.opacity);
+    expect(midIn.animating).toBe(true);
+    t += SYMMETRY_GUIDE_FADE_IN_MS;
+    const fullIn = ctrl.step('radial_6', true, t, false);
+    expect(fullIn.opacity).toBe(1);
+    expect(fullIn.animating).toBe(false);
+
+    // Lift pen -> holds steady during SYMMETRY_GUIDE_HOLD_MS before fading out
+    const startHold = ctrl.step('radial_6', false, t, false);
+    expect(startHold.opacity).toBe(1);
+    expect(startHold.animating).toBe(true);
+    t += SYMMETRY_GUIDE_HOLD_MS - 20;
+    expect(ctrl.step('radial_6', false, t, false).opacity).toBe(1);
+
+    // Past hold window -> fades out cleanly to 0 across SYMMETRY_GUIDE_FADE_OUT_MS
+    t += 20 + SYMMETRY_GUIDE_FADE_OUT_MS * 0.5;
+    const midOut = ctrl.step('radial_6', false, t, false);
+    expect(midOut.opacity).toBeGreaterThan(0);
+    expect(midOut.opacity).toBeLessThan(1);
+    expect(midOut.animating).toBe(true);
+    for (let i = 0; i < 8; i++) {
+      t += 64;
+      ctrl.step('radial_6', false, t, false);
+    }
+    const doneOut = ctrl.step('radial_6', false, t, false);
+    expect(doneOut.opacity).toBe(0);
+    expect(doneOut.animating).toBe(false);
+
+    // Reduced-motion snaps instantly without animation frames, and mode='none' resets immediately
+    expect(ctrl.step('mirror_x', true, t, true)).toEqual({ opacity: 1, animating: false, changed: true });
+    expect(ctrl.step('mirror_x', false, t + 16, true)).toEqual({
+      opacity: 0,
+      animating: false,
+      changed: true,
+    });
+    ctrl.step('mirror_x', true, t + 32, false);
+    expect(ctrl.step('none', true, t + 48, false)).toEqual({ opacity: 0, animating: false, changed: true });
   });
 });

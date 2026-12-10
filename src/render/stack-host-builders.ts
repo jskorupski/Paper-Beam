@@ -56,6 +56,7 @@ export interface StackInternalState {
   panX: number;
   panY: number;
   symmetryMode: SymmetryMode;
+  symmetryGuideOpacity?: number;
   currentTier: StudioTier;
   selectedStickerId: string | null;
   activePatternId: string | null;
@@ -149,6 +150,7 @@ export function buildCompositeBaseFromState(s: StackInternalState) {
     stickers: s.stickers,
     selectedStickerId: s.selectedStickerId,
     symmetryMode: s.symmetryMode,
+    symmetryGuideOpacity: s.symmetryGuideOpacity,
     ripples: s.ripples,
     transientShapePreview: s.transientShapePreview ?? null,
   });
