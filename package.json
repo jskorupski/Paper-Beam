@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "description": "Paperbeam — Offline-first, 100% private tactile drawing, smart coloring, folded-paper craft, sticker & pattern studio PWA for ages 5.5–9",
+  "description": "PaperBeam — Offline-first, 100% private tactile drawing, smart coloring, folded-paper craft, sticker & pattern studio PWA for ages 5.5–9",
   "type": "module",
   "scripts": {
     "dev": "./node_modules/.bin/vite --host 127.0.0.1 --port 4173",

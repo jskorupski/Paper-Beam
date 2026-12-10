@@ -94,6 +94,7 @@ export function encodeQuantizedPoints(points: readonly QuantizedPoint[]): Uint8A
   return new Uint8Array(out);
 }
 
+/** Decodes zig-zag varint delta bytes back into quantized `(x, y, p, t, a, dt)` stroke points. */
 export function decodeQuantizedPoints(bytes: Uint8Array): QuantizedPoint[] {
   if (bytes.byteLength < 4 || bytes[0] !== POINT_CODEC_MAGIC || bytes[1] !== POINT_CODEC_VERSION) {
     throw new Error('Invalid encoded stroke points header');

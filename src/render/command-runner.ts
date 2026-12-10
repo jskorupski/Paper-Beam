@@ -67,6 +67,7 @@ function setCappedPatternTile(
   customTiles.set(id, tile);
 }
 
+/** Looks up a starter or custom pattern tile, maintaining a 16-slot LRU GPU canvas cache. */
 export function resolvePatternTileCanvas(
   patternId: string,
   customTiles: Map<string, HTMLCanvasElement>,
@@ -96,6 +97,7 @@ export function resolvePatternTileCanvas(
   return null;
 }
 
+/** Applies a discrete `StudioCommand` (`stroke`, `fill`, `shape`, `sticker`, or paper/layer change). */
 export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand): void {
   const { width, height } = host.getLogicalSize();
 
@@ -212,6 +214,7 @@ function writeLayerRleToCtx(
   targetCtx.putImageData(imgData, 0, 0);
 }
 
+/** Rebuilds sheet state up to `targetCursor` starting from the nearest RLE layer checkpoint. */
 export function restoreCommandsWithCheckpoint(
   host: CommandRunnerHost,
   commands: readonly StudioCommand[],
@@ -282,6 +285,7 @@ export function restoreCommandsWithCheckpoint(
   }
 }
 
+/** Scans layer alpha via an isolated `willReadFrequently` buffer without demoting the layer surface. */
 export function hasPaintedPixels(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
   const tmp = document.createElement('canvas');
   tmp.width = width;
@@ -305,6 +309,7 @@ export function hasPaintedPixels(ctx: CanvasRenderingContext2D, width: number, h
   }
 }
 
+/** Allocates missing L1 layers or remaps existing pixels cleanly across artboard resizes. */
 export function ensureResizedPaintLayers(
   layers: HTMLCanvasElement[],
   layerCtxs: CanvasRenderingContext2D[],
@@ -367,6 +372,7 @@ export function ensureResizedPaintLayers(
   }
 }
 
+/** Places a sticker onto L3 (spiraling auto-placed repeats) and pushes its undo command. */
 export function placeStickerOp(params: {
   stickers: StickerLayerManager;
   history: CommandHistory;
@@ -408,6 +414,7 @@ export function placeStickerOp(params: {
   return cmd;
 }
 
+/** Updates a selected L3 sticker's position/scale/rotation and optionally records undo history. */
 export function transformStickerOp(params: {
   stickers: StickerLayerManager;
   history: CommandHistory;
@@ -452,6 +459,7 @@ export function deleteStickerOp(
   return cmd;
 }
 
+/** Clears L1 paint on the active layer (preserving L3 stickers) and records a clear command. */
 export function clearActiveLayerOp(params: {
   layerCtx: CanvasRenderingContext2D | undefined;
   layerIndex: number;
@@ -478,6 +486,7 @@ export function clearActiveLayerOp(params: {
   return cmd;
 }
 
+/** Clears every paint layer and removes all L3 stickers atomically. */
 export function clearLayersAndStickersOp(params: {
   layerCtxs: readonly CanvasRenderingContext2D[];
   layerCount: number;
@@ -508,6 +517,7 @@ export function clearLayersAndStickersOp(params: {
   return [cmd];
 }
 
+/** Binds Play tier to the top visible layer and clamps Create/Studio active layer indices. */
 export function resolveActiveLayerForTier(
   tier: StudioTier,
   layerCount: number,
@@ -529,6 +539,7 @@ export function resolveActiveLayerForTier(
   return activeLayerIndex >= needed ? needed - 1 : activeLayerIndex;
 }
 
+/** Returns the highest L1 layer index referenced across a persisted command stream. */
 export function getReplayMaxLayer(commands: readonly StudioCommand[]): number {
   let maxLayer = 0;
   for (const cmd of commands) {
@@ -537,6 +548,7 @@ export function getReplayMaxLayer(commands: readonly StudioCommand[]): number {
   return maxLayer;
 }
 
+/** Replays an entire command list asynchronously, awaiting async coloring page loads in order. */
 export async function runReplaySequence(
   host: CommandRunnerHost,
   commands: readonly StudioCommand[],

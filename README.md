@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="public/logo-dark.png" />
-    <img src="public/logo-light.png" alt="Paperbeam Creative Studio logo" width="420" />
+    <img src="public/logo-light.png" alt="PaperBeam Creative Studio logo" width="420" />
   </picture>
 
   <p>
@@ -13,13 +13,13 @@
   </p>
 
   <p>
-    <a href="https://paperbeam.skorupski.org"><strong>Launch Paperbeam Live &rarr; paperbeam.skorupski.org</strong></a>
+    <a href="https://paperbeam.skorupski.org"><strong>Launch PaperBeam Live &rarr; paperbeam.skorupski.org</strong></a>
   </p>
 </div>
 
 ---
 
-Paperbeam feels like a calm art tabletop on paper cardstock — zero accounts, subscriptions, or noisy pop-ups. Kids paint with tactile brushes, color inside the lines, cut folded paper shapes, and replay every stroke saved locally on-device.
+PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, subscriptions, or noisy pop-ups. Kids paint with tactile brushes, color inside the lines, cut folded paper shapes, and replay every stroke saved locally on-device.
 
 ## Features
 

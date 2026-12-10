@@ -36,6 +36,9 @@ const freeCachedPairs: TileSurfacePair[] = [];
 let allocatedCachedPairs = 0;
 const cachedWcByStroke = new Map<number, Map<number, CachedWcTile>>();
 
+/**
+ * Acquires and clears a transient scratch tile used for live watercolor tail preview dabs.
+ */
 export function acquireWatercolorTailTile(
   index: number
 ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
@@ -109,6 +112,9 @@ function returnCachedPair(pair: TileSurfacePair): void {
   freeCachedPairs.push(pair);
 }
 
+/**
+ * Returns all pooled wash/rim tile surfaces cached for `strokeId` back to the warm reserve.
+ */
 export function clearWatercolorStrokeCache(strokeId: number): void {
   const map = cachedWcByStroke.get(strokeId);
   if (!map) return;
@@ -376,6 +382,10 @@ function versionsMatch(
  * - Near-white wash (`compositeOp === 'source-over'`): single wash (`0.42`) + capillary rim (`0.42`).
  * Reuses versioned cached wash/rim surfaces per settled tile (`CANVAS-MEM-01`) while matching uncached
  * live vs committed output identically (`FLICKER-ZERO-01`).
+ */
+/**
+ * Renders watercolor tiles with pigment granulation and 2px cross-tile eroded edge-bloom rims,
+ * reusing cached wash/rim pairs when center + 4-neighbor tile versions match.
  */
 export function compositeWatercolorTiles(params: {
   tiles: Iterable<StrokeTileEntry>;

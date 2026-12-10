@@ -1,6 +1,6 @@
-# AGENTS.md — Agentic Engineering Guide for Paperbeam
+# AGENTS.md — Agentic Engineering Guide for PaperBeam
 
-Authoritative engineering entrypoint for autonomous coding agents and contributors working on **Paperbeam** (`paperbeam`), an offline-first, 100% private tactile creative studio PWA for children ages **5.5 to 9** across **modern iOS/iPadOS and Android phones & tablets** (plus desktop). Deep-dive domain specifications live in **on-demand reference docs** (`docs/*.md`, Section 2); keep this file `<= 23,500 bytes` (`RULE-BUDGET-01`).
+Authoritative engineering entrypoint for autonomous coding agents and contributors working on **PaperBeam** (`paperbeam`), an offline-first, 100% private tactile creative studio PWA for children ages **5.5 to 9** across **modern iOS/iPadOS and Android phones & tablets** (plus desktop). Deep-dive domain specifications live in **on-demand reference docs** (`docs/*.md`, Section 2); keep this file `<= 23,500 bytes` (`RULE-BUDGET-01`).
 
 ---
 

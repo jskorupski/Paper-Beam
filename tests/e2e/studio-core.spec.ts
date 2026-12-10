@@ -146,7 +146,7 @@ async function openCreativeMode(page: Page, tabSelector: string): Promise<void> 
   await btn.click();
 }
 
-test.describe('Paperbeam Studio Core Flows', () => {
+test.describe('PaperBeam Studio Core Flows', () => {
   test('freehand crayon/watercolor strokes, undo/redo, visual clear confirm, and 1-tap undo rescue', async ({
     page,
   }) => {

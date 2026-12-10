@@ -27,7 +27,7 @@ async function selectToolQuick(page: Page, toolId: string): Promise<void> {
   await popBtn.click();
 }
 
-test.describe('Paperbeam Procedural Magic Surprise Coloring E2E', () => {
+test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
   test('groups Blank, themed Magic cards, and Presets cleanly, re-rolls via zero-shift floating button, hides on paint, and survives reload + backup', async ({
     page,
   }) => {

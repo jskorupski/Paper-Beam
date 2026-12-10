@@ -550,7 +550,7 @@ export class ParentGateModal {
         this.callbacks.onTapFeedback();
         const outcome = await pwaInstall?.triggerNativeInstall();
         if (outcome === 'accepted') {
-          this.setStatus('Installing Paperbeam for offline use...');
+          this.setStatus('Installing PaperBeam for offline use...');
         }
       }
     );
@@ -590,7 +590,7 @@ export class ParentGateModal {
         const ctrl = getPwaUpdateController();
         if (ctrl?.hasWaitingWorker()) {
           if (ctrl.applyPendingUpdate()) {
-            this.setStatus('Updating Paperbeam...');
+            this.setStatus('Updating PaperBeam...');
           }
           return;
         }
@@ -604,7 +604,7 @@ export class ParentGateModal {
       this.syncUpdateButton();
       if (waiting && this.dialog.open) {
         this.setStatus('New version ready — tap Update App Now.');
-      } else if (!waiting && statusBanner.textContent === 'Updating Paperbeam...') {
+      } else if (!waiting && statusBanner.textContent === 'Updating PaperBeam...') {
         this.setStatus('App update check finished — no pending update.');
       }
     });
@@ -711,7 +711,7 @@ export class ParentGateModal {
         this.setStatus('Downloading new version in background...');
       } else if (showAllStatuses) {
         if (status === 'up-to-date') {
-          this.setStatus('Paperbeam is up to date.');
+          this.setStatus('PaperBeam is up to date.');
         } else if (status === 'offline') {
           this.setStatus('Offline — connect to Wi-Fi to check for updates.');
         } else {

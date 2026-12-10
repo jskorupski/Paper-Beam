@@ -67,6 +67,7 @@ export interface StackInternalState {
   executeCommand: (cmd: StudioCommand) => void;
 }
 
+/** Projects `StackInternalState` into a `ViewportCameraHost` adapter. */
 export function buildCamHostFromState(s: StackInternalState): ViewportCameraHost {
   return {
     displayCanvas: s.displayCanvas,
@@ -82,6 +83,7 @@ export function buildCamHostFromState(s: StackInternalState): ViewportCameraHost
   };
 }
 
+/** Projects `StackInternalState` into a `StackCommandOpsHost` adapter. */
 export function buildOpsHostFromState(s: StackInternalState): StackCommandOpsHost {
   return {
     registry: s.registry,
@@ -106,6 +108,7 @@ export function buildOpsHostFromState(s: StackInternalState): StackCommandOpsHos
   };
 }
 
+/** Projects `StackInternalState` into a `CommandRunnerHost` adapter. */
 export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHost {
   return {
     registry: s.registry,
@@ -127,6 +130,7 @@ export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHo
   };
 }
 
+/** Builds the overlay-ready `DisplayCompositeInput` payload from `StackInternalState`. */
 export function buildCompositeBaseFromState(s: StackInternalState) {
   return buildStackCompositeBaseOp({
     logicalWidth: s.logicalWidth,
@@ -156,6 +160,7 @@ export function buildCompositeBaseFromState(s: StackInternalState) {
   });
 }
 
+/** Resizes L1 layers and remaps L2 coloring ink and L3 sticker coordinates coherently. */
 export function performStackResizeArtboard(
   s: StackInternalState,
   width: number,
@@ -211,6 +216,7 @@ export function performStackResizeArtboard(
   }
 }
 
+/** Resets layer styles, pixel flags, wet tiles, coloring ink, and stickers to a blank sheet. */
 export function performStackResetBlank(s: StackInternalState): void {
   resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode);
   for (let i = 0; i < s.layerHasPixels.length; i++) s.layerHasPixels[i] = false;
@@ -223,6 +229,7 @@ export function performStackResetBlank(s: StackInternalState): void {
   }
 }
 
+/** Marks the canvas full-dirty, composites synchronously, and queues deferred checkpointing. */
 export function performCommitPixelOps(
   layerIndex: number,
   markFullDirty: () => void,

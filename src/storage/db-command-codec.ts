@@ -20,6 +20,7 @@ function isCompactStroke(cmd: StudioCommand | StoredCompactStroke): cmd is Store
   return cmd.kind === 'stroke' && 'encodedPoints' in cmd && isArrayBufferLike(cmd.encodedPoints);
 }
 
+/** Strips inline `points` arrays from stroke commands into compact `ArrayBuffer` varint payloads for IDB. */
 export function encodeStoredCommand(cmd: StudioCommand): StudioCommand | StoredCompactStroke {
   if (cmd.kind !== 'stroke') return cmd;
   const encoded = new Uint8Array(encodeQuantizedPoints(cmd.points));
@@ -30,6 +31,7 @@ export function encodeStoredCommand(cmd: StudioCommand): StudioCommand | StoredC
   };
 }
 
+/** Restores decoded `QuantizedPoint[]` coordinates from an IDB command envelope. */
 export function decodeStoredCommand(raw: StudioCommand | StoredCompactStroke): StudioCommand {
   if (isCompactStroke(raw)) {
     const { encodedPoints, ...rest } = raw;

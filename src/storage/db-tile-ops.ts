@@ -58,6 +58,7 @@ export interface CommitUndoDeltaParams {
   replaceAllTiles?: boolean;
 }
 
+/** Inclusive composite key range matching all `256x256` tiles for `artworkId`. */
 export function artworkTileRange(artworkId: string): IDBKeyRange {
   return IDBKeyRange.bound(
     [artworkId, 0, 0, 0],
@@ -65,6 +66,7 @@ export function artworkTileRange(artworkId: string): IDBKeyRange {
   );
 }
 
+/** Composite key range covering persisted Movie Replay commands for `artworkId` from `startSeq`. */
 export function artworkCommandRange(artworkId: string, startSeq = 0): IDBKeyRange {
   return IDBKeyRange.bound([artworkId, startSeq], [artworkId, Number.MAX_SAFE_INTEGER]);
 }
@@ -127,6 +129,7 @@ function applyTileChangesOnStore(
   }
 }
 
+/** Fetches lightweight artwork metadata and its sparse tile records without scanning commands. */
 export function runGetArtworkFastBundleOp(
   db: IDBDatabase,
   artworkId: string
@@ -152,6 +155,7 @@ export function runGetArtworkFastBundleOp(
   });
 }
 
+/** Commits metadata, dirty tile deltas, optional redo truncation, and one replay command atomically. */
 export function runCommitArtworkDeltaOp(
   db: IDBDatabase,
   p: CommitArtworkDeltaParams,
@@ -190,6 +194,7 @@ export function runCommitArtworkDeltaOp(
   });
 }
 
+/** Writes Undo/Redo scene metadata and tile deltas atomically without rewriting command logs. */
 export function runCommitUndoDeltaOp(db: IDBDatabase, p: CommitUndoDeltaParams): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['artworks', 'artwork_tiles'], 'readwrite');
@@ -207,6 +212,7 @@ export function runCommitUndoDeltaOp(db: IDBDatabase, p: CommitUndoDeltaParams):
   });
 }
 
+/** Returns the most recently updated non-deleted artwork matching `pageId`, or null. */
 export function runFindArtworkByColoringSheetIdOp(
   db: IDBDatabase,
   pageId: string

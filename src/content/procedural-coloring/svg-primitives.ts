@@ -1,6 +1,6 @@
 /**
  * Reusable storybook SVG vector primitives (`viewBox="0 0 1600 1200"`).
- * Uses `fill="#FCF9F2"` so Paperbeam's `keyOutWhiteOcclusionFills` painter-order
+ * Uses `fill="#FCF9F2"` so PaperBeam's `keyOutWhiteOcclusionFills` painter-order
  * occlusion cleanly masks hidden overlap geometry during rasterization.
  */
 

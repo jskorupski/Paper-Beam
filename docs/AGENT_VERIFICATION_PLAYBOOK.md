@@ -1,6 +1,6 @@
 # Agent Verification, Self-Audit & Playbook (`SELF-AUDIT-01`)
 
-Operational playbook for Paperbeam's autonomous 5-layer testing, visual inspection, and real-device LAN QA infrastructure.
+Operational playbook for PaperBeam's autonomous 5-layer testing, visual inspection, and real-device LAN QA infrastructure.
 
 ---
 

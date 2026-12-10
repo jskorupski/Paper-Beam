@@ -20,6 +20,10 @@ function emptyArrayBuffer(): ArrayBuffer {
   return new ArrayBuffer(0);
 }
 
+/**
+ * Cascades deletion of expired soft-deleted artworks across tiles, commands, thumbnails, and
+ * unreferenced hidden (`trayVisible: false`) custom stickers/patterns past a 30s grace window.
+ */
 export function runPurgeExpiredDeletedArtworksOp(
   db: IDBDatabase,
   olderThanMs: number,
@@ -81,6 +85,7 @@ export function runPurgeExpiredDeletedArtworksOp(
   });
 }
 
+/** Clones an artwork's metadata, tile bundle, thumbnail, and replay commands under a new ID. */
 export function runDuplicateArtworkOp(params: {
   db: IDBDatabase;
   meta: StoredArtworkMeta;
@@ -136,6 +141,7 @@ export function runDuplicateArtworkOp(params: {
   });
 }
 
+/** Reads all non-deleted artworks, joined thumbnails, active replay logs, and custom assets. */
 export function runExportAllRecordsOp(db: IDBDatabase): Promise<{
   artworks: StoredArtworkMeta[];
   replays: StoredArtworkReplay[];
@@ -199,6 +205,7 @@ export function runExportAllRecordsOp(db: IDBDatabase): Promise<{
   });
 }
 
+/** Atomically swaps all artwork, asset, and preference stores from a verified backup payload. */
 export function runReplaceAllRecordsAtomicOp(
   db: IDBDatabase,
   records: {

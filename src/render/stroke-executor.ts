@@ -19,6 +19,9 @@ import type { StrokeTileEntry, WetTilePool } from './wet-tile-pool';
 
 export { renderLiveStrokePreview } from './stroke-preview';
 
+/**
+ * Per-pointer state tracked across an in-flight brush stroke until `pointerup` commit.
+ */
 export interface ActiveStrokeState {
   pointerId: number;
   slotIndex: number;
@@ -57,6 +60,10 @@ export interface DabSample {
   velocityPxPerMs: number;
 }
 
+/**
+ * Allocates live stroke tracking state, resolves Stay-Inside-Lines region locking, and stamps
+ * the initial touchdown dab synchronously so 0ms taps leave visible pigment.
+ */
 export function createActiveStrokeState(params: {
   pointerId: number;
   slotIndex: number;
@@ -83,6 +90,7 @@ export function createActiveStrokeState(params: {
   const isEraser = params.tool === 'eraser';
   let lockedRegionId = 0;
   let clipMask: RegionClipMask | null = null;
+  // Eraser cuts freely across regions and symmetry arms to prevent accidental mirrored gaps.
   if (!isEraser) {
     const pinnedRegions = new Set<number>();
     for (const active of params.activeStrokes.values()) {
@@ -152,6 +160,9 @@ export function createActiveStrokeState(params: {
   return stroke;
 }
 
+/**
+ * Serializes an active in-memory stroke into an immutable command for history and Movie Replay.
+ */
 export function buildStrokeCommandFromActive(id: number, stroke: ActiveStrokeState): StrokeCommand {
   return {
     kind: 'stroke',
@@ -237,6 +248,10 @@ function commitWetToolStroke(params: {
   }
 }
 
+/**
+ * Flushes an isolated wet-tile stroke (`marker`, `watercolor`, `pattern_brush`, masked fill, or
+ * `eraser`) onto its destination layer context(s) using its exact multi-pass/glaze compositor.
+ */
 export function commitActiveStrokeWetTiles(params: {
   stroke: ActiveStrokeState;
   pointerId: number;
@@ -287,6 +302,9 @@ function updatePrevCopy(
   }
 }
 
+/**
+ * Stamps a single dab and all its symmetry reflections onto either wet tiles or the target layer.
+ */
 export function stampStrokeDab(params: {
   layerCtx: CanvasRenderingContext2D;
   wetPool: WetTilePool;
@@ -333,6 +351,7 @@ export function stampStrokeDab(params: {
       y: copy.y,
       a: params.dab.a + copy.angleDeltaRad,
     };
+    // Decorrelate deterministic PRNG textures across mirrored arms without losing replay determinism.
     const copySeed =
       copy.copyIndex === 0 ? params.seed : (params.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
     const prevCopy = params.prevCopies?.get(copy.copyIndex);
@@ -548,6 +567,9 @@ function stampDabBatch(params: {
   }
 }
 
+/**
+ * Stamps a live stroke dab and updates segment continuity state (`prevX`/`prevY`/`dabIndex`).
+ */
 export function stampActiveStrokeDab(
   stroke: ActiveStrokeState,
   dab: DabSample,
@@ -589,6 +611,10 @@ export function stampActiveStrokeDab(
   stroke.dabIndex += 1;
 }
 
+/**
+ * Advances committed Catmull-Rom spline segments into batched dabs (`flushFinal` emits the last
+ * lookahead segment on stroke completion).
+ */
 export function advanceActiveStrokeSegments(
   stroke: ActiveStrokeState,
   flushFinal: boolean,
@@ -652,6 +678,9 @@ export function advanceActiveStrokeSegments(
   }
 }
 
+/**
+ * Re-executes a persisted `StrokeCommand` deterministically into `targetCtx` during replay or rebuild.
+ */
 export function replayStrokeCommand(params: {
   cmd: StrokeCommand;
   targetCtx: CanvasRenderingContext2D;

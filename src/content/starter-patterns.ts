@@ -1,7 +1,7 @@
 import type { StarterPatternDef } from '../core/types';
 
 /**
- * 12 curated seamless starter patterns for Paperbeam's Pattern Studio & Pattern Brush (`M4`).
+ * 12 curated seamless starter patterns for PaperBeam's Pattern Studio & Pattern Brush (`M4`).
  */
 export const STARTER_PATTERNS: readonly StarterPatternDef[] = [
   {

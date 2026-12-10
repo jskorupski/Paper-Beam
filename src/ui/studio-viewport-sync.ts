@@ -22,12 +22,14 @@ const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'eyedropper', 'pattern
 
 const NON_MARKING_TOOLS = new Set<BrushToolId>(['eraser', 'eyedropper', 'smudge']);
 
+/** Downgrades Studio/Create-only brushes cleanly to `'crayon'` when entering an earlier tier. */
 export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushToolId {
   if (tier === 'play' && !PLAY_TOOLS.has(tool)) return 'crayon';
   if (tier === 'create' && !CREATE_TOOLS.has(tool)) return 'crayon';
   return tool;
 }
 
+/** Resets Eraser/Eyedropper/Smudge back to the child's prior marking brush on fresh sheets. */
 export function resolveFreshSheetTool(
   tier: StudioTier,
   activeTool: BrushToolId,
@@ -41,6 +43,7 @@ export function resolveFreshSheetTool(
   return resolveToolForTier(tier, candidate);
 }
 
+/** Highlights the matching solid swatch or Rainbow Swirl pill in the active swatch rack. */
 export function syncBrightsRackSelection(rack: HTMLElement, hex: string, prefs: StudioPreferences): void {
   const targetHex = hex.toUpperCase();
   const allowColorActive = prefs.activeTool !== 'rainbow_glitter' || prefs.rainbowSubMode === 'glitter';
@@ -55,6 +58,7 @@ export function syncBrightsRackSelection(rack: HTMLElement, hex: string, prefs: 
   }
 }
 
+/** Applies tier, theme, accessibility body flags, audio/haptics state, and active color vars. */
 export function applyStudioBodyPrefs(params: {
   shell: HTMLElement;
   prefs: StudioPreferences;
@@ -83,6 +87,7 @@ export interface CachedGridMetrics {
   coverRatio: number;
 }
 
+/** Computes available inner stage dimensions and aspect cover-to-fit ratio for Cover Fill UI. */
 export function measureViewportGridMetrics(viewportGrid: HTMLElement, stack: CanvasStack): CachedGridMetrics {
   const gr = viewportGrid.getBoundingClientRect();
   const cs = getComputedStyle(viewportGrid);
@@ -99,6 +104,7 @@ export function measureViewportGridMetrics(viewportGrid: HTMLElement, stack: Can
   return { innerWidth, innerHeight, coverRatio: fit > 0 ? cover / fit : 1 };
 }
 
+/** Skips initial Cover Fill zoom on procedural Magic Surprise pages so full framing stays visible. */
 export function shouldAutoCoverFillViewport(coverRatio: number, coloringPageId: string | null): boolean {
   if (coverRatio <= 1.18) return false;
   if (coloringPageId !== null && isProceduralColoringId(coloringPageId)) {
@@ -107,6 +113,7 @@ export function shouldAutoCoverFillViewport(coverRatio: number, coloringPageId: 
   return true;
 }
 
+/** Computes Cover Fill zoom using cached stage metrics minus pan rail width. */
 export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stack: CanvasStack): number {
   const dims = stack.getDimensions();
   const slot = isPhoneViewport() ? 26 : 32;
@@ -116,6 +123,7 @@ export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stac
   return computeCoverFillZoom(metrics.innerWidth, metrics.innerHeight, dims.width, dims.height, slot);
 }
 
+/** Matches display backing resolution and triggers non-destructive orientation resizing/expansion. */
 export function syncPaperMatAndEmptyArtboard(params: {
   paperMat: HTMLElement;
   viewportGrid: HTMLElement;
@@ -175,6 +183,7 @@ export function syncPaperMatAndEmptyArtboard(params: {
   };
 }
 
+/** Coordinates safe artboard resizing, orientation rotation expansion, and Cover Fill updates. */
 export function syncStudioViewportLayout(params: {
   shell: HTMLElement;
   paperMat: HTMLElement;
@@ -213,6 +222,7 @@ export function syncStudioViewportLayout(params: {
   return { metrics, autoFillPending: consumedAutoFill ? false : params.autoFillPending };
 }
 
+/** Attaches rAF-coalesced window/container resize observers and returns a manual sync trigger. */
 export function attachStudioViewportObservers(params: {
   paperMat: HTMLElement;
   rack: HTMLElement;

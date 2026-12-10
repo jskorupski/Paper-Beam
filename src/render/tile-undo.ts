@@ -63,6 +63,7 @@ function getUndoStaging(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingCont
   return { canvas: undoStagingCanvas, ctx: undoStagingCtx };
 }
 
+/** Releases the pooled `128x128` scratch canvas used for CoW undo encoding/decoding. */
 export function disposeTileUndoScratch(): void {
   if (undoStagingCanvas) {
     undoStagingCanvas.width = 0;
@@ -72,6 +73,7 @@ export function disposeTileUndoScratch(): void {
   undoStagingCtx = null;
 }
 
+/** Returns a deep copy of layer metadata and L3 sticker transforms for undo boundaries. */
 export function cloneUndoScene(scene: UndoSceneSnapshot): UndoSceneSnapshot {
   return {
     paperId: scene.paperId,
@@ -83,6 +85,7 @@ export function cloneUndoScene(scene: UndoSceneSnapshot): UndoSceneSnapshot {
   };
 }
 
+/** Enumerates `128x128` tile coordinates intersecting `bounds` across the requested layers. */
 export function getTouchedUndoTileCoords(
   bounds: TileBounds,
   logicalWidth: number,
@@ -107,6 +110,7 @@ export function getTouchedUndoTileCoords(
   return out;
 }
 
+/** Enumerates every `128x128` tile covering the sheet for the requested layer indices. */
 export function getAllUndoTileCoords(
   logicalWidth: number,
   logicalHeight: number,
@@ -167,6 +171,7 @@ interface QueuedTileCapture {
 const READBACK_BATCH_COLS = 8;
 const READBACK_BATCH_MAX_TILES = 64;
 
+// Pack up to 64 tiles into one 8-column atlas so getImageData pays a single GPU readback.
 function captureLayerTilesBatched(
   layerCanvas: HTMLCanvasElement,
   items: readonly QueuedTileCapture[],
@@ -227,6 +232,7 @@ function captureLayerTilesBatched(
   }
 }
 
+/** Captures compressed before/after CoW snapshots for `coords`, skipping blank-layer GPU reads. */
 export function captureCompressedUndoTiles(
   layers: readonly HTMLCanvasElement[],
   coords: readonly TileCoord[],
@@ -247,6 +253,7 @@ export function captureCompressedUndoTiles(
     const h = Math.min(UNDO_TILE_SIZE, logicalHeight - oy);
     if (w <= 0 || h <= 0) continue;
 
+    // Blank layers cannot contain strokes; emit a 16-byte blank RLE token without readback.
     if (layerHasPixels && layerHasPixels[c.layer] === false) {
       results[i] = {
         layer: c.layer,
@@ -295,6 +302,7 @@ export function captureCompressedUndoTiles(
   return out;
 }
 
+/** Decompresses stored undo tiles back into their target L1 layer canvases. */
 export function restoreCompressedUndoTiles(
   tiles: readonly CompressedUndoTile[],
   layerCtxs: readonly CanvasRenderingContext2D[],

@@ -1,6 +1,6 @@
 /**
  * Canonical 15-preset viewport matrix (`VIEWPORT-MATRIX-01`), parser, and `<= 1.4 MB`
- * JPEG contact-sheet / filmstrip renderers for Paperbeam (`AGENT-HARNESS-01`).
+ * JPEG contact-sheet / filmstrip renderers for PaperBeam (`AGENT-HARNESS-01`).
  */
 
 import { Buffer } from 'node:buffer';

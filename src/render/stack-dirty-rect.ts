@@ -6,6 +6,10 @@ import type { LogicalDirtyBounds } from './display-compositor';
 import { captureDirtyLayersRleCheckpoint } from './layer-ops';
 import type { ActiveStrokeState } from './stroke-executor';
 
+/**
+ * Schedules off-stroke RLE Movie Replay checkpoints once all active pointers settle at the
+ * matching history cursor.
+ */
 export class DeferredCheckpointScheduler {
   readonly dirtyLayers = new Set<number>();
   readonly paintedLayers = new Set<number>();
@@ -76,6 +80,10 @@ export class DeferredCheckpointScheduler {
   }
 }
 
+/**
+ * Tracks damaged logical rectangles across stroke deltas and symmetry arms so composite frames
+ * clip cleanly unless coverage exceeds the full-frame threshold.
+ */
 export class DirtyRectTracker {
   dirtyRects: LogicalDirtyBounds[] = [];
   prevTailRects: LogicalDirtyBounds[] = [];
@@ -168,6 +176,7 @@ export class DirtyRectTracker {
   }
 }
 
+/** Expands `bounds` (or creates new bounds) clamped to the logical sheet rectangle. */
 export function expandDirtyBounds(
   bounds: LogicalDirtyBounds | null,
   minX: number,
@@ -192,6 +201,7 @@ export function expandDirtyBounds(
   };
 }
 
+/** Returns the smallest bounding box enclosing `a` and `b`, or `null` if both are null. */
 export function unionDirtyBounds(
   a: LogicalDirtyBounds | null,
   b: LogicalDirtyBounds | null
@@ -206,6 +216,7 @@ export function unionDirtyBounds(
   };
 }
 
+/** Computes padded logical bounds covering all points in a span. */
 export function computePointSpanBounds(
   points: readonly QuantizedPoint[],
   padPx: number,
@@ -236,6 +247,7 @@ function rectsOverlap(a: LogicalDirtyBounds, b: LogicalDirtyBounds): boolean {
   return a.minX <= b.maxX + 2 && a.maxX + 2 >= b.minX && a.minY <= b.maxY + 2 && a.maxY + 2 >= b.minY;
 }
 
+/** Coalesces touching/overlapping bounds so composite clipping never double-draws seams. */
 export function mergeDisjointDirtyRects(rects: readonly LogicalDirtyBounds[]): LogicalDirtyBounds[] {
   const out = rects.map((r) => ({ ...r }));
   let changed = true;
@@ -314,6 +326,7 @@ function computeTotalRectArea(rects: readonly LogicalDirtyBounds[]): number {
   return area;
 }
 
+/** Computes dirty bounds for the uncommitted spline tail across active symmetry arms. */
 export function computeActiveStrokeTailRects(
   stroke: ActiveStrokeState,
   logicalWidth: number,
@@ -334,6 +347,7 @@ export function computeActiveStrokeTailRects(
   );
 }
 
+/** Updates dirty bounds on initial stroke `pointerdown`, falling back to full-frame when dense. */
 export function trackStrokeBeginDirty(state: {
   dirtyRects: LogicalDirtyBounds[];
   prevTailRects: LogicalDirtyBounds[];
@@ -383,6 +397,7 @@ export function trackStrokeBeginDirty(state: {
   };
 }
 
+/** Accumulates dirty bounds across extended spline points plus the previous transient tail. */
 export function trackStrokeExtendDirty(state: {
   dirtyRects: LogicalDirtyBounds[];
   prevTailRects: LogicalDirtyBounds[];
@@ -438,6 +453,7 @@ export function trackStrokeExtendDirty(state: {
   };
 }
 
+/** Returns coalesced dirty rects for clipped rendering, or `null` when a full redraw is required. */
 export function resolveDirtyCompositeRects(params: {
   fullFrameDirty: boolean;
   includeTransientOverlays: boolean;

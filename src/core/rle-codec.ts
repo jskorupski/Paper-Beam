@@ -23,6 +23,7 @@ function getEncodeScratchU32(minWords: number): Uint32Array {
   return scratchU32;
 }
 
+/** Fast scan verifying whether any pixel in `pixels` has non-zero alpha. */
 export function isAllTransparentRgba(pixels: Uint32Array): boolean {
   for (let i = 0; i < pixels.length; i++) {
     if ((pixels[i] & ALPHA_MASK_32) !== 0) return false;
@@ -30,6 +31,7 @@ export function isAllTransparentRgba(pixels: Uint32Array): boolean {
   return true;
 }
 
+/** Emits a minimal 16-byte `PBR2` run token representing `pixelCount` transparent pixels. */
 export function encodeBlankRle(pixelCount: number): Uint8Array {
   const out = new Uint32Array(4);
   if (IS_LITTLE_ENDIAN) {
@@ -48,6 +50,7 @@ export function encodeBlankRle(pixelCount: number): Uint8Array {
   return buf;
 }
 
+/** Encodes `Uint32Array` RGBA pixels in `PBR2` PackBits-32 format (`<= 1.001x` worst case). */
 export function compressRgba32(pixels: Uint32Array): Uint8Array {
   const len = pixels.length;
   if (len === 0) {
@@ -156,6 +159,7 @@ function readCompressedPixelCount(encoded: Uint8Array): { magic: number; pixelCo
   return { magic, pixelCount: dv.getUint32(4, true), dv };
 }
 
+/** Decodes a `PBR1` or `PBR2` buffer directly into `out` without intermediate allocations. */
 export function decompressRgba32Into(encoded: Uint8Array, out: Uint32Array): Uint32Array {
   const { magic, pixelCount, dv } = readCompressedPixelCount(encoded);
   if (out.length < pixelCount) {
@@ -245,11 +249,13 @@ export function decompressRgba32Into(encoded: Uint8Array, out: Uint32Array): Uin
   return out;
 }
 
+/** Allocates an output buffer matching `encoded` pixel count and decodes into it. */
 export function decompressRgba32(encoded: Uint8Array): Uint32Array {
   const { pixelCount } = readCompressedPixelCount(encoded);
   return decompressRgba32Into(encoded, new Uint32Array(pixelCount));
 }
 
+/** Compresses 8-bit region-alpha masks into a bounded `PBB1` byte RLE buffer. */
 export function compressBytesRle(data: Uint8Array): Uint8Array {
   const len = data.length;
   const maxBytes = 8 + len * 2 + 4;
@@ -284,6 +290,7 @@ export function compressBytesRle(data: Uint8Array): Uint8Array {
   return buf.slice(0, w);
 }
 
+/** Decodes a `PBB1` byte RLE buffer directly into caller-owned `out` storage. */
 export function decompressBytesRleInto(encoded: Uint8Array, out: Uint8Array): Uint8Array {
   const dv = new DataView(encoded.buffer, encoded.byteOffset, encoded.byteLength);
   if (encoded.byteLength < 8 || dv.getUint32(0, true) !== MAGIC_BYTES) {
@@ -311,6 +318,7 @@ export function decompressBytesRleInto(encoded: Uint8Array, out: Uint8Array): Ui
   return out;
 }
 
+/** Compresses 16-bit coloring region ID maps into `PBU1` RLE bytes (`> 254` regions). */
 export function compressU16Rle(data: Uint16Array): Uint8Array {
   const len = data.length;
   const buf = new Uint8Array(8 + len * 3 + 8);
@@ -348,6 +356,7 @@ export function compressU16Rle(data: Uint16Array): Uint8Array {
   return buf.slice(0, w);
 }
 
+/** Decodes a `PBU1` RLE buffer directly into a caller-supplied `Uint16Array`. */
 export function decompressU16RleInto(encoded: Uint8Array, out: Uint16Array): Uint16Array {
   const dv = new DataView(encoded.buffer, encoded.byteOffset, encoded.byteLength);
   if (encoded.byteLength < 8 || dv.getUint32(0, true) !== MAGIC_U16) {

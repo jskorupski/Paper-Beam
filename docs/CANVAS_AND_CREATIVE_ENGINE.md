@@ -6,7 +6,7 @@ Deep-dive technical guide for `src/core/*`, `src/render/*`, `src/input/*`, and `
 
 ## 1. Layered Canvas 2D Pipeline & `CanvasSurfaceRegistry` (`CANVAS-MEM-01`)
 
-Paperbeam uses hardware-accelerated **Canvas 2D** (Metal on iOS/iPadOS Safari, Skia on Android Chrome) rather than WebGL to eliminate `webglcontextlost`, shader-compile hitches, and synchronous `gl.readPixels` stalls during Flood Fill, Sticker trim, Eyedropper, and Coloring conversion.
+PaperBeam uses hardware-accelerated **Canvas 2D** (Metal on iOS/iPadOS Safari, Skia on Android Chrome) rather than WebGL to eliminate `webglcontextlost`, shader-compile hitches, and synchronous `gl.readPixels` stalls during Flood Fill, Sticker trim, Eyedropper, and Coloring conversion.
 
 - **Layer Stack:**
   - **L0 — Paper & Background (`~0.25 MB`):** Procedural 3-octave heightmap + `256×256` seamless grain tile (`warm_ivory`, `cold_press`, `kraft_tan`, `starry_midnight`) + neutral `overlay` paper emboss over L1.

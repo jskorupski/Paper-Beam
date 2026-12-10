@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Paperbeam Creative Studio — Offline-First Service Worker (COPPA-ZERO-NET-01)
+   PaperBeam Creative Studio — Offline-First Service Worker (COPPA-ZERO-NET-01)
    ========================================================================== */
 
 const CACHE_VERSION = 'paperbeam-v0.1.0';
@@ -294,7 +294,7 @@ self.addEventListener('fetch', (event) => {
           return stripRedirectFlag(anyCachedShell);
         }
 
-        return new Response('Offline - Paperbeam Studio Shell', {
+        return new Response('Offline - PaperBeam Studio Shell', {
           status: 503,
           headers: { 'Content-Type': 'text/plain' },
         });

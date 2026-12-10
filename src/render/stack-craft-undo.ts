@@ -16,6 +16,7 @@ export interface ShapeTrailUndoSession {
   commands: T.ShapeCommand[];
 }
 
+/** Starts an atomic shape-trail drag session that groups all stamped shapes into one undo step. */
 export function stackBeginShapeTrail(c: StackMutationCtx): ShapeTrailUndoSession {
   return {
     beforeScene: c.captureSceneSnapshot(),
@@ -25,6 +26,7 @@ export function stackBeginShapeTrail(c: StackMutationCtx): ShapeTrailUndoSession
   };
 }
 
+/** Lazily snapshots newly touched `128x128` tiles before stamping each trail shape. */
 export function stackStampShapeTrailItem(
   c: StackMutationCtx,
   session: ShapeTrailUndoSession,
@@ -55,6 +57,7 @@ export function stackStampShapeTrailItem(
   return cmd;
 }
 
+/** Finalizes the shape-trail gesture as a single batched CoW tile-undo and command-cursor step. */
 export function stackEndShapeTrail(
   c: StackMutationCtx,
   session: ShapeTrailUndoSession,

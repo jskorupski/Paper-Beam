@@ -1,6 +1,6 @@
 # Architecture, Constants & Invariant Index
 
-Authoritative reference for Paperbeam's engineering invariants, single-source-of-truth constants (`src/core/constants.ts`), and architectural guardrails.
+Authoritative reference for PaperBeam's engineering invariants, single-source-of-truth constants (`src/core/constants.ts`), and architectural guardrails.
 
 ---
 

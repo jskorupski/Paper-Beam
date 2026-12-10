@@ -134,6 +134,7 @@ export function renderLiveStrokePreview(params: {
         }>;
       }
     >();
+    // Clone per-arm continuity map so live tail preview never mutates committed segment coordinates.
     const livePrevCopies = new Map<number, { x: number; y: number }>();
     if (stroke.prevCopies) {
       for (const [k, v] of stroke.prevCopies) livePrevCopies.set(k, { x: v.x, y: v.y });
@@ -196,6 +197,7 @@ export function renderLiveStrokePreview(params: {
       }
     }
 
+    // Fast watercolor path composites transient tail tiles directly with committed neighbors for edge blooms.
     const wetOp = getWetCompositeOp(stroke.tool, stroke.color);
     if (stroke.tool === 'watercolor' && stroke.symmetry === 'none') {
       const clonedTailTiles = new Map<number, HTMLCanvasElement>();
@@ -288,6 +290,7 @@ export function renderLiveStrokePreview(params: {
 
     ctx.save();
 
+    // Unmasked wet tools can batch all tiles per pass (100% pass alpha parity with pointerup commit).
     if (!stroke.clipMask && stroke.tool !== 'pattern_brush') {
       const allVisible: Array<{ canvas: HTMLCanvasElement; x: number; y: number }> = [];
       if (committedByKey) {
@@ -376,6 +379,7 @@ export function renderLiveStrokePreview(params: {
     ctx.save();
     ctx.globalCompositeOperation = getWetCompositeOp(stroke.tool, stroke.color);
     ctx.globalAlpha = 1;
+    // Clone dry arm positions so fast move tails never overwrite committed anchor points.
     const dryPrevCopies = new Map<number, { x: number; y: number }>();
     if (stroke.prevCopies) {
       for (const [k, v] of stroke.prevCopies) dryPrevCopies.set(k, { x: v.x, y: v.y });

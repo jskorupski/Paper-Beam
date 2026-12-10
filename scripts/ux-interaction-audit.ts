@@ -1,6 +1,6 @@
 /**
  * Autonomous Live-Browser UX Interaction Auditor (`scripts/ux-interaction-audit.ts`, port 4181).
- * Drives real pointer/touch/multi-touch/hold/keyboard gestures across Paperbeam studios,
+ * Drives real pointer/touch/multi-touch/hold/keyboard gestures across PaperBeam studios,
  * verifying pixel diffs, WetTilePool/CANVAS-MEM-01 limits, IDB persistence, Audio/Haptics,
  * COPPA zero-network, and <= 1.4 MB `before -> during -> after` action filmstrips.
  */

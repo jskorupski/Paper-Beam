@@ -4,7 +4,7 @@
  */
 
 export const APP_ID = 'paperbeam-creative-studio';
-export const APP_NAME = 'Paperbeam';
+export const APP_NAME = 'PaperBeam';
 export const PREFS_STORAGE_KEY = 'paperbeam.prefs.v1';
 export const IDB_NAME = 'DrawingStudioDB';
 export const IDB_VERSION = 3;

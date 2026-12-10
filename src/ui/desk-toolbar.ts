@@ -97,14 +97,17 @@ const SYMMETRY_SHORT_NAMES: Record<SymmetryMode, string> = {
   spiral: 'Spiral',
 };
 
+/** Returns true on phone widths or compact landscape phones that use the 1-row mobile dock. */
 export function isPhoneViewport(): boolean {
   return window.innerWidth <= 699 || (window.innerHeight <= 450 && window.innerWidth > window.innerHeight);
 }
 
+/** Returns true only for upright portrait phone layouts. */
 export function isPortraitPhoneViewport(): boolean {
   return window.innerWidth <= 699 && window.innerHeight > window.innerWidth;
 }
 
+/** Synchronizes both `[hidden]` and inline `display: none` without dirtying unchanged attributes. */
 export function setElementHidden(el: HTMLElement | null, hidden: boolean): void {
   if (!el) return;
   if (el.hidden !== hidden) el.hidden = hidden;
@@ -133,6 +136,7 @@ function toggleClassIfChanged(el: Element | null, cls: string, active: boolean):
   }
 }
 
+/** Updates `--active-color` on the mobile color pot or studio shell root. */
 export function syncActiveColorVar(shell: HTMLElement, hex: string): void {
   const target = document.getElementById('btn-color-pot') ?? shell;
   if (target.style.getPropertyValue('--active-color') !== hex) {
@@ -140,6 +144,7 @@ export function syncActiveColorVar(shell: HTMLElement, hex: string): void {
   }
 }
 
+/** Toggles `.can-scroll-end` fade hint when a scrollable toolbar tray has remaining items. */
 export function syncContainerScrollCue(el: HTMLElement | null): void {
   if (!el) return;
   const horizontal = el.scrollWidth > el.clientWidth + 4;
@@ -149,6 +154,7 @@ export function syncContainerScrollCue(el: HTMLElement | null): void {
   el.classList.toggle('can-scroll-end', hasMoreX || hasMoreY);
 }
 
+/** Syncs `aria-pressed`, `aria-expanded`, and `.active` highlights for all popover trigger buttons. */
 export function syncDeskPopoverTriggers(): void {
   const map: ReadonlyArray<readonly [string, string]> = [
     ['btn-shapes', 'shapes-popover'],
@@ -198,6 +204,7 @@ export function syncDeskPopoverTriggers(): void {
   }
 }
 
+/** Dismisses floating toolbar popovers except `exceptId` (preserving docked desktop color tray). */
 export function closeDeskPopovers(exceptId?: string): void {
   const phone = isPhoneViewport();
   let changed = false;
@@ -219,6 +226,7 @@ export function closeDeskPopovers(exceptId?: string): void {
   }
 }
 
+/** Updates disabled state and styling on docked Undo/Redo controls. */
 export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
   const pairs: ReadonlyArray<readonly [string, boolean]> = [
     ['btn-undo', canUndo],
@@ -234,6 +242,7 @@ export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
   }
 }
 
+/** Syncs active brush highlights, phone dock brush icon/label, and Pattern Fill badges. */
 export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false): void {
   for (const el of document.querySelectorAll<HTMLButtonElement>('.tool-btn')) {
     const active = el.dataset.tool === activeTool;
@@ -272,6 +281,7 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
   syncDeskPopoverTriggers();
 }
 
+/** Syncs size pebbles, Rainbow/Glitter 2-pip indicator, paper stocks, and symmetry toggle buttons. */
 export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boolean): void {
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-size-preset]')) {
     const preset = el.dataset.sizePreset as BrushSizePreset | undefined;
@@ -309,6 +319,7 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boo
   }
 }
 
+/** Updates sound mute toggle pressed state and icon symbol (`#icon-sound-on`/`off`). */
 export function syncMuteButtonUi(sfxEnabled: boolean): void {
   const muteBtn = document.getElementById('btn-mute');
   if (!muteBtn) return;
@@ -320,6 +331,7 @@ export function syncMuteButtonUi(sfxEnabled: boolean): void {
   }
 }
 
+/** Converts `#RRGGBB` or `#RGB` hex colors into HSV (`h` in `[0, 360]`, `s`/`v` in `[0, 1]`). */
 export function hexToHsv(hex: string): { h: number; s: number; v: number } {
   const clean = hex.replace('#', '').trim();
   const full =
@@ -342,6 +354,7 @@ export function hexToHsv(hex: string): { h: number; s: number; v: number } {
   return { h: Math.round(h), s, v: max };
 }
 
+/** Creates a namespaced SVG element with initial attributes applied. */
 export function svgNode<K extends keyof SVGElementTagNameMap>(
   tag: K,
   attrs: Record<string, string>
@@ -353,6 +366,7 @@ export function svgNode<K extends keyof SVGElementTagNameMap>(
   return el;
 }
 
+/** Builds an inline outline SVG icon button child from stroke path definitions. */
 export function createStrokeIcon(
   paths: ReadonlyArray<[string, Record<string, string>]>,
   strokeWidth = '2'
@@ -373,6 +387,7 @@ export function createStrokeIcon(
   return svg;
 }
 
+/** Builds an accessible range slider input element. */
 export function makeRangeInput(
   min: string,
   max: string,
@@ -406,6 +421,7 @@ export interface FolioHeaderState {
   hasSelectedSticker?: boolean;
 }
 
+/** Updates the contextual folio header (coloring pills, zoom/fill controls, layer badge, sticker delete). */
 export function syncFolioHeaderUi(state: FolioHeaderState): void {
   const { prefs, coloringPageId, symmetryMode, layerIndex, layerCount, zoom } = state;
   const hasColoring = coloringPageId !== null;
@@ -533,6 +549,7 @@ function appendSwatchButton(
   return btn;
 }
 
+/** Renders the desktop/mobile swatch strip for Brights (with Rainbow Swirl) or Softs + recent colors. */
 export function renderDeskSwatches(
   rack: HTMLElement,
   shell: HTMLElement,
@@ -613,6 +630,7 @@ export function renderDeskSwatches(
   syncContainerScrollCue(rack);
 }
 
+/** Wires pointer-safe tap listeners for tools, popovers, undo/redo/clear, and craft triggers. */
 export function bindDeskToolbarEvents(
   shell: HTMLElement,
   getPrefs: () => StudioPreferences,

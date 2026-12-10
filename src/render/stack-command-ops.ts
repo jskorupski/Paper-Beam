@@ -71,6 +71,7 @@ export interface StackCommandOpsHost {
   executeCommand: (cmd: StudioCommand) => void;
 }
 
+/** Executes solid/glitter or pattern flood-fill on the active layer and triggers ripple feedback. */
 export function stackBucketFillOp(
   h: StackCommandOpsHost,
   x: number,
@@ -104,6 +105,7 @@ export function stackBucketFillOp(
   });
 }
 
+/** Stamps a geometric shape or scene stamp onto the active L1 layer. */
 export function stackPlaceShapeOp(
   h: StackCommandOpsHost,
   shapeKind: ShapeKind,
@@ -141,6 +143,7 @@ export function stackPlaceShapeOp(
   });
 }
 
+/** Stamps a folded paper cutout bitmap onto the active L1 layer. */
 export function stackStampCutoutOp(
   h: StackCommandOpsHost,
   foldMode: FoldMode,
@@ -166,6 +169,7 @@ export function stackStampCutoutOp(
   });
 }
 
+/** Starts a multi-finger-safe stroke (`pointerId`) with deterministic per-slot PRNG seeding. */
 export function stackBeginStrokeOp(
   h: StackCommandOpsHost,
   pointerId: number,
@@ -205,6 +209,7 @@ export function stackBeginStrokeOp(
   });
 }
 
+/** Appends quantized points and advances spline interpolation onto active tiles/layers. */
 export function stackExtendStrokeOp(
   h: StackCommandOpsHost,
   pointerId: number,
@@ -224,6 +229,7 @@ export function stackExtendStrokeOp(
   return true;
 }
 
+/** Flushes final spline lookahead, commits wet tiles, and pushes the serialized `StrokeCommand`. */
 export function stackEndStrokeOp(
   h: StackCommandOpsHost,
   pointerId: number,
@@ -252,6 +258,7 @@ export function stackEndStrokeOp(
   return cmd;
 }
 
+/** Clears only the currently selected layer without touching stickers. */
 export function stackClearActiveLayerOp(h: StackCommandOpsHost, tier: StudioTier): StudioCommand {
   return clearActiveLayerOp({
     layerCtx: h.layerCtxs[h.activeLayerIndex],
@@ -265,6 +272,7 @@ export function stackClearActiveLayerOp(h: StackCommandOpsHost, tier: StudioTier
   });
 }
 
+/** Clears all paint layers and L3 stickers (used when resetting a blank sheet). */
 export function stackClearAllOp(h: StackCommandOpsHost, tier: StudioTier): StudioCommand[] {
   return clearLayersAndStickersOp({
     layerCtxs: h.layerCtxs,
@@ -278,6 +286,7 @@ export function stackClearAllOp(h: StackCommandOpsHost, tier: StudioTier): Studi
   });
 }
 
+/** Falls back to command-history replay undo when tile-level undo stack has no entry. */
 export function stackUndoOp(
   runnerHost: Parameters<typeof restoreCommandsWithCheckpoint>[0],
   history: CommandHistory
@@ -288,6 +297,7 @@ export function stackUndoOp(
   return true;
 }
 
+/** Resets stack state and replays persisted commands to reconstruct an artwork from history. */
 export async function stackReplaySequenceOp(
   runnerHost: Parameters<typeof runReplaySequence>[0],
   history: CommandHistory,
@@ -307,6 +317,7 @@ export async function stackReplaySequenceOp(
   await runReplaySequence(runnerHost, commands, (p) => loadPage(p, tier, false));
 }
 
+/** Places a matte/glitter/holo sticker on L3 at default cascade or explicit coordinates. */
 export function stackPlaceStickerOp(
   h: StackCommandOpsHost,
   assetId: string,
@@ -330,6 +341,7 @@ export function stackPlaceStickerOp(
   });
 }
 
+/** Translates, scales, or rotates the currently selected sticker on L3. */
 export function stackTransformStickerOp(
   h: StackCommandOpsHost,
   selectedStickerId: string | null,
@@ -347,6 +359,7 @@ export function stackTransformStickerOp(
   });
 }
 
+/** Loads a curated or procedural coloring template, syncing orientation expansion and ink mask. */
 export async function stackLoadColoringPageOp(
   h: StackCommandOpsHost,
   pageId: string | null,

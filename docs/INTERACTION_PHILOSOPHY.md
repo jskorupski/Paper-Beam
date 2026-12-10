@@ -1,6 +1,6 @@
 # Core Interaction Philosophy, Mobile IA & Cross-Feature Rules
 
-Authoritative interaction contract for **Paperbeam**, synthesized from industry benchmarks in children's creative apps (*Toca Boca*, *Procreate Dreams* / *Looom* tactile workspaces, *Sago Mini*, *Crayola Create & Play*, *Khan Academy Kids*) and Paperbeam's 5.5–9 age-scaling architecture. Every UI change, brush update, or craft feature MUST obey this specification.
+Authoritative interaction contract for **PaperBeam**, synthesized from industry benchmarks in children's creative apps (*Toca Boca*, *Procreate Dreams* / *Looom* tactile workspaces, *Sago Mini*, *Crayola Create & Play*, *Khan Academy Kids*) and PaperBeam's 5.5–9 age-scaling architecture. Every UI change, brush update, or craft feature MUST obey this specification.
 
 ---
 

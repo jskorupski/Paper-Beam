@@ -204,6 +204,7 @@ export class PwaUpdateStateMachine {
 
 let activeController: PwaUpdateController | null = null;
 
+/** Returns the active singleton `PwaUpdateController` if `initPwaUpdateLifecycle` has run. */
 export function getPwaUpdateController(): PwaUpdateController | null {
   return activeController;
 }
@@ -225,6 +226,10 @@ function safeWriteLastReloadAt(ts: number): void {
   }
 }
 
+/**
+ * Initializes immediate SW update checks and wires cold-boot, idle-resume (`>= 5 min`),
+ * and manual Parent Settings update flows with stroke/modal protection.
+ */
 export function initPwaUpdateLifecycle(): PwaUpdateController {
   if (activeController) return activeController;
 

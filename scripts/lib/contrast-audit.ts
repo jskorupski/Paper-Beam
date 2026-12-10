@@ -1,5 +1,5 @@
 /**
- * Live WCAG 2.1 text contrast & theme resolution auditor (`DARK-MODE-CONTRAST-01`) for Paperbeam.
+ * Live WCAG 2.1 text contrast & theme resolution auditor (`DARK-MODE-CONTRAST-01`) for PaperBeam.
  */
 
 import type { Page } from '@playwright/test';

@@ -162,7 +162,7 @@ async function main(): Promise<void> {
           <body>
             <div class="mark">${svgAny}</div>
             <div class="text">
-              <h1>Paperbeam</h1>
+              <h1>PaperBeam</h1>
               <p>Creative Offline Art Desk for Kids Ages 5–9</p>
             </div>
           </body>
@@ -223,7 +223,7 @@ async function main(): Promise<void> {
           <div class="frame">
             <div class="icon-wrap">${svgAny}</div>
             <div class="copy">
-              <h1>Paperbeam</h1>
+              <h1>PaperBeam</h1>
               <p>Crayon strokes, Magic Surprise coloring, stickers &amp; paper cutouts — offline on every screen.</p>
               <div class="pills">
                 <span class="pill">Ages 5–9</span>
@@ -277,7 +277,7 @@ async function main(): Promise<void> {
           </style>
         </head>
         <body>
-          <h2>Paperbeam Cross-Platform Icon, Adaptive Mask, Favicon, Logo &amp; OG Audit</h2>
+          <h2>PaperBeam Cross-Platform Icon, Adaptive Mask, Favicon, Logo &amp; OG Audit</h2>
           <div class="row row-top">
             <div class="card"><div class="preview"><img src="${iconB64}"/></div><div class="lbl">Light BG (any)</div></div>
             <div class="card dark"><div class="preview"><img src="${iconB64}"/></div><div class="lbl">Dark BG (any)</div></div>

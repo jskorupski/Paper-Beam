@@ -66,7 +66,7 @@ export async function shareOrDownloadArtworkPng(
       try {
         await navigator.share({
           files: [file],
-          title: 'Paperbeam Artwork',
+          title: 'PaperBeam Artwork',
         });
         return 'shared';
       } catch (err) {

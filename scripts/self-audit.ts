@@ -155,7 +155,7 @@ async function main(): Promise<void> {
       : [];
 
   const mdLines = [
-    `# Paperbeam Self-Audit Summary (${opts.mode})`,
+    `# PaperBeam Self-Audit Summary (${opts.mode})`,
     '',
     `Generated: ${report.generatedAt} | Status: **PASS**`,
     '',

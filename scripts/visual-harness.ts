@@ -1,5 +1,5 @@
 /**
- * Paperbeam Visual Harness & Golden Contact Sheet Generator (`scripts/visual-harness.ts`, port 4179).
+ * PaperBeam Visual Harness & Golden Contact Sheet Generator (`scripts/visual-harness.ts`, port 4179).
  * Captures all 18 deterministic Milestone 7 golden scenarios across mobile, tablet, and desktop
  * viewports via `withHarnessSession`, outputting labeled <= 1.4 MB JPEG contact sheets
  * (`visual-goldens-1.jpg`, `visual-goldens-2.jpg`) and `visual-harness-report.json`.
@@ -713,14 +713,14 @@ async function main(): Promise<void> {
         tileEntries.slice(0, 10),
         3,
         join(opts.outDir, 'visual-goldens-1.jpg'),
-        'Paperbeam Visual Goldens 1–10 (iPad Landscape & Portrait, Android Tablet)'
+        'PaperBeam Visual Goldens 1–10 (iPad Landscape & Portrait, Android Tablet)'
       );
       const s2 = await saveGridContactSheet(
         sheetPage,
         tileEntries.slice(10, 20),
         3,
         join(opts.outDir, 'visual-goldens-2.jpg'),
-        'Paperbeam Visual Goldens 11–20 (iPhone Pro/Landscape, Android Phone, Desktop & Dark Atelier)'
+        'PaperBeam Visual Goldens 11–20 (iPhone Pro/Landscape, Android Phone, Desktop & Dark Atelier)'
       );
       sheets.push({ name: basename(s1.path), ...s1 }, { name: basename(s2.path), ...s2 });
     } finally {

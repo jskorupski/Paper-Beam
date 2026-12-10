@@ -1,6 +1,7 @@
 import { PREFS_STORAGE_KEY } from '../core/constants';
 import type { StudioPreferences } from '../core/types';
 
+/** Returns baseline child-safe preferences, inheriting OS `prefers-reduced-motion`. */
 export function createDefaultPreferences(): StudioPreferences {
   const prefersReduced =
     typeof window !== 'undefined' &&
@@ -29,6 +30,7 @@ export function createDefaultPreferences(): StudioPreferences {
   };
 }
 
+/** Validates untrusted JSON/storage preferences field-by-field while preserving valid settings. */
 export function sanitizePreferences(raw: unknown): StudioPreferences {
   const defaults = createDefaultPreferences();
   if (!raw || typeof raw !== 'object') return defaults;
@@ -100,6 +102,7 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
   };
 }
 
+/** Loads persisted preferences from `localStorage` with safe fallback to defaults. */
 export function loadPreferences(): StudioPreferences {
   try {
     const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
@@ -110,6 +113,7 @@ export function loadPreferences(): StudioPreferences {
   }
 }
 
+/** Writes preferences immediately to `localStorage`, ignoring private-browsing quota errors. */
 export function savePreferences(prefs: StudioPreferences): void {
   try {
     window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
@@ -122,6 +126,7 @@ let pendingPrefs: StudioPreferences | null = null;
 let prefsDebounceTimer = 0;
 let prefsFlushListenerBound = false;
 
+/** Flushes any queued debounced preference write synchronously (called on hide/unload). */
 export function flushPendingPreferences(): void {
   if (prefsDebounceTimer !== 0) {
     window.clearTimeout(prefsDebounceTimer);
@@ -133,6 +138,7 @@ export function flushPendingPreferences(): void {
   savePreferences(toSave);
 }
 
+/** Debounces slider/tool preference writes (`delayMs`) and registers background flush hooks. */
 export function savePreferencesDebounced(prefs: StudioPreferences, delayMs = 250): void {
   if (typeof window === 'undefined') return;
   if (!prefsFlushListenerBound) {

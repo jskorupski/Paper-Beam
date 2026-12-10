@@ -51,6 +51,7 @@ export interface ViewportCameraHost {
   cachedCanvasRect?: CachedCanvasRect | null;
 }
 
+/** Computes the current viewport-to-sheet fit, zoom, and pan transform. */
 export function getCameraTransformOp(
   h: ViewportCameraHost,
   zoom = h.zoom,
@@ -68,6 +69,7 @@ export function getCameraTransformOp(
   );
 }
 
+/** Computes minimum zoom needed so the sheet fills the stage minus rail margin (`COVER_FILL`). */
 export function getCoverFillZoomOp(h: ViewportCameraHost, railSlotPx = 0): number {
   return computeCoverFillZoom(
     h.vp.width || h.logicalWidth,
@@ -78,6 +80,7 @@ export function getCoverFillZoomOp(h: ViewportCameraHost, railSlotPx = 0): numbe
   );
 }
 
+/** Resizes the display canvas backing store when CSS dimensions or DPR change. */
 export function syncViewportCanvasBackingOp(
   h: ViewportCameraHost,
   cssWidth: number,
@@ -94,6 +97,7 @@ export function syncViewportCanvasBackingOp(
   return true;
 }
 
+/** Maps DOM `clientX`/`clientY` into logical sheet coordinates accounting for zoom and pan. */
 export function clientToLogicalWithCameraOp(
   h: ViewportCameraHost,
   clientX: number,
@@ -109,6 +113,7 @@ export function clientToLogicalWithCameraOp(
   return displayToLogicalPoint(getCameraTransformOp(h), dx, dy);
 }
 
+/** Returns the fitted paper sheet rectangle in DOM client CSS pixels. */
 export function getSheetClientRectOp(h: ViewportCameraHost): {
   left: number;
   top: number;
@@ -131,6 +136,7 @@ export function getSheetClientRectOp(h: ViewportCameraHost): {
   };
 }
 
+/** Reads a single RGBA display pixel at logical `(lx, ly)` without demoting `#studio-canvas`. */
 export function readPixelWithCameraOp(
   h: ViewportCameraHost,
   lx: number,
@@ -169,6 +175,7 @@ function resolveDisplayBackingScale(h: ViewportCameraHost): number {
   return 1;
 }
 
+/** Composites to an isolated light-mat offscreen buffer and hashes every 17th channel byte. */
 export function computeDisplayPixelHashOp(
   h: ViewportCameraHost,
   baseInput: Omit<DisplayCompositeInput, 'ctx'>
@@ -198,6 +205,7 @@ export function computeDisplayPixelHashOp(
   }
 }
 
+/** Renders a display frame to `#studio-canvas` using active theme mat colors and inset status. */
 export function renderViewportCompositeOp(
   h: ViewportCameraHost,
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
@@ -223,6 +231,7 @@ export function renderViewportCompositeOp(
   return { hasActiveRipples: result.hasActiveRipples };
 }
 
+/** Steps the symmetry guide fade timer, consumes dirty rects, and composites one display frame. */
 export function renderStackFrameOp(params: {
   camHost: ViewportCameraHost;
   buildBase: (symmetryGuideOpacity: number) => Omit<DisplayCompositeInput, 'ctx'>;
@@ -263,6 +272,7 @@ export function renderStackFrameOp(params: {
   return includeTransientOverlays && keepAnimating;
 }
 
+/** Renders a zoom-free, overlay-free flat composite onto `scratch` for PNG export/thumbnails. */
 export function renderCleanExportToCanvasOp(
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
   scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
@@ -279,6 +289,7 @@ export function renderCleanExportToCanvasOp(
   return scratch.canvas;
 }
 
+/** Samples a 1×1 flattened logical pixel for Eyedropper color picking (including stickers/ink). */
 export function sampleDisplayColorOp(
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
   _scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null,
@@ -315,6 +326,7 @@ export function sampleDisplayColorOp(
   }
 }
 
+/** Adapts internal stack references into a `DisplayCompositeInput` payload. */
 export function buildStackCompositeBaseOp(state: {
   logicalWidth: number;
   logicalHeight: number;
@@ -369,6 +381,7 @@ export function buildStackCompositeBaseOp(state: {
   };
 }
 
+/** Returns `state` typed cleanly as a `CommandRunnerHost`. */
 export function buildStackRunnerHostOp(state: {
   registry: CanvasSurfaceRegistry;
   wetPool: WetTilePool;
@@ -386,6 +399,7 @@ export function buildStackRunnerHostOp(state: {
   return state;
 }
 
+/** Clears active strokes, wet tile pools, coloring ink, L3 stickers, and all L1 layers. */
 export function resetBlankStackStateOp(state: {
   activeStrokes: Map<number, ActiveStrokeState>;
   wetPool: WetTilePool;

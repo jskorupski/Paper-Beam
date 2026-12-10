@@ -60,7 +60,7 @@ import { installThemeListeners } from './theme-controller';
 import type { TierController } from './tier-controller';
 
 /**
- * Main Paperbeam application orchestrator (`src/ui/studio-app.ts`).
+ * Main PaperBeam application orchestrator (`src/ui/studio-app.ts`).
  */
 export class StudioApp {
   readonly db = new StudioDatabase();
@@ -109,7 +109,7 @@ export class StudioApp {
     const stage = document.getElementById('canvas-stage');
     const rack = document.getElementById('crayon-rack');
     if (!shell || !(canvas instanceof HTMLCanvasElement) || !stage || !rack) {
-      throw new Error('Missing required Paperbeam root DOM elements');
+      throw new Error('Missing required PaperBeam root DOM elements');
     }
 
     this.shell = shell;

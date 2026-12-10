@@ -1,6 +1,6 @@
 /**
  * Reusable browser, preview-server, cross-platform viewport matrix, child-ergonomics geometry
- * auditor, and <= 1.4 MB JPEG filmstrip builder for Paperbeam (`AGENT-HARNESS-01`, `SELF-AUDIT-01`).
+ * auditor, and <= 1.4 MB JPEG filmstrip builder for PaperBeam (`AGENT-HARNESS-01`, `SELF-AUDIT-01`).
  */
 
 import { type SpawnedChildProcess, spawn } from 'node:child_process';

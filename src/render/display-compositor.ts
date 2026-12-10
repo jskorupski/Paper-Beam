@@ -76,6 +76,9 @@ let starryLineArtCacheSrc: HTMLCanvasElement | null = null;
 let starryLineArtCacheW = 0;
 let starryLineArtCacheH = 0;
 
+/**
+ * Releases the cached offscreen tint buffer used when inverting line art onto Midnight Paper.
+ */
 export function disposeStarryInkTintCache(): void {
   if (starryLineArtCacheCanvas) {
     starryLineArtCacheCanvas.width = 0;
@@ -265,6 +268,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
         ? [input.dirtyLogicalRect]
         : null;
 
+  // Skip partial dirty clipping during multi-finger draws, ripples, or shape rubber-banding.
   const canPartialClip =
     Boolean(rawRectList && rawRectList.length > 0) &&
     input.ripples.length === 0 &&
@@ -287,6 +291,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
         })
       : null;
 
+  // Merge overlapping dirty clips in logical space so translucent passes never double-blend overlapping seams.
   const dirtyClips: LogicalDirtyBounds[] | null = displayDirtyClips
     ? mergeDisjointDirtyRects(
         displayDirtyClips.map((d) => ({
@@ -373,6 +378,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
       }
     }
 
+    // Route through scratch buffer whenever live wet blending, erasing, or zoomed fractional scaling could alias against L0 paper.
     const scaledCanvas = Math.abs(scaleX - 1) > 0.001 || input.zoom !== 1;
     const hasLayerStyle = layerAlpha < 0.999 || layerBlendOp !== 'source-over';
     const needsScratch =
@@ -552,6 +558,9 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   return { hasActiveRipples: input.ripples.length > 0, isInset };
 }
 
+/**
+ * Samples every 17th channel byte with FNV-1a for fast visual parity assertions in tests and sync checks.
+ */
 export function computeCanvasFnvHash(ctx: CanvasRenderingContext2D, width: number, height: number): string {
   const data = ctx.getImageData(0, 0, width, height).data;
   let hash = 2166136261;
@@ -562,6 +571,9 @@ export function computeCanvasFnvHash(ctx: CanvasRenderingContext2D, width: numbe
   return (hash >>> 0).toString(16);
 }
 
+/**
+ * Reads a clamped `[r, g, b, a]` pixel tuple at logical coordinates `(x, y)`.
+ */
 export function readCanvasRgbaPixel(
   ctx: CanvasRenderingContext2D,
   width: number,

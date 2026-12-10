@@ -10,7 +10,7 @@ import {
   WET_TILE_SIZE,
 } from '../../src/core/constants';
 
-describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
+describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
   const repoRoot = path.resolve(process.cwd());
 
   it('ARCH-ERGONOMICS-01 & RULE-BUDGET-01: enforces <= 800 lines, <= 45 KB file caps, AGENTS.md <= 23.5 KB, and REPO-PORTABILITY-01', () => {
@@ -289,7 +289,7 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
     expect(indexHtml).toContain('name="description"');
     expect(indexHtml).toContain('name="keywords"');
     expect(indexHtml).toContain('property="og:type" content="website"');
-    expect(indexHtml).toContain('property="og:site_name" content="Paperbeam"');
+    expect(indexHtml).toContain('property="og:site_name" content="PaperBeam"');
     expect(indexHtml).toContain('property="og:title"');
     expect(indexHtml).toContain('property="og:description"');
     expect(indexHtml).toContain('property="og:image" content="https://paperbeam.example.com/og-image.png"');
@@ -313,7 +313,7 @@ describe('Paperbeam Architectural, Privacy & Portability Guardrails', () => {
       icons: Array<{ src: string; sizes?: string; purpose?: string }>;
     };
     expect(manifest.name).toBeTruthy();
-    expect(manifest.short_name).toBe('Paperbeam');
+    expect(manifest.short_name).toBe('PaperBeam');
     expect(manifest.description).toBeTruthy();
     expect(manifest.display).toBe('standalone');
     expect(manifest.icons.some((i) => i.purpose === 'any')).toBe(true);

@@ -256,21 +256,21 @@ export function populateParentInstallSection(opts: {
   const { titleEl, bodyEl, installBtn, platform } = opts;
   if (platform === 'installed') {
     titleEl.textContent = 'Offline App Installed';
-    bodyEl.textContent = 'Paperbeam is running as an installed on-device app with automatic offline updates.';
+    bodyEl.textContent = 'PaperBeam is running as an installed on-device app with automatic offline updates.';
     installBtn.hidden = true;
     return;
   }
   if (platform === 'native-prompt') {
     titleEl.textContent = 'Install Offline App';
     bodyEl.textContent =
-      'Install Paperbeam on this device for full-screen drawing, instant offline launch, and safer artwork storage.';
+      'Install PaperBeam on this device for full-screen drawing, instant offline launch, and safer artwork storage.';
     installBtn.hidden = false;
     return;
   }
   if (platform === 'ios-safari') {
     titleEl.textContent = 'iPhone & iPad Safari: Add to Home Screen';
     bodyEl.textContent =
-      'Tap Safari’s Share button (square with up arrow), then choose Add to Home Screen so Paperbeam runs full-screen offline and preserves artworks beyond 7-day tab cleanup.';
+      'Tap Safari’s Share button (square with up arrow), then choose Add to Home Screen so PaperBeam runs full-screen offline and preserves artworks beyond 7-day tab cleanup.';
     installBtn.hidden = true;
     return;
   }
@@ -282,7 +282,7 @@ export function populateParentInstallSection(opts: {
     return;
   }
   if (platform === 'macos-safari') {
-    titleEl.textContent = 'Add Paperbeam to Your Mac Dock';
+    titleEl.textContent = 'Add PaperBeam to Your Mac Dock';
     bodyEl.textContent =
       'In macOS Safari, choose File → Add to Dock for full-screen offline creative sessions with local on-device saves.';
     installBtn.hidden = true;
@@ -290,6 +290,6 @@ export function populateParentInstallSection(opts: {
   }
   titleEl.textContent = 'Install for Full-Screen Offline Use';
   bodyEl.textContent =
-    'Use your browser menu (Install App or Add to Home Screen) to keep Paperbeam offline on this device.';
+    'Use your browser menu (Install App or Add to Home Screen) to keep PaperBeam offline on this device.';
   installBtn.hidden = true;
 }

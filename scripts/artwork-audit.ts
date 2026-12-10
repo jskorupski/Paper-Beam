@@ -1,5 +1,5 @@
 /**
- * Paperbeam Automated & Visual Artwork Audit (`ARTWORK-AUDIT-01`, port 4182).
+ * PaperBeam Automated & Visual Artwork Audit (`ARTWORK-AUDIT-01`, port 4182).
  * Audits all 36 SVG Coloring Pages, 24 Scene Stamps, UI SVG symbols, Fold-Cut modes
  * (plus Stickers & Patterns once M4 adds them) inside real headless Chromium, verifying:
  * - Zero edge clipping, sufficient closed fillable regions, healthy ink coverage
@@ -518,42 +518,42 @@ async function main(): Promise<void> {
         group1,
         6,
         join(outDir, 'artwork-coloring-1.jpg'),
-        'Paperbeam Artwork Audit — Coloring Pages (Animals, Fantasy, Nature)'
+        'PaperBeam Artwork Audit — Coloring Pages (Animals, Fantasy, Nature)'
       );
       const s2 = await saveGridContactSheet(
         sheetPage,
         group2,
         6,
         join(outDir, 'artwork-coloring-2.jpg'),
-        'Paperbeam Artwork Audit — Coloring Pages (Space, Dinos & Ocean, Everyday)'
+        'PaperBeam Artwork Audit — Coloring Pages (Space, Dinos & Ocean, Everyday)'
       );
       const s3 = await saveGridContactSheet(
         sheetPage,
         [...stampIconResults.stampEntries, ...foldEntries],
         6,
         join(outDir, 'artwork-stamps-and-folds.jpg'),
-        'Paperbeam Artwork Audit — 24 Scene Stamps & 6 Fold-Cut Modes'
+        'PaperBeam Artwork Audit — 24 Scene Stamps & 6 Fold-Cut Modes'
       );
       const s4 = await saveGridContactSheet(
         sheetPage,
         stampIconResults.iconEntries,
         8,
         join(outDir, 'artwork-ui-icons.jpg'),
-        'Paperbeam Artwork Audit — Self-Hosted UI Icon Sprite'
+        'PaperBeam Artwork Audit — Self-Hosted UI Icon Sprite'
       );
       const s5 = await saveGridContactSheet(
         sheetPage,
         stickerEntries,
         9,
         join(outDir, 'artwork-stickers.jpg'),
-        'Paperbeam Artwork Audit — 72 Curated Vinyl Stickers (6 Themes)'
+        'PaperBeam Artwork Audit — 72 Curated Vinyl Stickers (6 Themes)'
       );
       const s6 = await saveGridContactSheet(
         sheetPage,
         patternEntries,
         4,
         join(outDir, 'artwork-patterns.jpg'),
-        'Paperbeam Artwork Audit — 12 Starter Patterns (2x2 Seamless Repeats)'
+        'PaperBeam Artwork Audit — 12 Starter Patterns (2x2 Seamless Repeats)'
       );
       const s7 = await saveGridContactSheet(
         sheetPage,
@@ -565,7 +565,7 @@ async function main(): Promise<void> {
         })),
         6,
         join(outDir, 'artwork-procedural.jpg'),
-        'Paperbeam Artwork Audit — 40 Procedural Magic Surprise Subjects (4 Themes × 3 Tiers)'
+        'PaperBeam Artwork Audit — 40 Procedural Magic Surprise Subjects (4 Themes × 3 Tiers)'
       );
       const s8 = await saveGridContactSheet(
         sheetPage,
@@ -577,7 +577,7 @@ async function main(): Promise<void> {
         })),
         6,
         join(outDir, 'artwork-coloring-portrait-1.jpg'),
-        'Paperbeam Artwork Audit — Portrait Coloring Pages (1200×1600 · Animals, Fantasy, Nature)',
+        'PaperBeam Artwork Audit — Portrait Coloring Pages (1200×1600 · Animals, Fantasy, Nature)',
         '3/4'
       );
       const s9 = await saveGridContactSheet(
@@ -590,7 +590,7 @@ async function main(): Promise<void> {
         })),
         6,
         join(outDir, 'artwork-coloring-portrait-2.jpg'),
-        'Paperbeam Artwork Audit — Portrait Coloring Pages (1200×1600 · Space, Dinos & Ocean, Everyday)',
+        'PaperBeam Artwork Audit — Portrait Coloring Pages (1200×1600 · Space, Dinos & Ocean, Everyday)',
         '3/4'
       );
       const s10 = await saveGridContactSheet(
@@ -603,7 +603,7 @@ async function main(): Promise<void> {
         })),
         8,
         join(outDir, 'artwork-procedural-portrait.jpg'),
-        'Paperbeam Artwork Audit — 40 Portrait Procedural Magic Surprise Subjects (1200×1600)',
+        'PaperBeam Artwork Audit — 40 Portrait Procedural Magic Surprise Subjects (1200×1600)',
         '3/4'
       );
       sheets.push(
