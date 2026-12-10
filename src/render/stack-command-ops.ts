@@ -79,7 +79,8 @@ export function stackBucketFillOp(
   color: string,
   tier: StudioTier,
   glitter: boolean,
-  forcedPatternId?: string | null
+  forcedPatternId?: string | null,
+  onBeforeCommit?: () => void
 ): FillCommand | PatternFillCommand | null {
   return executeBucketFillOp({
     x,
@@ -98,6 +99,7 @@ export function stackBucketFillOp(
     history: h.history,
     coloring: h.coloring,
     ripples: h.ripples,
+    onBeforeCommit,
     resolvePatternTile: (id) => resolvePatternTileCanvas(id, h.customPatternTiles),
     captureCheckpoint: h.captureCheckpoint
       ? () => h.captureCheckpoint?.(h.activeLayerIndex) ?? null
@@ -366,7 +368,8 @@ export async function stackLoadColoringPageOp(
   tier: StudioTier,
   recordCommand: boolean,
   resizeArtboard: (w: number, h: number, t: StudioTier) => void,
-  setLineArtVisible: (v: boolean) => void
+  setLineArtVisible: (v: boolean) => void,
+  placement?: import('../core/types').ColoringPlacementLayout
 ): Promise<void> {
   await loadColoringPageOp({
     pageId,
@@ -379,5 +382,6 @@ export async function stackLoadColoringPageOp(
     history: h.history,
     resizeArtboard,
     setLineArtVisible,
+    placement,
   });
 }

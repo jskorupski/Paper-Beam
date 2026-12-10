@@ -303,7 +303,7 @@ export function renderCleanExportToCanvasOp(
     zoom: 1,
     panX: 0,
     panY: 0,
-    showLineArt: true,
+    showLineArt: baseInput.showLineArt ?? true,
     includeTransientOverlays: false,
   });
   return scratch.canvas;

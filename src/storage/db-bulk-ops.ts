@@ -27,7 +27,8 @@ function emptyArrayBuffer(): ArrayBuffer {
 export function runPurgeExpiredDeletedArtworksOp(
   db: IDBDatabase,
   olderThanMs: number,
-  nextSeqByArtwork: Map<string, number>
+  nextSeqByArtwork: Map<string, number>,
+  protectedAssetIds?: ReadonlySet<string>
 ): Promise<number> {
   const cutoff = Date.now() - olderThanMs;
   const orphanGraceCutoff = Date.now() - 30_000;
@@ -46,7 +47,7 @@ export function runPurgeExpiredDeletedArtworksOp(
 
     artStore.getAll().onsuccess = (ev) => {
       const rows = ((ev.target as IDBRequest).result as StoredArtworkMeta[] | undefined) ?? [];
-      const keptRefs = new Set<string>();
+      const keptRefs = new Set<string>(protectedAssetIds ?? []);
       for (const row of rows) {
         if (typeof row.deletedAt === 'number' && row.deletedAt < cutoff) {
           artStore.delete(row.id);
@@ -58,6 +59,7 @@ export function runPurgeExpiredDeletedArtworksOp(
         } else {
           for (const assetId of row.referencedAssetIds) keptRefs.add(assetId);
           if (row.coloringSheetId) keptRefs.add(row.coloringSheetId);
+          if (row.initialColoringSheetId) keptRefs.add(row.initialColoringSheetId);
         }
       }
       if (purged > 0) {

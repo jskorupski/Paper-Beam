@@ -95,6 +95,12 @@ function applyDeltaMetaOnStore(
     const existing = req.result as StoredArtworkMeta | undefined;
     const now = Date.now();
     const emptyBuf = emptyArrayBuffer();
+    const mergedRefs = new Set<string>(existing?.referencedAssetIds ?? []);
+    for (const ref of p.referencedAssetIds) mergedRefs.add(ref);
+    if (p.coloringSheetId?.startsWith('custom-coloring-')) mergedRefs.add(p.coloringSheetId);
+    if (p.initialColoringSheetId?.startsWith('custom-coloring-')) {
+      mergedRefs.add(p.initialColoringSheetId);
+    }
     const next: StoredArtworkMeta = {
       id: p.artworkId,
       createdAt: existing?.createdAt ?? now,
@@ -114,7 +120,7 @@ function applyDeltaMetaOnStore(
           : p.initialColoringSheetId,
       initialColoringLayout: existing?.initialColoringLayout ?? p.initialColoringLayout,
       deletedAt: undefined,
-      referencedAssetIds: [...p.referencedAssetIds],
+      referencedAssetIds: Array.from(mergedRefs),
       thumbnailBytes: emptyBuf,
       compositeBytes: emptyBuf,
       activeLayerIndex: p.activeLayerIndex,

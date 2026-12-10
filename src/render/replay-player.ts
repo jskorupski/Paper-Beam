@@ -13,13 +13,8 @@ import { resetSmudgeCache } from './advanced-brushes';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
 import { executeStudioCommand, resolvePatternTileCanvas } from './command-runner';
-import { compositeDisplayFrame, type LogicalDirtyBounds, type RippleEffect } from './display-compositor';
-import {
-  applyLayerStyleToArrays,
-  ensureScratchSurface,
-  reorderLayerOp,
-  resetLayerStylesOp,
-} from './layer-ops';
+import type { LogicalDirtyBounds, RippleEffect } from './display-compositor';
+import { applyLayerStyleToArrays, reorderLayerOp, resetLayerStylesOp } from './layer-ops';
 import {
   applyReplayResizeOp,
   captureReplayCheckpointData,
@@ -31,6 +26,7 @@ import {
   REPLAY_MIN_DURATION_MS,
   type ReplayCheckpointData,
   ReplayStrokeAnimator,
+  renderReplayDisplayFrameOp,
   restoreReplayStateForSeekOp,
 } from './replay-stroke-animator';
 import { buildReplayDialogUi } from './replay-ui-builder';
@@ -139,6 +135,8 @@ export class ReplayPlayer {
   private checkpointStride = 1;
 
   private openSeq = 0;
+  private seekSeq = 0;
+  private restartPlayToken = 0;
   private rafId: number | null = null;
   private lastTickMs = 0;
   private stepAccumMs = 0;
@@ -174,6 +172,7 @@ export class ReplayPlayer {
       onSelectSpeed: (sp) => this.setSpeed(sp),
       onClose: () => this.close(),
       onScrub: (target) => {
+        this.restartPlayToken += 1;
         this.pause();
         void this.seekToCommand(target);
       },
@@ -203,6 +202,8 @@ export class ReplayPlayer {
     options?: ReplayOpenOptions
   ): Promise<void> {
     this.openSeq += 1;
+    this.seekSeq += 1;
+    this.restartPlayToken += 1;
     const seq = this.openSeq;
 
     this.stopAnimationLoop();
@@ -325,6 +326,8 @@ export class ReplayPlayer {
 
   close(): void {
     this.openSeq += 1;
+    this.seekSeq += 1;
+    this.restartPlayToken += 1;
     this.pause(true);
     this.teardownSurfaces();
     this.commands = [];
@@ -342,8 +345,12 @@ export class ReplayPlayer {
   play(): void {
     if (this.commands.length === 0) return;
     if (this.cursor >= this.commands.length) {
+      const token = ++this.restartPlayToken;
+      const seq = this.openSeq;
       void this.seekToCommand(0).then(() => {
-        if (this.dialog.open) this.startPlaybackLoop();
+        if (token === this.restartPlayToken && seq === this.openSeq && this.dialog.open) {
+          this.startPlaybackLoop();
+        }
       });
       return;
     }
@@ -359,6 +366,7 @@ export class ReplayPlayer {
   }
 
   pause(skipRender = false): void {
+    this.restartPlayToken += 1;
     const wasPlaying = this.playing;
     this.playing = false;
     this.stopAnimationLoop();
@@ -408,9 +416,13 @@ export class ReplayPlayer {
     return this.registry.getTotalBytes() + this.wetPool.getBackingStoreBytes();
   }
 
-  private async stepColoringCommand(pageId: string | null, seq: number): Promise<boolean> {
+  private async stepColoringCommand(
+    pageId: string | null,
+    seq: number,
+    expectedSeekSeq = this.seekSeq
+  ): Promise<boolean> {
     await this.coloring.loadPage(pageId, this.registry, this.logicalWidth, this.logicalHeight);
-    if (seq !== this.openSeq) return false;
+    if (seq !== this.openSeq || expectedSeekSeq !== this.seekSeq) return false;
     this.cursor += 1;
     this.maybeCaptureCheckpoint(this.cursor);
     return true;
@@ -418,6 +430,7 @@ export class ReplayPlayer {
 
   private async performSeek(targetCursor: number): Promise<void> {
     const seq = this.openSeq;
+    const mySeekSeq = ++this.seekSeq;
     const dirtyDry = this.strokeAnimator.hasDirtyDryLayer();
     this.strokeAnimator.dispose();
     if (!dirtyDry && targetCursor === this.cursor) {
@@ -437,7 +450,7 @@ export class ReplayPlayer {
         logicalWidth: this.logicalWidth,
         logicalHeight: this.logicalHeight,
         applyResize: (w, h) => this.applyReplayResize(w, h, undefined, false),
-        isStale: () => seq !== this.openSeq,
+        isStale: () => seq !== this.openSeq || mySeekSeq !== this.seekSeq,
         layerCtxs: this.layerCtxs,
         layerVisible: this.layerVisible,
         layerOpacity: this.layerOpacity,
@@ -453,16 +466,17 @@ export class ReplayPlayer {
     }
 
     while (this.cursor < targetCursor) {
-      if (seq !== this.openSeq) return;
+      if (seq !== this.openSeq || mySeekSeq !== this.seekSeq) return;
       const cmd = this.commands[this.cursor];
       if (!cmd) break;
       if (cmd.kind === 'set_coloring') {
-        if (!(await this.stepColoringCommand(cmd.pageId, seq))) return;
+        if (!(await this.stepColoringCommand(cmd.pageId, seq, mySeekSeq))) return;
       } else {
         this.executeSyncCommand(cmd);
       }
     }
 
+    if (seq !== this.openSeq || mySeekSeq !== this.seekSeq) return;
     this.renderFrame();
     this.syncControlsUi();
   }
@@ -525,7 +539,8 @@ export class ReplayPlayer {
             toIndex,
             this.layers.length,
             this.layerOpacity,
-            this.layerBlendMode
+            this.layerBlendMode,
+            this.registry
           ),
         remapArtboard: (remap) => this.applyReplayResize(remap.width, remap.height, remap, true),
         clearSelectedSticker: () => undefined,
@@ -679,13 +694,14 @@ export class ReplayPlayer {
       mergeDirty(null);
       if (nextCmd.kind === 'set_coloring') {
         this.steppingAsync = true;
+        const stepSeekSeq = this.seekSeq;
         let ok = false;
         try {
-          ok = await this.stepColoringCommand(nextCmd.pageId, seq);
+          ok = await this.stepColoringCommand(nextCmd.pageId, seq, stepSeekSeq);
         } finally {
           this.steppingAsync = false;
         }
-        if (!ok || !this.playing) break;
+        if (!ok || !this.playing || stepSeekSeq !== this.seekSeq) break;
       } else {
         this.executeSyncCommand(nextCmd);
       }
@@ -703,19 +719,13 @@ export class ReplayPlayer {
   }
 
   private renderFrame(dirtyRect: LogicalDirtyBounds | null = null, fastPreview = false): void {
-    if (!dirtyRect) {
-      this.replayCtx.clearRect(0, 0, this.displayWidth, this.displayHeight);
-    }
-    compositeDisplayFrame({
+    const out = renderReplayDisplayFrameOp({
       ctx: this.replayCtx,
       logicalWidth: this.logicalWidth,
       logicalHeight: this.logicalHeight,
-      outputWidth: this.displayWidth,
-      outputHeight: this.displayHeight,
+      displayWidth: this.displayWidth,
+      displayHeight: this.displayHeight,
       activePaper: this.activePaper,
-      zoom: 1,
-      panX: 0,
-      panY: 0,
       layers: this.layers,
       layerVisible: this.layerVisible,
       layerOpacity: this.layerOpacity,
@@ -724,28 +734,17 @@ export class ReplayPlayer {
       wetPool: this.wetPool,
       previewClipTileCtx: this.previewClipTileCtx,
       previewClipTileCanvas: this.previewClipTileCanvas,
-      getPreviewScratch: () => {
-        const surf = ensureScratchSurface(
-          this.registry,
-          this.previewScratchCanvas && this.previewScratchCtx
-            ? { canvas: this.previewScratchCanvas, ctx: this.previewScratchCtx }
-            : null,
-          this.logicalWidth,
-          this.logicalHeight
-        );
-        if (!surf) return null;
-        this.previewScratchCanvas = surf.canvas;
-        this.previewScratchCtx = surf.ctx;
-        return surf;
-      },
+      registry: this.registry,
+      scratchCanvas: this.previewScratchCanvas,
+      scratchCtx: this.previewScratchCtx,
       lineArtCanvas: this.coloring.getLineArtCanvas(),
       stickers: this.stickers,
-      selectedStickerId: null,
-      symmetryMode: 'none',
       ripples: this.ripples,
       dirtyLogicalRect: dirtyRect,
       fastPreview,
     });
+    this.previewScratchCanvas = out.scratchCanvas;
+    this.previewScratchCtx = out.scratchCtx;
   }
 
   private syncControlsUi(): void {

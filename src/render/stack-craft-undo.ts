@@ -1,7 +1,18 @@
 import type * as T from '../core/types';
-import { stackPlaceShapeOp } from './stack-command-ops';
+import { deleteStickerOp } from './command-runner';
+import {
+  stackPlaceShapeOp,
+  stackPlaceStickerOp,
+  stackStampCutoutOp,
+  stackTransformStickerOp,
+} from './stack-command-ops';
+import type { StackInternalState } from './stack-host-builders';
 import { commitUndoCoordsDeltaOp } from './stack-tile-ops';
-import type { PlaceShapeArgs, StackMutationCtx } from './stack-undo-wrappers';
+import {
+  type PlaceShapeArgs,
+  recordSceneOnlyUndoWithCtx,
+  type StackMutationCtx,
+} from './stack-undo-wrappers';
 import {
   type CompressedUndoTile,
   captureCompressedUndoTiles,
@@ -80,4 +91,103 @@ export function stackEndShapeTrail(
     })
   );
   return session.commands;
+}
+
+/** Stamps a symmetry-folded cutout onto the active paint layer with a tight CoW tile undo step. */
+export function stackStampCutoutWithUndo(
+  c: StackMutationCtx,
+  args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]
+): T.StampCutoutCommand {
+  const { width, height } = c.getLogicalSize();
+  const [, , , tier, sizeOpt] = args;
+  const sizePx = Math.round(sizeOpt ?? Math.min(width, height) * 0.72);
+  const r = Math.ceil(sizePx * 0.75) + 16;
+  const cx = Math.round(width * 0.5);
+  const cy = Math.round(height * 0.5);
+  const bounds = { minX: cx - r, minY: cy - r, maxX: cx + r, maxY: cy + r };
+  const beforeScene = c.captureSceneSnapshot();
+  const undoCoords = getTouchedUndoTileCoords(bounds, width, height, [c.getActiveLayerIndex()]);
+  const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
+  const cmd = stackStampCutoutOp(c.getOpsHost(), ...args);
+  c.finishPixelMutation(cmd.layerIndex);
+  c.setDelta(
+    commitUndoCoordsDeltaOp({
+      undoCoords,
+      beforeTiles,
+      beforeScene,
+      afterScene: c.captureSceneSnapshot(),
+      layers: c.layers,
+      logicalWidth: width,
+      logicalHeight: height,
+      tier,
+      tileUndo: c.tileUndo,
+      commandCursorDelta: 1,
+    })
+  );
+  return cmd;
+}
+
+/** Transforms selected sticker with lazy scene-undo capture when committed. */
+export function stackTransformStickerWithUndo(
+  c: StackMutationCtx,
+  selectedStickerId: string | null,
+  cx: number,
+  cy: number,
+  options?: {
+    scale?: number;
+    rotationRad?: number;
+    tier?: T.StudioTier;
+    recordCommand?: boolean;
+    beforeScene?: UndoSceneSnapshot;
+  }
+): T.StudioCommand | null {
+  const beforeScene =
+    options?.recordCommand !== false ? (options?.beforeScene ?? c.captureSceneSnapshot()) : null;
+  const cmd = stackTransformStickerOp(c.getOpsHost(), selectedStickerId, cx, cy, options);
+  if (options?.recordCommand === false) {
+    c.dirtyTracker.markFullDirty();
+    c.markDirty();
+  } else if (cmd) {
+    if (beforeScene) recordSceneOnlyUndoWithCtx(c, beforeScene, 1);
+    c.renderFull();
+  }
+  return cmd;
+}
+
+/** Deletes the active sticker instance and pushes an L3 scene undo step. */
+export function stackDeleteStickerWithUndo(
+  c: StackMutationCtx,
+  history: StackInternalState['history'],
+  selectedStickerId: string | null,
+  tier: T.StudioTier
+): T.StudioCommand | null {
+  const beforeScene = c.captureSceneSnapshot();
+  const cmd = deleteStickerOp(c.stickers, history, selectedStickerId, tier);
+  c.setSelectedStickerId(null);
+  if (cmd) {
+    recordSceneOnlyUndoWithCtx(c, beforeScene, 1);
+    c.renderFull();
+  } else {
+    c.dirtyTracker.markFullDirty();
+    c.markDirty();
+  }
+  return cmd;
+}
+
+/** Places a sticker onto L3 and records an atomic scene undo step. */
+export function stackPlaceStickerWithUndo(
+  c: StackMutationCtx,
+  assetId: string,
+  tier: T.StudioTier,
+  cx?: number,
+  cy?: number,
+  finish: T.StickerFinish = 'matte',
+  scale = 1
+): T.PlaceStickerCommand {
+  const beforeScene = c.captureSceneSnapshot();
+  const cmd = stackPlaceStickerOp(c.getOpsHost(), assetId, tier, cx, cy, finish, scale);
+  c.setSelectedStickerId(cmd.instance.instanceId);
+  recordSceneOnlyUndoWithCtx(c, beforeScene, 1);
+  c.renderFull();
+  return cmd;
 }

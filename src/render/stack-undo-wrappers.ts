@@ -1,9 +1,10 @@
 import type * as T from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import { type CommandRunnerHost, deleteStickerOp } from './command-runner';
+import type { CommandRunnerHost } from './command-runner';
 import type { RippleEffect } from './display-compositor';
 import { reorderLayerOp } from './layer-ops';
+import * as RotExp from './rotation-expansion';
 import {
   type StackCommandOpsHost,
   stackBeginStrokeOp,
@@ -13,9 +14,6 @@ import {
   stackEndStrokeOp,
   stackExtendStrokeOp,
   stackPlaceShapeOp,
-  stackPlaceStickerOp,
-  stackStampCutoutOp,
-  stackTransformStickerOp,
   stackUndoOp,
 } from './stack-command-ops';
 import type { DirtyRectTracker } from './stack-dirty-rect';
@@ -79,7 +77,14 @@ export interface StackMutationCtx {
   setInitialPaper: (p: T.PaperId) => void;
   setInitialColoringPageId: (p: string | null) => void;
   setLineArtVisible: (v: boolean) => void;
-  resizeArtboard: (w: number, h: number, tier: T.StudioTier, preserve: boolean) => void;
+  resizeArtboard: (
+    w: number,
+    h: number,
+    tier: T.StudioTier,
+    preserve: boolean,
+    preserveInit?: boolean
+  ) => void;
+  ensureLayerCount: (count: number) => void;
   syncTier: (tier: T.StudioTier) => void;
   shiftHistoryCursor: (d: number) => void;
   resetHistory: () => void;
@@ -100,7 +105,8 @@ export function stackBucketFillWithUndo(
   color: string,
   tier: T.StudioTier,
   glitter: boolean,
-  forcedPatternId?: string | null
+  forcedPatternId?: string | null,
+  onBeforeCommit?: () => void
 ): T.FillCommand | T.PatternFillCommand | null {
   const { width, height } = c.getLogicalSize();
   const beforeScene = c.captureSceneSnapshot();
@@ -113,7 +119,7 @@ export function stackBucketFillWithUndo(
     logicalHeight: height,
   });
   const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
-  const cmd = stackBucketFillOp(c.getOpsHost(), x, y, color, tier, glitter, forcedPatternId);
+  const cmd = stackBucketFillOp(c.getOpsHost(), x, y, color, tier, glitter, forcedPatternId, onBeforeCommit);
   if (!cmd) return null;
   c.finishPixelMutation(cmd.layerIndex);
   c.setDelta(
@@ -157,39 +163,6 @@ export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArg
   const undoCoords = getTouchedUndoTileCoords(bounds, width, height, [c.getActiveLayerIndex()]);
   const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
   const cmd = stackPlaceShapeOp(c.getOpsHost(), ...args);
-  c.finishPixelMutation(cmd.layerIndex);
-  c.setDelta(
-    commitUndoCoordsDeltaOp({
-      undoCoords,
-      beforeTiles,
-      beforeScene,
-      afterScene: c.captureSceneSnapshot(),
-      layers: c.layers,
-      logicalWidth: width,
-      logicalHeight: height,
-      tier,
-      tileUndo: c.tileUndo,
-      commandCursorDelta: 1,
-    })
-  );
-  return cmd;
-}
-
-export function stackStampCutoutWithUndo(
-  c: StackMutationCtx,
-  args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]
-): T.StampCutoutCommand {
-  const { width, height } = c.getLogicalSize();
-  const [, , , tier, sizeOpt] = args;
-  const sizePx = Math.round(sizeOpt ?? Math.min(width, height) * 0.72);
-  const r = Math.ceil(sizePx * 0.75) + 16;
-  const cx = Math.round(width * 0.5);
-  const cy = Math.round(height * 0.5);
-  const bounds = { minX: cx - r, minY: cy - r, maxX: cx + r, maxY: cy + r };
-  const beforeScene = c.captureSceneSnapshot();
-  const undoCoords = getTouchedUndoTileCoords(bounds, width, height, [c.getActiveLayerIndex()]);
-  const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
-  const cmd = stackStampCutoutOp(c.getOpsHost(), ...args);
   c.finishPixelMutation(cmd.layerIndex);
   c.setDelta(
     commitUndoCoordsDeltaOp({
@@ -330,6 +303,11 @@ export function stackEndStrokeWithUndo(
   c.dirtyTracker.clearTailAndMarkFull();
   if (cmd) {
     const layerIdx = cmd.kind === 'stroke' ? cmd.layerIndex : c.getActiveLayerIndex();
+    for (const peer of c.activeStrokeUndo.values()) {
+      if (peer.eraseAllLayers || (peer.layerWasBlankAtStart && layerIdx in peer.layerWasBlankAtStart)) {
+        peer.peerCommittedOnLayer = true;
+      }
+    }
     if (undoSess) {
       const persistTiles = finalizeStrokeUndoEntry({
         session: undoSess,
@@ -362,20 +340,22 @@ export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number
   if (stroke.isWet) {
     if (stroke.tool === 'watercolor') clearWatercolorStrokeCache(pointerId);
     c.wetPool.rollbackStroke(pointerId);
-  } else if (undoSess?.dryTouchedCoordsByKey) {
-    const { width, height } = c.getLogicalSize();
-    restoreDryStrokeFromBackupTiles({
-      session: undoSess,
-      layerCtxs: c.layerCtxs,
-      logicalWidth: width,
-      logicalHeight: height,
-    });
-    if (undoSess.layerWasBlankAtStart?.[stroke.layerIndex] && c.activeStrokes.size === 0) {
-      c.layerHasPixels[stroke.layerIndex] = false;
+  } else if (!undoSess?.peerCommittedOnLayer) {
+    if (undoSess?.dryTouchedCoordsByKey) {
+      const { width, height } = c.getLogicalSize();
+      restoreDryStrokeFromBackupTiles({
+        session: undoSess,
+        layerCtxs: c.layerCtxs,
+        logicalWidth: width,
+        logicalHeight: height,
+      });
+      if (undoSess.layerWasBlankAtStart?.[stroke.layerIndex] && c.activeStrokes.size === 0) {
+        c.layerHasPixels[stroke.layerIndex] = false;
+      }
+    } else if (undoSess && undoSess.beforeTilesByKey.size > 0) {
+      const { width, height } = c.getLogicalSize();
+      restoreCompressedUndoTiles(Array.from(undoSess.beforeTilesByKey.values()), c.layerCtxs, width, height);
     }
-  } else if (undoSess && undoSess.beforeTilesByKey.size > 0) {
-    const { width, height } = c.getLogicalSize();
-    restoreCompressedUndoTiles(Array.from(undoSess.beforeTilesByKey.values()), c.layerCtxs, width, height);
   }
   releaseDryBackupSurfaces(undoSess, c.registry);
   c.dirtyTracker.clearTailAndMarkFull();
@@ -467,7 +447,8 @@ export function stackReorderLayerWithUndo(
     toIndex,
     c.layers.length,
     c.layerOpacity,
-    c.layerBlendMode
+    c.layerBlendMode,
+    c.registry
   );
   c.setActiveLayerIndex(nextIdx);
   const prevFlag = c.layerHasPixels[fromIndex] ?? false;
@@ -561,6 +542,7 @@ export async function stackRestoreTileBundleWithCtx(
     coloring: c.coloring,
     registry: c.registry,
     resizeArtboard: c.resizeArtboard,
+    ensureLayerCount: c.ensureLayerCount,
     setActivePaper: c.setActivePaper,
     setInitialPaper: c.setInitialPaper,
     setInitialColoringPageId: c.setInitialColoringPageId,
@@ -581,7 +563,14 @@ export function buildStackMutationCtxOp(
     setInitialPaper: (p: T.PaperId) => void;
     setInitialColoringPageId: (p: string | null) => void;
     setLineArtVisible: (v: boolean) => void;
-    resizeArtboard: (w: number, h: number, tier: T.StudioTier, preserve: boolean) => void;
+    resizeArtboard: (
+      w: number,
+      h: number,
+      tier: T.StudioTier,
+      preserve: boolean,
+      preserveInit?: boolean
+    ) => void;
+    ensureLayerCount: (count: number) => void;
     syncTier: (tier: T.StudioTier) => void;
     setSelectedStickerId: (id: string | null) => void;
     setDelta: (delta: StackTileMutationDelta) => void;
@@ -602,6 +591,7 @@ export function buildStackMutationCtxOp(
         layerVisible: s.layerVisible,
         layerOpacity: s.layerOpacity,
         layerBlendMode: s.layerBlendMode,
+        layerHasPixels: s.layerHasPixels,
         stickers: s.stickers,
       }),
     tileUndo: extra.tileUndo,
@@ -627,6 +617,7 @@ export function buildStackMutationCtxOp(
     setInitialColoringPageId: extra.setInitialColoringPageId,
     setLineArtVisible: extra.setLineArtVisible,
     resizeArtboard: extra.resizeArtboard,
+    ensureLayerCount: extra.ensureLayerCount,
     syncTier: extra.syncTier,
     shiftHistoryCursor: (d) => s.history.shiftCursor(d),
     resetHistory: () => s.history.reset(),
@@ -639,6 +630,38 @@ export function buildStackMutationCtxOp(
     markDirty: extra.markDirty,
     renderFull: extra.renderFull,
   };
+}
+
+export function stackRunHistoryWithRotation(params: {
+  dir: 'undo' | 'redo';
+  rotHost: RotExp.RotationSyncHost;
+  vpW: number;
+  vpH: number;
+  tier: T.StudioTier;
+  getCtx: () => StackMutationCtx;
+  getRunnerHost: () => CommandRunnerHost;
+  history: StackInternalState['history'];
+  allowHistoryFallback: boolean;
+  executeCommand: (c: T.StudioCommand) => void;
+}): boolean {
+  const fn =
+    params.dir === 'undo'
+      ? () =>
+          stackPerformUndoWithFallback(
+            params.getCtx(),
+            params.getRunnerHost(),
+            params.history,
+            params.allowHistoryFallback
+          )
+      : () =>
+          stackPerformRedoWithFallback(
+            params.getCtx(),
+            params.getRunnerHost(),
+            params.history,
+            params.executeCommand,
+            params.allowHistoryFallback
+          );
+  return RotExp.restoreAndRunHistoryOp(params.rotHost, params.vpW, params.vpH, params.tier, fn);
 }
 
 export function stackPerformUndoWithFallback(
@@ -694,6 +717,22 @@ export function stackPerformResetBlankWithCtx(
 }
 
 export function markCommandLayerHasPixels(layerHasPixels: boolean[], cmd: T.StudioCommand): void {
+  if (cmd.kind === 'reorder_layer') {
+    const { fromIndex, toIndex } = cmd;
+    if (
+      fromIndex >= 0 &&
+      fromIndex < layerHasPixels.length &&
+      toIndex >= 0 &&
+      toIndex < layerHasPixels.length &&
+      fromIndex !== toIndex
+    ) {
+      const tmp = layerHasPixels[fromIndex] ?? false;
+      layerHasPixels[fromIndex] = layerHasPixels[toIndex] ?? false;
+      layerHasPixels[toIndex] = tmp;
+    }
+    return;
+  }
+  if (cmd.kind === 'set_layer_style') return;
   if (!('layerIndex' in cmd) || typeof cmd.layerIndex !== 'number') return;
   if (cmd.layerIndex < 0 || cmd.layerIndex >= layerHasPixels.length) return;
   if (cmd.kind === 'clear_layer') {
@@ -723,66 +762,4 @@ export function recordSceneOnlyUndoWithCtx(
     c.getCurrentTier()
   );
   c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta });
-}
-
-export function stackTransformStickerWithUndo(
-  c: StackMutationCtx,
-  selectedStickerId: string | null,
-  cx: number,
-  cy: number,
-  options?: {
-    scale?: number;
-    rotationRad?: number;
-    tier?: T.StudioTier;
-    recordCommand?: boolean;
-    beforeScene?: UndoSceneSnapshot;
-  }
-): T.StudioCommand | null {
-  const beforeScene =
-    options?.recordCommand !== false ? (options?.beforeScene ?? c.captureSceneSnapshot()) : null;
-  const cmd = stackTransformStickerOp(c.getOpsHost(), selectedStickerId, cx, cy, options);
-  if (options?.recordCommand === false) {
-    c.dirtyTracker.markFullDirty();
-    c.markDirty();
-  } else if (cmd) {
-    if (beforeScene) recordSceneOnlyUndoWithCtx(c, beforeScene, 1);
-    c.renderFull();
-  }
-  return cmd;
-}
-
-export function stackDeleteStickerWithUndo(
-  c: StackMutationCtx,
-  history: StackInternalState['history'],
-  selectedStickerId: string | null,
-  tier: T.StudioTier
-): T.StudioCommand | null {
-  const beforeScene = c.captureSceneSnapshot();
-  const cmd = deleteStickerOp(c.stickers, history, selectedStickerId, tier);
-  c.setSelectedStickerId(null);
-  if (cmd) {
-    recordSceneOnlyUndoWithCtx(c, beforeScene, 1);
-    c.renderFull();
-  } else {
-    c.dirtyTracker.markFullDirty();
-    c.markDirty();
-  }
-  return cmd;
-}
-
-export function stackPlaceStickerWithUndo(
-  c: StackMutationCtx,
-  assetId: string,
-  tier: T.StudioTier,
-  cx?: number,
-  cy?: number,
-  finish: T.StickerFinish = 'matte',
-  scale = 1
-): T.PlaceStickerCommand {
-  const beforeScene = c.captureSceneSnapshot();
-  const cmd = stackPlaceStickerOp(c.getOpsHost(), assetId, tier, cx, cy, finish, scale);
-  c.setSelectedStickerId(cmd.instance.instanceId);
-  recordSceneOnlyUndoWithCtx(c, beforeScene, 1);
-  c.renderFull();
-  return cmd;
 }

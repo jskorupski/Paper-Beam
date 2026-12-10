@@ -2,6 +2,8 @@ import type { CommandHistory } from '../core/command-log';
 import type {
   LayerBlendMode,
   PaperId,
+  PatternAsset,
+  RemapArtboardCommand,
   ShapeCommand,
   StudioCommand,
   StudioTier,
@@ -17,7 +19,7 @@ import {
 } from './camera-viewport-ops';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import type { CommandRunnerHost } from './command-runner';
+import { type CommandRunnerHost, resolvePatternTileCanvas } from './command-runner';
 import type { RippleEffect } from './display-compositor';
 import {
   applyLayerStyleToArrays,
@@ -72,6 +74,51 @@ export interface StackInternalState {
   setActivePaper: (p: PaperId) => void;
   clearSelectedSticker: () => void;
   executeCommand: (cmd: StudioCommand) => void;
+  remapArtboard?: (cmd: RemapArtboardCommand) => void;
+}
+
+/** Resolves and caches a custom pattern tile canvas when `customAsset` is supplied. */
+export function registerCustomPatternTileOp(
+  customPatternTiles: Map<string, HTMLCanvasElement>,
+  patternId: string,
+  customAsset: PatternAsset
+): void {
+  const tile = resolvePatternTileCanvas(patternId, customPatternTiles, new Map([[patternId, customAsset]]));
+  if (tile) customPatternTiles.set(patternId, tile);
+}
+
+/** Clears custom stickers, custom outline sheets, and custom pattern tile canvases cleanly. */
+export function clearStackCustomAssetsOp(s: StackInternalState, resetActivePattern: () => void): void {
+  s.stickers.clearCustomAssets();
+  s.coloring.clearCustomAssets();
+  for (const c of s.customPatternTiles.values()) {
+    c.width = 0;
+    c.height = 0;
+  }
+  s.customPatternTiles.clear();
+  resetActivePattern();
+}
+
+/** Returns true when L1 paint layers, L3 stickers, or active non-setup history commands exist. */
+export function stackHasVisualMarksOp(s: StackInternalState): boolean {
+  return (
+    s.layerHasPixels.some(Boolean) ||
+    s.stickers.getInstances().length > 0 ||
+    s.history
+      .getActiveCommands()
+      .some((c) => c.kind !== 'set_paper' && c.kind !== 'set_coloring' && c.kind !== 'remap_artboard')
+  );
+}
+
+/** Measures and caches `#studio-canvas` bounding rect when laid out. */
+export function measureStackCanvasRectOp(
+  canvas: HTMLCanvasElement,
+  cached: CachedCanvasRect | null
+): { rect: CachedCanvasRect; cached: CachedCanvasRect | null } {
+  if (cached) return { rect: cached, cached };
+  const r = canvas.getBoundingClientRect();
+  const rect = { left: r.left, top: r.top, width: r.width, height: r.height };
+  return r.width > 0 && r.height > 0 ? { rect, cached: rect } : { rect, cached: null };
 }
 
 /** Projects `StackInternalState` into a `ViewportCameraHost` adapter. */
@@ -142,12 +189,14 @@ export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHo
         toIndex,
         s.layers.length,
         s.layerOpacity,
-        s.layerBlendMode
+        s.layerBlendMode,
+        s.registry
       );
       const tmp = s.layerHasPixels[fromIndex] ?? false;
       s.layerHasPixels[fromIndex] = s.layerHasPixels[toIndex] ?? false;
       s.layerHasPixels[toIndex] = tmp;
     },
+    remapArtboard: s.remapArtboard,
     clearSelectedSticker: s.clearSelectedSticker,
     isLayerBlank: (idx) => !s.layerHasPixels[idx],
   };
@@ -301,9 +350,11 @@ export async function performStackLoadColoringPage(params: {
     tier: StudioTier,
     recordCommand: boolean,
     resizeArtboard: (w: number, h: number, t: StudioTier) => void,
-    setLineArtVisible: (v: boolean) => void
+    setLineArtVisible: (v: boolean) => void,
+    placement?: import('../core/types').ColoringPlacementLayout
   ) => Promise<void>;
   markAndRender: () => void;
+  placement?: import('../core/types').ColoringPlacementLayout;
 }): Promise<void> {
   const beforeScene = params.recordCommand ? params.captureScene() : null;
   await params.loadOp(
@@ -312,7 +363,8 @@ export async function performStackLoadColoringPage(params: {
     params.tier,
     params.recordCommand,
     params.resizeArtboard,
-    params.setLineArtVisible
+    params.setLineArtVisible,
+    params.placement
   );
   if (params.recordCommand && beforeScene) params.recordSceneUndo(beforeScene);
   params.markAndRender();

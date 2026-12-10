@@ -27,6 +27,7 @@ export interface UndoSceneSnapshot {
   activeLayerIndex: number;
   layers: LayerMetaSnapshot[];
   stickers: StickerInstance[];
+  layerHasPixels?: boolean[];
 }
 
 export interface TileUndoEntry {
@@ -82,6 +83,7 @@ export function cloneUndoScene(scene: UndoSceneSnapshot): UndoSceneSnapshot {
     activeLayerIndex: scene.activeLayerIndex,
     layers: scene.layers.map((l) => ({ ...l })),
     stickers: scene.stickers.map((s) => ({ ...s })),
+    layerHasPixels: scene.layerHasPixels ? [...scene.layerHasPixels] : undefined,
   };
 }
 

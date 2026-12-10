@@ -186,6 +186,10 @@ export class ColoringLayerController {
     this.customAssets.set(asset.id, asset);
   }
 
+  clearCustomAssets(): void {
+    this.customAssets.clear();
+  }
+
   getCustomAsset(id: string): StickerAsset | undefined {
     return this.customAssets.get(id);
   }

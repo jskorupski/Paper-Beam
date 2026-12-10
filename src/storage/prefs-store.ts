@@ -122,8 +122,13 @@ export function loadPreferences(): StudioPreferences {
   }
 }
 
-/** Writes preferences immediately to `localStorage`, ignoring private-browsing quota errors. */
+/** Writes preferences immediately to `localStorage`, cancelling any queued debounced write. */
 export function savePreferences(prefs: StudioPreferences): void {
+  if (prefsDebounceTimer !== 0) {
+    window.clearTimeout(prefsDebounceTimer);
+    prefsDebounceTimer = 0;
+  }
+  pendingPrefs = null;
   try {
     window.localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {

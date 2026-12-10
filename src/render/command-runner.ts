@@ -125,7 +125,7 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
     return;
   }
   if (cmd.kind === 'set_coloring') {
-    host.coloring.applyCachedPageSync(cmd.pageId, host.registry);
+    host.coloring.applyCachedPageSync(cmd.pageId, host.registry, width, height);
     return;
   }
   if (cmd.kind === 'clear_layer') {
@@ -288,13 +288,13 @@ export function restoreCommandsWithCheckpoint(
       }
     }
     if (host.coloring.getActivePageId() !== targetColoringPageId) {
-      host.coloring.applyCachedPageSync(targetColoringPageId, host.registry);
+      host.coloring.applyCachedPageSync(targetColoringPageId, host.registry, width, height);
     }
   } else {
     const initialColoring = host.getInitialColoringPageId?.() ?? null;
     if (initialColoring) {
       if (host.coloring.getActivePageId() !== initialColoring) {
-        host.coloring.applyCachedPageSync(initialColoring, host.registry);
+        host.coloring.applyCachedPageSync(initialColoring, host.registry, width, height);
       }
     } else {
       host.coloring.clear(host.registry);
@@ -350,46 +350,48 @@ export function ensureResizedPaintLayers(
     drawH: number;
   }
 ): void {
+  const captured: Array<{ canvas: HTMLCanvasElement; oldW: number; oldH: number } | null> = [];
+  const needsResize: boolean[] = [];
   for (let i = 0; i < count; i++) {
     const existing = layers[i];
-    if (!existing || existing.width !== logicalWidth || existing.height !== logicalHeight) {
-      const oldW = existing?.width ?? 0;
-      const oldH = existing?.height ?? 0;
+    const dirty = !existing || existing.width !== logicalWidth || existing.height !== logicalHeight;
+    needsResize[i] = dirty;
+    let preserved: { canvas: HTMLCanvasElement; oldW: number; oldH: number } | null = null;
+    if (dirty && preservePixels && existing && existing.width > 0 && existing.height > 0) {
       const oldCtx = layerCtxs[i];
-      let preserved: HTMLCanvasElement | null = null;
-      if (
-        preservePixels &&
-        existing &&
-        oldW > 0 &&
-        oldH > 0 &&
-        oldCtx &&
-        hasPaintedPixels(oldCtx, oldW, oldH)
-      ) {
-        preserved = document.createElement('canvas');
-        preserved.width = oldW;
-        preserved.height = oldH;
-        preserved.getContext('2d')?.drawImage(existing, 0, 0);
+      if (oldCtx && hasPaintedPixels(oldCtx, existing.width, existing.height)) {
+        const snap = document.createElement('canvas');
+        snap.width = existing.width;
+        snap.height = existing.height;
+        snap.getContext('2d')?.drawImage(existing, 0, 0);
+        preserved = { canvas: snap, oldW: existing.width, oldH: existing.height };
       }
-      const canvas = registry.allocateCanvas(`l1-layer-${i}`, logicalWidth, logicalHeight);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error(`Failed creating paint layer ${i}`);
-      ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-      if (preserved) {
-        const sx = remap?.sx ?? 0;
-        const sy = remap?.sy ?? 0;
-        const sw = remap?.sw ?? oldW;
-        const sh = remap?.sh ?? oldH;
-        const dx = remap ? remap.dx : Math.round((logicalWidth - oldW) / 2);
-        const dy = remap ? remap.dy : Math.round((logicalHeight - oldH) / 2);
-        const dw = remap ? remap.drawW : oldW;
-        const dh = remap ? remap.drawH : oldH;
-        ctx.drawImage(preserved, sx, sy, sw, sh, dx, dy, dw, dh);
-        preserved.width = 0;
-        preserved.height = 0;
-      }
-      layers[i] = canvas;
-      layerCtxs[i] = ctx;
     }
+    captured[i] = preserved;
+  }
+
+  for (let i = 0; i < count; i++) {
+    if (!needsResize[i]) continue;
+    const canvas = registry.allocateCanvas(`l1-layer-${i}`, logicalWidth, logicalHeight);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error(`Failed creating paint layer ${i}`);
+    ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+    const preserved = captured[i];
+    if (preserved) {
+      const sx = remap?.sx ?? 0;
+      const sy = remap?.sy ?? 0;
+      const sw = remap?.sw ?? preserved.oldW;
+      const sh = remap?.sh ?? preserved.oldH;
+      const dx = remap ? remap.dx : Math.round((logicalWidth - preserved.oldW) / 2);
+      const dy = remap ? remap.dy : Math.round((logicalHeight - preserved.oldH) / 2);
+      const dw = remap ? remap.drawW : preserved.oldW;
+      const dh = remap ? remap.drawH : preserved.oldH;
+      ctx.drawImage(preserved.canvas, sx, sy, sw, sh, dx, dy, dw, dh);
+      preserved.canvas.width = 0;
+      preserved.canvas.height = 0;
+    }
+    layers[i] = canvas;
+    layerCtxs[i] = ctx;
   }
 }
 

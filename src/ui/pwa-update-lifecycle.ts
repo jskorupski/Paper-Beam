@@ -81,6 +81,10 @@ export class PwaUpdateStateMachine {
     return this.waitingWorker !== null;
   }
 
+  hasPendingActivationReload(): boolean {
+    return this.pendingActivationReload;
+  }
+
   onWaitingChange(listener: (waiting: boolean) => void): () => void {
     this.listeners.add(listener);
     listener(this.hasWaitingWorker());
@@ -234,7 +238,11 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
   if (activeController) return activeController;
 
   const isStrokeActive = () => document.getElementById('app-shell')?.dataset.strokeActive === 'true';
-  const isModalOpen = () => Boolean(document.querySelector('dialog[open]'));
+  const isModalOpen = () => {
+    if (document.querySelector('dialog[open]')) return true;
+    const stickerDrawer = document.getElementById('sticker-studio-drawer');
+    return Boolean(stickerDrawer && !stickerDrawer.hidden);
+  };
   const hadControllerAtBoot =
     typeof navigator !== 'undefined' &&
     'serviceWorker' in navigator &&
@@ -293,8 +301,20 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     };
   };
 
+  const flushBeforeReload = async () => {
+    if (!flushHook) return;
+    try {
+      await Promise.race([flushHook(), new Promise<void>((resolve) => window.setTimeout(resolve, 1500))]);
+    } catch {
+      // Non-fatal: still complete deferred reload
+    }
+  };
+
   const settleStroke = () => {
-    window.setTimeout(() => machine.notifyStrokeSettled(), 0);
+    window.setTimeout(() => {
+      if (!machine.hasPendingActivationReload() || isStrokeActive()) return;
+      void flushBeforeReload().then(() => machine.notifyStrokeSettled());
+    }, 0);
   };
   window.addEventListener('pointerup', settleStroke, { capture: true, passive: true });
   window.addEventListener('pointercancel', settleStroke, { capture: true, passive: true });
@@ -312,7 +332,12 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
         // Non-fatal: still evaluate waiting SW update
       }
       if (mode === 'idle-resume') {
-        if (!machine.canAutoReloadOnIdleResume(idleDurationMs ?? 0)) return false;
+        if (
+          !machine.canAutoReloadOnIdleResume(idleDurationMs ?? 0) ||
+          !machine.canAutoReloadPendingIdleResume()
+        ) {
+          return false;
+        }
         clearIdleResumeWindow();
       } else if (mode === 'pending-idle-resume') {
         if (!machine.canAutoReloadPendingIdleResume()) return false;
@@ -427,7 +452,9 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
         machine.setWaitingWorker(null);
       }
       if (machine.canAutoReloadOnControllerChange()) {
-        machine.triggerSafeReload();
+        void flushBeforeReload().then(() => {
+          if (machine.canAutoReloadOnControllerChange()) machine.triggerSafeReload();
+        });
       }
     });
 
@@ -443,6 +470,7 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
         const hiddenDuration = hiddenSinceMs !== null ? Date.now() - hiddenSinceMs : 0;
         hiddenSinceMs = null;
         if (machine.canAutoReloadOnIdleResume(hiddenDuration)) {
+          openIdleResumeWindow(hiddenDuration);
           void applyWithFlush('idle-resume', hiddenDuration);
           return;
         }

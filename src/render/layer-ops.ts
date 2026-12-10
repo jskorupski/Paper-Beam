@@ -56,7 +56,8 @@ export function reorderLayerOp(
   toIndex: number,
   layerCount: number,
   layerOpacity?: number[],
-  layerBlendMode?: LayerBlendMode[]
+  layerBlendMode?: LayerBlendMode[],
+  registry?: CanvasSurfaceRegistry
 ): number {
   if (
     fromIndex < 0 ||
@@ -78,6 +79,7 @@ export function reorderLayerOp(
   layers[toIndex] = tmpCanvas;
   layerCtxs[toIndex] = tmpCtx;
   layerVisible[toIndex] = tmpVis;
+  registry?.swapCanvasIds(`l1-layer-${fromIndex}`, `l1-layer-${toIndex}`);
 
   if (layerOpacity) {
     const tmpOp = layerOpacity[fromIndex] ?? 1;
@@ -151,10 +153,11 @@ export async function loadColoringPageOp(params: {
   history: CommandHistory;
   resizeArtboard: (w: number, h: number, tier: StudioTier) => void;
   setLineArtVisible: (v: boolean) => void;
+  placement?: import('../core/types').ColoringPlacementLayout;
 }): Promise<void> {
   const { pageId, tier, recordCommand, logicalWidth, logicalHeight } = params;
   params.setLineArtVisible(true);
-  await params.coloring.loadPage(pageId, params.registry, logicalWidth, logicalHeight);
+  await params.coloring.loadPage(pageId, params.registry, logicalWidth, logicalHeight, params.placement);
   if (recordCommand) {
     params.history.pushCommand(
       { kind: 'set_coloring', id: params.history.allocateCommandId(), pageId },
@@ -325,8 +328,7 @@ export async function captureCleanSnapshotBuffersOp(
     | 'panX'
     | 'panY'
     | 'includeTransientOverlays'
-    | 'showLineArt'
-  >
+  > & { showLineArt?: boolean }
 ): Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null> {
   const ratio = Math.min(1, 360 / Math.max(1, input.logicalWidth));
   const tw = Math.max(64, Math.round(input.logicalWidth * ratio));
@@ -349,7 +351,7 @@ export async function captureCleanSnapshotBuffersOp(
       zoom: 1,
       panX: 0,
       panY: 0,
-      showLineArt: true,
+      showLineArt: input.showLineArt ?? true,
       includeTransientOverlays: false,
     });
     const thumbnailBytes = await canvasToThumbnailArrayBuffer(thumbCanvas);
@@ -503,6 +505,7 @@ export function executeBucketFillOp(params: {
   coloring: ColoringLayerController;
   ripples: RippleEffect[];
   resolvePatternTile: (patternId: string) => HTMLCanvasElement | null;
+  onBeforeCommit?: () => void;
   captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
 }): FillCommand | PatternFillCommand | null {
   if (!params.layerCtx) return null;
@@ -524,6 +527,7 @@ export function executeBucketFillOp(params: {
       { layerIsBlank: params.layerIsBlank, clipMask }
     );
     if (!changed) return null;
+    params.onBeforeCommit?.();
     const cmd: PatternFillCommand = {
       kind: 'pattern_fill',
       id: params.history.allocateCommandId(),
@@ -547,7 +551,7 @@ export function executeBucketFillOp(params: {
   const seed = (params.baseSeed ^ ((params.history.getCursor() + 1) * 31337)) >>> 0;
   const cmd: FillCommand = {
     kind: 'fill',
-    id: params.history.allocateCommandId(),
+    id: 0,
     layerIndex: params.activeLayerIndex,
     x: Math.round(params.x),
     y: Math.round(params.y),
@@ -563,6 +567,8 @@ export function executeBucketFillOp(params: {
     cmd
   );
   if (!changed) return null;
+  params.onBeforeCommit?.();
+  cmd.id = params.history.allocateCommandId();
   params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
   params.ripples.push({
     x: cmd.x,

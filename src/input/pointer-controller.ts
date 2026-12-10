@@ -107,6 +107,7 @@ export class PointerController {
     if (pending) {
       window.clearTimeout(pending.timerId);
       this.pendingStickerCandidate = null;
+      this.syncToolbarLock();
     }
     return pending;
   }
@@ -152,7 +153,11 @@ export class PointerController {
   }
 
   private syncToolbarLock(): void {
-    const next = this.machine.hasActiveDrawings();
+    const next =
+      this.machine.hasActiveDrawings() ||
+      this.activeShapePointerId !== null ||
+      this.activeStickerDragPointerId !== null ||
+      this.pendingStickerCandidate !== null;
     if (next === this.lastStrokeActive) return;
     this.lastStrokeActive = next;
     this.shell.dataset.strokeActive = next ? 'true' : 'false';
@@ -277,17 +282,20 @@ export class PointerController {
           const pt = this.stack.clientToLogical(e.clientX, e.clientY);
           this.callbacks.onCommitStickerCandidate?.(pending.stickerId, pt, false);
         }
+        this.syncToolbarLock();
         return;
       }
       if (this.activeStickerDragPointerId === e.pointerId) {
         this.activeStickerDragPointerId = null;
         this.callbacks.onStickerDragEnd?.();
+        this.syncToolbarLock();
         return;
       }
       if (this.activeShapePointerId === e.pointerId) {
         this.activeShapePointerId = null;
         const pt = this.stack.clientToLogical(e.clientX, e.clientY);
         this.callbacks.onShapePointerUp?.(pt);
+        this.syncToolbarLock();
         return;
       }
       const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
@@ -327,6 +335,7 @@ export class PointerController {
 
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button > 0 && e.pointerType === 'mouse') return;
+      if (this.activeShapePointerId !== null || this.activeStickerDragPointerId !== null) return;
       const suppressTap = this.callbacks.shouldSuppressCanvasTap?.() ?? false;
       this.callbacks.onFirstPointerDown();
       if (!this.firstDownFired) {
@@ -355,6 +364,12 @@ export class PointerController {
       ) {
         const pending = this.clearPendingStickerCandidate();
         if (pending) {
+          if (params.tool === 'bucket' || params.tool === 'eyedropper') {
+            this.downClientPos.set(pending.pointerId, {
+              x: pending.downClientX,
+              y: pending.downClientY,
+            });
+          }
           const prevActs = this.machine.handleDown(pending.downSample, {
             pinchZoomEnabled: params.pinchZoomEnabled,
             allowTwoFingerPan: params.allowTwoFingerPan ?? this.stack.getZoom() > 1,
@@ -371,6 +386,7 @@ export class PointerController {
         const pt = this.stack.clientToLogical(e.clientX, e.clientY);
         if (this.callbacks.onShapePointerDown?.(pt)) {
           this.activeShapePointerId = e.pointerId;
+          this.syncToolbarLock();
           try {
             this.canvas.setPointerCapture(e.pointerId);
           } catch {
@@ -401,6 +417,7 @@ export class PointerController {
             if (this.callbacks.onCommitStickerCandidate?.(current.stickerId, logicalPt, true)) {
               this.activeStickerDragPointerId = e.pointerId;
             }
+            this.syncToolbarLock();
           }, STICKER_HOLD_DRAG_MS);
           this.pendingStickerCandidate = {
             pointerId: e.pointerId,
@@ -411,6 +428,7 @@ export class PointerController {
             downClientY: e.clientY,
             timerId,
           };
+          this.syncToolbarLock();
           try {
             this.canvas.setPointerCapture(e.pointerId);
           } catch {
@@ -420,6 +438,7 @@ export class PointerController {
         }
         if (stickerResult === 'handled' || stickerResult === true) {
           this.activeStickerDragPointerId = e.pointerId;
+          this.syncToolbarLock();
           try {
             this.canvas.setPointerCapture(e.pointerId);
           } catch {
@@ -620,6 +639,7 @@ export class PointerController {
     });
 
     const cancelPointer = (pointerId: number, e?: PointerEvent) => {
+      this.downClientPos.delete(pointerId);
       if (this.pendingStickerCandidate && this.pendingStickerCandidate.pointerId === pointerId) {
         this.clearPendingStickerCandidate();
         return;
@@ -627,11 +647,13 @@ export class PointerController {
       if (this.activeStickerDragPointerId === pointerId) {
         this.activeStickerDragPointerId = null;
         this.callbacks.onStickerDragEnd?.();
+        this.syncToolbarLock();
         return;
       }
       if (this.activeShapePointerId === pointerId) {
         this.activeShapePointerId = null;
         this.callbacks.onShapePointerCancel?.();
+        this.syncToolbarLock();
         return;
       }
       this.flushPendingExtends(pointerId);
@@ -640,6 +662,7 @@ export class PointerController {
         nowMs: e?.timeStamp,
       });
       this.dispatchActions(actions, e);
+      this.syncToolbarLock();
     };
 
     const resetAllActive = () => {
@@ -665,11 +688,15 @@ export class PointerController {
     };
 
     window.addEventListener('pointerup', onEnd);
-    this.canvas.addEventListener('pointercancel', (e) => cancelPointer(e.pointerId, e));
+    window.addEventListener('pointercancel', (e) => {
+      if (this.ownsPointer(e.pointerId)) cancelPointer(e.pointerId, e);
+    });
     this.canvas.addEventListener('lostpointercapture', (e) => {
       if (!this.ownsPointer(e.pointerId)) return;
       if (e.pointerType === 'mouse' && e.buttons === 0) {
         onEnd(e);
+      } else {
+        cancelPointer(e.pointerId, e);
       }
     });
     window.addEventListener('blur', resetAllActive);
@@ -679,106 +706,4 @@ export class PointerController {
   }
 }
 
-interface GhostClickGuard {
-  untilMs: number;
-  x: number;
-  y: number;
-}
-
-const shellGhostClickGuards = new WeakMap<HTMLElement, GhostClickGuard>();
-const installedShellGhostGuards = new WeakSet<HTMLElement>();
-
-function ensureShellGhostClickGuard(shell: HTMLElement): void {
-  if (installedShellGhostGuards.has(shell)) return;
-  installedShellGhostGuards.add(shell);
-  shell.addEventListener(
-    'click',
-    (e) => {
-      if (e.detail === 0) return;
-      const guard = shellGhostClickGuards.get(shell);
-      if (!guard) return;
-      if (performance.now() >= guard.untilMs) {
-        shellGhostClickGuards.delete(shell);
-        return;
-      }
-      if (Math.hypot(e.clientX - guard.x, e.clientY - guard.y) <= 40) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    },
-    true
-  );
-  shell.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (e.pointerType === 'mouse') {
-        shellGhostClickGuards.delete(shell);
-      }
-    },
-    true
-  );
-}
-
-/**
- * Installs Android Chrome 0ms post-stroke tap activation (`OUTCOME-SKIP-01`) and
- * Active-Stroke Toolbar Lock across primary UI buttons.
- */
-export function bindTactileButtonTap(
-  button: HTMLButtonElement,
-  shell: HTMLElement,
-  handler: () => void
-): void {
-  ensureShellGhostClickGuard(shell);
-  let suppressNextClickUntilMs = 0;
-  let activePointerId: number | null = null;
-  let downX = 0;
-  let downY = 0;
-
-  button.addEventListener('pointerdown', (e) => {
-    if (shell.dataset.strokeActive === 'true') return;
-    if (e.pointerType === 'mouse') {
-      suppressNextClickUntilMs = 0;
-      return;
-    }
-    activePointerId = e.pointerId;
-    downX = e.clientX;
-    downY = e.clientY;
-  });
-
-  button.addEventListener('pointerup', (e) => {
-    if (shell.dataset.strokeActive === 'true') {
-      activePointerId = null;
-      return;
-    }
-    if (e.pointerType !== 'mouse' && activePointerId === e.pointerId) {
-      activePointerId = null;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
-      const rect = button.getBoundingClientRect();
-      if (
-        e.clientX >= rect.left - 4 &&
-        e.clientX <= rect.right + 4 &&
-        e.clientY >= rect.top - 4 &&
-        e.clientY <= rect.bottom + 4
-      ) {
-        const untilMs = performance.now() + 450;
-        suppressNextClickUntilMs = untilMs;
-        shellGhostClickGuards.set(shell, { untilMs, x: e.clientX, y: e.clientY });
-        handler();
-      }
-    }
-  });
-
-  button.addEventListener('pointercancel', () => {
-    activePointerId = null;
-  });
-
-  button.addEventListener('click', (e) => {
-    if (shell.dataset.strokeActive === 'true') return;
-    if (e.detail !== 0 && performance.now() < suppressNextClickUntilMs) {
-      suppressNextClickUntilMs = 0;
-      return;
-    }
-    suppressNextClickUntilMs = 0;
-    handler();
-  });
-}
+export { bindTactileButtonTap } from './tactile-tap';

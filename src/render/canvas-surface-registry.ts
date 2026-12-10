@@ -45,6 +45,23 @@ export class CanvasSurfaceRegistry {
     this.surfaces.delete(id);
   }
 
+  /** Swaps two tracked surface IDs without tearing down either underlying canvas. */
+  swapCanvasIds(idA: string, idB: string): void {
+    if (idA === idB) return;
+    const entryA = this.surfaces.get(idA);
+    const entryB = this.surfaces.get(idB);
+    this.surfaces.delete(idA);
+    this.surfaces.delete(idB);
+    if (entryA) {
+      entryA.id = idB;
+      this.surfaces.set(idB, entryA);
+    }
+    if (entryB) {
+      entryB.id = idA;
+      this.surfaces.set(idA, entryB);
+    }
+  }
+
   trackBitmap(id: string, bitmap: ImageBitmap): void {
     this.releaseBitmap(id);
     const bytes = bitmap.width * bitmap.height * 4;

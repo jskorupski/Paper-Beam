@@ -1,6 +1,6 @@
 import { encodeColoringInkAlpha, type RegionIdMap } from '../core/region-mask';
 import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
-import type { ColoringPlacementLayout, StickerInstance, StudioTier } from '../core/types';
+import type { ColoringPlacementLayout, StickerInstance, StoredTileRecord, StudioTier } from '../core/types';
 import {
   computeExpandedArtboardForViewport,
   type ExpandedArtboardLayout,
@@ -9,6 +9,7 @@ import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import type { StackInternalState } from './stack-host-builders';
 import type { StickerLayerManager } from './sticker-layer';
+import { captureAllPersistTiles, capturePersistTiles, type TileCoord } from './tile-store';
 
 export interface ContentBoundsRect {
   sx: number;
@@ -279,7 +280,8 @@ export interface RotationSyncHost {
     h: number,
     tier: StudioTier,
     preservePixels: boolean,
-    remap?: ExpandedArtboardLayout
+    remap?: ExpandedArtboardLayout,
+    preserveInitialDims?: boolean
   ) => void;
   setZoomOne: () => void;
   markReplaceAllTilesDelta: () => void;
@@ -296,7 +298,7 @@ function restoreHostOrigin(host: RotationSyncHost, origin: RotationOriginSnapsho
     coloring: s.coloring,
     stickers: s.stickers,
     registry: s.registry,
-    resizeArtboardNoPreserve: (w, h, t) => host.resizeArtboardWithRemap(w, h, t, false),
+    resizeArtboardNoPreserve: (w, h, t) => host.resizeArtboardWithRemap(w, h, t, false, undefined, true),
   });
   host.setRotationOrigin(null, false);
 }
@@ -310,7 +312,8 @@ export function syncRotatedArtboardOp(
   host: RotationSyncHost,
   stageW: number,
   stageH: number,
-  tier: StudioTier
+  tier: StudioTier,
+  preserveMutationDelta = false
 ): boolean {
   const s = host.state;
   if (s.activeStrokes.size > 0 || s.zoom > 1.01 || stageW <= 20 || stageH <= 20) return false;
@@ -324,7 +327,7 @@ export function syncRotatedArtboardOp(
     if (Math.max(dispAr / origAr, origAr / dispAr) <= restoreTol) {
       restoreHostOrigin(host, origin, tier);
       host.setZoomOne();
-      host.markReplaceAllTilesDelta();
+      if (!preserveMutationDelta) host.markReplaceAllTilesDelta();
       return true;
     }
     const curAr = s.logicalWidth / s.logicalHeight;
@@ -360,7 +363,7 @@ export function syncRotatedArtboardOp(
   host.setRotationOrigin(capturedOrigin, true);
   host.resizeArtboardWithRemap(layout.width, layout.height, tier, true, layout);
   host.setZoomOne();
-  host.markReplaceAllTilesDelta();
+  if (!preserveMutationDelta) host.markReplaceAllTilesDelta();
   return true;
 }
 
@@ -417,7 +420,148 @@ export function restoreAndRunHistoryOp(
   restoreHostOrigin(host, origin, tier);
   const changed = op();
   if (dispW > 20 && dispH > 20) {
-    syncRotatedArtboardOp(host, dispW, dispH, tier);
+    syncRotatedArtboardOp(host, dispW, dispH, tier, true);
   }
   return changed;
+}
+
+export interface OriginPersistSource {
+  width: number;
+  height: number;
+  coloringLayout?: ColoringPlacementLayout;
+  stickers: StickerInstance[];
+  captureTiles: (
+    artworkId: string,
+    dirtyCoords: readonly TileCoord[],
+    replaceAll: boolean
+  ) => Promise<{ upserts: StoredTileRecord[]; deletes: TileCoord[] }>;
+}
+
+export interface RotationStateStore {
+  origin: RotationOriginSnapshot | null;
+  modifiedUndoPending: boolean;
+  pendingReplaceAllTiles: boolean;
+  pendingPrependCommands: import('../core/types').StudioCommand[];
+}
+
+/** Clears active rotation snapshot and pending tile/command latches. */
+export function clearRotationStateStore(store: RotationStateStore): void {
+  store.origin = null;
+  store.modifiedUndoPending = false;
+  store.pendingReplaceAllTiles = false;
+  store.pendingPrependCommands.length = 0;
+}
+
+/** Commits pending rotation remap into history when `store.origin` is active. */
+export function commitRotationStateStore(params: {
+  store: RotationStateStore;
+  history: {
+    allocateCommandId: () => number;
+    pushCommand: (cmd: import('../core/types').StudioCommand, tier: StudioTier) => void;
+  };
+  tier: StudioTier;
+  clearTileUndoAndMarkBundle: () => void;
+}): void {
+  const { store } = params;
+  if (!store.origin) return;
+  const res = commitRotationOriginOp({
+    origin: store.origin,
+    pendingUndo: store.modifiedUndoPending,
+    history: params.history,
+    tier: params.tier,
+    pendingPrepend: store.pendingPrependCommands,
+    clearTileUndoAndMarkBundle: params.clearTileUndoAndMarkBundle,
+  });
+  store.pendingReplaceAllTiles = true;
+  store.origin = res.origin;
+  store.modifiedUndoPending = res.pendingUndo;
+}
+
+export function buildRotationSyncHostOp(params: {
+  state: StackInternalState;
+  store: RotationStateStore;
+  resizeArtboardWithRemap: RotationSyncHost['resizeArtboardWithRemap'];
+  setZoomOne: () => void;
+  markReplaceAllTilesDelta: () => void;
+}): RotationSyncHost {
+  const { state, store } = params;
+  return {
+    state,
+    getRotationOrigin: () => store.origin,
+    setRotationOrigin: (snap, pendingUndo) => {
+      store.origin = snap;
+      store.modifiedUndoPending = pendingUndo;
+    },
+    resizeArtboardWithRemap: params.resizeArtboardWithRemap,
+    setZoomOne: params.setZoomOne,
+    markReplaceAllTilesDelta: params.markReplaceAllTilesDelta,
+  };
+}
+
+/** Merges any deferred rotation replaceAll/prepend delta into a consumed mutation delta. */
+export function mergeRotationDeltaOp<
+  T extends { replaceAllTiles: boolean; prependCommands?: import('../core/types').StudioCommand[] },
+>(store: RotationStateStore, out: T): T {
+  if (store.pendingReplaceAllTiles) {
+    out.replaceAllTiles = true;
+    store.pendingReplaceAllTiles = false;
+  }
+  if (store.pendingPrependCommands.length > 0) {
+    out.prependCommands = store.pendingPrependCommands.splice(0);
+  }
+  return out;
+}
+
+/**
+ * Provides an IDB persistence source anchored to the lossless `rotationOrigin` snapshot
+ * so Undo/Redo performed while previewing a pending viewport rotation persists at exact
+ * pre-rotation coordinates and dims without writing transient rotated tiles to IDB.
+ */
+export function buildOriginPersistSourceOp(
+  origin: RotationOriginSnapshot | null
+): OriginPersistSource | null {
+  if (!origin) return null;
+  const snap = origin;
+  return {
+    width: snap.width,
+    height: snap.height,
+    coloringLayout: snap.coloringLayout ?? undefined,
+    stickers: snap.stickers.map((s) => ({ ...s })),
+    captureTiles: async (artworkId, dirtyCoords, replaceAll) => {
+      const tempCanvases: HTMLCanvasElement[] = [];
+      try {
+        for (let i = 0; i < snap.layersRle.length; i++) {
+          const c = document.createElement('canvas');
+          c.width = snap.width;
+          c.height = snap.height;
+          tempCanvases.push(c);
+          const rle = snap.layersRle[i];
+          if (rle) {
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              const imgData = ctx.createImageData(snap.width, snap.height);
+              decompressRgba32Into(rle, new Uint32Array(imgData.data.buffer));
+              ctx.putImageData(imgData, 0, 0);
+            }
+          }
+        }
+        if (replaceAll) {
+          const upserts = await captureAllPersistTiles(
+            tempCanvases,
+            artworkId,
+            snap.width,
+            snap.height,
+            snap.layerHasPixels
+          );
+          return { upserts, deletes: [] };
+        }
+        return capturePersistTiles(tempCanvases, dirtyCoords, artworkId, snap.width, snap.height);
+      } finally {
+        for (const c of tempCanvases) {
+          c.width = 0;
+          c.height = 0;
+        }
+      }
+    },
+  };
 }

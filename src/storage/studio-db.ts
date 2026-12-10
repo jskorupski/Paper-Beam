@@ -90,8 +90,25 @@ export class StudioDatabase {
 
         db.createObjectStore('preferences', { keyPath: 'key' });
       };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error ?? new Error('IndexedDB open failed'));
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          this.dbPromise = null;
+        };
+        db.onclose = () => {
+          this.dbPromise = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        this.dbPromise = null;
+        reject(req.error ?? new Error('IndexedDB open failed'));
+      };
+      req.onblocked = () => {
+        this.dbPromise = null;
+        reject(new Error('IndexedDB open blocked'));
+      };
     });
     return this.dbPromise;
   }
@@ -446,8 +463,16 @@ export class StudioDatabase {
     });
   }
 
-  async purgeExpiredDeletedArtworks(olderThanMs: number): Promise<number> {
-    return runPurgeExpiredDeletedArtworksOp(await this.open(), olderThanMs, this.nextSeqByArtwork);
+  async purgeExpiredDeletedArtworks(
+    olderThanMs: number,
+    protectedAssetIds?: ReadonlySet<string>
+  ): Promise<number> {
+    return runPurgeExpiredDeletedArtworksOp(
+      await this.open(),
+      olderThanMs,
+      this.nextSeqByArtwork,
+      protectedAssetIds
+    );
   }
 
   async duplicateArtwork(id: string): Promise<string | null> {

@@ -1,7 +1,6 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
-import { isProceduralTheme } from '../content/procedural-coloring';
-import type { StudioCommand, StudioMode, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
+import type { StudioCommand, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
 import { buildCutoutStickerAsset } from '../render/cutout-craft';
@@ -24,7 +23,7 @@ import { ParentGateModal } from './parent-gate-modal';
 import { PatternStudioModal } from './pattern-maker-ui';
 import { SheetsRibbonController } from './sheets-ribbon-controller';
 import { StickerStudioModal } from './sticker-maker-ui';
-import { installStudioDebugApi } from './studio-debug-api';
+import { applyRestoredBackupState, bindAppDebugApi, closeAllStudioDialogs } from './studio-modals-debug';
 import { SurpriseRollerBar } from './surprise-roller-bar';
 import { SymmetryPopover } from './symmetry-popover';
 import { TierController } from './tier-controller';
@@ -77,6 +76,9 @@ export interface StudioModalsContext {
   restoreLatestArtwork: (force?: boolean) => Promise<void>;
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
   onArtworkDeleted?: (id: string) => void;
+  onArtworkRestored?: (id: string) => void;
+  persistSceneMetaOnly?: () => Promise<void>;
+  openBlankDrawSheet?: () => Promise<void>;
   convertDrawingToColoringPage?: () => Promise<number>;
   rerollProceduralPage?: (pageId: string) => Promise<void>;
 }
@@ -105,7 +107,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.sound.playClearWhoosh();
       ctx.haptics.trigger('undo');
     },
-    onRestoredArtwork: tap,
+    onRestoredArtwork: (id) => {
+      ctx.onArtworkRestored?.(id);
+      tap();
+    },
   });
 
   const sheetsRibbon = new SheetsRibbonController(ctx.shell, {
@@ -147,11 +152,14 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       opacities: ctx.stack.getLayerOpacities(),
       blendModes: ctx.stack.getLayerBlendModes(),
       canvases: ctx.stack.getLayerCanvases(),
-      paperId: ctx.getPrefs().activePaper,
+      paperId: ctx.stack.getActivePaper(),
       hasColoringLineArt: ctx.stack.getActiveColoringPageId() !== null,
       lineArtVisible: ctx.stack.isLineArtVisible(),
     }),
-    onSelectLayer: (idx) => ctx.stack.setActiveLayer(idx),
+    onSelectLayer: (idx) => {
+      ctx.stack.setActiveLayer(idx);
+      void ctx.persistSceneMetaOnly?.();
+    },
     onToggleLayerVisibility: (idx) => {
       const cmd = ctx.stack.setLayerStyle(idx, { visible: !ctx.stack.getLayerVisibility()[idx] }, true);
       if (cmd) void ctx.persistCommand(cmd);
@@ -164,6 +172,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     },
     onToggleLineArtVisibility: () => {
       ctx.stack.setLineArtVisible(!ctx.stack.isLineArtVisible());
+      void ctx.persistSceneMetaOnly?.();
     },
     onReorderLayer: (from, to) => {
       const cmd = ctx.stack.reorderLayer(from, to);
@@ -184,6 +193,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   const parentGate = new ParentGateModal(ctx.shell, {
     db: ctx.db,
     getPrefs: ctx.getPrefs,
+    getActivePaper: () => ctx.stack.getActivePaper(),
     getActiveCanvas: () => ctx.stack.renderCleanForExport(),
     onAfterExport: () => ctx.stack.renderImmediate(true),
     onUpdatePrefs: (patch) => {
@@ -194,17 +204,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       tierController.sync();
       ctx.syncMuteUi();
     },
-    onExportBackup: () => ctx.session.exportBackupJson(ctx.getPrefs()),
+    onExportBackup: () => ctx.session.exportBackupJson(ctx.getPrefs(), ctx.getActiveArtworkId()),
     onImportBackup: (json) =>
-      ctx.session.importBackupJson(json, (restored) => {
-        ctx.setPrefs(restored);
-        ctx.stack.syncTier(restored.tier);
-        ctx.applyBodyPrefs();
-        ctx.renderSwatches();
-        tierController.sync();
-        ctx.syncMuteUi();
-        ctx.syncFolioHeader();
-        void ctx.restoreLatestArtwork(true);
+      ctx.session.importBackupJson(json, async (restored, artworksCount) => {
+        await applyRestoredBackupState(ctx, bundle, restored, artworksCount);
       }),
     onBeforeOpen: () => ctx.closePopovers(),
     onTapFeedback: tap,
@@ -259,6 +262,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       const cmd = ctx.stack.stampFoldCutout(foldMode, paperColor, ops, ctx.getPrefs().tier);
       bucketPop();
       ctx.syncUndoRedoUi();
+      ctx.syncFolioHeader();
       void ctx.persistCommand(cmd);
     },
     onTapFeedback: tap,
@@ -319,7 +323,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     },
   });
 
-  return {
+  const bundle: StudioModalsBundle = {
     coloringPicker,
     foldStudio,
     stickerStudio,
@@ -332,159 +336,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     sheetsRibbon,
     surpriseRoller,
   };
+  return bundle;
 }
 
-export function closeAllStudioDialogs(modals: StudioModalsBundle, closePopovers: () => void): void {
-  closePopovers();
-  modals.sheetsRibbon.close();
-  modals.coloringPicker.close();
-  modals.foldStudio.close();
-  modals.stickerStudio.close();
-  modals.patternStudio.close();
-  modals.tierController.close();
-  modals.galleryView.close();
-  modals.replayPlayer.close();
-  modals.parentGate.close();
-  const dlg = document.getElementById('confirm-clear-dialog');
-  if (dlg instanceof HTMLDialogElement && dlg.open) dlg.close();
-  const installDlg = document.getElementById('install-help-dialog');
-  if (installDlg instanceof HTMLDialogElement && installDlg.open) installDlg.close();
-}
-
-export function bindAppDebugApi(
-  ctx: StudioModalsContext,
-  modals: StudioModalsBundle,
-  extra: {
-    getMode: () => StudioMode;
-    setMode: (mode: StudioMode) => void;
-    getActiveArtworkId: () => string;
-    getStoredCommandCount: () => number;
-    syncPaletteTabsUi: () => void;
-  }
-): void {
-  installStudioDebugApi({
-    getTier: () => ctx.getPrefs().tier,
-    setTier: ctx.setTier,
-    getMode: extra.getMode,
-    openMode: (mode) => {
-      extra.setMode(mode);
-      ctx.shell.dataset.mode = mode;
-      if (mode === 'color') modals.coloringPicker.open();
-      if (mode === 'fold') modals.foldStudio.open(ctx.getPrefs().tier);
-      if (mode === 'stickers') modals.stickerStudio.open(ctx.getPrefs().tier);
-      if (mode === 'pattern') modals.patternStudio.open(ctx.getPrefs().tier);
-      if (mode === 'gallery') void modals.galleryView.open();
-    },
-    setHighContrast: (enabled) => {
-      ctx.getPrefs().highContrast = enabled;
-      ctx.applyBodyPrefs();
-    },
-    setReducedMotion: (enabled) => {
-      ctx.getPrefs().reducedMotion = enabled;
-      ctx.applyBodyPrefs();
-    },
-    setColorShapeHelpers: (enabled) => {
-      ctx.getPrefs().colorShapeHelpers = enabled;
-      ctx.applyBodyPrefs();
-    },
-    setLeftHanded: (enabled) => {
-      ctx.getPrefs().leftHanded = enabled;
-      ctx.applyBodyPrefs();
-    },
-    getThemePreference: () => ctx.getPrefs().themePreference,
-    setThemePreference: (pref) => {
-      const p = ctx.getPrefs();
-      p.themePreference = pref;
-      savePreferences(p);
-      ctx.applyBodyPrefs();
-    },
-    getResolvedTheme: () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'),
-    setOrientation: ctx.setOrientation,
-    getActiveArtworkId: extra.getActiveArtworkId,
-    stack: ctx.stack,
-    getStoredCommandCount: async () => {
-      const replay = await ctx.db.getReplay(extra.getActiveArtworkId());
-      return replay ? replay.commands.length : extra.getStoredCommandCount();
-    },
-    persistUndoRedo: ctx.persistUndoRedo,
-    persistCommand: ctx.persistCommand,
-    getTierForClear: () => ctx.getPrefs().tier,
-    syncUndoRedoUi: ctx.syncUndoRedoUi,
-    syncFolioHeader: ctx.syncFolioHeader,
-    handleSelectColoringPage: ctx.handleSelectColoringPage,
-    rollSurprisePage: (theme) => modals.surpriseRoller.roll(isProceduralTheme(theme) ? theme : undefined),
-    setStayInsideLines: (enabled) => {
-      ctx.getPrefs().stayInsideLines = enabled;
-      ctx.stack.setStayInsideLines(enabled);
-      ctx.syncFolioHeader();
-    },
-    placeShape: (kind, cx, cy, rx, ry) => {
-      const p = ctx.getPrefs();
-      const cmd = ctx.stack.placeShape(kind, cx, cy, rx, ry, p.activeColor, 'fill', 6, p.tier);
-      void ctx.persistCommand(cmd);
-      ctx.syncUndoRedoUi();
-    },
-    setSymmetryMode: ctx.setSymmetryMode,
-    stampFoldCutout: (foldMode, paperColor, cuts) => {
-      const cmd = ctx.stack.stampFoldCutout(foldMode, paperColor, cuts, ctx.getPrefs().tier);
-      void ctx.persistCommand(cmd);
-      ctx.syncUndoRedoUi();
-    },
-    placeStickerAsset: (assetId, cx, cy, finish) => {
-      const cmd = ctx.stack.placeSticker(assetId, ctx.getPrefs().tier, cx, cy, finish);
-      void ctx.persistCommand(cmd);
-      ctx.syncUndoRedoUi();
-      ctx.syncFolioHeader();
-    },
-    setActivePatternId: (patternId) => ctx.stack.setActivePattern(patternId),
-    fillWithPattern: (patternId, x, y) => {
-      const p = ctx.getPrefs();
-      const cmd = ctx.stack.applyBucketFill(x, y, p.activeColor, p.tier, false, patternId);
-      if (cmd) void ctx.persistCommand(cmd);
-      ctx.syncUndoRedoUi();
-    },
-    openParentGate: () => modals.parentGate.open(),
-    getActiveColor: () => ctx.getPrefs().activeColor,
-    getBrushOpacity: () => ctx.getPrefs().brushOpacity,
-    setBrushOpacity: (alpha) => {
-      const p = ctx.getPrefs();
-      p.brushOpacity = Math.max(0.1, Math.min(1, alpha));
-      savePreferences(p);
-      modals.tierController.sync(ctx.getPaletteTab());
-    },
-    convertDrawingToColoringPage: async () => {
-      if (ctx.convertDrawingToColoringPage) {
-        return ctx.convertDrawingToColoringPage();
-      }
-      return 0;
-    },
-    getGalleryCount: async () => (await ctx.db.listArtworks()).length,
-    openGallery: async () => {
-      await ctx.session.flushPendingPersistence();
-      await ctx.session.flushSnapshotNow(extra.getActiveArtworkId(), ctx.getPrefs());
-      await modals.galleryView.open();
-    },
-    openTierSwitcher: () => modals.tierController.open(),
-    playMovieReplay: async (speed) => {
-      await ctx.launchReplayForArtwork(extra.getActiveArtworkId(), speed);
-    },
-    exportBackupJson: () => ctx.session.exportBackupJson(ctx.getPrefs()),
-    importBackupJson: async (json) => {
-      const res = await ctx.session.importBackupJson(json, (restored) => {
-        ctx.setPrefs(restored);
-        ctx.stack.syncTier(restored.tier);
-        ctx.applyBodyPrefs();
-        extra.syncPaletteTabsUi();
-        ctx.renderSwatches();
-        ctx.syncFolioHeader();
-        modals.tierController.sync(ctx.getPaletteTab());
-      });
-      await ctx.restoreLatestArtwork(true);
-      return { ok: res.ok, artworks: res.artworks };
-    },
-    closeAllModals: () => closeAllStudioDialogs(modals, ctx.closePopovers),
-  });
-}
+export { bindAppDebugApi, closeAllStudioDialogs };
 
 export function dismissOpenDeskPopoverIfAny(): boolean {
   for (const id of [

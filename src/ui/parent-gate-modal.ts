@@ -1,6 +1,6 @@
 import { PAPER_STOCKS } from '../core/color-palettes';
 import { PARENT_GATE_HOLD_MS } from '../core/constants';
-import type { BackupRestoreResult, StudioPreferences, ThemePreference } from '../core/types';
+import type { BackupRestoreResult, PaperId, StudioPreferences, ThemePreference } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import type { StudioDatabase } from '../storage/studio-db';
@@ -14,6 +14,7 @@ const HOLD_MOVE_CANCEL_PX = 28;
 export interface ParentGateCallbacks {
   db: StudioDatabase;
   getPrefs(): StudioPreferences;
+  getActivePaper?: () => PaperId;
   getActiveCanvas(): HTMLCanvasElement;
   onAfterExport?: () => void;
   onUpdatePrefs(patch: Partial<StudioPreferences>): void;
@@ -387,7 +388,8 @@ export class ParentGateModal {
         this.setStatus('Preparing PNG...');
         try {
           const prefs = this.callbacks.getPrefs();
-          const paperHex = PAPER_STOCKS[prefs.activePaper].baseHex;
+          const paperId = this.callbacks.getActivePaper?.() ?? prefs.activePaper;
+          const paperHex = PAPER_STOCKS[paperId].baseHex;
           const result = await shareOrDownloadArtworkPng(
             this.callbacks.getActiveCanvas(),
             `paperbeam-art-${Date.now()}.png`,

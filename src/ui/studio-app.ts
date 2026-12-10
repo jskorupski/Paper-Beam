@@ -209,6 +209,9 @@ export class StudioApp {
         this.syncColoringUi();
       },
       onArtworkDeleted: (id) => this.notebooks.handleArtworkDeleted(id),
+      onArtworkRestored: (id) => this.notebooks.handleArtworkRestored(id),
+      persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
+      openBlankDrawSheet: () => this.notebooks.openBlankDrawSheet(false, { skipStash: true }),
       convertDrawingToColoringPage: () => this.notebooks.convertDrawingToColoringSheet(),
       rerollProceduralPage: (pageId) => this.notebooks.rerollProceduralColoringPage(pageId),
     };
@@ -277,6 +280,7 @@ export class StudioApp {
         if (this.stack.getLayerVisibility()[activeLayerIdx] === false) {
           const visCmd = this.stack.toggleLayerVisibility(activeLayerIdx);
           if (visCmd) void this.persistCommand(visCmd);
+          this.syncUndoRedoUi();
           this.tierController.renderLayersPopover();
           this.syncColoringUi();
         }
@@ -410,6 +414,9 @@ export class StudioApp {
       syncDisplay: syncDisplayAndEmptySheet,
       onEscape,
       onScrollOrResize: onViewportChange,
+      onHideFlush: () => {
+        if (this.stack.getActiveStrokeCount() === 0) void this.notebooks.flushIfDirty();
+      },
     });
     installViewportGuard(() => scheduleViewportSync(true));
     getPwaUpdateController()?.registerFlushHook(() => this.notebooks.flushIfDirty());
@@ -521,6 +528,16 @@ export class StudioApp {
       // Non-fatal in private browsing without IDB
     }
   }
+
+  private persistSceneMetaOnly = async (): Promise<void> => {
+    if (!hasUserSheetMarks(this.stack) && this.storedCommandCount === 0) return;
+    const targetId = this.activeArtworkId;
+    try {
+      await this.session.persistSceneMetaOnly(targetId, this.prefs);
+    } catch {
+      // Non-fatal in private browsing without IDB
+    }
+  };
 
   private async startFreshSheet(): Promise<void> {
     this.disarmShapes();
@@ -655,6 +672,8 @@ export class StudioApp {
       flushIfDirty: () => this.notebooks.flushIfDirty(),
       persistCommand: (cmd) => this.persistCommand(cmd),
       persistUndoRedo: () => this.persistUndoRedo(),
+      persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
+      hasSheetContent: () => hasUserSheetMarks(this.stack) || this.storedCommandCount > 0,
     });
     bindDeskToolbarEvents(
       this.shell,
@@ -725,7 +744,7 @@ export class StudioApp {
   }
 
   private closePopovers = () => {
-    this.sheetsRibbon.revokeUrls();
+    this.sheetsRibbon.close();
     closeDeskPopovers();
   };
 
@@ -739,6 +758,7 @@ export class StudioApp {
     if (next !== this.prefs.activeTool) {
       this.prefs.activeTool = next;
       savePreferences(this.prefs);
+      this.syncToolUi();
     }
   }
 

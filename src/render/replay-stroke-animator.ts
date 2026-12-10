@@ -17,8 +17,8 @@ import { resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { ensureResizedPaintLayers, resolvePatternTileCanvas } from './command-runner';
-import type { LogicalDirtyBounds, RippleEffect } from './display-compositor';
-import { resetLayerStylesOp } from './layer-ops';
+import { compositeDisplayFrame, type LogicalDirtyBounds, type RippleEffect } from './display-compositor';
+import { ensureScratchSurface, resetLayerStylesOp } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import { type ActiveStrokeState, commitActiveStrokeWetTiles, stampStrokeDab } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
@@ -140,6 +140,21 @@ export function applyReplayResizeOp(params: {
   return { logicalWidth: width, logicalHeight: height, displayWidth, displayHeight };
 }
 
+function layoutsMatch(
+  a: ColoringPlacementLayout | null | undefined,
+  b: ColoringPlacementLayout | null | undefined
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.orientation === b.orientation &&
+    a.dx === b.dx &&
+    a.dy === b.dy &&
+    a.drawW === b.drawW &&
+    a.drawH === b.drawH
+  );
+}
+
 /** Restores either the nearest RLE checkpoint or initial sheet state when seeking backward. */
 export async function restoreReplayStateForSeekOp(params: {
   cp: ReplayCheckpointData | null;
@@ -182,9 +197,13 @@ export async function restoreReplayStateForSeekOp(params: {
       if (cp.layerBlendMode[i] !== undefined) params.layerBlendMode[i] = cp.layerBlendMode[i];
     }
     const curInk = params.coloring.getLineArtCanvas();
+    const curLayout = params.coloring.getPlacementLayout();
     if (
       params.coloring.getActivePageId() !== cp.coloringPageId ||
-      (cp.coloringPageId && (curInk?.width !== cp.width || curInk?.height !== cp.height))
+      (cp.coloringPageId &&
+        (curInk?.width !== cp.width ||
+          curInk?.height !== cp.height ||
+          (cp.coloringLayout && !layoutsMatch(curLayout, cp.coloringLayout))))
     ) {
       await params.coloring.loadPage(
         cp.coloringPageId,
@@ -208,10 +227,12 @@ export async function restoreReplayStateForSeekOp(params: {
 
   if (params.initialColoringPageId) {
     const curInk = params.coloring.getLineArtCanvas();
+    const curLayout = params.coloring.getPlacementLayout();
     if (
       params.coloring.getActivePageId() !== params.initialColoringPageId ||
       curInk?.width !== w ||
-      curInk?.height !== h
+      curInk?.height !== h ||
+      (params.initialColoringLayout && !layoutsMatch(curLayout, params.initialColoringLayout))
     ) {
       await params.coloring.loadPage(
         params.initialColoringPageId,
@@ -520,4 +541,75 @@ export class ReplayStrokeAnimator {
     this.deps = null;
     this.wroteDryDabs = false;
   }
+}
+
+/** Composites the active ReplayPlayer frame onto `#replay-canvas`. */
+export function renderReplayDisplayFrameOp(params: {
+  ctx: CanvasRenderingContext2D;
+  logicalWidth: number;
+  logicalHeight: number;
+  displayWidth: number;
+  displayHeight: number;
+  activePaper: PaperId;
+  layers: readonly HTMLCanvasElement[];
+  layerVisible: readonly boolean[];
+  layerOpacity: readonly number[];
+  layerBlendMode: readonly LayerBlendMode[];
+  activeStrokes: Map<number, ActiveStrokeState>;
+  wetPool: WetTilePool;
+  previewClipTileCtx: CanvasRenderingContext2D | null;
+  previewClipTileCanvas: HTMLCanvasElement | null;
+  registry: CanvasSurfaceRegistry;
+  scratchCanvas: HTMLCanvasElement | null;
+  scratchCtx: CanvasRenderingContext2D | null;
+  lineArtCanvas: HTMLCanvasElement | null;
+  stickers: StickerLayerManager;
+  ripples: RippleEffect[];
+  dirtyLogicalRect: LogicalDirtyBounds | null;
+  fastPreview: boolean;
+}): { scratchCanvas: HTMLCanvasElement | null; scratchCtx: CanvasRenderingContext2D | null } {
+  if (!params.dirtyLogicalRect) {
+    params.ctx.clearRect(0, 0, params.displayWidth, params.displayHeight);
+  }
+  let nextScratchCanvas = params.scratchCanvas;
+  let nextScratchCtx = params.scratchCtx;
+  compositeDisplayFrame({
+    ctx: params.ctx,
+    logicalWidth: params.logicalWidth,
+    logicalHeight: params.logicalHeight,
+    outputWidth: params.displayWidth,
+    outputHeight: params.displayHeight,
+    activePaper: params.activePaper,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    layers: params.layers,
+    layerVisible: params.layerVisible,
+    layerOpacity: params.layerOpacity,
+    layerBlendMode: params.layerBlendMode,
+    activeStrokes: params.activeStrokes,
+    wetPool: params.wetPool,
+    previewClipTileCtx: params.previewClipTileCtx,
+    previewClipTileCanvas: params.previewClipTileCanvas,
+    getPreviewScratch: () => {
+      const surf = ensureScratchSurface(
+        params.registry,
+        nextScratchCanvas && nextScratchCtx ? { canvas: nextScratchCanvas, ctx: nextScratchCtx } : null,
+        params.logicalWidth,
+        params.logicalHeight
+      );
+      if (!surf) return null;
+      nextScratchCanvas = surf.canvas;
+      nextScratchCtx = surf.ctx;
+      return surf;
+    },
+    lineArtCanvas: params.lineArtCanvas,
+    stickers: params.stickers,
+    selectedStickerId: null,
+    symmetryMode: 'none',
+    ripples: params.ripples,
+    dirtyLogicalRect: params.dirtyLogicalRect,
+    fastPreview: params.fastPreview,
+  });
+  return { scratchCanvas: nextScratchCanvas, scratchCtx: nextScratchCtx };
 }

@@ -377,6 +377,11 @@ export class StickerLayerManager {
     this.lruCache.clear();
   }
 
+  clearCustomAssets(): void {
+    this.customAssets.clear();
+    this.clearCache();
+  }
+
   dispose(): void {
     this.clearCache();
     this.clearInstances();

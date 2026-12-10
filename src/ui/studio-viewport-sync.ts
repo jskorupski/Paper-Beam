@@ -240,6 +240,7 @@ export function attachStudioViewportObservers(params: {
   syncDisplay: (allowRotationExpand: boolean) => void;
   onEscape: () => void;
   onScrollOrResize: () => void;
+  onHideFlush?: () => void;
 }): (isWindowResize?: boolean) => void {
   let resizeRaf = 0;
   let rotationSettleTimer = 0;
@@ -294,6 +295,17 @@ export function attachStudioViewportObservers(params: {
   if (typeof ResizeObserver !== 'undefined') {
     const matObserver = new ResizeObserver(() => scheduleViewportSync(false));
     matObserver.observe(params.paperMat);
+  }
+  if (params.onHideFlush) {
+    const flushOnHide = params.onHideFlush;
+    window.addEventListener('pagehide', flushOnHide, { passive: true });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState === 'hidden') flushOnHide();
+      },
+      { passive: true }
+    );
   }
   return scheduleViewportSync;
 }

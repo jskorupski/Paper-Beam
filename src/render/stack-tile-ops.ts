@@ -15,6 +15,7 @@ import type {
 } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
+import { resolveActiveLayerForTier } from './command-runner';
 import { applyLayerStyleToArrays, reorderLayerOp, resetLayerStylesOp } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
@@ -42,6 +43,7 @@ export interface ActiveStrokeUndoSession {
   beforeTilesByKey: Map<string, CompressedUndoTile>;
   eraseAllLayers: boolean;
   layerWasBlankAtStart?: boolean[];
+  peerCommittedOnLayer?: boolean;
   dryTouchedCoordsByKey?: Map<string, TileCoord>;
   dryBackupLayers?: Map<number, HTMLCanvasElement>;
 }
@@ -163,6 +165,7 @@ export function captureSceneSnapshotFromFields(params: {
   layerVisible: readonly boolean[];
   layerOpacity: readonly number[];
   layerBlendMode: readonly LayerBlendMode[];
+  layerHasPixels: readonly boolean[];
   stickers: StickerLayerManager;
 }): UndoSceneSnapshot {
   const layers: LayerMetaSnapshot[] = [];
@@ -180,6 +183,7 @@ export function captureSceneSnapshotFromFields(params: {
     activeLayerIndex: params.activeLayerIndex,
     layers,
     stickers: params.stickers.getInstances().map((inst) => ({ ...inst })),
+    layerHasPixels: params.layerHasPixels.slice(0, params.layerCount),
   };
 }
 
@@ -235,19 +239,51 @@ export function snapshotDryStrokeUndoArea(params: {
     for (let i = 1; i < pts.length; i++) {
       const p0 = pts[i - 1];
       const p1 = pts[i];
-      arcDist += Math.hypot(p1.x - p0.x, p1.y - p0.y);
-      const currCopies = expandSymmetryPoint(p1.x, p1.y, cx, cy, symmetry, arcDist);
-      for (let c = 0; c < currCopies.length; c++) {
-        const a = prevCopies[c] ?? currCopies[c];
-        const b = currCopies[c];
-        collectBox(
-          Math.min(a.x, b.x) - margin,
-          Math.min(a.y, b.y) - margin,
-          Math.max(a.x, b.x) + margin,
-          Math.max(a.y, b.y) + margin
-        );
+      const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      if (symmetry === 'spiral' && segLen > 1) {
+        const baseArc = Math.max(0, arcDist - segLen);
+        const steps = Math.max(2, Math.ceil(segLen / 24));
+        const sweepStart = expandSymmetryPoint(p0.x, p0.y, cx, cy, symmetry, baseArc);
+        let prevArcPt = prevCopies;
+        for (const cp of sweepStart) {
+          collectBox(cp.x - margin, cp.y - margin, cp.x + margin, cp.y + margin);
+        }
+        for (let s = 1; s <= steps; s++) {
+          const t = s / steps;
+          const ix = p0.x + (p1.x - p0.x) * t;
+          const iy = p0.y + (p1.y - p0.y) * t;
+          const copiesA = expandSymmetryPoint(ix, iy, cx, cy, symmetry, baseArc + segLen * 2 * t);
+          const copiesB = expandSymmetryPoint(ix, iy, cx, cy, symmetry, arcDist + segLen * t);
+          for (let c = 0; c < copiesA.length; c++) {
+            const a = prevArcPt[c] ?? copiesA[c];
+            const b = copiesA[c];
+            const b2 = copiesB[c] ?? b;
+            collectBox(
+              Math.min(a.x, b.x, b2.x) - margin,
+              Math.min(a.y, b.y, b2.y) - margin,
+              Math.max(a.x, b.x, b2.x) + margin,
+              Math.max(a.y, b.y, b2.y) + margin
+            );
+          }
+          prevArcPt = copiesB;
+        }
+        arcDist += segLen;
+        prevCopies = expandSymmetryPoint(p1.x, p1.y, cx, cy, symmetry, arcDist);
+      } else {
+        arcDist += segLen;
+        const currCopies = expandSymmetryPoint(p1.x, p1.y, cx, cy, symmetry, arcDist);
+        for (let c = 0; c < currCopies.length; c++) {
+          const a = prevCopies[c] ?? currCopies[c];
+          const b = currCopies[c];
+          collectBox(
+            Math.min(a.x, b.x) - margin,
+            Math.min(a.y, b.y) - margin,
+            Math.max(a.x, b.x) + margin,
+            Math.max(a.y, b.y) + margin
+          );
+        }
+        prevCopies = currCopies;
       }
-      prevCopies = currCopies;
     }
   }
 
@@ -457,6 +493,7 @@ export function applyRestoredSceneToStack(params: {
   coloring: ColoringLayerController;
   coloringChanged: boolean;
   dirtyUndoTiles: readonly TileCoord[];
+  registry: CanvasSurfaceRegistry;
   logicalWidth: number;
   logicalHeight: number;
   setActivePaper: (p: PaperId) => void;
@@ -474,7 +511,8 @@ export function applyRestoredSceneToStack(params: {
       swapLayers.to,
       params.layers.length,
       params.layerOpacity,
-      params.layerBlendMode
+      params.layerBlendMode,
+      params.registry
     );
     const tmp = params.layerHasPixels[swapLayers.from] ?? false;
     params.layerHasPixels[swapLayers.from] = params.layerHasPixels[swapLayers.to] ?? false;
@@ -498,27 +536,31 @@ export function applyRestoredSceneToStack(params: {
   }
   params.stickers.setInstances(scene.stickers);
 
-  // Conservatively check whether any restored layer became non-empty or empty
-  for (let i = 0; i < params.layers.length; i++) {
-    if (params.dirtyUndoTiles.some((t) => t.layer === i)) {
-      // Check tile directly using 128x128 capture or mark true when any restored tile is non-empty
-      let nonEmpty = false;
-      for (const c of params.dirtyUndoTiles) {
-        if (c.layer !== i) continue;
-        const t = captureCompressedUndoTile(
-          params.layers[i],
-          c.layer,
-          c.tx,
-          c.ty,
-          params.logicalWidth,
-          params.logicalHeight
-        );
-        if (t && !t.isEmpty) {
-          nonEmpty = true;
-          break;
+  if (scene.layerHasPixels) {
+    for (let i = 0; i < params.layers.length; i++) {
+      params.layerHasPixels[i] = scene.layerHasPixels[i] ?? false;
+    }
+  } else {
+    for (let i = 0; i < params.layers.length; i++) {
+      if (params.dirtyUndoTiles.some((t) => t.layer === i)) {
+        let nonEmpty = false;
+        for (const c of params.dirtyUndoTiles) {
+          if (c.layer !== i) continue;
+          const t = captureCompressedUndoTile(
+            params.layers[i],
+            c.layer,
+            c.tx,
+            c.ty,
+            params.logicalWidth,
+            params.logicalHeight
+          );
+          if (t && !t.isEmpty) {
+            nonEmpty = true;
+            break;
+          }
         }
+        if (nonEmpty) params.layerHasPixels[i] = true;
       }
-      if (nonEmpty) params.layerHasPixels[i] = true;
     }
   }
 
@@ -556,7 +598,14 @@ export async function restoreStackFromTileBundleOp(params: {
   stickers: StickerLayerManager;
   coloring: ColoringLayerController;
   registry: CanvasSurfaceRegistry;
-  resizeArtboard: (w: number, h: number, t: StudioTier, preservePixels: boolean) => void;
+  resizeArtboard: (
+    w: number,
+    h: number,
+    t: StudioTier,
+    preservePixels: boolean,
+    preserveInitialDims?: boolean
+  ) => void;
+  ensureLayerCount: (count: number) => void;
   setActivePaper: (p: PaperId) => void;
   setInitialPaper: (p: PaperId) => void;
   setInitialColoringPageId: (p: string | null) => void;
@@ -566,11 +615,22 @@ export async function restoreStackFromTileBundleOp(params: {
   const { meta, tiles, tier } = params;
   const w = meta.width || 1600;
   const h = meta.height || 1200;
-  params.resizeArtboard(w, h, tier, false);
+  params.resizeArtboard(w, h, tier, false, true);
 
-  params.setInitialPaper(meta.paperId);
+  let maxTileLayer = 0;
+  for (const t of tiles) {
+    if (t.layer + 1 > maxTileLayer) maxTileLayer = t.layer + 1;
+  }
+  const neededLayers = Math.min(3, Math.max(meta.layerCount ?? 1, meta.layers?.length ?? 0, maxTileLayer));
+  if (neededLayers > params.layers.length) {
+    params.ensureLayerCount(neededLayers);
+  }
+
+  params.setInitialPaper(meta.initialPaperId ?? meta.paperId);
   params.setActivePaper(meta.paperId);
-  params.setInitialColoringPageId(meta.coloringSheetId ?? null);
+  params.setInitialColoringPageId(
+    meta.initialColoringSheetId !== undefined ? meta.initialColoringSheetId : (meta.coloringSheetId ?? null)
+  );
   params.setLineArtVisible(meta.lineArtVisible ?? true);
 
   resetLayerStylesOp(params.layerVisible, params.layerOpacity, params.layerBlendMode);
@@ -585,8 +645,9 @@ export async function restoreStackFromTileBundleOp(params: {
       );
     }
   }
-  const targetLayer = meta.activeLayerIndex ?? 0;
-  params.setActiveLayerIndex(Math.max(0, Math.min(Math.max(0, params.layers.length - 1), targetLayer)));
+  params.setActiveLayerIndex(
+    resolveActiveLayerForTier(tier, params.layers.length, params.layerVisible, meta.activeLayerIndex ?? 0)
+  );
   params.stickers.setInstances(meta.stickers ?? []);
 
   if (meta.coloringSheetId) {
@@ -639,6 +700,7 @@ export function performTileUndoOrRedoOnStack(params: {
     coloring: params.coloring,
     coloringChanged: res.coloringChanged,
     dirtyUndoTiles: res.dirtyUndoTiles,
+    registry: params.registry,
     logicalWidth: params.logicalWidth,
     logicalHeight: params.logicalHeight,
     setActivePaper: params.setActivePaper,
@@ -647,7 +709,12 @@ export function performTileUndoOrRedoOnStack(params: {
   });
 
   if (res.coloringChanged) {
-    params.coloring.applyCachedPageSync(res.scene.coloringPageId, params.registry);
+    params.coloring.applyCachedPageSync(
+      res.scene.coloringPageId,
+      params.registry,
+      params.logicalWidth,
+      params.logicalHeight
+    );
   }
   params.shiftHistoryCursor(res.commandCursorDelta);
   return {

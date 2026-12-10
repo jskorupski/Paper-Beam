@@ -160,13 +160,15 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     await page.locator('[data-sheet-choice="blank"]').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
 
-    expect(
-      await page.evaluate(
-        () =>
-          Boolean(document.querySelector('[data-tool="marker"].active')) &&
-          !document.querySelector('[data-tool="eraser"].active')
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            Boolean(document.querySelector('[data-tool="marker"].active')) &&
+            !document.querySelector('[data-tool="eraser"].active')
+        )
       )
-    ).toBe(true);
+      .toBe(true);
 
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     await page.mouse.move(canvasBox.x + canvasBox.width * 0.45, canvasBox.y + canvasBox.height * 0.5);
@@ -185,14 +187,17 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await page.locator('.coloring-card-btn[data-page-id]').first().click();
     await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
+    await expect(page.locator('#btn-stay-inside')).toBeVisible();
 
-    expect(
-      await page.evaluate(
-        () =>
-          Boolean(document.querySelector('[data-tool="marker"].active')) &&
-          !document.querySelector('[data-tool="eraser"].active')
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            Boolean(document.querySelector('[data-tool="marker"].active')) &&
+            !document.querySelector('[data-tool="eraser"].active')
+        )
       )
-    ).toBe(true);
+      .toBe(true);
   });
 
   test('opens curated and procedural coloring sheets natively in portrait on phones and expands canvas with paintable whitespace on mid-drawing rotation', async ({

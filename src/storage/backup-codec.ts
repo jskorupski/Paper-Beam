@@ -3,11 +3,14 @@ import type {
   BackupSerializedArtwork,
   BackupSerializedPattern,
   BackupSerializedSticker,
+  LayerBlendMode,
+  LayerMetaSnapshot,
   PaperId,
   PatternAsset,
   PatternTilingMode,
   StickerAsset,
   StickerFinish,
+  StickerInstance,
   StoredArtworkMeta,
   StoredArtworkReplay,
   StudioPreferences,
@@ -34,6 +37,7 @@ for (let n = 0; n < 256; n++) {
 const VALID_PAPERS = new Set<PaperId>(['warm_ivory', 'cold_press', 'kraft_tan', 'starry_midnight']);
 const VALID_FINISHES = new Set<StickerFinish>(['matte', 'sparkle', 'holo']);
 const VALID_TILINGS = new Set<PatternTilingMode>(['grid', 'brick', 'half_drop', 'kaleidoscope']);
+const VALID_BLEND_MODES = new Set<LayerBlendMode>(['normal', 'multiply', 'screen']);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -272,6 +276,72 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
   }
   const parsedInitCl = parseLayout(raw.initialColoringLayout);
   if (parsedInitCl) meta.initialColoringLayout = parsedInitCl;
+  if (typeof raw.lineArtVisible === 'boolean') meta.lineArtVisible = raw.lineArtVisible;
+  if (
+    typeof raw.activeLayerIndex === 'number' &&
+    Number.isInteger(raw.activeLayerIndex) &&
+    raw.activeLayerIndex >= 0
+  ) {
+    meta.activeLayerIndex = raw.activeLayerIndex;
+  }
+  if (
+    typeof raw.commandCursor === 'number' &&
+    Number.isInteger(raw.commandCursor) &&
+    raw.commandCursor >= 0
+  ) {
+    meta.commandCursor = raw.commandCursor;
+  }
+  if (Array.isArray(raw.layers)) {
+    const layers: LayerMetaSnapshot[] = [];
+    for (const item of raw.layers) {
+      if (
+        isPlainObject(item) &&
+        typeof item.visible === 'boolean' &&
+        typeof item.opacity === 'number' &&
+        Number.isFinite(item.opacity) &&
+        typeof item.blendMode === 'string' &&
+        VALID_BLEND_MODES.has(item.blendMode as LayerBlendMode)
+      ) {
+        layers.push({
+          visible: item.visible,
+          opacity: Math.max(0, Math.min(1, item.opacity)),
+          blendMode: item.blendMode as LayerBlendMode,
+        });
+      }
+    }
+    if (layers.length > 0) meta.layers = layers;
+  }
+  if (Array.isArray(raw.stickers)) {
+    const stickers: StickerInstance[] = [];
+    for (const s of raw.stickers) {
+      if (
+        isPlainObject(s) &&
+        typeof s.instanceId === 'string' &&
+        typeof s.assetId === 'string' &&
+        typeof s.cx === 'number' &&
+        Number.isFinite(s.cx) &&
+        typeof s.cy === 'number' &&
+        Number.isFinite(s.cy) &&
+        typeof s.scale === 'number' &&
+        Number.isFinite(s.scale) &&
+        typeof s.rotationRad === 'number' &&
+        Number.isFinite(s.rotationRad) &&
+        typeof s.finish === 'string' &&
+        VALID_FINISHES.has(s.finish as StickerFinish)
+      ) {
+        stickers.push({
+          instanceId: s.instanceId,
+          assetId: s.assetId,
+          cx: s.cx,
+          cy: s.cy,
+          scale: s.scale,
+          rotationRad: s.rotationRad,
+          finish: s.finish as StickerFinish,
+        });
+      }
+    }
+    meta.stickers = stickers;
+  }
   if (typeof raw.deletedAt === 'number') meta.deletedAt = raw.deletedAt;
   return meta;
 }

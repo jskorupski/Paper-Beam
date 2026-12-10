@@ -59,6 +59,8 @@ export interface StudioAppActionHost {
   flushIfDirty: () => Promise<void>;
   persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>;
   persistUndoRedo: () => Promise<void>;
+  persistSceneMetaOnly: () => Promise<void>;
+  hasSheetContent: () => boolean;
   clearAutoFillPending?: () => void;
 }
 
@@ -172,6 +174,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       if (h.stickerStudio.isOpen()) h.stickerStudio.close();
       else {
         void h.session.ensureCustomAssetsHydrated().then(() => {
+          if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
           h.stickerStudio.open(h.getPrefs().tier);
         });
       }
@@ -181,6 +184,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.stickerStudio.close();
       tapFeedback();
       void h.session.ensureCustomAssetsHydrated().then(() => {
+        if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
         h.patternStudio.open(h.getPrefs().tier);
       });
     },
@@ -222,20 +226,34 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onUndo: () => {
       if (h.stack.undo()) {
         void h.persistUndoRedo();
+        const p = h.getPrefs();
+        const livePaper = h.stack.getActivePaper();
+        if (p.activePaper !== livePaper) {
+          p.activePaper = livePaper;
+          savePreferences(p);
+        }
         h.setMode(h.stack.getActiveColoringPageId() ? 'color' : 'draw');
         h.sound.playUndoCue(false);
         h.haptics.trigger('undo');
         h.syncUndoRedoUi();
+        h.syncPopoverUi();
         h.syncColoringUi();
       }
     },
     onRedo: () => {
       if (h.stack.redo()) {
         void h.persistUndoRedo();
+        const p = h.getPrefs();
+        const livePaper = h.stack.getActivePaper();
+        if (p.activePaper !== livePaper) {
+          p.activePaper = livePaper;
+          savePreferences(p);
+        }
         h.setMode(h.stack.getActiveColoringPageId() ? 'color' : 'draw');
         h.sound.playUndoCue(true);
         h.haptics.trigger('undo');
         h.syncUndoRedoUi();
+        h.syncPopoverUi();
         h.syncColoringUi();
       }
     },
@@ -262,9 +280,12 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       const prefs = h.getPrefs();
       prefs.activePaper = paperId;
       savePreferences(prefs);
-      h.stack.setPaper(paperId, true);
-      const lastCmd = h.stack.history.getActiveCommands().at(-1);
-      if (lastCmd?.kind === 'set_paper') void h.persistCommand(lastCmd);
+      const recordCmd = h.hasSheetContent();
+      h.stack.setPaper(paperId, recordCmd);
+      if (recordCmd) {
+        const lastCmd = h.stack.history.getActiveCommands().at(-1);
+        if (lastCmd?.kind === 'set_paper') void h.persistCommand(lastCmd);
+      }
       h.syncPopoverUi();
       h.syncUndoRedoUi();
       h.syncColoringUi();
@@ -321,7 +342,10 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onOpenGallery: () => {
       h.closePopovers();
       h.stickerStudio.close();
-      void h.flushIfDirty().then(() => h.galleryView.open());
+      void h.flushIfDirty().then(() => {
+        if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+        void h.galleryView.open();
+      });
       tapFeedback();
     },
     onToggleSheetsRibbon: () => {
@@ -337,6 +361,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onToggleLineArt: () => {
       h.stack.setLineArtVisible(!h.stack.isLineArtVisible());
+      void h.persistSceneMetaOnly();
       h.syncColoringUi();
       tapFeedback();
     },

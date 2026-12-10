@@ -13,6 +13,12 @@ import { capturePersistTiles, type TileCoord, WarmNotebookCache } from '../rende
 import { parseAndValidateStudioBackup, serializeStudioBackup } from '../storage/backup-codec';
 import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
+import {
+  buildReplayForOpenOp,
+  collectCustomAssetIds,
+  isCustomAssetRef,
+  loadReplayPayloadOp,
+} from './artwork-asset-refs';
 
 const SNAPSHOT_DEBOUNCE_MS = 2500;
 
@@ -21,12 +27,6 @@ interface ArtworkSessionState {
   commandCursor: number;
   thumbnailRevision: number;
   baseRestoredCursor: number;
-}
-
-function isCustomAssetRef(id: string): boolean {
-  if (id.startsWith('stk-')) return false;
-  if (id.startsWith('pat-') && !id.startsWith('custom-pat-')) return false;
-  return true;
 }
 
 /**
@@ -71,6 +71,11 @@ export class ArtworkSessionManager {
 
   getArtworkCommandCursor(artworkId: string): number {
     return this.stateByArtwork.get(artworkId)?.commandCursor ?? 0;
+  }
+
+  deleteArtworkState(artworkId: string): void {
+    this.warmCache.invalidate(artworkId);
+    this.stateByArtwork.delete(artworkId);
   }
 
   trackAssetSave(promise: Promise<unknown>, patternAsset?: PatternAsset): void {
@@ -132,7 +137,6 @@ export class ArtworkSessionManager {
   }
 
   async hydrateCustomAssets(): Promise<void> {
-    this.customAssetsHydrated = true;
     try {
       const [stickers, patterns] = await Promise.all([
         this.db.listVisibleStickers(),
@@ -145,8 +149,10 @@ export class ArtworkSessionManager {
         this.stack.setActivePattern(p.id, p);
       }
       this.stack.setActivePattern(prevPat);
+      this.customAssetsHydrated = true;
+      if (stickers.length > 0) this.stack.redraw();
     } catch {
-      // Ignore in storage-restricted contexts
+      this.customAssetsHydrated = false;
     }
   }
 
@@ -162,18 +168,18 @@ export class ArtworkSessionManager {
 
   async hydrateAssetsForIds(
     coloringSheetId?: string | null,
-    referencedAssetIds?: readonly string[]
+    referencedAssetIds?: readonly string[],
+    initialColoringSheetId?: string | null
   ): Promise<void> {
-    const stickerIds = new Set<string>();
-    const patternIds = new Set<string>();
-    if (coloringSheetId?.startsWith('custom-coloring-')) stickerIds.add(coloringSheetId);
-    for (const id of referencedAssetIds ?? []) {
-      if (!isCustomAssetRef(id)) continue;
-      if (id.startsWith('custom-pat-')) patternIds.add(id);
-      else stickerIds.add(id);
-    }
+    const { stickerIds, patternIds } = collectCustomAssetIds({
+      coloringSheetId,
+      initialColoringSheetId,
+      referencedAssetIds,
+    });
 
-    const missingStickers = [...stickerIds].filter((id) => !this.stack.stickers.getCustomAsset(id));
+    const missingStickers = [...stickerIds].filter(
+      (id) => !this.stack.stickers.getCustomAsset(id) && !this.stack.coloring.getCustomAsset(id)
+    );
     const missingPatterns = [...patternIds].filter((id) => !this.stack.customPatternTiles.has(id));
     if (missingStickers.length === 0 && missingPatterns.length === 0) return;
 
@@ -205,20 +211,17 @@ export class ArtworkSessionManager {
   async hydrateAssetsForCommands(
     commands: readonly StudioCommand[],
     coloringSheetId?: string | null,
-    referencedAssetIds?: readonly string[]
+    referencedAssetIds?: readonly string[],
+    initialColoringSheetId?: string | null
   ): Promise<void> {
-    const ids = new Set<string>(referencedAssetIds ?? []);
-    if (coloringSheetId?.startsWith('custom-coloring-')) ids.add(coloringSheetId);
-    for (const cmd of commands) {
-      if (cmd.kind === 'place_sticker') ids.add(cmd.instance.assetId);
-      else if (cmd.kind === 'set_coloring' && cmd.pageId?.startsWith('custom-coloring-')) {
-        ids.add(cmd.pageId);
-      } else if (cmd.kind === 'pattern_fill' || (cmd.kind === 'stroke' && cmd.patternId)) {
-        const pid = cmd.kind === 'pattern_fill' ? cmd.patternId : cmd.patternId;
-        if (pid) ids.add(pid);
-      }
-    }
-    await this.hydrateAssetsForIds(coloringSheetId, Array.from(ids));
+    const { stickerIds, patternIds } = collectCustomAssetIds({
+      commands,
+      coloringSheetId,
+      initialColoringSheetId,
+      referencedAssetIds,
+    });
+    const combined = new Set<string>([...stickerIds, ...patternIds]);
+    await this.hydrateAssetsForIds(coloringSheetId, Array.from(combined), initialColoringSheetId);
   }
 
   private collectReferencedAssets(cmds?: readonly StudioCommand[]): string[] {
@@ -228,15 +231,13 @@ export class ArtworkSessionManager {
     }
     const pat = this.stack.getActivePatternId();
     if (pat && isCustomAssetRef(pat)) refs.add(pat);
-    for (const cmd of cmds ?? []) {
-      if (cmd.kind === 'place_sticker' && isCustomAssetRef(cmd.instance.assetId)) {
-        refs.add(cmd.instance.assetId);
-      } else if (cmd.kind === 'pattern_fill' && isCustomAssetRef(cmd.patternId)) {
-        refs.add(cmd.patternId);
-      } else if (cmd.kind === 'stroke' && cmd.patternId && isCustomAssetRef(cmd.patternId)) {
-        refs.add(cmd.patternId);
-      }
-    }
+    const activeColoring = this.stack.getActiveColoringPageId();
+    if (activeColoring?.startsWith('custom-coloring-')) refs.add(activeColoring);
+    const initSnap = this.getInitialSnapshotSafe();
+    if (initSnap.coloringSheetId?.startsWith('custom-coloring-')) refs.add(initSnap.coloringSheetId);
+    const { stickerIds, patternIds } = collectCustomAssetIds({ commands: cmds });
+    for (const id of stickerIds) refs.add(id);
+    for (const id of patternIds) refs.add(id);
     return Array.from(refs);
   }
 
@@ -254,7 +255,7 @@ export class ArtworkSessionManager {
         : inputCmds;
     this.warmCache.invalidate(artworkId);
 
-    const layerCount = MAX_PAINT_LAYERS_BY_TIER[prefs.tier];
+    const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
     const paperId = this.stack.getActivePaper();
     const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
     const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
@@ -281,6 +282,9 @@ export class ArtworkSessionManager {
         : Promise.resolve({ upserts: [], deletes: [] });
 
     return this.enqueuePersist(async () => {
+      if (this.pendingAssetSaves.size > 0) {
+        await Promise.all(Array.from(this.pendingAssetSaves));
+      }
       const tileChanges = await tilesPromise;
       const st = this.getOrInitState(artworkId);
       const seq = st.commandCursor;
@@ -330,35 +334,46 @@ export class ArtworkSessionManager {
   }
 
   persistUndoRedoOrReorder(artworkId: string, prefs: StudioPreferences): Promise<number> {
-    const dims = this.stack.getDimensions();
+    const src = this.stack.getPersistSnapshotSource?.();
+    const dims = src ? { width: src.width, height: src.height } : this.stack.getDimensions();
     const delta = this.stack.consumeLastMutationDelta();
     this.warmCache.invalidate(artworkId);
 
-    const layerCount = MAX_PAINT_LAYERS_BY_TIER[prefs.tier];
+    const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
     const paperId = this.stack.getActivePaper();
     const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
-    const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
+    const coloringLayout = src
+      ? src.coloringLayout
+      : (this.stack.getColoringPlacementLayout?.() ?? undefined);
     const initialSnap = this.getInitialSnapshotSafe();
     const activeLayerIndex = this.stack.getActiveLayerIndex();
     const layers = this.stack.getLayerMetaSnapshots();
     const lineArtVisible = this.stack.isLineArtVisible();
-    const stickers = this.stack.stickers.getInstances().map((s) => ({ ...s }));
+    const stickers = (src ? src.stickers : this.stack.stickers.getInstances()).map((s) => ({ ...s }));
     const referencedAssetIds = this.collectReferencedAssets();
-    const tilesPromise = delta.replaceAllTiles
-      ? this.stack
-          .captureAllPersistTiles(artworkId)
-          .then((upserts) => ({ upserts, deletes: [] as TileCoord[] }))
-      : delta.dirtyPersistTiles.length > 0
-        ? capturePersistTiles(
-            this.stack.getLayerCanvases(),
-            delta.dirtyPersistTiles,
-            artworkId,
-            dims.width,
-            dims.height
-          )
-        : Promise.resolve({ upserts: [], deletes: [] });
+    const tilesPromise: Promise<{
+      upserts: Awaited<ReturnType<CanvasStack['captureAllPersistTiles']>>;
+      deletes: TileCoord[];
+    }> = src?.captureTiles
+      ? src.captureTiles(artworkId, delta.dirtyPersistTiles, delta.replaceAllTiles)
+      : delta.replaceAllTiles
+        ? this.stack
+            .captureAllPersistTiles(artworkId)
+            .then((upserts) => ({ upserts, deletes: [] as TileCoord[] }))
+        : delta.dirtyPersistTiles.length > 0
+          ? capturePersistTiles(
+              this.stack.getLayerCanvases(),
+              delta.dirtyPersistTiles,
+              artworkId,
+              dims.width,
+              dims.height
+            )
+          : Promise.resolve({ upserts: [], deletes: [] });
 
     return this.enqueuePersist(async () => {
+      if (this.pendingAssetSaves.size > 0) {
+        await Promise.all(Array.from(this.pendingAssetSaves));
+      }
       const tileChanges = await tilesPromise;
       const st = this.getOrInitState(artworkId);
       const seq = st.commandCursor;
@@ -418,21 +433,32 @@ export class ArtworkSessionManager {
     storedCommandCount: number
   ): Promise<void> {
     const dims = this.stack.getDimensions();
+    const initialSnap = this.getInitialSnapshotSafe();
     const st = this.getOrInitState(artworkId);
     const tiles = await this.stack.captureAllPersistTiles(artworkId);
     const now = Date.now();
     const emptyBuf = new ArrayBuffer(0);
+    const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
+    const paperId = this.stack.getActivePaper();
+    const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
+    const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
+    const referencedAssetIds = this.collectReferencedAssets();
     const meta: StoredArtworkMeta = {
       id: artworkId,
       createdAt: now,
       updatedAt: now,
       width: dims.width,
       height: dims.height,
-      layerCount: this.stack.getLayerCount(),
-      paperId: this.stack.getActivePaper(),
-      coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
-      coloringLayout: this.stack.getColoringPlacementLayout?.() ?? undefined,
-      referencedAssetIds: this.collectReferencedAssets(),
+      layerCount,
+      paperId,
+      coloringSheetId,
+      coloringLayout,
+      initialWidth: initialSnap.width,
+      initialHeight: initialSnap.height,
+      initialPaperId: initialSnap.paperId,
+      initialColoringSheetId: initialSnap.coloringSheetId,
+      initialColoringLayout: initialSnap.coloringLayout,
+      referencedAssetIds,
       thumbnailBytes: emptyBuf,
       compositeBytes: emptyBuf,
       activeLayerIndex: this.stack.getActiveLayerIndex(),
@@ -451,7 +477,34 @@ export class ArtworkSessionManager {
       revision: st.revision,
     });
     if (st.revision !== st.thumbnailRevision || st.thumbnailRevision === 0) {
-      this.scheduleSnapshotSave(artworkId, prefs);
+      this.cancelPendingSnapshot();
+      const snaps = await this.stack.captureSnapshotBuffers();
+      if (snaps) {
+        void this.enqueuePersist(async () => {
+          const cur = this.getOrInitState(artworkId);
+          if (cur.revision > 0) {
+            if (cur.revision === cur.thumbnailRevision) return;
+            await this.db.saveArtworkThumbnail(artworkId, snaps.thumbnailBytes, cur.revision);
+            cur.thumbnailRevision = cur.revision;
+          } else {
+            await this.db.saveArtworkSnapshot(
+              artworkId,
+              snaps.thumbnailBytes,
+              snaps.compositeBytes,
+              paperId,
+              {
+                width: dims.width,
+                height: dims.height,
+                layerCount,
+                coloringSheetId,
+                coloringLayout,
+                referencedAssetIds,
+              }
+            );
+            cur.thumbnailRevision = 0;
+          }
+        }).catch(() => undefined);
+      }
     }
   }
 
@@ -465,6 +518,7 @@ export class ArtworkSessionManager {
     const paperId = this.stack.getActivePaper();
     const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
     const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
+    const initialSnap = this.getInitialSnapshotSafe();
     const activeLayerIndex = this.stack.getActiveLayerIndex();
     const layers = this.stack.getLayerMetaSnapshots();
     const lineArtVisible = this.stack.isLineArtVisible();
@@ -489,6 +543,11 @@ export class ArtworkSessionManager {
         paperId,
         coloringSheetId,
         coloringLayout,
+        initialWidth: initialSnap.width,
+        initialHeight: initialSnap.height,
+        initialPaperId: initialSnap.paperId,
+        initialColoringSheetId: initialSnap.coloringSheetId,
+        initialColoringLayout: initialSnap.coloringLayout,
         activeLayerIndex,
         layers,
         lineArtVisible,
@@ -498,6 +557,50 @@ export class ArtworkSessionManager {
         deletes: [],
         replaceAllTiles: true,
       });
+    });
+  }
+
+  persistSceneMetaOnly(artworkId: string, prefs: StudioPreferences): Promise<void> {
+    this.warmCache.invalidate(artworkId);
+    const dims = this.stack.getDimensions();
+    const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
+    const paperId = this.stack.getActivePaper();
+    const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
+    const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
+    const initialSnap = this.getInitialSnapshotSafe();
+    const activeLayerIndex = this.stack.getActiveLayerIndex();
+    const layers = this.stack.getLayerMetaSnapshots();
+    const lineArtVisible = this.stack.isLineArtVisible();
+    const stickers = this.stack.stickers.getInstances().map((s) => ({ ...s }));
+    const referencedAssetIds = this.collectReferencedAssets();
+    return this.enqueuePersist(async () => {
+      const st = this.getOrInitState(artworkId);
+      const nextRev = st.revision + 1;
+      await this.db.commitUndoDelta({
+        artworkId,
+        revision: nextRev,
+        commandCursor: st.commandCursor,
+        width: dims.width,
+        height: dims.height,
+        layerCount,
+        paperId,
+        coloringSheetId,
+        coloringLayout,
+        initialWidth: initialSnap.width,
+        initialHeight: initialSnap.height,
+        initialPaperId: initialSnap.paperId,
+        initialColoringSheetId: initialSnap.coloringSheetId,
+        initialColoringLayout: initialSnap.coloringLayout,
+        activeLayerIndex,
+        layers,
+        lineArtVisible,
+        stickers,
+        referencedAssetIds,
+        upserts: [],
+        deletes: [],
+        replaceAllTiles: false,
+      });
+      st.revision = nextRev;
     });
   }
 
@@ -525,33 +628,37 @@ export class ArtworkSessionManager {
     this.snapshotTimer = 0;
     const st = this.getOrInitState(artworkId);
     if (st.revision > 0 && st.revision === st.thumbnailRevision) return;
-    const targetRev = Math.max(1, st.revision);
+    if (st.revision === 0 && this.stack.hasPendingRotationOrigin?.()) return;
     const epoch = ++this.snapshotEpoch;
     this.flushingCount += 1;
     try {
       const snaps = await this.stack.captureSnapshotBuffers();
       if (!snaps || epoch !== this.snapshotEpoch) return;
-      if (st.revision === 0) {
-        const dims = this.stack.getDimensions();
-        await this.db.saveArtworkSnapshot(
-          artworkId,
-          snaps.thumbnailBytes,
-          snaps.compositeBytes,
-          this.stack.getActivePaper(),
-          {
+      const dims = this.stack.getDimensions();
+      const paperId = this.stack.getActivePaper();
+      const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
+      const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
+      const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
+      const referencedAssetIds = this.collectReferencedAssets();
+      await this.enqueuePersist(async () => {
+        if (epoch !== this.snapshotEpoch) return;
+        const cur = this.getOrInitState(artworkId);
+        if (cur.revision > 0) {
+          if (cur.revision === cur.thumbnailRevision) return;
+          await this.db.saveArtworkThumbnail(artworkId, snaps.thumbnailBytes, cur.revision);
+          cur.thumbnailRevision = cur.revision;
+        } else {
+          await this.db.saveArtworkSnapshot(artworkId, snaps.thumbnailBytes, snaps.compositeBytes, paperId, {
             width: dims.width,
             height: dims.height,
-            layerCount: MAX_PAINT_LAYERS_BY_TIER[prefs.tier],
-            coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
-            coloringLayout: this.stack.getColoringPlacementLayout?.() ?? undefined,
-            referencedAssetIds: this.collectReferencedAssets(),
-          }
-        );
-        st.thumbnailRevision = 0;
-      } else {
-        await this.db.saveArtworkThumbnail(artworkId, snaps.thumbnailBytes, targetRev);
-        st.thumbnailRevision = targetRev;
-      }
+            layerCount,
+            coloringSheetId,
+            coloringLayout,
+            referencedAssetIds,
+          });
+          cur.thumbnailRevision = 0;
+        }
+      });
     } catch {
       // Non-fatal in private browsing without IDB
     } finally {
@@ -561,10 +668,14 @@ export class ArtworkSessionManager {
 
   async enforceStorageQuotaGuard(): Promise<void> {
     try {
-      await this.db.purgeExpiredDeletedArtworks(7 * 24 * 3600 * 1000);
+      const protectedIds = new Set<string>(this.collectReferencedAssets());
+      const initialColoring = this.getInitialSnapshotSafe().coloringSheetId;
+      if (initialColoring?.startsWith('custom-coloring-')) protectedIds.add(initialColoring);
+      await this.db.purgeExpiredDeletedArtworks(7 * 24 * 3600 * 1000, protectedIds);
       const est = await this.db.getStorageEstimate();
       if (est.ratio > 0.8) {
-        await this.db.purgeExpiredDeletedArtworks(0);
+        // Keep a 60s grace window so the 5s Gallery Undo-Delete toast is never hard-purged
+        await this.db.purgeExpiredDeletedArtworks(60_000, protectedIds);
       }
     } catch {
       // Non-fatal fallback
@@ -576,65 +687,12 @@ export class ArtworkSessionManager {
     meta: ReplayArtworkMeta;
   } | null> {
     await this.flushPendingPersistence();
-    const [replay, artMeta] = await Promise.all([
-      this.db.getReplay(artworkId),
-      this.db.getArtworkMeta(artworkId),
-    ]);
-    if (!replay) return null;
-
-    const stickerIds = new Set<string>();
-    const patternIds = new Set<string>();
-    if (artMeta?.coloringSheetId?.startsWith('custom-coloring-')) stickerIds.add(artMeta.coloringSheetId);
-    for (const id of artMeta?.referencedAssetIds ?? []) {
-      if (!isCustomAssetRef(id)) continue;
-      if (id.startsWith('custom-pat-')) patternIds.add(id);
-      else stickerIds.add(id);
-    }
-    for (const cmd of replay.commands) {
-      if (cmd.kind === 'place_sticker' && isCustomAssetRef(cmd.instance.assetId)) {
-        stickerIds.add(cmd.instance.assetId);
-      } else if (cmd.kind === 'set_coloring' && cmd.pageId?.startsWith('custom-coloring-')) {
-        stickerIds.add(cmd.pageId);
-      } else if (cmd.kind === 'pattern_fill' && isCustomAssetRef(cmd.patternId)) {
-        patternIds.add(cmd.patternId);
-      } else if (cmd.kind === 'stroke' && cmd.patternId && isCustomAssetRef(cmd.patternId)) {
-        patternIds.add(cmd.patternId);
-      }
-    }
-
-    const [customStickers, customPatterns] = await Promise.all([
-      Promise.all(
-        [...stickerIds].map(async (id) => {
-          const fromDb = await this.db.getStickerAsset(id).catch(() => null);
-          return fromDb ?? this.stack.stickers.getCustomAsset(id) ?? null;
-        })
-      ),
-      Promise.all(
-        [...patternIds].map(async (id) => {
-          const fromDb = await this.db.getPatternAsset(id).catch(() => null);
-          return fromDb ?? this.customPatternsById.get(id) ?? null;
-        })
-      ),
-    ]);
-
-    return {
-      replay,
-      meta: {
-        width: artMeta?.width,
-        height: artMeta?.height,
-        paperId: artMeta?.paperId,
-        coloringSheetId: artMeta?.coloringSheetId,
-        coloringLayout: artMeta?.coloringLayout,
-        initialWidth: artMeta?.initialWidth,
-        initialHeight: artMeta?.initialHeight,
-        initialPaperId: artMeta?.initialPaperId,
-        initialColoringSheetId: artMeta?.initialColoringSheetId,
-        initialColoringLayout: artMeta?.initialColoringLayout,
-        layerCount: artMeta?.layerCount,
-        customStickers: customStickers.filter((s): s is StickerAsset => s !== null),
-        customPatterns: customPatterns.filter((p): p is PatternAsset => p !== null),
-      },
-    };
+    return loadReplayPayloadOp({
+      artworkId,
+      db: this.db,
+      stack: this.stack,
+      customPatternsById: this.customPatternsById,
+    });
   }
 
   async buildReplayForOpen(
@@ -645,94 +703,23 @@ export class ArtworkSessionManager {
     replay: NonNullable<Awaited<ReturnType<StudioDatabase['getReplay']>>>;
     meta: ReplayArtworkMeta;
   } | null> {
-    const payload = await this.loadReplayPayload(artworkId);
-    const live = liveCommands ?? [];
-    const st = this.stateByArtwork.get(artworkId);
-    let cmds: StudioCommand[] | null = null;
-    if (!restoredFromTiles && live.length > 0) {
-      cmds = [...live];
-    } else if (restoredFromTiles && live.length > 0) {
-      if (!payload) {
-        cmds = [...live];
-      } else {
-        const base = st?.baseRestoredCursor ?? payload.replay.commands.length;
-        const expected = st?.commandCursor ?? base + live.length;
-        if (
-          payload.replay.commands.length < expected ||
-          base + live.length > payload.replay.commands.length
-        ) {
-          cmds = [...payload.replay.commands.slice(0, base), ...live];
-        }
-      }
-    }
-    if (!cmds) return payload;
-
-    const dims = this.stack.getDimensions();
-    const initialSnap = this.getInitialSnapshotSafe();
-    const stickerIds = new Set<string>();
-    const patternIds = new Set<string>();
-    const coloringId = this.stack.getActiveColoringPageId() ?? undefined;
-    if (coloringId?.startsWith('custom-coloring-')) stickerIds.add(coloringId);
-    if (initialSnap.coloringSheetId?.startsWith('custom-coloring-')) {
-      stickerIds.add(initialSnap.coloringSheetId);
-    }
-    for (const id of this.collectReferencedAssets()) {
-      if (id.startsWith('custom-pat-')) patternIds.add(id);
-      else stickerIds.add(id);
-    }
-    for (const cmd of cmds) {
-      if (cmd.kind === 'place_sticker' && isCustomAssetRef(cmd.instance.assetId)) {
-        stickerIds.add(cmd.instance.assetId);
-      } else if (cmd.kind === 'set_coloring' && cmd.pageId?.startsWith('custom-coloring-')) {
-        stickerIds.add(cmd.pageId);
-      } else if (
-        (cmd.kind === 'pattern_fill' || cmd.kind === 'stroke') &&
-        cmd.patternId &&
-        isCustomAssetRef(cmd.patternId)
-      ) {
-        patternIds.add(cmd.patternId);
-      }
-    }
-    const [customStickers, customPatterns] = await Promise.all([
-      Promise.all(
-        [...stickerIds].map(async (id) => {
-          return (
-            this.stack.stickers.getCustomAsset(id) ??
-            this.stack.coloring.getCustomAsset(id) ??
-            (await this.db.getStickerAsset(id).catch(() => null))
-          );
-        })
-      ),
-      Promise.all(
-        [...patternIds].map(async (id) => {
-          return this.customPatternsById.get(id) ?? (await this.db.getPatternAsset(id).catch(() => null));
-        })
-      ),
-    ]);
-    return {
-      replay: { artworkId, seed: payload?.replay.seed ?? 1337, commands: cmds },
-      meta: {
-        width: dims.width,
-        height: dims.height,
-        paperId: this.stack.getActivePaper(),
-        coloringSheetId: coloringId,
-        coloringLayout: this.stack.getColoringPlacementLayout() ?? undefined,
-        initialWidth: payload?.meta.initialWidth ?? initialSnap.width,
-        initialHeight: payload?.meta.initialHeight ?? initialSnap.height,
-        initialPaperId: payload?.meta.initialPaperId ?? initialSnap.paperId,
-        initialColoringSheetId:
-          payload?.meta.initialColoringSheetId !== undefined
-            ? payload.meta.initialColoringSheetId
-            : initialSnap.coloringSheetId,
-        initialColoringLayout: payload?.meta.initialColoringLayout ?? initialSnap.coloringLayout,
-        layerCount: this.stack.getLayerCount(),
-        customStickers: customStickers.filter((s): s is StickerAsset => s !== null),
-        customPatterns: customPatterns.filter((p): p is PatternAsset => p !== null),
-      },
-    };
+    await this.flushPendingPersistence();
+    return buildReplayForOpenOp({
+      artworkId,
+      liveCommands,
+      restoredFromTiles,
+      db: this.db,
+      stack: this.stack,
+      customPatternsById: this.customPatternsById,
+      sessionState: this.stateByArtwork.get(artworkId),
+      referencedAssetIds: this.collectReferencedAssets(),
+    });
   }
 
-  async exportBackupJson(prefs: StudioPreferences): Promise<string> {
+  async exportBackupJson(prefs: StudioPreferences, activeArtworkId?: string): Promise<string> {
+    if (activeArtworkId) {
+      await this.flushSnapshotNow(activeArtworkId, prefs);
+    }
     await this.flushPendingPersistence();
     const records = await this.db.exportAllRecords();
     return serializeStudioBackup({
@@ -746,7 +733,7 @@ export class ArtworkSessionManager {
 
   async importBackupJson(
     jsonText: string,
-    onApplyPreferences: (prefs: StudioPreferences) => void
+    onApplyPreferences: (prefs: StudioPreferences, artworksCount: number) => void | Promise<void>
   ): Promise<BackupRestoreResult> {
     const parsed = parseAndValidateStudioBackup(jsonText);
     if (!parsed.ok) {
@@ -757,6 +744,10 @@ export class ArtworkSessionManager {
     this.cancelPendingSnapshot();
     this.warmCache.clear();
     this.stateByArtwork.clear();
+    this.customPatternsById.clear();
+    this.customAssetsHydrated = false;
+    this.customHydrationPromise = null;
+    this.stack.clearCustomAssets?.();
     await this.db.replaceAllRecordsAtomic({
       artworks: parsed.artworks,
       replays: parsed.replays,
@@ -765,8 +756,8 @@ export class ArtworkSessionManager {
       preferences: parsed.preferences,
     });
     savePreferences(parsed.preferences);
-    onApplyPreferences(parsed.preferences);
     await this.hydrateCustomAssets();
+    await onApplyPreferences(parsed.preferences, parsed.artworks.length);
     return {
       ok: true,
       artworks: parsed.artworks.length,
