@@ -93,6 +93,11 @@
   color: var(--terracotta);
 }
 
+.shapes-size-btn {
+  width: 56px;
+  padding: 0;
+}
+
 .shapes-items-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
@@ -250,6 +255,10 @@
 .pebble-dot {
   border-radius: 999px;
   background: var(--espresso-ink);
+}
+
+.shapes-size-btn .pebble-dot {
+  background: currentColor;
 }
 
 .pebble-s {

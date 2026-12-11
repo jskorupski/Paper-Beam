@@ -8,7 +8,13 @@ import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand 
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
-import { getAllowedShapeModesForTier, getDefaultShapeModeForTier } from '../../src/ui/shape-interaction';
+import {
+  getAllowedShapeModesForTier,
+  getDefaultShapeModeForTier,
+  resolveShapeStampRadius,
+  resolveShapeTrailBaseRadius,
+  shouldShowShapeSizePresets,
+} from '../../src/ui/shape-interaction';
 import { selectRibbonArtworks } from '../../src/ui/sheets-ribbon-controller';
 import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
 
@@ -295,12 +301,32 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     expect(resolveFreshSheetTool('play', 'bucket', 'crayon')).toBe('bucket');
   });
 
-  it('scales shape drag modes and defaults cleanly across Play, Create, and Studio', () => {
+  it('scales shape drag modes, defaults, and Play size pebbles cleanly across Play, Create, and Studio', () => {
     expect(getDefaultShapeModeForTier('play')).toBe('trail');
     expect(getAllowedShapeModesForTier('play')).toEqual(['trail', 'stamp']);
+    expect(shouldShowShapeSizePresets('play')).toBe(true);
     expect(getDefaultShapeModeForTier('create')).toBe('grow');
-    expect(getAllowedShapeModesForTier('create')).toEqual(['stamp', 'grow', 'trail']);
+    expect(getAllowedShapeModesForTier('create')).toEqual(['grow', 'trail']);
+    expect(shouldShowShapeSizePresets('create')).toBe(false);
     expect(getDefaultShapeModeForTier('studio')).toBe('grow');
-    expect(getAllowedShapeModesForTier('studio')).toEqual(['stamp', 'grow', 'box', 'trail']);
+    expect(getAllowedShapeModesForTier('studio')).toEqual(['grow', 'box', 'trail']);
+    expect(shouldShowShapeSizePresets('studio')).toBe(false);
+
+    const smallStamp = resolveShapeStampRadius({ width: 1600, height: 1200 }, 'play', 's', 28);
+    const medStamp = resolveShapeStampRadius({ width: 1600, height: 1200 }, 'play', 'm', 28);
+    const largeStamp = resolveShapeStampRadius({ width: 1600, height: 1200 }, 'play', 'l', 28);
+    expect(smallStamp).toBeLessThan(medStamp);
+    expect(medStamp).toBeLessThan(largeStamp);
+
+    const smallTrail = resolveShapeTrailBaseRadius('play', 's', 28);
+    const medTrail = resolveShapeTrailBaseRadius('play', 'm', 28);
+    const largeTrail = resolveShapeTrailBaseRadius('play', 'l', 28);
+    expect(smallTrail).toBeLessThan(medTrail);
+    expect(medTrail).toBeLessThan(largeTrail);
+
+    // Older tiers follow brushSizePx rather than Play's sizePreset
+    expect(resolveShapeTrailBaseRadius('create', 's', 40)).toBe(
+      resolveShapeTrailBaseRadius('create', 'l', 40)
+    );
   });
 });

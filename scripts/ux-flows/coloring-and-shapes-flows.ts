@@ -287,7 +287,15 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.locator('#app-shell[data-tier="play"]').waitFor({ state: 'attached' });
   await openBoxControl(page, '#btn-shapes');
   await page.locator('[data-shape-mode="trail"].active').waitFor({ state: 'visible' });
+  await page.locator('[data-shape-size="m"].active').waitFor({ state: 'visible' });
+  const playSizesVisible =
+    (await page.locator('[data-shape-size="s"]').isVisible()) &&
+    (await page.locator('[data-shape-size="l"]').isVisible());
+  await page.locator('[data-shape-size="l"]').click();
+  await page.locator('[data-shape-size="l"].active').waitFor({ state: 'visible' });
+  const playPopoverPng = await page.screenshot({ type: 'png' });
   const playShapeInvariantsOk =
+    playSizesVisible &&
     (await page.locator('[data-shape-style="fill"]').isVisible()) &&
     (await page.locator('[data-shape-style="outline"]').isVisible()) &&
     !(await page.locator('[data-shape-mode="grow"]').isVisible());
@@ -304,6 +312,9 @@ export async function runShapesAndSceneStamps(ctx: {
   await selectSwatch(page, 'sunshine');
   await openBoxControl(page, '#btn-shapes');
   await page.locator('[data-shape-mode="grow"].active').waitFor({ state: 'visible' });
+  const createHidesPlayControls =
+    !(await page.locator('[data-shape-mode="stamp"]').isVisible()) &&
+    !(await page.locator('[data-shape-size="m"]').isVisible());
   await page.locator('[data-shape-stamp="star"]').waitFor({ state: 'visible' });
   await page.locator('[data-shape-stamp="star"]').click();
   const pillActiveOk = await page.locator('#shape-active-pill').isVisible();
@@ -390,6 +401,7 @@ export async function runShapesAndSceneStamps(ctx: {
   const filmstrip = await saveActionFilmstrip(
     browser,
     [
+      { label: 'Play Shapes + Sizes', png: playPopoverPng },
       { label: 'Tap Shape Stamp', png: tapPng },
       { label: 'Drag + Shape Trail', png: midPng },
       { label: 'Over-Sticker Trail', png: afterPng },
@@ -407,13 +419,14 @@ export async function runShapesAndSceneStamps(ctx: {
     viewport: preset.name,
     passed:
       playShapeInvariantsOk &&
+      createHidesPlayControls &&
       pillActiveOk &&
       pillDisarmedOk &&
       stampedDiff &&
       trailSingleUndo &&
       undoRestored &&
       overStickerTrailOk,
-    details: `playOk=${playShapeInvariantsOk}, pill=${pillActiveOk}/${pillDisarmedOk}, stampedDiff=${stampedDiff}, trailUndo=${trailSingleUndo}, undoRestored=${undoRestored}, overStickerTrail=${overStickerTrailOk}`,
+    details: `playOk=${playShapeInvariantsOk}, createHide=${createHidesPlayControls}, pill=${pillActiveOk}/${pillDisarmedOk}, stampedDiff=${stampedDiff}, trailUndo=${trailSingleUndo}, undoRestored=${undoRestored}, overStickerTrail=${overStickerTrailOk}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

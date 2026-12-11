@@ -554,6 +554,16 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     gap: 4px;
   }
 
+  .shapes-size-btn {
+    width: 44px;
+    padding: 0;
+  }
+
+  .shapes-size-btn .pebble-l {
+    width: 22px;
+    height: 22px;
+  }
+
   .paper-mat {
     padding: 0;
   }

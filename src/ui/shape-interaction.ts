@@ -15,6 +15,7 @@ import { syncDeskPopoverTriggers } from './desk-toolbar';
 import { renderShapesPopover, SHAPE_META } from './shapes-popover';
 
 export type ShapeDragMode = 'stamp' | 'grow' | 'box' | 'trail';
+export type ShapeSizePreset = 's' | 'm' | 'l';
 
 export interface ArmedShapeSpec {
   kind: ShapeKind;
@@ -33,12 +34,49 @@ const MODE_SHORT_LABEL: Record<ShapeDragMode, string> = {
 
 export function getAllowedShapeModesForTier(tier: StudioTier): readonly ShapeDragMode[] {
   if (tier === 'play') return ['trail', 'stamp'];
-  if (tier === 'create') return ['stamp', 'grow', 'trail'];
-  return ['stamp', 'grow', 'box', 'trail'];
+  if (tier === 'create') return ['grow', 'trail'];
+  return ['grow', 'box', 'trail'];
 }
 
 export function getDefaultShapeModeForTier(tier: StudioTier): ShapeDragMode {
   return tier === 'play' ? 'trail' : 'grow';
+}
+
+export function shouldShowShapeSizePresets(tier: StudioTier): boolean {
+  return tier === 'play';
+}
+
+export function resolveShapeStampRadius(
+  dims: { width: number; height: number },
+  tier: StudioTier,
+  sizePreset: ShapeSizePreset,
+  brushSizePx: number
+): number {
+  const base = Math.min(dims.width, dims.height) * 0.085;
+  const mul =
+    tier === 'play'
+      ? sizePreset === 's'
+        ? 0.65
+        : sizePreset === 'l'
+          ? 1.45
+          : 1
+      : brushSizePx <= 16
+        ? 0.72
+        : brushSizePx >= 36
+          ? 1.32
+          : 1;
+  return Math.max(40, Math.min(175, Math.round(base * mul)));
+}
+
+export function resolveShapeTrailBaseRadius(
+  tier: StudioTier,
+  sizePreset: ShapeSizePreset,
+  brushSizePx: number
+): number {
+  if (tier === 'play') {
+    return sizePreset === 's' ? 22 : sizePreset === 'l' ? 50 : 34;
+  }
+  return Math.max(18, Math.min(58, Math.round(brushSizePx * 1.25)));
 }
 
 /**
@@ -50,6 +88,7 @@ export class ShapeInteractionController {
   private armedShape: ArmedShapeSpec | null = null;
   private styleMode: ShapeStyleMode = 'fill';
   private dragMode: ShapeDragMode = 'trail';
+  private sizePreset: ShapeSizePreset = 'm';
   private dragStart: { x: number; y: number } | null = null;
   private hasDraggedBeyondTap = false;
   private lastTrailPt: { x: number; y: number } | null = null;
@@ -70,6 +109,7 @@ export class ShapeInteractionController {
   getArmedShape = (): ArmedShapeSpec | null => this.armedShape;
   getStyleMode = (): ShapeStyleMode => this.styleMode;
   getDragMode = (): ShapeDragMode => this.dragMode;
+  getSizePreset = (): ShapeSizePreset => this.sizePreset;
 
   syncTier(tier: StudioTier): void {
     this.dragMode = getDefaultShapeModeForTier(tier);
@@ -104,6 +144,10 @@ export class ShapeInteractionController {
     const allowed = getAllowedShapeModesForTier(this.getPrefs().tier);
     this.dragMode = allowed.includes(mode) ? mode : allowed[0];
     this.syncActivePill();
+  }
+
+  setSizePreset(size: ShapeSizePreset): void {
+    this.sizePreset = size;
   }
 
   armShape(spec: ArmedShapeSpec): boolean {
@@ -156,6 +200,7 @@ export class ShapeInteractionController {
       tier: this.getPrefs().tier,
       styleMode: this.styleMode,
       dragMode: this.dragMode,
+      sizePreset: this.sizePreset,
       armed: this.armedShape,
       onChangeStyle: (style) => {
         this.setStyleMode(style);
@@ -164,6 +209,11 @@ export class ShapeInteractionController {
       },
       onChangeDragMode: (mode) => {
         this.setDragMode(mode);
+        this.renderPopover(shell, onShapePicked);
+        this.sound.playButtonTap();
+      },
+      onChangeSizePreset: (size) => {
+        this.setSizePreset(size);
         this.renderPopover(shell, onShapePicked);
         this.sound.playButtonTap();
       },
@@ -179,11 +229,18 @@ export class ShapeInteractionController {
   }
 
   private getStampRadius(): number {
-    const dims = this.stack.getDimensions();
-    const base = Math.min(dims.width, dims.height) * 0.085;
-    const sz = this.getPrefs().brushSizePx;
-    const mul = sz <= 16 ? 0.72 : sz >= 36 ? 1.32 : 1;
-    return Math.max(44, Math.min(150, Math.round(base * mul)));
+    const prefs = this.getPrefs();
+    return resolveShapeStampRadius(
+      this.stack.getDimensions(),
+      prefs.tier,
+      this.sizePreset,
+      prefs.brushSizePx
+    );
+  }
+
+  private getTrailBaseRadius(): number {
+    const prefs = this.getPrefs();
+    return resolveShapeTrailBaseRadius(prefs.tier, this.sizePreset, prefs.brushSizePx);
   }
 
   private buildPreviewCommand(cx: number, cy: number, rx: number, ry: number): ShapeCommand | null {
@@ -211,7 +268,7 @@ export class ShapeInteractionController {
     if (!this.armedShape) return 44;
     const prefs = this.getPrefs();
     const dims = this.stack.getDimensions();
-    const baseR = Math.max(18, Math.min(58, Math.round(prefs.brushSizePx * 1.25)));
+    const baseR = this.getTrailBaseRadius();
     const isRainbowSwirl = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
     const step = computeShapeTrailStep({
       kind: this.armedShape.kind,
@@ -290,7 +347,7 @@ export class ShapeInteractionController {
       const uy = dy / dist;
       const moveAngle = Math.atan2(dy, dx);
       const prefs = this.getPrefs();
-      const baseR = Math.max(18, Math.min(58, Math.round(prefs.brushSizePx * 1.25)));
+      const baseR = this.getTrailBaseRadius();
       const isRainbowSwirl = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
 
       let spawned = 0;

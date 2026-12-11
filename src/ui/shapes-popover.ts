@@ -2,7 +2,13 @@ import { SCENE_STAMPS } from '../content/scene-stamps';
 import { getShapesForTier } from '../core/shapes';
 import type { ShapeKind, ShapeStyleMode, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
-import { type ArmedShapeSpec, getAllowedShapeModesForTier, type ShapeDragMode } from './shape-interaction';
+import {
+  type ArmedShapeSpec,
+  getAllowedShapeModesForTier,
+  type ShapeDragMode,
+  type ShapeSizePreset,
+  shouldShowShapeSizePresets,
+} from './shape-interaction';
 
 export const SHAPE_META: Record<ShapeKind, { icon: string; label: string }> = {
   circle: { icon: '#icon-shape-circle', label: 'Circle' },
@@ -61,8 +67,14 @@ function makeToggleBtn(
   return btn;
 }
 
+const SHAPE_SIZE_PRESETS: readonly { id: ShapeSizePreset; label: string; dotClass: string }[] = [
+  { id: 's', label: 'Small shape size', dotClass: 'pebble-s' },
+  { id: 'm', label: 'Medium shape size', dotClass: 'pebble-m' },
+  { id: 'l', label: 'Large shape size', dotClass: 'pebble-l' },
+];
+
 /**
- * Renders the Shapes & Stamps popover with Fill/Outline + Drag/Trail mode controls
+ * Renders the Shapes & Stamps popover with Fill/Outline, tier Drag/Trail modes, Play size pebbles,
  * and all tier-unlocked geometric shapes & vector scene stamps.
  */
 export function renderShapesPopover(params: {
@@ -70,9 +82,11 @@ export function renderShapesPopover(params: {
   tier: StudioTier;
   styleMode: ShapeStyleMode;
   dragMode: ShapeDragMode;
+  sizePreset: ShapeSizePreset;
   armed: ArmedShapeSpec | null;
   onChangeStyle: (style: ShapeStyleMode) => void;
   onChangeDragMode: (mode: ShapeDragMode) => void;
+  onChangeSizePreset: (size: ShapeSizePreset) => void;
   onSelectShape: (spec: ArmedShapeSpec) => void;
 }): void {
   const grid = document.getElementById('shapes-popover-grid');
@@ -126,6 +140,33 @@ export function renderShapesPopover(params: {
     );
   }
   controlsBar.appendChild(modeGroup);
+
+  if (shouldShowShapeSizePresets(params.tier)) {
+    const sizeGroup = document.createElement('div');
+    sizeGroup.className = 'shapes-toggle-group';
+    sizeGroup.setAttribute('role', 'group');
+    sizeGroup.setAttribute('aria-label', 'Shape Size');
+    for (const preset of SHAPE_SIZE_PRESETS) {
+      const isSelected = params.sizePreset === preset.id;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = isSelected
+        ? 'clay-btn shapes-mode-btn shapes-size-btn active'
+        : 'clay-btn shapes-mode-btn shapes-size-btn';
+      btn.dataset.touchRole = 'primary';
+      btn.dataset.shapeSize = preset.id;
+      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+      btn.setAttribute('aria-label', preset.label);
+      const dot = document.createElement('span');
+      dot.className = `pebble-dot ${preset.dotClass}`;
+      dot.setAttribute('aria-hidden', 'true');
+      btn.appendChild(dot);
+      bindTactileButtonTap(btn, params.shell, () => params.onChangeSizePreset(preset.id));
+      sizeGroup.appendChild(btn);
+    }
+    controlsBar.appendChild(sizeGroup);
+  }
+
   grid.appendChild(controlsBar);
 
   const itemsRow = document.createElement('div');
