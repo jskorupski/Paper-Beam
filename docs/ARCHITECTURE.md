@@ -18,12 +18,12 @@ PaperBeam renders on hardware-accelerated **Canvas 2D** (Metal on iOS/iPadOS Saf
 
 ```mermaid
 flowchart LR
-  Input["src/input (Pointer & Multi-Touch)"] --> UI["src/ui (Zero-Framework Controllers)"]
-  Content["src/content (SVGs, Stamps, Stickers, Patterns)"] --> Render["src/render (CanvasStack & Studios)"]
-  UI --> Core["src/core (Pure Math, Codecs & Flood Fill)"]
+  Input["src/input/<br/>Touch & Pointer"] --> UI["src/ui/<br/>UI Controllers"]
+  Content["src/content/<br/>SVGs & Assets"] --> Render["src/render/<br/>Canvas Engine"]
+  UI --> Core["src/core/<br/>Math & Codecs"]
   Core --> Render
-  UI --> Storage["src/storage (IndexedDB v3 & Export)"]
-  UI --> Audio["src/audio (Web Audio Foley & Haptics)"]
+  UI --> Storage["src/storage/<br/>IDB v3 & Export"]
+  UI --> Audio["src/audio/<br/>Foley & Haptics"]
   Render --> Storage
 ```
 
@@ -40,12 +40,12 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  L0["L0 Paper Grain (Seamless Tile + Emboss)"] --> Display["Display Composite Canvas (Alpha-False Stage)"]
-  L1["L1 Paint Layers (1 to 3 User Layers)"] --> Scratch["l1-preview-scratch (Wet Blend / Zoomed Stroke Preview)"]
-  Wet["WetTilePool (Sparse 128x128 Active Tiles)"] --> Scratch
+  L0["L0 Paper Grain<br/>256x256 Tile"] --> Display["Display Canvas<br/>Alpha-False"]
+  L1["L1 Paint Layers<br/>1-3 User Layers"] --> Scratch["Preview Scratch<br/>Wet & Zoom Pass"]
+  Wet["WetTilePool<br/>128x128 Tiles"] --> Scratch
   Scratch --> Display
-  L2["L2 Coloring Line-Art + Uint8/Uint16 Region Map"] --> Display
-  L3["L3 Vector Stickers & Folded Paper Cutouts"] --> Display
+  L2["L2 Line-Art<br/>+ Region Map"] --> Display
+  L3["L3 Stickers &<br/>Paper Cutouts"] --> Display
 ```
 
 ### Surface Stack & Memory Ceiling (`<= 96 MB`)
