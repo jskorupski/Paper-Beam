@@ -1,0 +1,53 @@
+# Agent Domain Pitfalls & Do/Don't Reference
+
+Known regressions and browser/hardware quirks grouped by subsystem. Scan the section matching your task before editing.
+
+---
+
+## 1. Canvas, Brushes & Rendering (`GPU-FBO-01`, `FLICKER-ZERO-01`)
+
+- **Do not** stamp per-dab scratch canvases with `destination-in` + `drawImage(scratch)` inside hot brush loops (~700 FBO switches/stroke). Stamp bounded pre-tinted pattern tiles (`MAX_TINTED_TOOTH_TILES = 16`).
+- **Do not** set `{ willReadFrequently: true }` on GPU-composited L1 paint layers; isolate pixel readbacks (`getImageData`) onto short-lived staging canvases.
+- **Do** guard newly used `CanvasRenderingContext2D` methods (`typeof ctx.fillRect === 'function'`) in `src/render/*` so Node Vitest mock contexts stay safe.
+- **Do not** vary `imageSmoothingQuality` between live stroke previews and committed renders; compute integer display dirty rects first and expand inverse-projected `dirtyLogicalRect` by `+4px` so Skia's bicubic filter never leaves RGB seam drift on `scaleX < 1` phones.
+- **Do not** block `ReplayPlayer` intermediate frames with unclipped full-canvas redraws (`fastPreview: true` + `dirtyLogicalRect`, followed by one final settled `renderFrame(null, false)` on pause/finish/seek). Inspect Playwright `trace.zip` screencast wall-vs-frame timestamps if `toHaveScreenshot` stalls under SwiftShader.
+
+---
+
+## 2. iOS, Safari 27.2 & Touch/Pointer Lifecycle (`IOS-TOUCH-PALM-01`, `IOS-PWA-EDGE-01`)
+
+- **Never** calibrate `PALM_MAJOR_AXIS_PX` below `108` (`area 9000`): iOS WebKit reports `PointerEvent.width/height = 2 * UITouch.majorRadius ≈ 44–72 CSS px` for normal finger taps.
+- **Do** normalize coalesced and primary pointer timestamps into `performance.now()` (`Safari 27.2` emits OS-uptime `~8e11` timestamps on pointer events alongside `performance.now()` + `(0, 0)` on `lostpointercapture`).
+- **Never** commit `(0, 0)` on `touch`/`pen` `lostpointercapture`; commit `mouse` `lostpointercapture` at `lastClientPos`.
+- **Do** gate `#ios-top-edge-guard` strictly inside `@media (display-mode: standalone)` + `@supports (-webkit-touch-callout: none)` in `desk-chrome.css` with high-specificity `body #app-shell` top padding so Android Chrome and browser tabs remain unaffected. Note iOS caches manifest/status-bar metadata at Add-to-Home-Screen install time until removed and re-added.
+- **Do** test iPad mini Safari browser-chrome heights (`744×1010`, `1133×630`) alongside standalone presets (`744×1133`, `1133×744`).
+
+---
+
+## 3. CSS, Responsive Layout & Popovers (`TOPBAR-STABILITY-01`, `CLIP-GUARD-01`)
+
+- **Never** lay out `#top-calm-bar` with `justify-content: space-between` while `#compact-top-context` mounts dynamically; use the 3-column CSS Grid (`grid-template-columns: auto auto minmax(0, 1fr)` + `.top-group-right { justify-self: end }`) so `#btn-undo`, `#btn-redo`, and `#btn-clear-trigger` maintain `dx = 0`.
+- **Do not** rely solely on `%`-based max-widths (`min(440px, 100%)`) inside `position: absolute` popovers (`max-content` layout collapses width wrong unless constrained via outer bounds; `agent-harness.ts` enforces `popover-dead-space <= 100px`).
+- **Do** keep timed-hold `.hold-border-ring` children at `inset: 0` (no negative inset) so `element.scrollWidth === clientWidth` on narrow phones.
+- **Do** keep `.desk-popover { overflow: hidden }` and place `explicit-scroll` + `data-allow-scroll="y"` on inner scroll grids (`#shapes-popover-grid`, `.gallery-grid`) so dense panels don't grow outer scrollbars on `320×568` iPhone SE.
+- **Do** clamp open `.visual-dialog` / `.gallery-dialog-card` heights using `100dvh` so rotating portrait↔landscape while open never pushes close/action buttons offscreen.
+- **Do** remember `src/styles/concentric-radii.css` imports last in `main.css` (place mobile radius/padding overrides inside its `@media` blocks), keep `index.html <= 45,000 bytes` (inject repeated SVG `<use>` markup via `desk-tool-grid.ts`), and park overflow studio styles in `craft-studios.css` to keep `modals-and-studios.css <= 800 lines`.
+- **Do** isolate persistent modifier classes (`.modifier-active`, `data-symmetry-active`, `.modifier-badge`) from `.popover-open` in `syncDeskPopoverTriggers`, preserve active `.paper-chip` contrast against Dark Mode overrides, and keep `.paper-viewport-grid { gap: 0 }` with `:not([hidden])` margins on Pan Rails + `.paper-mat { contain: layout style }`.
+
+---
+
+## 4. Async State, IndexedDB & Rotation (`SAVE-COMPAT-01`, `CANVAS-VIEWPORT-01`)
+
+- **Never** mutate `#crayon-rack` swatch DOM synchronously on active click while `shellGhostClickGuards` / tactile tap handlers settle; update `.active` and `aria-pressed` in place.
+- **Do** guard `persistCommand` / `syncReplayCommands` post-write `scheduleSnapshotSave` with `flushingCount === 0 && snapshotEpoch === startEpoch` so background writes cannot cancel an explicit `flushSnapshotNow` on Gallery/Replay opens.
+- **Do** measure artboards against the invariant `.paper-viewport-grid` (not pan-rail-shrunk `.paper-mat`), guard async sheet loads with `isLoadingSheet()`, and debounce window rotation sync (`~75ms`) while `zoom <= 1.01` so `#btn-desk-zoom` toggles never race rotation expansion.
+- **Do** crop outer empty margins (`computeOccupiedContentRect` with `padPx = 0`) before calling `computeExpandedArtboardForViewport` on active-drawing rotations, restore `RotationOriginSnapshot` on accidental tilt-backs before stroke commit, and keep portrait `animals-puppy` `centerY` near `0.34 * h` with open `fill="none"` ground arcs for `artwork-audit.ts`.
+- **Do** gate `willLockRegionAt` and Magic Bucket wall traps strictly on Coloring sheets (never lock freehand drawing canvases), and clear bucket ripple DOM animations on Undo/Redo/Clear.
+
+---
+
+## 5. Tests, Artwork & Repo Guardrails
+
+- **Do** use `waitForLayoutSettle` (2 `requestAnimationFrame`s) after toggling `#folio-header`, `#pan-rail-h`, `#sticker-studio-drawer`, or `#btn-phone-zoom` before measuring `getSheetClientRect()` or pixel hashes; wait until `getSymmetryGuideOpacity() < 0.01` (`~480ms` fade) before asserting pixel equality after Undo with Symmetry ON.
+- **Do** run direct Replay checks BEFORE `convertDrawingToColoringPage()` forks an empty 0-command sheet; note `[data-shape-stamp="..."]` (not `data-shape-kind`) and `data-surprise-theme="animals|fantasy|nature|space"` selectors.
+- **Do** check `wc -l <= 800` after `biome check --write`, use `grep -rn` (not `rg`), keep `playwright test <spec> --update-snapshots=all` (spec before flag), never use postfix `!` or `touch-action: manipulation`, and keep `AGENTS.md <= 14,000 bytes`.

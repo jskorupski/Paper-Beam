@@ -5,12 +5,16 @@ import { parseViewportSpec, QUICK_VIEWPORT_KEYS, VIEWPORT_PRESETS } from '../../
 import {
   ARTBOARD_LANDSCAPE,
   ARTBOARD_PORTRAIT,
+  COLORING_CACHE_MAX_ENTRIES,
+  CURRENT_REPLAY_VERSION,
+  IDB_VERSION,
   MAX_BACKING_STORE_BYTES,
   PALM_AREA_PX2,
   PALM_MAJOR_AXIS_PX,
   WET_TILE_POOL_CAP,
   WET_TILE_SIZE,
 } from '../../src/core/constants';
+import { EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
 
 describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
   const repoRoot = path.resolve(process.cwd());
@@ -97,7 +101,7 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       const text = buf.toString('utf8');
       const lineCount = text.split('\n').length;
       const byteCount = buf.byteLength;
-      const maxBytes = rel === 'AGENTS.md' ? 23_500 : 45_000;
+      const maxBytes = rel === 'AGENTS.md' ? 14_000 : 45_000;
       if (lineCount > 800 || byteCount > maxBytes) {
         violations.push(`${rel} (${lineCount} lines, ${byteCount} bytes, max ${maxBytes})`);
       }
@@ -115,14 +119,17 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     expect(portabilityViolations).toEqual([]);
 
     for (const refDoc of [
+      'docs/ARCHITECTURE.md',
       'docs/ARCHITECTURE_AND_RULES.md',
       'docs/CANVAS_AND_CREATIVE_ENGINE.md',
       'docs/CHILD_UX_AND_STUDIO_TIERS.md',
       'docs/STORAGE_PWA_AND_PRIVACY.md',
       'docs/AGENT_VERIFICATION_PLAYBOOK.md',
+      'docs/AGENT_PITFALLS.md',
       'docs/INTERACTION_PHILOSOPHY.md',
+      '.agents/skills/paperbeam-workflow/SKILL.md',
     ]) {
-      expect(fs.existsSync(path.join(repoRoot, refDoc))).toBe(true);
+      expect(fs.existsSync(path.join(repoRoot, refDoc)), `Missing required doc ${refDoc}`).toBe(true);
     }
 
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
@@ -235,6 +242,20 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     );
     expect(playbookDoc).not.toContain('18-shot');
     expect(playbookDoc).not.toContain('14 viewports');
+
+    const canvasDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'CANVAS_AND_CREATIVE_ENGINE.md'), 'utf8');
+    const storageDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'STORAGE_PWA_AND_PRIVACY.md'), 'utf8');
+    expect(archDoc).toContain(`EDGE_GRADIENT_THRESHOLD = ${EDGE_GRADIENT_THRESHOLD}`);
+    expect(archDoc).toContain(`IDB_VERSION = ${IDB_VERSION}`);
+    expect(archDoc).toContain(`CURRENT_REPLAY_VERSION = ${CURRENT_REPLAY_VERSION}`);
+    expect(archDoc).toContain(`COLORING_CACHE_MAX_ENTRIES = ${COLORING_CACHE_MAX_ENTRIES}`);
+    expect(archDoc).toContain('22%');
+    expect(canvasDoc).toContain(`EDGE_GRADIENT_THRESHOLD = ${EDGE_GRADIENT_THRESHOLD}`);
+    expect(canvasDoc).toContain('22%');
+    expect(canvasDoc).not.toContain('> 35');
+    expect(storageDoc).toContain(`IDB_VERSION = ${IDB_VERSION}`);
+    expect(storageDoc).toContain('CURRENT_REPLAY_VERSION');
+    expect(storageDoc).toContain(`COLORING_CACHE_MAX_ENTRIES = ${COLORING_CACHE_MAX_ENTRIES}`);
 
     const matrix = parseViewportSpec('matrix');
     expect(matrix).toHaveLength(15);
@@ -373,6 +394,7 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       path.join(repoRoot, 'index.html'),
       path.join(repoRoot, 'README.md'),
       path.join(repoRoot, 'AGENTS.md'),
+      path.join(repoRoot, '.agents', 'skills', 'paperbeam-workflow', 'SKILL.md'),
       path.join(repoRoot, 'public', 'manifest.webmanifest'),
     ];
     for (const dirName of ['src', 'docs']) {
@@ -393,6 +415,67 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       expect(content, `Leftover option label in ${path.relative(repoRoot, file)}`).not.toMatch(
         /\boption\s+[1234abcd]\b/i
       );
+    }
+
+    // DOC-TEST-SYNC-01: verify markdown links, explicit repo paths, AGENTS module map, and zero stale labels
+    const docFiles = [
+      'README.md',
+      'AGENTS.md',
+      '.agents/skills/paperbeam-workflow/SKILL.md',
+      ...fs
+        .readdirSync(path.join(repoRoot, 'docs'))
+        .filter((f) => f.endsWith('.md'))
+        .map((f) => path.join('docs', f)),
+    ];
+    const staleTerms = [
+      `${['sheets', 'ribbon', 'popover'].join('-')}`,
+      `${'Sheets '}▾`,
+      `${'Craft '}Box`,
+      `${['brush', 'foley'].join('-')}`,
+      `${['coloring', 'registry'].join('-')}`,
+      `${'Studio '}Studio`,
+      `${'Draw'}↔${'Color'}`,
+    ];
+    for (const relDoc of docFiles) {
+      const docAbs = path.join(repoRoot, relDoc);
+      const docDir = path.dirname(docAbs);
+      const raw = fs.readFileSync(docAbs, 'utf8');
+      for (const term of staleTerms) {
+        expect(raw, `Stale doc term "${term}" in ${relDoc}`).not.toContain(term);
+      }
+      const noCode = raw.replace(/```[\s\S]*?```/g, '');
+      for (const linkMatch of noCode.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
+        const target = linkMatch[1].split('#')[0].trim();
+        if (!target || /^(https?:|mailto:)/.test(target) || target.includes('*')) continue;
+        const resolved = path.resolve(docDir, target);
+        expect(fs.existsSync(resolved), `Broken link in ${relDoc}: ${linkMatch[1]}`).toBe(true);
+      }
+      for (const pathMatch of noCode.matchAll(
+        /`((?:src|scripts|public|docs|tests|\.agents)\/[A-Za-z0-9._/-]+\.(?:ts|mts|js|css|html|md|jsonc?|woff2|png|svg))`/g
+      )) {
+        const relTarget = pathMatch[1];
+        if (relTarget.includes('*')) continue;
+        expect(fs.existsSync(path.join(repoRoot, relTarget)), `Dead path in ${relDoc}: ${relTarget}`).toBe(
+          true
+        );
+      }
+    }
+
+    const agentsRaw = fs.readFileSync(path.join(repoRoot, 'AGENTS.md'), 'utf8');
+    const dirChecks: Array<{ prefix: string; ext: string; dir: string }> = [
+      { prefix: '`src/core/`', ext: '.ts', dir: 'src/core' },
+      { prefix: '`src/render/`', ext: '.ts', dir: 'src/render' },
+      { prefix: '`src/input/`', ext: '.ts', dir: 'src/input' },
+      { prefix: '`src/storage/`', ext: '.ts', dir: 'src/storage' },
+      { prefix: '`src/audio/`', ext: '.ts', dir: 'src/audio' },
+    ];
+    for (const { prefix, ext, dir } of dirChecks) {
+      const row = agentsRaw.split('\n').find((line) => line.startsWith(`| ${prefix}`));
+      expect(row, `Missing AGENTS.md Section 3 row for ${prefix}`).toBeTruthy();
+      for (const mod of row?.matchAll(/`([a-z0-9-]+)`/g) ?? []) {
+        const candidate = path.join(repoRoot, dir, `${mod[1]}${ext}`);
+        expect(fs.existsSync(candidate), `Dead module in AGENTS.md ${prefix}: ${mod[1]}`).toBe(true);
+      }
     }
 
     // Keep user-facing app UI, SEO metadata, manifest, and share imagery free of privacy/COPPA/tracking claims

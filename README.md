@@ -24,9 +24,9 @@ PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, s
 ## Features
 
 - **Tactile Brushes & Craft Paper:** Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, Spray, Magic Bucket, Fine Liner, Smudge, and Soft Eraser across **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper.
-- **Curated & Magic Surprise Coloring Pages:** 36 illustrated pages plus 5 procedural **Magic** generators with portrait and landscape layouts, **No Spill** masking, and **Outline Page** photo-to-line conversion in Studio.
+- **Curated & Magic Surprise Coloring Pages:** 36 illustrated pages plus procedural **Magic** generators (40 subjects across 4 themes) with portrait and landscape layouts, **No Spill** masking, and **Outline Page** photo-to-line conversion in Studio.
 - **Paper Craft Studios:** Zoomed folded **Paper Cutouts** (`2–8` folds & Accordion), **Stickers** (`72` curated + **Make Own** die-cut studio), interactive **Shapes** (`Trail`, `Stamp`, `Grow`, `Box`), and seamless **Pattern Maker**.
-- **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides across brushes, eraser, and shapes, alongside up to 3 layers and 5-finger painting with palm rejection.
+- **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides across brushes, eraser, and shapes, alongside up to 3 layers, palm rejection, 5-finger painting in Play, and 2-finger pinch-zoom/pan in Create & Studio.
 - **Sketchbook, Gallery & Replay:** Terracotta **`+ New`** sheet chooser, 1-tap **`My Art`** sheet browser (`All | Drawings | Coloring`, live count badge, `Now` pin & recency chips), local auto-saves, `1×/2×/4×` stroke-by-stroke Movie Replay, PNG export, and printable sheets.
 - **Parent Controls:** Timed hold gates protect tier locks, high contrast, reduced motion, left-handed desk mirroring, app updates, and `.json` backups.
 
@@ -49,6 +49,8 @@ PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, s
 Updates are checked silently on launch, reconnect, and tab return, flushing local saves cleanly without ever reloading mid-stroke or inside open modals.
 
 ## Architecture
+
+See the **[Technical Architecture Guide](docs/ARCHITECTURE.md)** for a full developer walkthrough of the rendering, input, and storage systems.
 
 - **Canvas Engine:** Zero-framework TypeScript + Canvas2D layered stack with sparse `128×128` wet tile pooling, copy-on-write tile undo, and deterministic command logs.
 - **Local Persistence:** On-device `IndexedDB` storing compressed `ArrayBuffer` tiles (`PBR2` / `deflate-raw`), delta commands, and async JPEG thumbnails with zero backend servers.
@@ -85,7 +87,9 @@ VITE_SITE_URL=https://your-domain.example npm run icons:generate
 - `src/core/` — Pure math, brush geometry, flood-fill, symmetry, palettes, and binary codecs
 - `src/content/` — Self-hosted icons, 36 curated + procedural coloring pages, stamps, stickers, and patterns
 - `src/render/` — `CanvasStack`, tile pooling, paper textures, craft renderers, and Movie Replay
-- `src/input/`, `src/storage/`, `src/ui/` — Multi-touch palm rejection, `IndexedDB` persistence, desk UI, and audits (`scripts/`, `tests/`)
+- `src/input/`, `src/storage/`, `src/audio/` — Multi-touch palm rejection, `IndexedDB` persistence, and procedural Web Audio foley & haptics
+- `src/ui/`, `src/styles/` — Zero-framework responsive desk UI controllers, design tokens, and adaptive tablet/phone stylesheets
+- `scripts/`, `tests/` — Autonomous multi-viewport probes, UX interaction audits, artwork audits, Vitest unit suites, and Playwright E2E/visual goldens
 
 ## License
 
