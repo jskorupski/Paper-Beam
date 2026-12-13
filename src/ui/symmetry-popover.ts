@@ -2,17 +2,17 @@ import { getSymmetryModesForTier } from '../core/fold-math';
 import type { StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 
-const SYMMETRY_META: Record<SymmetryMode, { label: string; icon: string; badge?: string }> = {
-  none: { label: 'Symmetry Off (Normal)', icon: '#icon-sym-none' },
-  mirror_x: { label: 'Mirror Left and Right', icon: '#icon-sym-mirror-x' },
-  mirror_y: { label: 'Mirror Top and Bottom', icon: '#icon-sym-mirror-y' },
-  quad: { label: '4-Way Mirror', icon: '#icon-sym-quad' },
-  radial_6: { label: '6-Way Snowflake Symmetry', icon: '#icon-sym-radial6' },
-  radial_8: { label: '8-Way Mandala Symmetry', icon: '#icon-sym-radial8' },
-  radial_12: { label: '12-Way Kaleidoscope Symmetry', icon: '#icon-sym-radial12' },
-  pinwheel_6: { label: '6× Spin', icon: '#icon-sym-pinwheel', badge: '6' },
-  pinwheel_8: { label: '8× Spin', icon: '#icon-sym-pinwheel', badge: '8' },
-  spiral: { label: 'Galaxy Spiral Symmetry', icon: '#icon-sym-spiral' },
+const SYMMETRY_META: Record<SymmetryMode, { label: string; shortLabel: string; icon: string }> = {
+  none: { label: 'Symmetry Off (Normal)', shortLabel: 'Off', icon: '#icon-sym-none' },
+  mirror_x: { label: 'Mirror Left and Right', shortLabel: 'Side', icon: '#icon-sym-mirror-x' },
+  mirror_y: { label: 'Mirror Top and Bottom', shortLabel: 'Flip', icon: '#icon-sym-mirror-y' },
+  quad: { label: '4-Way Mirror', shortLabel: '4-Way', icon: '#icon-sym-quad' },
+  radial_6: { label: '6-Way Snowflake Symmetry', shortLabel: '6-Star', icon: '#icon-sym-radial6' },
+  radial_8: { label: '8-Way Mandala Symmetry', shortLabel: '8-Star', icon: '#icon-sym-radial8' },
+  radial_12: { label: '12-Way Kaleidoscope Symmetry', shortLabel: '12-Gem', icon: '#icon-sym-radial12' },
+  pinwheel_6: { label: '6-Blade Spin Symmetry', shortLabel: '6 Spin', icon: '#icon-sym-pinwheel6' },
+  pinwheel_8: { label: '8-Blade Spin Symmetry', shortLabel: '8 Spin', icon: '#icon-sym-pinwheel8' },
+  spiral: { label: 'Galaxy Spiral Symmetry', shortLabel: 'Spiral', icon: '#icon-sym-spiral' },
 };
 
 export const SYMMETRY_BADGE_LABELS: Record<SymmetryMode, string> = {
@@ -102,23 +102,10 @@ export class SymmetryPopover {
       const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
       use.setAttribute('href', SYMMETRY_META[mode].icon);
       svg.appendChild(use);
-      btn.appendChild(svg);
-
-      if (mode === 'none') {
-        const lbl = document.createElement('span');
-        lbl.className = 'cta-label';
-        lbl.textContent = 'Off';
-        btn.appendChild(lbl);
-      } else {
-        const badgeText = SYMMETRY_META[mode].badge;
-        if (badgeText) {
-          const badge = document.createElement('span');
-          badge.className = 'layer-num-badge sym-mode-badge';
-          badge.setAttribute('aria-hidden', 'true');
-          badge.textContent = badgeText;
-          btn.appendChild(badge);
-        }
-      }
+      const lbl = document.createElement('span');
+      lbl.className = 'cta-label';
+      lbl.textContent = SYMMETRY_META[mode].shortLabel;
+      btn.append(svg, lbl);
 
       bindTactileButtonTap(btn, this.shell, () => {
         // Clicking an already-active symmetry mode turns symmetry off for quick toggling

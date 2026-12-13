@@ -222,12 +222,12 @@
 
 .paper-chip[data-paper-stock="cold_press"] {
   background: #eff2f5;
-  color: #2d231b;
+  color: #232933;
 }
 
 .paper-chip[data-paper-stock="kraft_tan"] {
   background: #e8d4b7;
-  color: #4a2b18;
+  color: #3b2010;
 }
 
 .paper-chip[data-paper-stock="starry_midnight"] {
@@ -287,11 +287,6 @@
   height: 24px;
   border-radius: 999px;
   background: conic-gradient(#ee3233, #fcd116, #00a86b, #00aeef, #7b4bb7, #ee3233);
-}
-
-.symmetry-popover-grid {
-  flex-wrap: wrap;
-  max-width: 310px;
 }
 
 /* --- Dialogs --- */

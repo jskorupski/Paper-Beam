@@ -21,6 +21,26 @@ async function holdLocator(page: Page, selector: string, durationMs: number): Pr
   await page.mouse.up();
 }
 
+async function openBrushPopoverForTool(page: Page, toolId: string): Promise<void> {
+  const railTool = page.locator(`#tool-rail .tool-btn[data-tool="${toolId}"]`).first();
+  if (await railTool.isVisible()) {
+    if ((await railTool.getAttribute('aria-pressed')) !== 'true') {
+      await railTool.click();
+    }
+    if (!(await page.locator('#brush-popover').isVisible())) {
+      await railTool.click();
+    }
+    await page.locator('#brush-popover').waitFor({ state: 'visible' });
+    return;
+  }
+  await selectTool(page, toolId);
+  const pop = page.locator('#brush-popover');
+  if (!(await pop.isVisible())) {
+    await page.locator('#btn-active-brush').click();
+    await pop.waitFor({ state: 'visible' });
+  }
+}
+
 export async function runTiersLayersAndDrawingToColoring(ctx: {
   browser: Browser;
   page: Page;
@@ -34,13 +54,45 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   await holdLocator(page, tierTarget, 180);
   const openedEarly = await page.locator('#tier-dialog[open]').isVisible();
 
-  // 2. Full >= 800ms hold opens Tier Switcher modal, choose Studio tier
+  // 2. Full >= 800ms hold opens Tier Switcher modal; verify Create Light/Bold & Studio sliders/Edge before drawing
   await holdLocator(page, tierTarget, 920);
   await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
-  await page.locator('[data-tier-option="studio"]').click();
-  await page.waitForTimeout(80);
+  await page.locator('[data-tier-option="create"]').click();
+  await page.waitForTimeout(60);
+  await openBrushPopoverForTool(page, 'crayon');
+  const createLightBoldVisible =
+    (await page.locator('[data-opacity-chip="0.55"]').isVisible()) &&
+    (await page.locator('[data-opacity-chip="1"]').isVisible());
+  await page.locator('#btn-close-brush-popover').click();
+  await openBrushPopoverForTool(page, 'eraser');
+  const createEraserHidesOpacity =
+    !(await page.locator('[data-opacity-chip="0.55"]').isVisible()) &&
+    !(await page.locator('[data-opacity-chip="1"]').isVisible());
+  await page.locator('#btn-close-brush-popover').click();
+
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+  await page.waitForTimeout(60);
   const tierStudio = await page.evaluate(() => window.__STUDIO_DEBUG__?.getTier());
   const layerCountStudio = await page.evaluate(() => window.__STUDIO_DEBUG__?.getLayerCount() ?? 0);
+
+  await openBrushPopoverForTool(page, 'marker');
+  const studioBrushOk =
+    !(await page.locator('.brush-size-pebbles-row').isVisible()) &&
+    (await page.locator('input[aria-label="Brush Size"]').isVisible()) &&
+    (await page.locator('input[aria-label="Brush Opacity"]').isVisible()) &&
+    (await page.locator('#studio-edge-row [data-brush-edge="soft"]').isVisible());
+  await page.locator('#studio-edge-row [data-brush-edge="soft"]').click();
+  const softPressed =
+    (await page.locator('#studio-edge-row [data-brush-edge="soft"]').getAttribute('aria-pressed')) === 'true';
+  await page.locator('#studio-edge-row [data-brush-edge="sharp"]').click();
+  await page.locator('#btn-close-brush-popover').click();
+  await openBrushPopoverForTool(page, 'eraser');
+  const studioEraserOk =
+    !(await page.locator('input[aria-label="Brush Opacity"]').isVisible()) &&
+    (await page.locator('#studio-edge-row').isVisible());
+  await page.locator('#btn-close-brush-popover').click();
+  const tierPopoverControlsOk =
+    createLightBoldVisible && createEraserHidesOpacity && studioBrushOk && softPressed && studioEraserOk;
 
   // 3. Draw closed shape/lines in Studio tier with fineliner on Layer 0 and chalk on Layer 1
   const box = await page.locator('#studio-canvas').boundingBox();
@@ -95,6 +147,7 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
 
   const passed =
     !openedEarly &&
+    tierPopoverControlsOk &&
     tierStudio === 'studio' &&
     layerCountStudio === 3 &&
     regionCount >= 2 &&
@@ -106,7 +159,7 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
     flow: 'tiers-layers-and-drawing-to-coloring',
     viewport: preset.name,
     passed,
-    details: `early=${openedEarly}, layers=${layerCountStudio}, regions=${regionCount}, forkClean=${forkClean}, downgrade=${tierAfterDowngrade}(L${activeLayerAfter})`,
+    details: `early=${openedEarly}, brushPopOk=${tierPopoverControlsOk}(${createLightBoldVisible}/${createEraserHidesOpacity}/${studioBrushOk}/${softPressed}/${studioEraserOk}), layers=${layerCountStudio}, regions=${regionCount}, forkClean=${forkClean}, downgrade=${tierAfterDowngrade}(L${activeLayerAfter})`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };

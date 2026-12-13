@@ -8,6 +8,7 @@ import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand 
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
+import { syncPopoverUiState } from '../../src/ui/desk-toolbar';
 import {
   getAllowedShapeModesForTier,
   getDefaultShapeModeForTier,
@@ -150,9 +151,14 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
     const sanitized = sanitizePreferences({
       activeDrawArtworkId: 'art-draw-1',
       activeColorArtworkId: 42 as unknown as string,
+      brushEdge: 'soft',
     });
     expect(sanitized.activeDrawArtworkId).toBe('art-draw-1');
     expect(sanitized.activeColorArtworkId).toBeUndefined();
+    expect(defaults.brushEdge).toBe('sharp');
+    expect(sanitized.brushEdge).toBe('soft');
+    expect(sanitizePreferences({ brushEdge: 'invalid' as unknown as 'sharp' }).brushEdge).toBe('sharp');
+    expect(sanitizePreferences({ brushEdge: 'sharp' }).brushEdge).toBe('sharp');
   });
 });
 
@@ -335,8 +341,8 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
 
   it('auto-selects remembered or first tool when opening Brush or Shapes pickers from another tool', () => {
     expect(getDefaultActiveBrushForPicker('eraser', 'marker', { compactTablet: true })).toBe('crayon');
-    expect(getDefaultActiveBrushForPicker('bucket', 'marker', { phone: true })).toBe('marker');
-    expect(getDefaultActiveBrushForPicker('eraser', 'eraser', { phone: true })).toBe('crayon');
+    expect(getDefaultActiveBrushForPicker('bucket', 'marker', { phone: true })).toBe('bucket');
+    expect(getDefaultActiveBrushForPicker('eraser', 'marker', { phone: true })).toBe('eraser');
     expect(getDefaultActiveBrushForPicker('crayon', 'crayon', { phone: false, compactTablet: false })).toBe(
       'chalk'
     );
@@ -416,6 +422,50 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
       expect(fakeBtn.dataset.symmetryActive).toBe('false');
       expect(classes.has('modifier-active')).toBe(false);
       expect(badge.hidden).toBe(true);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('preserves Create XL pebble highlight alongside M/L pebbles during syncPopoverUiState', () => {
+    const mkBtn = (preset: string) => {
+      const cls = new Set<string>();
+      const attrs = new Map<string, string>();
+      return {
+        dataset: { sizePreset: preset },
+        classList: {
+          toggle: (c: string, force?: boolean) => {
+            if (force === undefined ? !cls.has(c) : force) cls.add(c);
+            else cls.delete(c);
+            return cls.has(c);
+          },
+          contains: (c: string) => cls.has(c),
+        },
+        setAttribute: (k: string, v: string) => attrs.set(k, v),
+        getAttribute: (k: string) => attrs.get(k) ?? null,
+      };
+    };
+    const mBtn = mkBtn('m');
+    const lBtn = mkBtn('l');
+    const xlBtn = mkBtn('xl');
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      getElementById: () => null,
+      querySelectorAll: (sel: string) =>
+        sel === '[data-size-preset]' ? ([mBtn, lBtn, xlBtn] as unknown as NodeListOf<Element>) : [],
+    } as unknown as Document;
+    try {
+      const prefs = createDefaultPreferences();
+      prefs.brushSizePx = 72;
+      syncPopoverUiState(prefs, 'none');
+      expect(xlBtn.classList.contains('active')).toBe(true);
+      expect(xlBtn.getAttribute('aria-pressed')).toBe('true');
+      expect(mBtn.classList.contains('active')).toBe(false);
+
+      prefs.brushSizePx = 26;
+      syncPopoverUiState(prefs, 'none');
+      expect(mBtn.classList.contains('active')).toBe(true);
+      expect(xlBtn.classList.contains('active')).toBe(false);
     } finally {
       globalThis.document = prevDoc;
     }

@@ -104,7 +104,7 @@ const CORE_TABLET_TOOLS = new Set<BrushToolId>([
  */
 export function getDefaultActiveBrushForPicker(
   activeTool: BrushToolId,
-  previousDrawingTool: BrushToolId,
+  _previousDrawingTool: BrushToolId,
   opts?: {
     phone?: boolean;
     compactTablet?: boolean;
@@ -118,10 +118,7 @@ export function getDefaultActiveBrushForPicker(
   if (compactTablet) {
     return NON_BRUSH_TOOLS.has(activeTool) ? (opts?.compactBrush ?? 'crayon') : activeTool;
   }
-  if (phone) {
-    if (!NON_BRUSH_TOOLS.has(activeTool)) return activeTool;
-    return NON_BRUSH_TOOLS.has(previousDrawingTool) ? 'crayon' : previousDrawingTool;
-  }
+  if (phone) return activeTool;
   return CORE_TABLET_TOOLS.has(activeTool) ? (opts?.extraBrush ?? 'chalk') : activeTool;
 }
 
@@ -220,12 +217,14 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onOpenFoldStudio: () => {
       h.closePopovers();
+      h.disarmShapes();
       h.stickerStudio.close();
       tapFeedback();
       h.foldStudio.open(h.getPrefs().tier);
     },
     onOpenStickerStudio: () => {
       h.closePopovers();
+      h.disarmShapes();
       tapFeedback();
       if (h.stickerStudio.isOpen()) h.stickerStudio.close();
       else {
@@ -237,6 +236,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onOpenPatternStudio: () => {
       h.closePopovers();
+      h.disarmShapes();
       h.stickerStudio.close();
       tapFeedback();
       void h.session.ensureCustomAssetsHydrated().then(() => {
@@ -275,6 +275,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       const prefs = h.getPrefs();
       prefs.brushSizePx = SIZE_PEBBLE_PX[preset];
       savePreferences(prefs);
+      h.tierController.renderBrushControls(prefs);
       h.syncPopoverUi();
       tapFeedback();
     },
@@ -302,6 +303,9 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         h.syncUndoRedoUi();
         h.syncPopoverUi();
         h.syncColoringUi();
+        if (!document.getElementById('layers-popover')?.hidden) {
+          h.tierController.renderLayersPopover();
+        }
       }
     },
     onRedo: () => {
@@ -319,6 +323,9 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         h.syncUndoRedoUi();
         h.syncPopoverUi();
         h.syncColoringUi();
+        if (!document.getElementById('layers-popover')?.hidden) {
+          h.tierController.renderLayersPopover();
+        }
       }
     },
     onToggleMute: () => {
@@ -387,6 +394,9 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       }
       h.syncUndoRedoUi();
       h.syncColoringUi();
+      if (!document.getElementById('layers-popover')?.hidden) {
+        h.tierController.renderLayersPopover();
+      }
       h.sound.playClearWhoosh();
       h.haptics.trigger('clear');
     },

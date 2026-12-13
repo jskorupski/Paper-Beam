@@ -189,21 +189,18 @@ export function computeSheetCameraTransform(
   const safeLogW = Math.max(1, logicalWidth);
   const safeLogH = Math.max(1, logicalHeight);
   const safeZoom = clamp(Number.isFinite(zoom) ? zoom : 1, 1, 4);
-  const dispAr = safeDispW / safeDispH;
-  const logAr = safeLogW / safeLogH;
+  const unpaddedScale = Math.min(safeDispW / safeLogW, safeDispH / safeLogH);
+  const gapX = (safeDispW - safeLogW * unpaddedScale) * 0.5;
+  const gapY = (safeDispH - safeLogH * unpaddedScale) * 0.5;
+  const minEdgeThreshold = Math.max(8, Math.min(safeDispW, safeDispH) * 0.016);
   // Blend letterbox mat padding continuously across 1.00..1.06 so initial pinch zoom has zero jump
-  const padWeight =
-    Math.abs(logAr - dispAr) / Math.max(logAr, dispAr) > 0.07 ? clamp((1.06 - safeZoom) / 0.06, 0, 1) : 0;
-  let padX = 0;
-  let padTop = 0;
-  let padBottom = 0;
-  let fitScale = Math.min(safeDispW / safeLogW, safeDispH / safeLogH);
+  const padWeight = Math.max(gapX, gapY) > minEdgeThreshold ? clamp((1.06 - safeZoom) / 0.06, 0, 1) : 0;
+  let pad = 0;
+  let fitScale = unpaddedScale;
   if (padWeight > 0 && safeDispW > 80 && safeDispH > 80) {
-    padX = Math.max(6, Math.min(16, Math.round(safeDispW * 0.016))) * padWeight;
-    padTop = Math.max(6, Math.min(14, Math.round(safeDispH * 0.016))) * padWeight;
-    padBottom = Math.max(8, Math.min(18, Math.round(safeDispH * 0.024))) * padWeight;
-    const availW = Math.max(1, safeDispW - padX * 2);
-    const availH = Math.max(1, safeDispH - padTop - padBottom);
+    pad = Math.max(8, Math.min(16, Math.round(Math.min(safeDispW, safeDispH) * 0.018))) * padWeight;
+    const availW = Math.max(1, safeDispW - pad * 2);
+    const availH = Math.max(1, safeDispH - pad * 2);
     fitScale = Math.min(availW / safeLogW, availH / safeLogH);
   }
   const scale = fitScale * safeZoom;
@@ -217,7 +214,7 @@ export function computeSheetCameraTransform(
   const clampedPanY = safeZoom <= 1.001 ? 0 : clamp(panY, -maxPanY, maxPanY);
 
   const sheetLeft = (safeDispW - sheetWidth) * 0.5 + clampedPanX * scale;
-  const sheetTop = padTop + (safeDispH - padTop - padBottom - sheetHeight) * 0.5 + clampedPanY * scale;
+  const sheetTop = (safeDispH - sheetHeight) * 0.5 + clampedPanY * scale;
 
   return {
     fitScale,

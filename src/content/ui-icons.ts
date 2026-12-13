@@ -117,9 +117,9 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <circle cx="12" cy="12" r="2.8" fill="#D95D39" stroke="#2D231B" stroke-width="1.6"/>
   </symbol>
   <symbol id="icon-sym-radial12" viewBox="0 0 24 24" fill="none">
-    <circle cx="12" cy="12" r="8" fill="#E9EDFA" stroke="var(--indigo-studio, #475896)" stroke-width="1.6"/>
-    <path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#475896" stroke-width="1.7" stroke-linecap="round"/>
-    <circle cx="12" cy="12" r="3" fill="#E9A825" stroke="#2D231B" stroke-width="1.6"/>
+    <circle cx="12" cy="12" r="8.2" fill="#E9EDFA" stroke="var(--indigo-studio, #475896)" stroke-width="1.6"/>
+    <path d="M12 2.8v18.4M2.8 12h18.4M5.5 5.5l13 13M18.5 5.5l-13 13M7.4 4l9.2 16M16.6 4 7.4 20" stroke="#475896" stroke-width="1.4" stroke-linecap="round"/>
+    <circle cx="12" cy="12" r="2.8" fill="#E9A825" stroke="#2D231B" stroke-width="1.5"/>
   </symbol>
   <symbol id="icon-sym-pinwheel" viewBox="0 0 24 24" fill="none">
     <path d="M12 12V4a4 4 0 0 1 4 4Z" fill="#EE3233" stroke="#2D231B" stroke-width="1.6" stroke-linejoin="round"/>
@@ -127,8 +127,25 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="M12 12v8a4 4 0 0 1-4-4Z" fill="#00AEEF" stroke="#2D231B" stroke-width="1.6" stroke-linejoin="round"/>
     <path d="M12 12H4a4 4 0 0 1 4-4Z" fill="#00A86B" stroke="#2D231B" stroke-width="1.6" stroke-linejoin="round"/>
   </symbol>
+  <symbol id="icon-sym-pinwheel6" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="9" fill="#FFF7EB" stroke="var(--indigo-studio, #475896)" stroke-width="1.3"/>
+    <path d="M12 12 Q10 6 14 4.2 Q16 8 12 12Z" fill="#EE3233" stroke="#2D231B" stroke-width="1.1"/>
+    <path d="M12 12 Q17 8.5 19.6 11 Q17.2 14.5 12 12Z" fill="#FF7A1A" stroke="#2D231B" stroke-width="1.1"/>
+    <path d="M12 12 Q18 15 16.2 18.6 Q12.8 18 12 12Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.1"/>
+    <path d="M12 12 Q14 18 10 19.8 Q8 16 12 12Z" fill="#00A86B" stroke="#2D231B" stroke-width="1.1"/>
+    <path d="M12 12 Q7 15.5 4.4 13 Q6.8 9.5 12 12Z" fill="#00AEEF" stroke="#2D231B" stroke-width="1.1"/>
+    <path d="M12 12 Q6 9 7.8 5.4 Q11.2 6 12 12Z" fill="#7B4BB7" stroke="#2D231B" stroke-width="1.1"/>
+    <circle cx="12" cy="12" r="1.9" fill="#FFFDF8" stroke="#2D231B" stroke-width="1.2"/>
+  </symbol>
+  <symbol id="icon-sym-pinwheel8" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="9" fill="#EFF3FF" stroke="var(--indigo-studio, #475896)" stroke-width="1.3"/>
+    <path d="M12 4.2v15.6M4.2 12h15.6M6.5 6.5l11 11M17.5 6.5l-11 11" stroke="#475896" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M12 4.2a2.8 2.8 0 0 1 2.5 1.5M19.8 12a2.8 2.8 0 0 1-1.5 2.5M12 19.8a2.8 2.8 0 0 1-2.5-1.5M4.2 12a2.8 2.8 0 0 1 1.5-2.5" stroke="#EE3233" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="12" cy="12" r="2.6" fill="#00AEEF" stroke="#2D231B" stroke-width="1.4"/>
+  </symbol>
   <symbol id="icon-sym-spiral" viewBox="0 0 24 24" fill="none">
-    <path d="M12 12a1 1 0 0 1 2 0 3 3 0 0 1-6 0 5 5 0 0 1 10 0 7 7 0 0 1-14 0 9 9 0 0 1 16-5.5" stroke="var(--icon-spiral, #7B4BB7)" stroke-width="2.3" stroke-linecap="round"/>
+    <path d="M12 12c1.2-.2 1.8.8 1.4 1.8-.6 1.5-2.8 1.8-4 .6-1.8-1.7-1.5-4.8.6-6.3 2.8-2 6.8-.9 8.2 2.3 1.6 3.7-.4 8.2-4.4 9.3-4.6 1.3-9.3-1.9-9.8-6.7" stroke="var(--icon-spiral, #7B4BB7)" stroke-width="2.1" stroke-linecap="round"/>
+    <circle cx="18.5" cy="5.5" r="1.6" fill="#FCD116" stroke="#2D231B" stroke-width="1"/>
   </symbol>
   <symbol id="icon-fold-2" viewBox="0 0 24 24" fill="none">
     <rect x="4" y="4" width="16" height="16" rx="2" fill="#E3F2EC" stroke="#2D231B" stroke-width="1.8"/>

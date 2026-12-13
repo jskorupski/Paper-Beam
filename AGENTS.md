@@ -58,11 +58,11 @@ Authoritative engineering entrypoint for autonomous coding agents and contributo
 | `src/core/` | Pure headless TS (zero DOM/Canvas): `constants`, `types`, `prng`, `spline`, `brush-math`, `rle-codec`, `point-codec`, `command-log`, `color-palettes`, `flood-fill`, `region-mask`, `shapes`, `shape-trail-math`, `fold-math`, `die-cut`, `pattern-math`, `viewport-canvas-math` |
 | `src/content/` | Procedural SVG coloring themes (12 files, 36 pages), `procedural-coloring/*` (4 themed Magic Surprise builders + `proc:v1` recipes), `coloring-registry`, `scene-stamps` (24), `starter-stickers` (72), `starter-patterns` (12), `ui-icons`, `ui-tool-icons` |
 | `src/render/` | `canvas-surface-registry`, `wet-tile-pool`, `paper-textures`, `brush-renderer`, `watercolor-compositor`, `canvas-stack`, `stack-dirty-rect`, `replay-player`, `replay-stroke-animator`, `fold-renderer`, `sticker-layer`, `pattern-renderer`, `coloring-converter` |
-| `src/input/` | `touch-state-machine` (pure testable), `pointer-controller` (Android 0ms tap & Safari edge defense), `viewport-guard` |
+| `src/input/` | `touch-state-machine` (pure testable), `pinch-gesture-controller` (`220ms`/`44px` takeover & anchored pan), `pointer-controller` (Android 0ms tap & Safari edge defense), `viewport-guard` |
 | `src/storage/` | `studio-db` (`DrawingStudioDB`), `db-command-codec`, `prefs-store`, `backup-codec`, `export-media` |
 | `src/audio/` | `sound-engine` (`-6 dBFS` limiter, 2 foley + 6 chime voices), `brush-foley`, `haptics` |
 | `src/ui/` & `src/styles/` | Zero-framework UI views (`studio-app`, `artwork-session`, `notebook-controller`, `studio-viewport-sync`, `pan-rail-controller`, `desk-toolbar`, `sheets-ribbon-controller`, `surprise-roller-bar`, `layers-popover-view`, `tier-controller`, `coloring-picker`, `fold-studio-ui`, `sticker-maker-ui`, `pattern-maker-ui`, `gallery-view`, `parent-gate-modal`, `pwa-update-lifecycle`, `pwa-install-controller`) + ordered CSS |
-| `scripts/` & `tests/` | `agent-harness.ts`, `viewport-matrix.ts`, `ui-probe.ts`, `ux-interaction-audit.ts`, `artwork-audit.ts`, `self-audit.ts`, `visual-harness.ts`, `generate-icons.ts`, Vitest unit suites, Playwright E2E + SwiftShader visual goldens |
+| `scripts/` & `tests/` | `agent-harness.ts`, `viewport-matrix.ts`, `ui-probe.ts`, `ux-interaction-audit.ts`, `artwork-audit.ts`, `safari-audit.ts`, `self-audit.ts`, `visual-harness.ts`, `generate-icons.ts`, Vitest unit suites, Playwright E2E + SwiftShader visual goldens |
 
 ---
 

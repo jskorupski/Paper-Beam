@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseViewportSpec, VIEWPORT_PRESETS } from '../../scripts/lib/agent-harness';
+import { parseViewportSpec, QUICK_VIEWPORT_KEYS, VIEWPORT_PRESETS } from '../../scripts/lib/agent-harness';
 import {
   ARTBOARD_LANDSCAPE,
   ARTBOARD_PORTRAIT,
   MAX_BACKING_STORE_BYTES,
+  PALM_AREA_PX2,
+  PALM_MAJOR_AXIS_PX,
   WET_TILE_POOL_CAP,
   WET_TILE_SIZE,
 } from '../../src/core/constants';
@@ -130,6 +132,10 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     expect(indexHtml).not.toContain('id="studio-mode-switch"');
     expect(indexHtml).not.toContain('id="studio-tabs"');
     expect(indexHtml).not.toContain('id="btn-coloring-pages"');
+    expect(indexHtml).not.toContain('id="studio-quick-strip"');
+
+    const mobileCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'mobile-slim-desk.css'), 'utf8');
+    expect(mobileCss).toContain('grid-template-columns: auto auto minmax(0, 1fr)');
 
     const responsiveCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'responsive.css'), 'utf8');
     expect(responsiveCss).not.toMatch(/\.folio-header\s*\{\s*flex-wrap:\s*wrap/);
@@ -199,12 +205,19 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     expect(WET_TILE_POOL_CAP * WET_TILE_SIZE * WET_TILE_SIZE * 4).toBeLessThanOrEqual(13_000_000);
     expect(MAX_BACKING_STORE_BYTES).toBe(96 * 1024 * 1024);
 
-    // DOC-TEST-SYNC-01: keep architecture & playbook docs aligned with locked WetTilePool and matrix counts
+    // DOC-TEST-SYNC-01: keep architecture & playbook docs aligned with locked constants and matrix counts
     const archDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'ARCHITECTURE_AND_RULES.md'), 'utf8');
     expect(archDoc).toContain(`${WET_TILE_SIZE}×${WET_TILE_SIZE}`);
     expect(archDoc).toContain(`${WET_TILE_POOL_CAP}`);
+    expect(archDoc).toContain(`${PALM_MAJOR_AXIS_PX}`);
+    expect(archDoc).toContain(`${PALM_AREA_PX2}`);
     expect(archDoc).not.toContain('256×256` cap `48`');
     expect(archDoc).not.toContain('cap 48 tiles');
+    expect(archDoc).not.toContain('major >= 48');
+    expect(archDoc).not.toContain('area >= 2200');
+
+    const interactDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'INTERACTION_PHILOSOPHY.md'), 'utf8');
+    expect(interactDoc).not.toContain('ignores Symmetry');
 
     const playbookDoc = fs.readFileSync(
       path.join(repoRoot, 'docs', 'AGENT_VERIFICATION_PLAYBOOK.md'),
@@ -215,6 +228,8 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
 
     const matrix = parseViewportSpec('matrix');
     expect(matrix).toHaveLength(15);
+    expect(QUICK_VIEWPORT_KEYS).toContain('ipad-mini-portrait');
+    expect(QUICK_VIEWPORT_KEYS).toContain('iphone-se');
     expect(VIEWPORT_PRESETS['android-phone'].width).toBe(360);
     expect(VIEWPORT_PRESETS['iphone-13-pro-safari'].height).toBe(715);
     expect(VIEWPORT_PRESETS['s24-ultra-portrait'].width).toBe(412);

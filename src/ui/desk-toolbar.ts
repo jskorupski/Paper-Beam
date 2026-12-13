@@ -216,12 +216,17 @@ export function syncDeskPopoverTriggers(): void {
         );
         const isExtra = btn.dataset.extraBrushActive === 'true';
         const showBrushActive =
-          !shapeArmed && (phone ? true : compactTablet ? !isBucketOrEraser || isOpen : isExtra || isOpen);
+          !shapeArmed && (phone ? true : compactTablet ? !isBucketOrEraser : isExtra || isOpen);
         toggleClassIfChanged(btn, 'active', showBrushActive);
+        setAttrIfChanged(btn, 'aria-pressed', showBrushActive ? 'true' : 'false');
       } else if (btnId === 'btn-dock-addons') {
-        toggleClassIfChanged(btn, 'active', isOpen || shapeArmed || drawerOpen);
+        const activeAddons = isOpen || shapeArmed || drawerOpen;
+        toggleClassIfChanged(btn, 'active', activeAddons);
+        setAttrIfChanged(btn, 'aria-pressed', activeAddons ? 'true' : 'false');
       } else if (btnId === 'btn-shapes' || btnId === 'btn-tablet-shapes' || btnId === 'btn-compact-shapes') {
-        toggleClassIfChanged(btn, 'active', isOpen || btn.dataset.shapeArmed === 'true');
+        const activeShapeBtn = isOpen || btn.dataset.shapeArmed === 'true';
+        toggleClassIfChanged(btn, 'active', activeShapeBtn);
+        setAttrIfChanged(btn, 'aria-pressed', activeShapeBtn ? 'true' : 'false');
       } else {
         toggleClassIfChanged(btn, 'active', isOpen);
       }
@@ -340,8 +345,13 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
 /** Syncs size pebbles, Rainbow/Glitter 2-pip indicator, paper stocks, and Mirror modifier state. */
 export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: SymmetryMode): void {
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-size-preset]')) {
-    const preset = el.dataset.sizePreset as BrushSizePreset | undefined;
-    const active = preset ? SIZE_PEBBLE_PX[preset] === prefs.brushSizePx : false;
+    const preset = el.dataset.sizePreset as (BrushSizePreset | 'xl') | undefined;
+    const active =
+      preset === 'xl'
+        ? prefs.brushSizePx >= 68
+        : preset
+          ? SIZE_PEBBLE_PX[preset] === prefs.brushSizePx
+          : false;
     el.classList.toggle('active', active);
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
@@ -678,7 +688,8 @@ export function bindDeskToolbarEvents(
     bindTactileButtonTap(toolBtn, shell, () => {
       const toolId = toolBtn.dataset.tool as BrushToolId | undefined;
       if (!toolId) return;
-      actions.onSelectTool(toolId, getPrefs().activeTool === toolId);
+      const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
+      actions.onSelectTool(toolId, getPrefs().activeTool === toolId && !shapeArmed);
     });
   }
 

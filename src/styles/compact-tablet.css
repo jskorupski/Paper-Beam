@@ -220,7 +220,20 @@
 
   .paper-viewport-grid {
     padding: 4px;
-    gap: 4px;
+    gap: 0;
+  }
+
+  .paper-viewport-grid > #pan-rail-v:not([hidden]) {
+    margin-left: 4px;
+  }
+
+  body.left-handed .paper-viewport-grid > #pan-rail-v:not([hidden]) {
+    margin-left: 0;
+    margin-right: 4px;
+  }
+
+  .paper-viewport-grid > #pan-rail-h:not([hidden]) {
+    margin-top: 4px;
   }
 
   .pan-rail-h {

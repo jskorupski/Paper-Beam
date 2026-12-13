@@ -115,16 +115,18 @@ async function main(): Promise<void> {
       '--out-dir',
       join(opts.outDir, 'visual-harness'),
     ]);
-    await execStep('playwright-visual (18 SwiftShader goldens)', './node_modules/.bin/playwright', [
+    await execStep('playwright-visual (23 SwiftShader goldens)', './node_modules/.bin/playwright', [
       'test',
       '--config',
       'playwright.visual.config.ts',
     ]);
     await execStep('playwright-e2e (chromium cross-platform + offline)', './node_modules/.bin/playwright', [
       'test',
+      '--project=ipad-mini-portrait',
       '--project=ipad-landscape',
       '--project=android-phone',
       '--project=android-tablet',
+      '--project=iphone-13-pro',
       '--project=iphone-pro',
       '--project=desktop-chrome',
     ]);

@@ -53,9 +53,7 @@ import {
 import * as VpSync from './studio-viewport-sync';
 import { installThemeListeners } from './theme-controller';
 
-/**
- * Main PaperBeam application orchestrator (`src/ui/studio-app.ts`).
- */
+/** Main PaperBeam application orchestrator (`src/ui/studio-app.ts`). */
 export class StudioApp {
   readonly db = new StudioDatabase();
   readonly sound: SoundEngine;
@@ -482,6 +480,7 @@ export class StudioApp {
   private disarmShapes = () => {
     this.shapeInteraction.disarm();
     this.renderShapesUi();
+    syncDeskPopoverTriggers();
   };
   private handleSelectColoringPage = async (pageId: string | null): Promise<void> => {
     this.disarmShapes();
@@ -792,7 +791,6 @@ export class StudioApp {
     this.applyBodyPrefs();
     this.syncPaletteTabsUi();
     this.renderSwatches();
-    this.renderShapesUi();
     this.syncAllUi();
     syncContainerScrollCue(document.getElementById('tool-rail'));
   }

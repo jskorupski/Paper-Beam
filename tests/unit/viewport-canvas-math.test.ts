@@ -53,6 +53,22 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
     const matchedZoom = computeCoverFillZoom(800, 600, 1600, 1200);
     expect(matchedZoom).toBe(2);
 
+    // Letterboxed sheets center symmetrically with >= 8px mat margin on all 4 sides (S24 Ultra + iPad mini)
+    for (const box of [
+      { dispW: 412, dispH: 783, logW: 1600, logH: 1200 },
+      { dispW: 744, dispH: 1133, logW: 1600, logH: 1200 },
+      { dispW: 1133, dispH: 744, logW: 1200, logH: 1600 },
+    ]) {
+      const cam = computeSheetCameraTransform(box.dispW, box.dispH, box.logW, box.logH, 1, 0, 0);
+      const left = cam.sheetLeft;
+      const right = box.dispW - (cam.sheetLeft + cam.sheetWidth);
+      const top = cam.sheetTop;
+      const bottom = box.dispH - (cam.sheetTop + cam.sheetHeight);
+      expect(Math.abs(left - right)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(top - bottom)).toBeLessThanOrEqual(0.5);
+      expect(Math.min(left, right, top, bottom)).toBeGreaterThanOrEqual(8);
+    }
+
     const ov = computePanOverflowAxes(390, 660, 1600, 1200, coverZoom, 0, 0);
     expect(ov.canPanX).toBe(true);
     expect(ov.canPanY).toBe(false);

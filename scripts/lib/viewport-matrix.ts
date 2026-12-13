@@ -22,7 +22,7 @@ export async function captureTopBarRects(page: Page): Promise<TopBarRects> {
       'btn-mute',
       'btn-parent-gate',
       'btn-desk-menu',
-      'studio-tabs',
+      'btn-clear-trigger',
     ];
     const out: Record<string, { left: number; top: number; width: number; height: number }> = {};
     for (const id of ids) {
@@ -144,11 +144,11 @@ export const MATRIX_VIEWPORT_KEYS = [
 ] as const;
 
 export const QUICK_VIEWPORT_KEYS = [
+  'ipad-mini-portrait',
   'ipad-landscape',
-  'android-tablet',
   'iphone-13-pro',
-  's24-ultra-portrait',
-  'android-phone',
+  'iphone-landscape',
+  'iphone-se',
   'desktop',
 ] as const;
 

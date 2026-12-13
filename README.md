@@ -26,7 +26,7 @@ PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, s
 - **Tactile Brushes & Craft Paper:** Crayon, Marker, Watercolor, Rainbow/Glitter, Chalk, Spray, Magic Bucket, Fine Liner, Smudge, and Soft Eraser across **Warm Ivory**, **Cotton Watercolor**, **Kraft Craft**, and **Midnight** paper.
 - **Curated & Magic Surprise Coloring Pages:** 36 illustrated pages plus 5 procedural **Magic** generators with portrait and landscape layouts, **No Spill** masking, and **Outline Page** photo-to-line conversion in Studio.
 - **Paper Craft Studios:** Zoomed folded **Paper Cutouts** (`2–8` folds & Accordion), **Stickers** (`72` curated + **Make Own** die-cut studio), interactive **Shapes** (`Trail`, `Stamp`, `Grow`, `Box`), and seamless **Pattern Maker**.
-- **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides alongside up to 3 layers and 5-finger painting with palm rejection.
+- **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides across brushes, eraser, and shapes, alongside up to 3 layers and 5-finger painting with palm rejection.
 - **Sketchbook, Gallery & Replay:** Grouped **`+ New`** chooser, quick **Sheets** ribbon, local **Gallery** auto-saves, `1×/2×/4×` stroke-by-stroke Movie Replay, PNG export, and printable sheets.
 - **Parent Controls:** Timed hold gates protect tier locks, high contrast, reduced motion, left-handed desk mirroring, app updates, and `.json` backups.
 
@@ -35,8 +35,8 @@ PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, s
 | Stage | Ages | Unlocked Capabilities |
 | :--- | :---: | :--- |
 | **Play** | 5–6 | Core brushes (fresh sheets auto-reset Eraser), `Brights` & `Softs`, mirrors, trail/stamp shapes, stickers, 4-fold punch cutouts, **No Spill** |
-| **Create** | 6–7 | Eyedropper, Pattern Maker, Make Own stickers, 2 paint layers, `Grow` shapes, scissor & `S`/`L` punch cutouts, pinch-zoom/pan, opacity |
-| **Studio** | 8–9 | Fine Liner, Smudge/Blend, custom color mixer + swatches, 3 layers, `Box` shapes, Glitter/Foil cutout paper, **Outline Page** |
+| **Create** | 6–7 | Eyedropper, Pattern Maker, Make Own stickers, 2 paint layers, `Grow` shapes, scissor & `S`/`L` punch cutouts, pinch-zoom/pan, `Light`/`Bold` opacity |
+| **Studio** | 8–9 | Fine Liner, Smudge/Blend, `Size`/`Opacity` sliders & `Sharp`/`Soft` edges, custom color mixer + swatches, 3 layers, `Box` shapes, Glitter/Foil cutout paper, **Outline Page** |
 
 ## Install & Offline Updates
 

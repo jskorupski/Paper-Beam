@@ -133,6 +133,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       const p = ctx.getPrefs();
       p.brushSizePx = px;
       savePreferencesDebounced(p);
+      if (p.tier === 'create') ctx.syncPopoverUi();
     },
     onSelectOpacity: (alpha) => {
       const p = ctx.getPrefs();

@@ -253,13 +253,17 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   const scaleY = cam ? cam.scale : targetH / logicalHeight;
   const tx = cam ? cam.sheetLeft : 0;
   const ty = cam ? cam.sheetTop : 0;
+  const displayScale = Math.max(1, Math.min(2, input.displayScale ?? 1));
+  const insetRadius = Math.round(10 * displayScale);
+  const isDarkTheme = Boolean(input.isDarkTheme);
+  const insetEdgeThreshold = Math.max(6, Math.round(4 * displayScale));
   const isInset =
     Boolean(cam) &&
     cam !== null &&
-    (cam.sheetLeft > 2 ||
-      cam.sheetTop > 2 ||
-      cam.sheetLeft + cam.sheetWidth < targetW - 2 ||
-      cam.sheetTop + cam.sheetHeight < targetH - 2);
+    (cam.sheetLeft > insetEdgeThreshold ||
+      cam.sheetTop > insetEdgeThreshold ||
+      cam.sheetLeft + cam.sheetWidth < targetW - insetEdgeThreshold ||
+      cam.sheetTop + cam.sheetHeight < targetH - insetEdgeThreshold);
 
   const rawRectList =
     input.dirtyLogicalRects && input.dirtyLogicalRects.length > 0
@@ -307,15 +311,13 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     { minX: 0, minY: 0, maxX: logicalWidth, maxY: logicalHeight },
   ];
 
-  const displayScale = Math.max(1, Math.min(2, input.displayScale ?? 1));
-  const insetRadius = Math.round(10 * displayScale);
-  const isDarkTheme = Boolean(input.isDarkTheme);
+  const pat = getCachedPaperPattern(ctx, input.activePaper);
 
   ctx.save();
   if (hasViewport && cam) {
     if (!displayDirtyClips) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = input.matBgColor ?? MAT_BG_LIGHT;
+      ctx.fillStyle = isInset ? (input.matBgColor ?? MAT_BG_LIGHT) : (pat ?? '#FCF9F2');
       ctx.fillRect(0, 0, targetW, targetH);
       if (isInset) {
         drawInsetPaperBackdrop(
@@ -353,7 +355,6 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     ctx.imageSmoothingQuality = input.fastPreview ? 'low' : 'high';
   }
 
-  const pat = getCachedPaperPattern(ctx, input.activePaper);
   ctx.fillStyle = pat ?? '#FCF9F2';
   for (const rc of drawRegions) {
     ctx.fillRect(rc.minX, rc.minY, Math.max(1, rc.maxX - rc.minX), Math.max(1, rc.maxY - rc.minY));
@@ -542,18 +543,40 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   }
 
   ctx.restore();
-  if (hasViewport && cam && isInset && !displayDirtyClips) {
-    drawInsetPaperBorder(
-      ctx,
-      cam.sheetLeft,
-      cam.sheetTop,
-      cam.sheetWidth,
-      cam.sheetHeight,
-      insetRadius,
-      displayScale,
-      input.activePaper,
-      isDarkTheme
-    );
+  if (hasViewport && cam && isInset) {
+    if (displayDirtyClips && displayDirtyClips.length > 0) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.beginPath();
+      for (const d of displayDirtyClips) {
+        ctx.rect(d.dx0, d.dy0, Math.max(0, d.dx1 - d.dx0), Math.max(0, d.dy1 - d.dy0));
+      }
+      ctx.clip();
+      drawInsetPaperBorder(
+        ctx,
+        cam.sheetLeft,
+        cam.sheetTop,
+        cam.sheetWidth,
+        cam.sheetHeight,
+        insetRadius,
+        displayScale,
+        input.activePaper,
+        isDarkTheme
+      );
+      ctx.restore();
+    } else {
+      drawInsetPaperBorder(
+        ctx,
+        cam.sheetLeft,
+        cam.sheetTop,
+        cam.sheetWidth,
+        cam.sheetHeight,
+        insetRadius,
+        displayScale,
+        input.activePaper,
+        isDarkTheme
+      );
+    }
   }
   return { hasActiveRipples: input.ripples.length > 0, isInset };
 }

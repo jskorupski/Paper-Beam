@@ -540,7 +540,7 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
-  contain: layout style paint;
+  contain: layout style;
   display: flex;
   align-items: center;
   justify-content: center;

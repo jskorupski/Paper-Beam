@@ -1,4 +1,11 @@
 /* Guided Dual-Preview Paper Cutout Studio */
+.paper-chip.active {
+  border-color: var(--terracotta);
+  box-shadow:
+    0 0 0 2px var(--terracotta),
+    0 3px 0 var(--clay-bevel);
+}
+
 .fold-previews-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -599,5 +606,113 @@ body.high-contrast .surprise-floating-reroll {
     min-height: 44px;
     height: 44px;
     padding: 0 10px;
+  }
+}
+
+/* Lock active Paper chip label contrast against Dark Mode .clay-btn.active .cta-label overrides */
+.paper-chip[data-paper-stock="warm_ivory"].active .cta-label {
+  color: #2d231b;
+}
+
+.paper-chip[data-paper-stock="cold_press"].active .cta-label {
+  color: #232933;
+}
+
+.paper-chip[data-paper-stock="kraft_tan"].active .cta-label {
+  color: #3b2010;
+}
+
+.paper-chip[data-paper-stock="starry_midnight"].active .cta-label {
+  color: #fffdf8;
+}
+
+/* Responsive Mirror Symmetry CSS Grid (zero phone overflow, crisp short labels across tiers) */
+@media (min-width: 700px) and (min-height: 451px) {
+  .symmetry-popover {
+    width: fit-content;
+    max-width: calc(100% - 164px);
+  }
+
+  .symmetry-popover-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 68px);
+    gap: var(--touch-gap);
+    max-width: none;
+  }
+
+  #app-shell[data-tier="create"] .symmetry-popover-grid {
+    grid-template-columns: repeat(3, 68px);
+  }
+
+  #app-shell[data-tier="studio"] .symmetry-popover-grid {
+    grid-template-columns: repeat(5, 68px);
+  }
+
+  .symmetry-popover-grid .sym-mode-btn {
+    width: 68px;
+    min-width: 56px;
+    height: 58px;
+    min-height: 56px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 4px 2px;
+    overflow: hidden;
+  }
+
+  .symmetry-popover-grid .sym-mode-btn .btn-svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .symmetry-popover-grid .sym-mode-btn .cta-label {
+    font-size: 10.5px;
+  }
+}
+
+@media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  .symmetry-popover {
+    width: min(360px, calc(100% - 8px));
+    max-width: calc(100% - 8px);
+  }
+
+  .symmetry-popover-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    max-width: none;
+  }
+
+  #app-shell[data-tier="studio"] .symmetry-popover-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .symmetry-popover-grid .sym-mode-btn {
+    width: 100%;
+    min-width: 44px;
+    height: 50px;
+    min-height: 44px;
+    flex-direction: column;
+    gap: 2px;
+    padding: 3px 2px;
+    overflow: hidden;
+  }
+
+  .symmetry-popover-grid .sym-mode-btn .btn-svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .symmetry-popover-grid .sym-mode-btn .cta-label {
+    font-size: 9.5px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-width: 359px) {
+  #app-shell[data-tier="studio"] .symmetry-popover-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
