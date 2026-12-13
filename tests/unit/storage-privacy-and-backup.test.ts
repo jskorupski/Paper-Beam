@@ -38,6 +38,8 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     expect(sanitized.hapticsEnabled).toBe(true);
     expect(sanitized.activeColor).toBe('#EE3233');
     expect(sanitized.brushSizePx).toBe(26);
+    expect(sanitizePreferences({ brushSizePx: 3 }).brushSizePx).toBe(3);
+    expect(sanitizePreferences({ brushSizePx: 2 }).brushSizePx).toBe(26);
     expect(sanitized.activePaper).toBe('starry_midnight');
     expect(sanitizePreferences({ themePreference: 'dark' }).themePreference).toBe('dark');
     expect(sanitizePreferences({ themePreference: 'light' }).themePreference).toBe('light');

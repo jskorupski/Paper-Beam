@@ -449,7 +449,7 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     }
   });
 
-  it('preserves Create XL pebble highlight alongside M/L pebbles during syncPopoverUiState', () => {
+  it('syncs S/M/L/XL size pebble highlights cleanly across presets and fine Studio sizes', () => {
     const mkBtn = (preset: string) => {
       const cls = new Set<string>();
       const attrs = new Map<string, string>();
@@ -467,6 +467,7 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
         getAttribute: (k: string) => attrs.get(k) ?? null,
       };
     };
+    const sBtn = mkBtn('s');
     const mBtn = mkBtn('m');
     const lBtn = mkBtn('l');
     const xlBtn = mkBtn('xl');
@@ -474,20 +475,24 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     globalThis.document = {
       getElementById: () => null,
       querySelectorAll: (sel: string) =>
-        sel === '[data-size-preset]' ? ([mBtn, lBtn, xlBtn] as unknown as NodeListOf<Element>) : [],
+        sel === '[data-size-preset]' ? ([sBtn, mBtn, lBtn, xlBtn] as unknown as NodeListOf<Element>) : [],
     } as unknown as Document;
     try {
       const prefs = createDefaultPreferences();
-      prefs.brushSizePx = 72;
-      syncPopoverUiState(prefs, 'none');
-      expect(xlBtn.classList.contains('active')).toBe(true);
-      expect(xlBtn.getAttribute('aria-pressed')).toBe('true');
-      expect(mBtn.classList.contains('active')).toBe(false);
-
-      prefs.brushSizePx = 26;
-      syncPopoverUiState(prefs, 'none');
-      expect(mBtn.classList.contains('active')).toBe(true);
-      expect(xlBtn.classList.contains('active')).toBe(false);
+      for (const [px, expected] of [
+        [72, xlBtn],
+        [48, lBtn],
+        [26, mBtn],
+        [9, sBtn],
+        [3, sBtn],
+      ] as const) {
+        prefs.brushSizePx = px;
+        syncPopoverUiState(prefs, 'none');
+        for (const btn of [sBtn, mBtn, lBtn, xlBtn]) {
+          expect(btn.classList.contains('active')).toBe(btn === expected);
+          expect(btn.getAttribute('aria-pressed')).toBe(btn === expected ? 'true' : 'false');
+        }
+      }
     } finally {
       globalThis.document = prevDoc;
     }

@@ -1,4 +1,10 @@
-import { EDGE_SOFTNESS_TOOLS, OPACITY_HIDDEN_TOOLS } from '../core/brush-math';
+import {
+  EDGE_SOFTNESS_TOOLS,
+  MAX_STUDIO_BRUSH_SIZE_PX,
+  MIN_STUDIO_BRUSH_SIZE_PX,
+  OPACITY_HIDDEN_TOOLS,
+  SIZE_PEBBLE_PX,
+} from '../core/brush-math';
 import { MAX_PAINT_LAYERS_BY_TIER, TIER_SWITCH_HOLD_MS } from '../core/constants';
 import type { BrushEdgeMode, LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
@@ -500,7 +506,7 @@ export class TierController {
 
       const xlBtn = document.createElement('button');
       xlBtn.type = 'button';
-      const isXl = prefs.brushSizePx >= 68;
+      const isXl = prefs.brushSizePx >= 60;
       xlBtn.className = isXl ? 'clay-btn size-pebble active' : 'clay-btn size-pebble';
       xlBtn.dataset.sizePreset = 'xl';
       xlBtn.dataset.touchRole = 'primary';
@@ -513,7 +519,7 @@ export class TierController {
       xlLabel.textContent = 'XL';
       xlBtn.append(xlDot, xlLabel);
       bindTactileButtonTap(xlBtn, this.shell, () => {
-        this.callbacks.onSelectBrushSizePx(72);
+        this.callbacks.onSelectBrushSizePx(SIZE_PEBBLE_PX.xl);
         this.callbacks.onTapFeedback();
         this.renderBrushControls();
       });
@@ -570,11 +576,11 @@ export class TierController {
     sizeDot.className = 'studio-slider-dot';
     sizeDot.style.setProperty(
       '--slider-dot-px',
-      `${Math.max(8, Math.min(28, Math.round(prefs.brushSizePx * 0.3)))}px`
+      `${Math.max(4, Math.min(28, Math.round(3 + prefs.brushSizePx * 0.26)))}px`
     );
     const sizeInput = makeRangeInput(
-      '6',
-      '96',
+      String(MIN_STUDIO_BRUSH_SIZE_PX),
+      String(MAX_STUDIO_BRUSH_SIZE_PX),
       '1',
       String(Math.round(prefs.brushSizePx)),
       'studio-range',
@@ -583,7 +589,10 @@ export class TierController {
     sizeInput.addEventListener('input', () => {
       const px = Number(sizeInput.value);
       sizeVal.textContent = `${Math.round(px)}px`;
-      sizeDot.style.setProperty('--slider-dot-px', `${Math.max(8, Math.min(28, Math.round(px * 0.3)))}px`);
+      sizeDot.style.setProperty(
+        '--slider-dot-px',
+        `${Math.max(4, Math.min(28, Math.round(3 + px * 0.26)))}px`
+      );
       this.callbacks.onSelectBrushSizePx(px);
     });
     sizeInput.addEventListener('change', () => flushPendingPreferences());

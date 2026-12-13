@@ -24,7 +24,7 @@ PaperBeam uses hardware-accelerated **Canvas 2D** (Metal on iOS Safari, Skia on 
 ## 2. Core Creative Algorithms (`src/core/*` & `src/render/*`)
 
 ### Deterministic Brush Engine (`spline.ts`, `brush-math.ts`, `brush-renderer.ts`, `advanced-brushes.ts`, `watercolor-compositor.ts`)
-- **Geometry:** Pre-quantizes pointer inputs to `0.25px` before live rendering (`REPLAY-DET-01`); evaluates centripetal Catmull-Rom splines (`α = 0.5`) at fixed arc-length steps; seeds `mulberry32` per stroke & pointer slot.
+- **Geometry:** Pre-quantizes pointer inputs to `0.25px` before live rendering (`REPLAY-DET-01`); evaluates centripetal Catmull-Rom splines (`α = 0.5`) at fixed arc-length steps; seeds `mulberry32` per stroke & pointer slot. Brush sizes (`3–96px`) stay locked to canvas space across zoom levels so zoomed-in detail strokes always match zoomed-out line weights.
 - **Zero-FBO-Switch Textured Brushes (`GPU-FBO-01`):** Crayon and Chalk stamp pre-tinted world-space `256×256` tooth tiles (`paper-textures.ts`, `MAX_TINTED_TOOTH_TILES = 16`, `0` FBO switches/dab). Marker stamps cached rotated `-35°` chisel nibs with non-commutative 2-pass glaze (`multiply` `0.22` + `source-over` `0.72`; white uses `'source-over'`).
 - **Watercolor, Spray, Pattern, Magic, Fine Liner, Smudge, Eraser:**
   - **Watercolor (`watercolor-compositor.ts`):** Granulation wash (`multiply` `0.18` + `source-over` `0.30`) + seamless `2px` edge-strip neighbor sampling & capillary wet-edge backrun rim (`source-over` `0.42`, `0` `getImageData`).

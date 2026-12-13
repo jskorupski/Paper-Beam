@@ -108,8 +108,11 @@ export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   },
 };
 
+export const MIN_STUDIO_BRUSH_SIZE_PX = 3;
+export const MAX_STUDIO_BRUSH_SIZE_PX = 96;
+
 export const SIZE_PEBBLE_PX: Record<BrushSizePreset, number> = {
-  s: 12,
+  s: 9,
   m: 26,
   l: 48,
   xl: 72,

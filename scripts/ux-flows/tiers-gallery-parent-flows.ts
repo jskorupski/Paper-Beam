@@ -61,6 +61,8 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   await page.waitForTimeout(60);
   await openBrushPopoverForTool(page, 'crayon');
   const createLightBoldVisible =
+    (await page.locator('[data-size-preset="s"]').isVisible()) &&
+    (await page.locator('[data-size-preset="xl"]').isVisible()) &&
     (await page.locator('[data-opacity-chip="0.55"]').isVisible()) &&
     (await page.locator('[data-opacity-chip="1"]').isVisible());
   await page.locator('#btn-close-brush-popover').click();
@@ -76,9 +78,11 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   const layerCountStudio = await page.evaluate(() => window.__STUDIO_DEBUG__?.getLayerCount() ?? 0);
 
   await openBrushPopoverForTool(page, 'marker');
+  const brushSizeSlider = page.locator('input[aria-label="Brush Size"]');
   const studioBrushOk =
     !(await page.locator('.brush-size-pebbles-row').isVisible()) &&
-    (await page.locator('input[aria-label="Brush Size"]').isVisible()) &&
+    (await brushSizeSlider.isVisible()) &&
+    (await brushSizeSlider.getAttribute('min')) === '3' &&
     (await page.locator('input[aria-label="Brush Opacity"]').isVisible()) &&
     (await page.locator('#studio-edge-row [data-brush-edge="soft"]').isVisible());
   await page.locator('#studio-edge-row [data-brush-edge="soft"]').click();

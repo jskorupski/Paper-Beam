@@ -1,3 +1,4 @@
+import { MAX_STUDIO_BRUSH_SIZE_PX, MIN_STUDIO_BRUSH_SIZE_PX } from '../core/brush-math';
 import { PREFS_STORAGE_KEY } from '../core/constants';
 import type { StudioPreferences } from '../core/types';
 
@@ -79,7 +80,9 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
         ? obj.activeColor
         : '#EE3233',
     brushSizePx:
-      typeof obj.brushSizePx === 'number' && obj.brushSizePx >= 4 && obj.brushSizePx <= 96
+      typeof obj.brushSizePx === 'number' &&
+      obj.brushSizePx >= MIN_STUDIO_BRUSH_SIZE_PX &&
+      obj.brushSizePx <= MAX_STUDIO_BRUSH_SIZE_PX
         ? obj.brushSizePx
         : 26,
     brushOpacity:

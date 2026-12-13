@@ -344,12 +344,17 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
 export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: SymmetryMode): void {
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-size-preset]')) {
     const preset = el.dataset.sizePreset as (BrushSizePreset | 'xl') | undefined;
+    const px = prefs.brushSizePx;
     const active =
-      preset === 'xl'
-        ? prefs.brushSizePx >= 68
-        : preset
-          ? SIZE_PEBBLE_PX[preset] === prefs.brushSizePx
-          : false;
+      preset === 's'
+        ? px <= 17
+        : preset === 'm'
+          ? px > 17 && px <= 37
+          : preset === 'l'
+            ? px > 37 && px < 60
+            : preset === 'xl'
+              ? px >= 60
+              : false;
     el.classList.toggle('active', active);
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   }

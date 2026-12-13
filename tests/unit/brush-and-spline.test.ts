@@ -7,6 +7,8 @@ import {
   computeRainbowHue,
   getBrushDabMarginPx,
   getDabStepPx,
+  MAX_STUDIO_BRUSH_SIZE_PX,
+  MIN_STUDIO_BRUSH_SIZE_PX,
   SIZE_PEBBLE_PX,
 } from '../../src/core/brush-math';
 import { MAX_BACKING_STORE_BYTES, WET_TILE_POOL_CAP, WET_TILE_SIZE } from '../../src/core/constants';
@@ -624,5 +626,19 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
   it('preserves rich-core spray brush density and tight dab spacing', () => {
     expect(BRUSH_SPECS.spray.defaultAlpha).toBeGreaterThanOrEqual(0.8);
     expect(BRUSH_SPECS.spray.spacingFactor).toBeLessThanOrEqual(0.4);
+  });
+
+  it('supports fine 3px Studio and 9px S-pebble geometry without degenerate steps or radii', () => {
+    expect(MIN_STUDIO_BRUSH_SIZE_PX).toBe(3);
+    expect(MAX_STUDIO_BRUSH_SIZE_PX).toBe(96);
+    expect(SIZE_PEBBLE_PX.s).toBe(9);
+    for (const tool of ['fineliner', 'marker', 'crayon', 'eraser'] as const) {
+      const geom = computeDabGeometry(tool, MIN_STUDIO_BRUSH_SIZE_PX, 1, 0.5, 0, 0, 0.2);
+      const step = getDabStepPx(tool, MIN_STUDIO_BRUSH_SIZE_PX);
+      expect(Number.isFinite(geom.radiusX)).toBe(true);
+      expect(geom.radiusX).toBeGreaterThanOrEqual(1.0);
+      expect(Number.isFinite(step)).toBe(true);
+      expect(step).toBeGreaterThanOrEqual(1.25);
+    }
   });
 });
