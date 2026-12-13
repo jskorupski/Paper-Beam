@@ -5,7 +5,9 @@ import { initPwaUpdateLifecycle } from './ui/pwa-update-lifecycle';
 import { StudioApp } from './ui/studio-app';
 import { applyThemePreference } from './ui/theme-controller';
 
-applyThemePreference(loadPreferences().themePreference);
+const bootPrefs = loadPreferences();
+applyThemePreference(bootPrefs.themePreference, bootPrefs.highContrast);
+document.body.classList.toggle('high-contrast', bootPrefs.highContrast);
 initPwaUpdateLifecycle();
 initPwaInstallController();
 mountUiIconSprite();

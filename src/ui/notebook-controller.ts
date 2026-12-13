@@ -11,7 +11,7 @@ import type { CanvasStack } from '../render/canvas-stack';
 import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
 import type { ArtworkSessionManager } from './artwork-session';
-import { isPhoneViewport, isPortraitPhoneViewport } from './desk-toolbar';
+import { isCompactTabletViewport, isPhoneViewport } from './desk-toolbar';
 
 export function hasUserSheetMarks(stack: CanvasStack): boolean {
   return stack.hasVisualMarks();
@@ -34,13 +34,21 @@ export function resolveScreenMatchedSheetDims(): { width: number; height: number
   if (r && r.width > 40 && r.height > 40) {
     return computeScreenMatchedArtboard(r.width, r.height);
   }
-  return isPortraitPhoneViewport() ? { ...ARTBOARD_PORTRAIT } : { ...ARTBOARD_LANDSCAPE };
+  return typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+    ? { ...ARTBOARD_PORTRAIT }
+    : { ...ARTBOARD_LANDSCAPE };
 }
 
-function preSyncPhoneFolioHeaderForMeasurement(showHud: boolean): void {
-  if (typeof document === 'undefined' || !isPhoneViewport()) return;
+function preSyncPhoneFolioHeaderForMeasurement(showHud: boolean, tier?: StudioPreferences['tier']): void {
+  if (typeof document === 'undefined') return;
   const header = document.getElementById('folio-header');
-  if (header) header.dataset.hasPhoneHud = showHud ? 'true' : 'false';
+  if (!header) return;
+  if (isPhoneViewport()) {
+    header.dataset.hasPhoneHud = showHud ? 'true' : 'false';
+  }
+  if (isCompactTabletViewport()) {
+    header.dataset.hasCompactHud = showHud || (tier !== undefined && tier !== 'play') ? 'true' : 'false';
+  }
 }
 
 export interface NotebookHost {
@@ -469,7 +477,7 @@ export class NotebookController {
       this.host.setActiveArtworkId(newId);
       this.host.setStoredCommandCount(0);
       this.host.session.setArtworkState(newId, 0, 0, 0);
-      preSyncPhoneFolioHeaderForMeasurement(true);
+      preSyncPhoneFolioHeaderForMeasurement(true, this.host.getPrefs().tier);
       const dims = pageId.startsWith('custom-coloring-')
         ? this.host.stack.getDimensions()
         : resolveScreenMatchedSheetDims();
@@ -500,7 +508,7 @@ export class NotebookController {
       const epoch = ++this.switchEpoch;
       this.host.closeStickerDrawer();
       const activeId = this.host.getActiveArtworkId();
-      preSyncPhoneFolioHeaderForMeasurement(true);
+      preSyncPhoneFolioHeaderForMeasurement(true, this.host.getPrefs().tier);
       const dims = resolveScreenMatchedSheetDims();
       this.colorPageByDraftId.set(activeId, pageId);
       this.draftColorArtworkId = activeId;
@@ -567,7 +575,7 @@ export class NotebookController {
       this.host.setActiveArtworkId(newId);
       this.host.setStoredCommandCount(0);
       this.host.session.setArtworkState(newId, 0, 0, 0);
-      preSyncPhoneFolioHeaderForMeasurement(false);
+      preSyncPhoneFolioHeaderForMeasurement(false, this.host.getPrefs().tier);
       const dims = resolveScreenMatchedSheetDims();
       this.host.stack.resizeArtboard(dims.width, dims.height, this.host.getPrefs().tier, false);
       this.host.stack.resetBlankArtboard(this.host.getPrefs().tier);
@@ -623,7 +631,7 @@ export class NotebookController {
       this.host.setActiveArtworkId(newId);
       this.host.setStoredCommandCount(0);
       this.host.session.setArtworkState(newId, 0, 0, 0);
-      preSyncPhoneFolioHeaderForMeasurement(true);
+      preSyncPhoneFolioHeaderForMeasurement(true, this.host.getPrefs().tier);
       this.host.stack.resizeArtboard(extracted.width, extracted.height, this.host.getPrefs().tier, false);
       this.host.stack.resetBlankArtboard(this.host.getPrefs().tier);
       await this.host.stack.setInitialColoringPage(asset.id, this.host.getPrefs().tier);

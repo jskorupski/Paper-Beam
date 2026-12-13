@@ -70,7 +70,7 @@ export function applyStudioBodyPrefs(params: {
   shell.dataset.tier = prefs.tier;
   shell.dataset.mode = mode;
   syncActiveColorVar(shell, prefs.activeColor);
-  applyThemePreference(prefs.themePreference);
+  applyThemePreference(prefs.themePreference, prefs.highContrast);
   document.body.classList.toggle('high-contrast', prefs.highContrast);
   document.body.classList.toggle('reduced-motion', prefs.reducedMotion);
   document.body.classList.toggle('color-shape-helpers', prefs.colorShapeHelpers);

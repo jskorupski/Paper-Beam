@@ -87,10 +87,12 @@ export class TouchStateMachine {
 
   private isPalmGeometry(input: PointerSampleInput): boolean {
     if (input.pointerType !== 'touch') return false;
+    const width = Number.isFinite(input.width) && input.width > 0 ? input.width : 0;
+    const height = Number.isFinite(input.height) && input.height > 0 ? input.height : 0;
     // Ignore dummy <= 1px geometry emitted by browsers/tests that don't populate contact radius
-    if (input.width > 1 || input.height > 1) {
-      const major = Math.max(input.width, input.height);
-      const area = input.width * input.height;
+    if (width > 1 || height > 1) {
+      const major = Math.max(width, height);
+      const area = width * height;
       if (major >= PALM_MAJOR_AXIS_PX || area >= PALM_AREA_PX2) {
         return true;
       }

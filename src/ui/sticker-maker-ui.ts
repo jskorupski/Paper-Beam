@@ -196,7 +196,7 @@ export class StickerStudioModal {
 
     this.drawer.hidden = false;
     this.shell.dataset.stickerDrawerOpen = 'true';
-    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers']) {
+    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers', 'btn-compact-stickers']) {
       const btn = document.getElementById(id);
       if (btn) {
         btn.classList.add('active');
@@ -210,7 +210,7 @@ export class StickerStudioModal {
     this.teardownBuffers();
     this.drawer.hidden = true;
     this.shell.dataset.stickerDrawerOpen = 'false';
-    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers']) {
+    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers', 'btn-compact-stickers']) {
       const btn = document.getElementById(id);
       if (btn) {
         btn.classList.remove('active');

@@ -11,6 +11,8 @@ import { auditThemeContrast, type ThemeContrastReport } from './contrast-audit';
 import { auditPanelsScrollAndRadii } from './panel-radius-audit';
 import {
   CHROME_LAUNCH_ARGS,
+  captureTopBarRects,
+  compareTopBarRects,
   DEFAULT_LAN_URL,
   DEFAULT_PROBE_PORT,
   DEFAULT_UX_AUDIT_PORT,
@@ -21,6 +23,7 @@ import {
   type SafeAreaInsets,
   saveActionFilmstrip,
   saveGridContactSheet,
+  type TopBarRects,
   VIEWPORT_PRESETS,
   type ViewportPreset,
 } from './viewport-matrix';
@@ -30,7 +33,9 @@ export {
   type Browser,
   type BrowserContext,
   CHROME_LAUNCH_ARGS,
+  captureTopBarRects,
   chromium,
+  compareTopBarRects,
   DEFAULT_LAN_URL,
   DEFAULT_PROBE_PORT,
   DEFAULT_UX_AUDIT_PORT,
@@ -43,6 +48,7 @@ export {
   saveActionFilmstrip,
   saveGridContactSheet,
   type ThemeContrastReport,
+  type TopBarRects,
   VIEWPORT_PRESETS,
   type ViewportPreset,
 };
@@ -211,52 +217,6 @@ export interface ViewportAuditReport {
   passed: boolean;
 }
 
-export type TopBarRects = Record<string, { left: number; top: number; width: number; height: number }>;
-
-export async function captureTopBarRects(page: Page): Promise<TopBarRects> {
-  return page.evaluate(() => {
-    const ids = [
-      'btn-sheets-ribbon',
-      'btn-quick-new-sheet',
-      'btn-top-replay',
-      'btn-tier',
-      'btn-undo',
-      'btn-redo',
-      'btn-mute',
-      'btn-parent-gate',
-      'btn-desk-menu',
-      'studio-tabs',
-    ];
-    const out: Record<string, { left: number; top: number; width: number; height: number }> = {};
-    for (const id of ids) {
-      const el = document.getElementById(id);
-      if (!el) continue;
-      const cs = getComputedStyle(el);
-      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0)
-        out[id] = { left: r.left, top: r.top, width: r.width, height: r.height };
-    }
-    return out;
-  });
-}
-
-export function compareTopBarRects(before: TopBarRects, after: TopBarRects, tolerancePx = 1): string[] {
-  const shifts: string[] = [];
-  for (const [id, b] of Object.entries(before)) {
-    const a = after[id];
-    if (!a) {
-      shifts.push(`missing:#${id}`);
-      continue;
-    }
-    const dx = Math.abs(a.left - b.left);
-    const dy = Math.abs(a.top - b.top);
-    if (dx > tolerancePx || dy > tolerancePx)
-      shifts.push(`shift:#${id}(dx=${dx.toFixed(1)},dy=${dy.toFixed(1)})`);
-  }
-  return shifts;
-}
-
 /**
  * Audits all 8 responsive geometry & child-ergonomics invariants (`DOC-OVERFLOW-01`,
  * `CANVAS-OCCLUSION-01`, `RAIL-CLIP-01`, `TOUCH-ERGONOMICS-01`, `BEZEL-GUARD-01`,
@@ -279,14 +239,18 @@ export async function auditViewportGeometry(
       const safeRight = Number.parseFloat(rootCs.getPropertyValue('--safe-right')) || 0;
 
       const stateKind = opts?.stateKind ?? (document.querySelector('dialog[open]') ? 'modal' : 'clean');
-      const isTabletOrDesktop = Math.min(width, appHeight) >= 700;
       const isPhone = width <= 699 || (appHeight <= 450 && width > appHeight);
       const isPhoneLandscape = appHeight <= 450 && width > appHeight;
-      const minHitbox = isTabletOrDesktop ? 56 : 44;
-      const minGap = isTabletOrDesktop ? 12 : 6;
-      const phoneEdge = width <= 320 ? 8 : 10;
-      const reqLeft = Math.max(isTabletOrDesktop ? 20 : phoneEdge, safeLeft) - 1;
-      const reqRight = Math.max(isTabletOrDesktop ? 20 : phoneEdge, safeRight) - 1;
+      const isCompactTablet =
+        !isPhone &&
+        ((appHeight > width && width >= 700 && width <= 920) ||
+          (width >= appHeight && width >= 700 && width <= 1180 && appHeight <= 760));
+      const isTabletOrDesktop = Math.min(width, appHeight) >= 700 && !isCompactTablet;
+      const minHitbox = isTabletOrDesktop ? 56 : isCompactTablet ? 46 : 44;
+      const minGap = isTabletOrDesktop ? 12 : isCompactTablet ? 5 : 6;
+      const compactEdge = isCompactTablet ? 10 : width <= 320 ? 8 : 10;
+      const reqLeft = Math.max(isTabletOrDesktop ? 20 : compactEdge, safeLeft) - 1;
+      const reqRight = Math.max(isTabletOrDesktop ? 20 : compactEdge, safeRight) - 1;
 
       const smallHitboxes: string[] = [];
       const bezelViolations: string[] = [];
@@ -341,12 +305,22 @@ export async function auditViewportGeometry(
                 : width <= 320
                   ? 0.45
                   : 0.5
-              : width < appHeight
-                ? 0.25
-                : 0.23
+              : isCompactTablet
+                ? appHeight > width
+                  ? 0.62
+                  : 0.56
+                : width < appHeight
+                  ? 0.25
+                  : 0.23
           : 0;
       const stageAreaFloor =
-        stateKind === 'clean' ? (isTabletOrDesktop ? 0.4 : isPhoneLandscape ? 0.36 : 0.34) : 0;
+        stateKind === 'clean'
+          ? isTabletOrDesktop || isCompactTablet
+            ? 0.4
+            : isPhoneLandscape
+              ? 0.36
+              : 0.34
+          : 0;
       if (stateKind === 'clean' && canvasAreaRatio < canvasAreaFloor) {
         outOfBoundsControls.push(`canvas-area(${canvasAreaRatio}<${canvasAreaFloor})`);
       }
@@ -543,17 +517,30 @@ export async function auditViewportGeometry(
               'btn-paper-sheet',
               'btn-desk-menu',
             ]
-          : [
-              'btn-sheets-ribbon',
-              'btn-quick-new-sheet',
-              'btn-clear-trigger',
-              'btn-tablet-stickers',
-              'btn-tablet-shapes',
-              'btn-tablet-cutout',
-              'btn-tablet-mirror',
-              'btn-paper-sheet',
-              'btn-tier',
-            ];
+          : isCompactTablet
+            ? [
+                'btn-sheets-ribbon',
+                'btn-quick-new-sheet',
+                'btn-clear-trigger',
+                'btn-active-brush',
+                'btn-dock-mirror',
+                'btn-compact-stickers',
+                'btn-compact-shapes',
+                'btn-compact-cutout',
+                'btn-paper-sheet',
+                'btn-tier',
+              ]
+            : [
+                'btn-sheets-ribbon',
+                'btn-quick-new-sheet',
+                'btn-clear-trigger',
+                'btn-tablet-stickers',
+                'btn-tablet-shapes',
+                'btn-tablet-cutout',
+                'btn-tablet-mirror',
+                'btn-paper-sheet',
+                'btn-tier',
+              ];
         for (const id of modeIds) {
           if (!isVisible(document.getElementById(id))) reachabilityViolations.push(`missing-mode:#${id}`);
         }
@@ -569,7 +556,7 @@ export async function auditViewportGeometry(
           }
         }
       }
-      if (isTabletOrDesktop && stateKind === 'popover') {
+      if ((isTabletOrDesktop || isCompactTablet) && stateKind === 'popover') {
         for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
           if (
             !isVisible(pop) ||
@@ -592,7 +579,7 @@ export async function auditViewportGeometry(
           }
         }
       }
-      if (isTabletOrDesktop) {
+      if (isTabletOrDesktop || isCompactTablet) {
         for (const pill of document.querySelectorAll<HTMLElement>('.folio-pill')) {
           if (!isVisible(pill)) continue;
           const br = Number.parseFloat(getComputedStyle(pill).borderTopLeftRadius) || 0;

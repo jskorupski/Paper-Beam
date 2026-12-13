@@ -4,7 +4,20 @@ import { sanitizePreferences } from '../storage/prefs-store';
 
 const THEME_COLOR_LIGHT = '#F4ECE0';
 const THEME_COLOR_DARK = '#3F3832';
+const THEME_COLOR_LIGHT_HC = '#EBE3D5';
+const THEME_COLOR_DARK_HC = '#120E0B';
 const DARK_MQ = '(prefers-color-scheme: dark)';
+
+/**
+ * Resolves the exact outer desk chrome color matching `--birch-oat` across Light, Dark,
+ * and High Contrast combinations.
+ */
+export function resolveThemeChromeColor(resolved: ResolvedTheme, highContrast = false): string {
+  if (resolved === 'dark') {
+    return highContrast ? THEME_COLOR_DARK_HC : THEME_COLOR_DARK;
+  }
+  return highContrast ? THEME_COLOR_LIGHT_HC : THEME_COLOR_LIGHT;
+}
 
 /**
  * Returns the host OS / browser `prefers-color-scheme` resolution (`'light' | 'dark'`).
@@ -31,10 +44,11 @@ export function resolveTheme(
 }
 
 /**
- * Applies `color-scheme` meta hint, `:root[data-theme]` fallback attributes, and mobile browser
- * chrome `theme-color` metadata so both CSS `light-dark()` and fallback tokens stay synchronized.
+ * Applies `color-scheme` meta hint, `:root[data-theme]` / `:root[data-contrast]` attributes,
+ * and mobile browser chrome `theme-color` metadata so both CSS `light-dark()` and iOS PWA
+ * top-edge/status-bar tokens stay synchronized across all color variations.
  */
-export function applyThemePreference(pref: ThemePreference): ResolvedTheme {
+export function applyThemePreference(pref: ThemePreference, highContrast = false): ResolvedTheme {
   const resolved = resolveTheme(pref);
   if (typeof document === 'undefined') {
     return resolved;
@@ -43,20 +57,30 @@ export function applyThemePreference(pref: ThemePreference): ResolvedTheme {
   const root = document.documentElement;
   root.dataset.theme = resolved;
   root.dataset.themePref = pref;
+  root.dataset.contrast = highContrast ? 'high' : 'normal';
 
   const metaScheme = document.querySelector('meta[name="color-scheme"]');
   if (metaScheme) {
     metaScheme.setAttribute('content', pref === 'system' ? 'light dark' : pref);
   }
 
+  const chromeColor = resolveThemeChromeColor(resolved, highContrast);
   const metaTheme = document.getElementById('meta-theme-color');
   if (metaTheme) {
-    metaTheme.setAttribute('content', resolved === 'dark' ? THEME_COLOR_DARK : THEME_COLOR_LIGHT);
+    metaTheme.setAttribute('content', chromeColor);
+  }
+
+  const metaThemeDark = document.getElementById('meta-theme-color-dark');
+  if (metaThemeDark) {
+    metaThemeDark.setAttribute(
+      'content',
+      pref === 'system' ? resolveThemeChromeColor('dark', highContrast) : chromeColor
+    );
   }
 
   const metaApple = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
   if (metaApple) {
-    metaApple.setAttribute('content', resolved === 'dark' ? 'black-translucent' : 'default');
+    metaApple.setAttribute('content', 'default');
   }
 
   return resolved;
@@ -68,7 +92,8 @@ export function applyThemePreference(pref: ThemePreference): ResolvedTheme {
  */
 export function installThemeListeners(
   getPref: () => ThemePreference,
-  onThemeUpdated: (pref: ThemePreference, resolved: ResolvedTheme) => void
+  onThemeUpdated: (pref: ThemePreference, resolved: ResolvedTheme) => void,
+  getHighContrast: () => boolean = () => false
 ): () => void {
   if (typeof window === 'undefined') {
     return () => undefined;
@@ -77,7 +102,7 @@ export function installThemeListeners(
   const mql = typeof window.matchMedia === 'function' ? window.matchMedia(DARK_MQ) : null;
   const onMediaChange = (): void => {
     const pref = getPref();
-    const resolved = applyThemePreference(pref);
+    const resolved = applyThemePreference(pref, getHighContrast());
     onThemeUpdated(pref, resolved);
   };
   mql?.addEventListener('change', onMediaChange);
@@ -86,7 +111,7 @@ export function installThemeListeners(
     if (e.key !== PREFS_STORAGE_KEY) return;
     try {
       const parsed = e.newValue ? sanitizePreferences(JSON.parse(e.newValue)) : sanitizePreferences(null);
-      const resolved = applyThemePreference(parsed.themePreference);
+      const resolved = applyThemePreference(parsed.themePreference, parsed.highContrast);
       onThemeUpdated(parsed.themePreference, resolved);
     } catch {
       // Ignore malformed cross-tab payload

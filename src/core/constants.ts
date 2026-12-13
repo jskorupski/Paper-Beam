@@ -71,8 +71,8 @@ export const BEZEL_GUARD_PHONE_PX = 10;
 export const BEZEL_GUARD_SE_PX = 8;
 export const SAFARI_EDGE_GUARD_PX = 28;
 
-export const PALM_MAJOR_AXIS_PX = 48;
-export const PALM_AREA_PX2 = 2200;
+export const PALM_MAJOR_AXIS_PX = 108;
+export const PALM_AREA_PX2 = 9000;
 export const PEN_PALM_COOLDOWN_MS = 400;
 export const CANDIDATE_BUFFER_MS = 32;
 export const CANDIDATE_MOVE_THRESHOLD_PX = 6;

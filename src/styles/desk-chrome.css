@@ -745,3 +745,29 @@ body.left-handed .sticker-floating-delete {
 .compact-only-tier-btn {
   display: none;
 }
+
+.ios-top-edge-guard {
+  display: none;
+}
+
+/* iOS 26/27 installed PWA Liquid Glass blur mitigation (strictly iOS/iPadOS standalone only, zero Android impact) */
+@media (display-mode: standalone) {
+  @supports (-webkit-touch-callout: none) {
+    .ios-top-edge-guard {
+      display: block;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      width: 100%;
+      height: max(14px, var(--safe-top));
+      background-color: var(--birch-oat);
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    body #app-shell {
+      padding-top: max(6px, calc(var(--safe-top) + 2px));
+    }
+  }
+}

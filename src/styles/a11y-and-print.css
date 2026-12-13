@@ -92,6 +92,15 @@ body.color-shape-helpers .swatch-btn[data-shape-hint="hex"]::after {
   content: "\2B22";
 }
 
+/* Sync root `--birch-oat` before body rules so iOS overscroll & status-bar chrome match High Contrast */
+:root[data-contrast="high"] {
+  --birch-oat: #ebe3d5;
+}
+
+:root[data-theme="dark"][data-contrast="high"] {
+  --birch-oat: #120e0b;
+}
+
 /* High Contrast Theme (#1B365D crisp borders across every tile, binder tab, swatch & card) */
 body.high-contrast {
   --birch-oat: #ebe3d5;

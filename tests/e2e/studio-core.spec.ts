@@ -79,21 +79,28 @@ async function selectSwatch(page: Page, swatchId: string): Promise<void> {
   await swatch.click();
 }
 
+async function clickFirstVisible(page: Page, selectors: readonly string[]): Promise<boolean> {
+  for (const sel of selectors) {
+    if (await page.locator(sel).isVisible()) {
+      await page.locator(sel).click();
+      return true;
+    }
+  }
+  return false;
+}
+
 async function openBoxControl(page: Page, selector: string): Promise<void> {
   if (selector === '#btn-symmetry') {
-    const mirrorBtn = (await page.locator('#btn-dock-mirror').isVisible())
-      ? page.locator('#btn-dock-mirror')
-      : page.locator('#btn-tablet-mirror');
-    await mirrorBtn.waitFor({ state: 'visible' });
-    await mirrorBtn.click();
+    await clickFirstVisible(page, ['#btn-dock-mirror', '#btn-tablet-mirror']);
     return;
   }
-  if (selector === '#btn-shapes' && (await page.locator('#btn-tablet-shapes').isVisible())) {
-    await page.locator('#btn-tablet-shapes').click();
+  if (
+    selector === '#btn-shapes' &&
+    (await clickFirstVisible(page, ['#btn-compact-shapes', '#btn-tablet-shapes']))
+  ) {
     return;
   }
-  if (selector === '#btn-drawing-to-coloring' && (await page.locator('#btn-tablet-outline').isVisible())) {
-    await page.locator('#btn-tablet-outline').click();
+  if (selector === '#btn-drawing-to-coloring' && (await clickFirstVisible(page, ['#btn-tablet-outline']))) {
     return;
   }
   const target = page.locator(selector).first();
@@ -126,18 +133,12 @@ async function openDeskMenuTrigger(page: Page, selector: string): Promise<string
 }
 
 async function openCreativeMode(page: Page, tabSelector: string): Promise<void> {
-  if (tabSelector === '#btn-mode-stickers' && (await page.locator('#btn-tablet-stickers').isVisible())) {
-    await page.locator('#btn-tablet-stickers').click();
-    return;
-  }
-  if (tabSelector === '#btn-mode-fold' && (await page.locator('#btn-tablet-cutout').isVisible())) {
-    await page.locator('#btn-tablet-cutout').click();
-    return;
-  }
-  if (tabSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
-    await page.locator('#btn-tablet-pattern').click();
-    return;
-  }
+  const mapped: Record<string, readonly string[]> = {
+    '#btn-mode-stickers': ['#btn-compact-stickers', '#btn-tablet-stickers'],
+    '#btn-mode-fold': ['#btn-compact-cutout', '#btn-tablet-cutout'],
+    '#btn-mode-pattern': ['#btn-tablet-pattern'],
+  };
+  if (mapped[tabSelector] && (await clickFirstVisible(page, mapped[tabSelector]))) return;
   const btn = page.locator(tabSelector).first();
   if (!(await btn.isVisible())) {
     await page.locator('#btn-dock-addons').click();

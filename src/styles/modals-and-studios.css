@@ -26,7 +26,8 @@
 }
 
 .paper-popover,
-.addons-popover {
+.addons-popover,
+.shapes-popover {
   overflow: hidden;
 }
 
@@ -49,10 +50,15 @@
 }
 
 .shapes-popover-grid {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
   width: 100%;
   max-width: 100%;
+  padding: 2px;
 }
 
 .shapes-controls-bar {

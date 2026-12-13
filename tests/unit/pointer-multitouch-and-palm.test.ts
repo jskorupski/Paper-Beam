@@ -91,15 +91,15 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       expect(upAct[0].commitQuickDot).toBe(true);
     }
 
-    // Large palm contact (>= 48px major axis) is silently rejected
+    // Large palm contact (>= 108px major axis or >= 9000 px²) is silently rejected
     const palmDown = sm.handleDown(
       {
         pointerId: 20,
         pointerType: 'touch',
         clientX: 400,
         clientY: 500,
-        width: 62,
-        height: 58,
+        width: 112,
+        height: 96,
         timestampMs: 200,
         viewportWidth: 1024,
         viewportHeight: 768,
@@ -108,6 +108,80 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     );
     expect(palmDown).toEqual([{ type: 'none' }]);
     expect(sm.hasActiveDrawings()).toBe(false);
+  });
+
+  it('allows iOS WebKit finger contact widths (48–72 CSS px) while rejecting genuine palms and non-finite geometry', () => {
+    const sm = new TouchStateMachine();
+    const cfg = { pinchZoomEnabled: true };
+
+    for (const [pid, size] of [
+      [101, 48],
+      [102, 52],
+      [103, 64],
+      [104, 72],
+    ] as const) {
+      sm.reset();
+      sm.handleDown(
+        {
+          pointerId: pid,
+          pointerType: 'touch',
+          clientX: 260,
+          clientY: 300,
+          width: size,
+          height: size,
+          timestampMs: 10,
+          viewportWidth: 744,
+          viewportHeight: 1133,
+        },
+        cfg
+      );
+      const start = sm.handleMove(
+        {
+          pointerId: pid,
+          pointerType: 'touch',
+          clientX: 284,
+          clientY: 320,
+          width: size,
+          height: size,
+          timestampMs: 10 + CANDIDATE_BUFFER_MS + 6,
+          viewportWidth: 744,
+          viewportHeight: 1133,
+        },
+        cfg
+      );
+      expect(start[0]?.type, `size=${size} should draw`).toBe('start_stroke');
+    }
+
+    // Non-finite width/height metadata never drops a finger contact
+    sm.reset();
+    expect(
+      sm.isPalmInput({
+        pointerId: 105,
+        pointerType: 'touch',
+        clientX: 260,
+        clientY: 300,
+        width: Number.NaN,
+        height: Number.POSITIVE_INFINITY,
+        timestampMs: 50,
+        viewportWidth: 393,
+        viewportHeight: 852,
+      })
+    ).toBe(false);
+
+    // Genuine broad palm rest (>= 108px or >= 9000 px²) is rejected
+    expect(
+      sm.isPalmInput({
+        pointerId: 106,
+        pointerType: 'touch',
+        clientX: 400,
+        clientY: 420,
+        width: 110,
+        height: 88,
+        timestampMs: 60,
+        viewportWidth: 744,
+        viewportHeight: 1133,
+      })
+    ).toBe(true);
   });
 
   it('gives hardware stylus immediate priority and locks out concurrent touches during pen cooldown', () => {
@@ -564,8 +638,8 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
         pointerType: 'touch',
         clientX: 200,
         clientY: 200,
-        width: 60,
-        height: 55,
+        width: 112,
+        height: 92,
         timestampMs: 500,
         viewportWidth: 1024,
         viewportHeight: 768,
@@ -648,7 +722,7 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     // 1. Mid-stroke palm spike (> 140ms or arcTravel >= 28) emits end_stroke, not cancel_stroke
     sm.handleDown(mkPt(1, 200, 200, 0, { width: 16, height: 16 }), cfg);
     sm.handleMove(mkPt(1, 245, 210, 60, { width: 16, height: 16 }), cfg);
-    expect(sm.handleMove(mkPt(1, 260, 220, 180, { width: 54, height: 54 }), cfg)).toEqual([
+    expect(sm.handleMove(mkPt(1, 260, 220, 180, { width: 112, height: 96 }), cfg)).toEqual([
       { type: 'end_stroke', pointerId: 1, commitQuickDot: false },
     ]);
 

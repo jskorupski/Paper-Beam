@@ -11,7 +11,7 @@ import {
 } from '../../src/render/advanced-brushes';
 import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
 import { resolveToolForTier } from '../../src/ui/studio-viewport-sync';
-import { resolveTheme } from '../../src/ui/theme-controller';
+import { applyThemePreference, resolveTheme, resolveThemeChromeColor } from '../../src/ui/theme-controller';
 import { getSafeDowngradedLayerIndex, TIER_HOLD_MS } from '../../src/ui/tier-controller';
 
 function createMockCtx(pixelRgba: [number, number, number, number]): {
@@ -210,11 +210,71 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(interiorId).not.toBe(exteriorId);
   });
 
-  it('resolves system/light/dark theme preferences deterministically', () => {
+  it('resolves system/light/dark theme preferences and chrome colors deterministically across contrast modes', () => {
     expect(resolveTheme('system', 'light')).toBe('light');
     expect(resolveTheme('system', 'dark')).toBe('dark');
     expect(resolveTheme('light', 'dark')).toBe('light');
     expect(resolveTheme('dark', 'light')).toBe('dark');
+
+    expect(resolveThemeChromeColor('light', false)).toBe('#F4ECE0');
+    expect(resolveThemeChromeColor('dark', false)).toBe('#3F3832');
+    expect(resolveThemeChromeColor('light', true)).toBe('#EBE3D5');
+    expect(resolveThemeChromeColor('dark', true)).toBe('#120E0B');
+
+    const attrs = new Map<string, string>();
+    const makeMeta = (key: string) => ({
+      setAttribute: (_name: string, value: string) => {
+        attrs.set(key, value);
+      },
+    });
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    globalThis.window = {
+      matchMedia: () => ({ matches: true }),
+    } as unknown as Window & typeof globalThis;
+    globalThis.document = {
+      documentElement: { dataset: {} },
+      querySelector: (selector: string) => {
+        if (selector === 'meta[name="color-scheme"]') return makeMeta('color-scheme');
+        if (selector === 'meta[name="apple-mobile-web-app-status-bar-style"]')
+          return makeMeta('apple-status');
+        return null;
+      },
+      getElementById: (id: string) => {
+        if (id === 'meta-theme-color') return makeMeta('theme-color');
+        if (id === 'meta-theme-color-dark') return makeMeta('theme-color-dark');
+        return null;
+      },
+    } as unknown as Document;
+
+    try {
+      const darkResolved = applyThemePreference('dark', false);
+      expect(darkResolved).toBe('dark');
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(document.documentElement.dataset.contrast).toBe('normal');
+      expect(attrs.get('theme-color')).toBe('#3F3832');
+      expect(attrs.get('theme-color-dark')).toBe('#3F3832');
+      expect(attrs.get('apple-status')).toBe('default');
+
+      // Explicit Light override on dark OS updates dark media meta tag too so Safari stays in Light
+      const lightResolved = applyThemePreference('light', false);
+      expect(lightResolved).toBe('light');
+      expect(attrs.get('theme-color')).toBe('#F4ECE0');
+      expect(attrs.get('theme-color-dark')).toBe('#F4ECE0');
+      expect(attrs.get('color-scheme')).toBe('light');
+
+      // System + High Contrast sets dark media meta tag to #120E0B when OS prefers dark
+      const sysHcResolved = applyThemePreference('system', true);
+      expect(sysHcResolved).toBe('dark');
+      expect(document.documentElement.dataset.contrast).toBe('high');
+      expect(attrs.get('theme-color')).toBe('#120E0B');
+      expect(attrs.get('theme-color-dark')).toBe('#120E0B');
+      expect(attrs.get('color-scheme')).toBe('light dark');
+      expect(attrs.get('apple-status')).toBe('default');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
   });
 
   it('unlocks Chalk and Spray in Play while gating Pattern/Eyedropper to Create and Ink/Smudge to Studio', () => {

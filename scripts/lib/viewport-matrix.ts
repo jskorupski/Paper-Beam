@@ -6,7 +6,53 @@
 import { Buffer } from 'node:buffer';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Browser } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
+
+export type TopBarRects = Record<string, { left: number; top: number; width: number; height: number }>;
+
+export async function captureTopBarRects(page: Page): Promise<TopBarRects> {
+  return page.evaluate(() => {
+    const ids = [
+      'btn-sheets-ribbon',
+      'btn-quick-new-sheet',
+      'btn-top-replay',
+      'btn-tier',
+      'btn-undo',
+      'btn-redo',
+      'btn-mute',
+      'btn-parent-gate',
+      'btn-desk-menu',
+      'studio-tabs',
+    ];
+    const out: Record<string, { left: number; top: number; width: number; height: number }> = {};
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0)
+        out[id] = { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    return out;
+  });
+}
+
+export function compareTopBarRects(before: TopBarRects, after: TopBarRects, tolerancePx = 1): string[] {
+  const shifts: string[] = [];
+  for (const [id, b] of Object.entries(before)) {
+    const a = after[id];
+    if (!a) {
+      shifts.push(`missing:#${id}`);
+      continue;
+    }
+    const dx = Math.abs(a.left - b.left);
+    const dy = Math.abs(a.top - b.top);
+    if (dx > tolerancePx || dy > tolerancePx)
+      shifts.push(`shift:#${id}(dx=${dx.toFixed(1)},dy=${dy.toFixed(1)})`);
+  }
+  return shifts;
+}
 
 export const DEFAULT_PROBE_PORT = 4180;
 export const DEFAULT_UX_AUDIT_PORT = 4181;

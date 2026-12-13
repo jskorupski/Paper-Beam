@@ -52,7 +52,7 @@
     />
     <meta name="color-scheme" content="light dark" />
     <meta id="meta-theme-color" name="theme-color" content="#F4ECE0" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#3F3832" />
+    <meta id="meta-theme-color-dark" name="theme-color" media="(prefers-color-scheme: dark)" content="#3F3832" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
@@ -68,6 +68,7 @@
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
+  <div id="ios-top-edge-guard" class="ios-top-edge-guard" aria-hidden="true"></div>
   <svg id="ui-icon-defs" class="sr-svg-sprite" aria-hidden="true" width="0" height="0"></svg>
   <div id="app-shell" class="birch-desk" data-tier="play" data-mode="draw" data-stroke-active="false">
 
@@ -221,6 +222,21 @@
   <button type="button" id="btn-dock-mirror" class="clay-btn dock-mirror-cta phone-only-btn" data-touch-role="primary" aria-label="Mirror Symmetry" aria-pressed="false">
   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-symmetry"/></svg>
   <span class="cta-label">Mirror</span>
+  </button>
+
+  <button type="button" id="btn-compact-stickers" class="clay-btn compact-tablet-only-btn" data-touch-role="primary" aria-label="Open Stickers" aria-pressed="false">
+  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-stickers"/></svg>
+  <span class="cta-label">Stickers</span>
+  </button>
+
+  <button type="button" id="btn-compact-shapes" class="clay-btn compact-tablet-only-btn" data-touch-role="primary" aria-label="Shapes and Stamps" aria-pressed="false">
+  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-shapes"/></svg>
+  <span class="cta-label">Shapes</span>
+  </button>
+
+  <button type="button" id="btn-compact-cutout" class="clay-btn compact-tablet-only-btn" data-touch-role="primary" aria-label="Paper Cutout">
+  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-fold"/></svg>
+  <span class="cta-label">Cutout</span>
   </button>
 
   <button type="button" id="btn-dock-addons" class="clay-btn dock-addons-cta phone-only-btn" data-touch-role="primary" aria-label="Add Stickers, Shapes, or Cutout" aria-expanded="false" aria-controls="addons-popover">
@@ -408,7 +424,7 @@
   <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
   </button>
   </div>
-  <div id="shapes-popover-grid" class="popover-row shapes-popover-grid"></div>
+  <div id="shapes-popover-grid" class="popover-row shapes-popover-grid explicit-scroll" data-allow-scroll="y"></div>
   </div>
 
   <!-- Anchored Live Symmetry Mode Popover -->

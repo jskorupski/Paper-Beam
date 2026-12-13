@@ -314,6 +314,65 @@ export async function runMultitouchCodrawAndPalm(ctx: {
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
+  // iOS finger contact (64x60 CSS px via UITouch.majorRadius) MUST draw cleanly
+  await page.evaluate(
+    ({ x, y }) => {
+      const c = document.getElementById('studio-canvas');
+      if (!c) return;
+      c.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerId: 90,
+          pointerType: 'touch',
+          clientX: x,
+          clientY: y,
+          width: 64,
+          height: 60,
+        })
+      );
+    },
+    { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 }
+  );
+  await page.waitForTimeout(45);
+  await page.evaluate(
+    ({ x, y }) => {
+      const c = document.getElementById('studio-canvas');
+      if (!c) return;
+      c.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          pointerId: 90,
+          pointerType: 'touch',
+          clientX: x + 44,
+          clientY: y + 24,
+          width: 64,
+          height: 60,
+        })
+      );
+      window.dispatchEvent(
+        new PointerEvent('pointerup', {
+          bubbles: true,
+          pointerId: 90,
+          pointerType: 'touch',
+          clientX: x + 44,
+          clientY: y + 24,
+          width: 64,
+          height: 60,
+        })
+      );
+    },
+    { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 }
+  );
+  await page.waitForTimeout(40);
+  const afterIosFingerHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  const iosFingerDrew = afterIosFingerHash !== beforeHash;
+  if (iosFingerDrew) {
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.triggerUndo());
+    await page.waitForTimeout(30);
+  }
+  const cleanBeforePalmHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+  // Genuine broad palm rest (112x100 >= PALM_MAJOR_AXIS_PX=108 / PALM_AREA_PX2=9000) MUST be blocked
   await page.evaluate(
     ({ x, y }) => {
       const c = document.getElementById('studio-canvas');
@@ -325,8 +384,8 @@ export async function runMultitouchCodrawAndPalm(ctx: {
           pointerType: 'touch',
           clientX: x,
           clientY: y,
-          width: 64,
-          height: 60,
+          width: 112,
+          height: 100,
         })
       );
       c.dispatchEvent(
@@ -336,19 +395,19 @@ export async function runMultitouchCodrawAndPalm(ctx: {
           pointerType: 'touch',
           clientX: x + 40,
           clientY: y + 20,
-          width: 64,
-          height: 60,
+          width: 112,
+          height: 100,
         })
       );
-      c.dispatchEvent(
+      window.dispatchEvent(
         new PointerEvent('pointerup', {
           bubbles: true,
           pointerId: 91,
           pointerType: 'touch',
           clientX: x + 40,
           clientY: y + 20,
-          width: 64,
-          height: 60,
+          width: 112,
+          height: 100,
         })
       );
     },
@@ -397,16 +456,17 @@ export async function runMultitouchCodrawAndPalm(ctx: {
   );
 
   const passed =
-    afterPalmHash === beforeHash &&
+    iosFingerDrew &&
+    afterPalmHash === cleanBeforePalmHash &&
     activeMidStroke.count === 2 &&
     activeMidStroke.locked === 'true' &&
-    afterHash !== beforeHash;
+    afterHash !== cleanBeforePalmHash;
 
   return {
     flow: 'multitouch-codraw-and-palm',
     viewport: preset.name,
     passed,
-    details: `palmBlocked=${afterPalmHash === beforeHash}, activeMid=${activeMidStroke.count}, locked=${activeMidStroke.locked}`,
+    details: `iosFinger=${iosFingerDrew}, palmBlocked=${afterPalmHash === cleanBeforePalmHash}, activeMid=${activeMidStroke.count}, locked=${activeMidStroke.locked}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

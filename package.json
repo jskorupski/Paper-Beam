@@ -20,6 +20,7 @@
     "audit:artwork": "./node_modules/.bin/tsx scripts/artwork-audit.ts",
     "audit:ux": "./node_modules/.bin/tsx scripts/ux-interaction-audit.ts",
     "audit:self": "./node_modules/.bin/tsx scripts/self-audit.ts",
+    "audit:safari": "./node_modules/.bin/tsx scripts/safari-audit.ts",
     "test:e2e": "playwright test",
     "test:visual": "playwright test --config playwright.visual.config.ts",
     "test:visual:update": "playwright test --config playwright.visual.config.ts --update-snapshots",

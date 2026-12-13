@@ -102,6 +102,15 @@ export function isPhoneViewport(): boolean {
   return window.innerWidth <= 699 || (window.innerHeight <= 450 && window.innerWidth > window.innerHeight);
 }
 
+/** Returns true for compact 7–10" tablets (portrait 700–920px or landscape 700–1180×451–760px). */
+export function isCompactTabletViewport(): boolean {
+  if (isPhoneViewport()) return false;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (h < 451) return false;
+  return h > w ? w >= 700 && w <= 920 : w >= 700 && w <= 1180 && h <= 760;
+}
+
 /** Returns true only for upright portrait phone layouts. */
 export function isPortraitPhoneViewport(): boolean {
   return window.innerWidth <= 699 && window.innerHeight > window.innerWidth;
@@ -159,6 +168,7 @@ export function syncDeskPopoverTriggers(): void {
   const map: ReadonlyArray<readonly [string, string]> = [
     ['btn-shapes', 'shapes-popover'],
     ['btn-tablet-shapes', 'shapes-popover'],
+    ['btn-compact-shapes', 'shapes-popover'],
     ['btn-quick-shapes', 'shapes-popover'],
     ['btn-dock-mirror', 'symmetry-popover'],
     ['btn-tablet-mirror', 'symmetry-popover'],
@@ -172,6 +182,7 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-sheets-ribbon', 'sheets-ribbon-popover'],
   ];
   const phone = isPhoneViewport();
+  const compactTablet = isCompactTabletViewport();
   const drawerOpen = document.getElementById('app-shell')?.dataset.stickerDrawerOpen === 'true';
   const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
   for (const [btnId, popId] of map) {
@@ -184,11 +195,23 @@ export function syncDeskPopoverTriggers(): void {
         setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
       }
       if (btnId === 'btn-active-brush') {
+        const isBucketOrEraser = Boolean(
+          document.querySelector('.tool-btn[data-tool="bucket"].active, .tool-btn[data-tool="eraser"].active')
+        );
         const isExtra = btn.dataset.extraBrushActive === 'true';
-        toggleClassIfChanged(btn, 'active', phone ? true : isExtra || isOpen);
+        toggleClassIfChanged(
+          btn,
+          'active',
+          phone ? true : compactTablet ? !isBucketOrEraser || isOpen : isExtra || isOpen
+        );
       } else if (btnId === 'btn-dock-addons') {
         toggleClassIfChanged(btn, 'active', isOpen || shapeArmed || drawerOpen);
-      } else if (btnId === 'btn-shapes' || btnId === 'btn-tablet-shapes' || btnId === 'btn-quick-shapes') {
+      } else if (
+        btnId === 'btn-shapes' ||
+        btnId === 'btn-tablet-shapes' ||
+        btnId === 'btn-compact-shapes' ||
+        btnId === 'btn-quick-shapes'
+      ) {
         toggleClassIfChanged(btn, 'active', isOpen || btn.dataset.shapeArmed === 'true');
       } else {
         toggleClassIfChanged(btn, 'active', isOpen);
@@ -242,7 +265,9 @@ export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
   }
 }
 
-/** Syncs active brush highlights, phone dock brush icon/label, and Pattern Fill badges. */
+let lastCompactTabletBrush: BrushToolId = 'crayon';
+
+/** Syncs active brush highlights, phone/compact dock brush icon/label, and Pattern Fill badges. */
 export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false): void {
   for (const el of document.querySelectorAll<HTMLButtonElement>('.tool-btn')) {
     const active = el.dataset.tool === activeTool;
@@ -251,12 +276,24 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
   }
 
   const phone = isPhoneViewport();
+  const compactTablet = isCompactTabletViewport();
+  if (compactTablet && activeTool !== 'bucket' && activeTool !== 'eraser') {
+    lastCompactTabletBrush = activeTool;
+  }
   const activeBrushBtn = document.getElementById('btn-active-brush');
   if (activeBrushBtn) {
     const isExtra = !CORE_TABLET_TOOLS.has(activeTool);
-    const displayTool: BrushToolId = !phone && !isExtra ? 'chalk' : activeTool;
+    const displayTool: BrushToolId = phone
+      ? activeTool
+      : compactTablet
+        ? activeTool === 'bucket' || activeTool === 'eraser'
+          ? lastCompactTabletBrush
+          : activeTool
+        : isExtra
+          ? activeTool
+          : 'chalk';
     const meta = TOOL_BUTTON_META[displayTool];
-    const nextEraser = activeTool === 'eraser' ? 'true' : 'false';
+    const nextEraser = phone && activeTool === 'eraser' ? 'true' : 'false';
     const nextExtra = isExtra ? 'true' : 'false';
     if (activeBrushBtn.dataset.eraserActive !== nextEraser) activeBrushBtn.dataset.eraserActive = nextEraser;
     if (activeBrushBtn.dataset.extraBrushActive !== nextExtra)
@@ -264,7 +301,7 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
     setAttrIfChanged(document.querySelector('#active-brush-icon > use'), 'href', meta.icon);
     setTextIfChanged(
       document.getElementById('active-brush-label'),
-      phone ? `${meta.label} ▾` : isExtra ? meta.label : 'Brushes'
+      phone || compactTablet ? `${meta.label} ▾` : isExtra ? meta.label : 'Brushes'
     );
   }
 
@@ -515,6 +552,11 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   if (folioHeader) {
     const nextHud = isPhone ? (hasColoring || zoomed ? 'true' : 'false') : 'true';
     if (folioHeader.dataset.hasPhoneHud !== nextHud) folioHeader.dataset.hasPhoneHud = nextHud;
+    const needsCompactHud = hasColoring || zoomed || prefs.tier !== 'play';
+    const nextCompactHud = isCompactTabletViewport() ? (needsCompactHud ? 'true' : 'false') : 'true';
+    if (folioHeader.dataset.hasCompactHud !== nextCompactHud) {
+      folioHeader.dataset.hasCompactHud = nextCompactHud;
+    }
   }
 }
 
@@ -644,8 +686,11 @@ export function bindDeskToolbarEvents(
     ['btn-mode-fold', actions.onOpenFoldStudio],
     ['btn-mode-stickers', actions.onOpenStickerStudio],
     ['btn-tablet-stickers', actions.onOpenStickerStudio],
+    ['btn-compact-stickers', actions.onOpenStickerStudio],
     ['btn-tablet-cutout', actions.onOpenFoldStudio],
+    ['btn-compact-cutout', actions.onOpenFoldStudio],
     ['btn-tablet-shapes', actions.onToggleShapesPopover],
+    ['btn-compact-shapes', actions.onToggleShapesPopover],
     ['btn-tablet-mirror', actions.onToggleSymmetryPopover],
     ['btn-tablet-pattern', actions.onOpenPatternStudio],
     ['btn-tablet-outline', actions.onConvertDrawingToColoring],

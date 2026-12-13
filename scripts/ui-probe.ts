@@ -212,7 +212,7 @@ async function runAllStatesForViewport(
     await page.locator('#btn-color-pot').click();
     await record('4a-color-tray', { stateKind: 'popover', checkReachability: true });
   }
-  if (isPhone) {
+  if (await page.locator('#btn-active-brush').isVisible()) {
     await page.locator('#btn-active-brush').click();
     await page.locator('#brush-picker-grid [data-tool="rainbow_glitter"]').click();
   } else {
@@ -305,7 +305,9 @@ async function runAllStatesForViewport(
     await page.locator('#btn-tablet-mirror').click();
   }
   await record('8e-studio-symmetry', { stateKind: 'popover', capture: true });
-  if (await page.locator('#btn-tablet-shapes').isVisible()) {
+  if (await page.locator('#btn-compact-shapes').isVisible()) {
+    await page.locator('#btn-compact-shapes').click();
+  } else if (await page.locator('#btn-tablet-shapes').isVisible()) {
     await page.locator('#btn-tablet-shapes').click();
   } else {
     await page.locator('#btn-dock-addons').click();
@@ -323,7 +325,9 @@ async function runAllStatesForViewport(
   // 9. Modals + Live Stickers Drawer
   await drawQuickStroke(page);
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
-  if (await page.locator('#btn-tablet-stickers').isVisible()) {
+  if (await page.locator('#btn-compact-stickers').isVisible()) {
+    await page.locator('#btn-compact-stickers').click();
+  } else if (await page.locator('#btn-tablet-stickers').isVisible()) {
     await page.locator('#btn-tablet-stickers').click();
   } else {
     await page.locator('#btn-dock-addons').click();
@@ -346,7 +350,9 @@ async function runAllStatesForViewport(
     [
       '9b-modal-fold',
       async () => {
-        if (await page.locator('#btn-tablet-cutout').isVisible()) {
+        if (await page.locator('#btn-compact-cutout').isVisible()) {
+          await page.locator('#btn-compact-cutout').click();
+        } else if (await page.locator('#btn-tablet-cutout').isVisible()) {
           await page.locator('#btn-tablet-cutout').click();
         } else {
           await page.locator('#btn-dock-addons').click();

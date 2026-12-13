@@ -12,6 +12,7 @@ import { ColoringPickerModal } from './coloring-picker';
 import {
   closeDeskPopovers,
   hexToHsv,
+  isCompactTabletViewport,
   isPhoneViewport,
   makeRangeInput,
   type PaletteTabId,
@@ -369,6 +370,8 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
 }
 
 export function findActiveDeskPopoverTrigger(): HTMLElement | null {
+  const phone = isPhoneViewport();
+  const compactTablet = isCompactTabletViewport();
   const candidates: ReadonlyArray<readonly [string, () => HTMLElement | null]> = [
     ['sheets-ribbon-popover', () => document.getElementById('btn-sheets-ribbon')],
     ['addons-popover', () => document.getElementById('btn-dock-addons')],
@@ -377,14 +380,16 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
     [
       'shapes-popover',
       () =>
-        isPhoneViewport()
+        phone
           ? document.getElementById('btn-dock-addons')
-          : document.getElementById('btn-tablet-shapes'),
+          : compactTablet
+            ? document.getElementById('btn-compact-shapes')
+            : document.getElementById('btn-tablet-shapes'),
     ],
     [
       'symmetry-popover',
       () =>
-        isPhoneViewport()
+        phone || compactTablet
           ? document.getElementById('btn-dock-mirror')
           : document.getElementById('btn-tablet-mirror'),
     ],
@@ -392,7 +397,7 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
     [
       'brush-popover',
       () =>
-        (isPhoneViewport()
+        (phone || compactTablet
           ? document.getElementById('btn-active-brush')
           : document.querySelector<HTMLElement>('.tool-btn.active')) ??
         document.getElementById('btn-active-brush'),

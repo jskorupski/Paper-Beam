@@ -186,7 +186,7 @@ export class ShapeInteractionController {
 
   syncTriggerAttrs(): void {
     const val = this.armedShape ? 'true' : 'false';
-    for (const id of ['btn-shapes', 'btn-tablet-shapes', 'btn-quick-shapes']) {
+    for (const id of ['btn-shapes', 'btn-tablet-shapes', 'btn-compact-shapes', 'btn-quick-shapes']) {
       const btn = document.getElementById(id);
       if (btn) btn.dataset.shapeArmed = val;
     }

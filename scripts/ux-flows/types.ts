@@ -88,9 +88,13 @@ export async function openBoxControl(page: Page, selector: string): Promise<void
     await mirrorBtn.click();
     return;
   }
-  if (selector === '#btn-shapes' && (await page.locator('#btn-tablet-shapes').isVisible())) {
-    await page.locator('#btn-tablet-shapes').click();
-    return;
+  if (selector === '#btn-shapes') {
+    for (const id of ['#btn-compact-shapes', '#btn-tablet-shapes']) {
+      if (await page.locator(id).isVisible()) {
+        await page.locator(id).click();
+        return;
+      }
+    }
   }
   if (selector === '#btn-drawing-to-coloring' && (await page.locator('#btn-tablet-outline').isVisible())) {
     await page.locator('#btn-tablet-outline').click();
@@ -128,15 +132,23 @@ export async function openDeskMenuForControl(page: Page, targetSelector: string)
 }
 
 export async function openModeTab(page: Page, tabBtnSelector: string, dialogSelector: string): Promise<void> {
-  if (tabBtnSelector === '#btn-mode-stickers' && (await page.locator('#btn-tablet-stickers').isVisible())) {
-    await page.locator('#btn-tablet-stickers').click();
-    await page.locator(dialogSelector).waitFor({ state: 'visible' });
-    return;
+  if (tabBtnSelector === '#btn-mode-stickers') {
+    for (const id of ['#btn-compact-stickers', '#btn-tablet-stickers']) {
+      if (await page.locator(id).isVisible()) {
+        await page.locator(id).click();
+        await page.locator(dialogSelector).waitFor({ state: 'visible' });
+        return;
+      }
+    }
   }
-  if (tabBtnSelector === '#btn-mode-fold' && (await page.locator('#btn-tablet-cutout').isVisible())) {
-    await page.locator('#btn-tablet-cutout').click();
-    await page.locator(dialogSelector).waitFor({ state: 'visible' });
-    return;
+  if (tabBtnSelector === '#btn-mode-fold') {
+    for (const id of ['#btn-compact-cutout', '#btn-tablet-cutout']) {
+      if (await page.locator(id).isVisible()) {
+        await page.locator(id).click();
+        await page.locator(dialogSelector).waitFor({ state: 'visible' });
+        return;
+      }
+    }
   }
   if (tabBtnSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
     await page.locator('#btn-tablet-pattern').click();

@@ -12,10 +12,12 @@ async function waitForReady(page: Page): Promise<void> {
 }
 
 async function openStickersDrawer(page: Page): Promise<void> {
-  const tab = page.locator('#btn-tablet-stickers');
-  if (await tab.isVisible()) {
-    await tab.click();
-    return;
+  for (const id of ['#btn-compact-stickers', '#btn-tablet-stickers']) {
+    const tab = page.locator(id);
+    if (await tab.isVisible()) {
+      await tab.click();
+      return;
+    }
   }
   await page.locator('#btn-dock-addons').click();
   await page.locator('#btn-mode-stickers').click();

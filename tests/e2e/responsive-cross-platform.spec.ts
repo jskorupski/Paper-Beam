@@ -152,7 +152,14 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.evaluate(() => document.fonts.ready);
 
-    for (const key of ['iphone-se', 's24-ultra-chrome', 'iphone-13-pro-safari', 'ipad-landscape'] as const) {
+    for (const key of [
+      'iphone-se',
+      's24-ultra-chrome',
+      'iphone-13-pro-safari',
+      'ipad-mini-portrait',
+      'ipad-mini-landscape',
+      'ipad-landscape',
+    ] as const) {
       const preset = VIEWPORT_PRESETS[key];
       const isPhone = preset.width <= 699 || (preset.height <= 450 && preset.width > preset.height);
       await page.setViewportSize({ width: preset.width, height: preset.height });
@@ -178,7 +185,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       expect(craftRep.railClips, `${preset.name} paper clips`).toEqual([]);
       await page.locator('#btn-close-paper-popover').click();
 
-      if (isPhone) {
+      if (await page.locator('#btn-dock-addons').isVisible()) {
         await page.locator('#btn-dock-addons').click();
         const addonsRep = await auditViewportGeometry(page, `${preset.name}-addons`, {
           state: 'addons-popover',
@@ -186,6 +193,8 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
         });
         expect(addonsRep.railClips, `${preset.name} addons clips`).toEqual([]);
         await page.locator('#btn-mode-stickers').click();
+      } else if (await page.locator('#btn-compact-stickers').isVisible()) {
+        await page.locator('#btn-compact-stickers').click();
       } else {
         await page.locator('#btn-tablet-stickers').click();
       }
