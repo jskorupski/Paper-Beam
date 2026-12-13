@@ -19,10 +19,9 @@ import {
   svgNode,
 } from './desk-toolbar';
 import { FoldStudioModal } from './fold-studio-ui';
-import { GalleryView } from './gallery-view';
+import { GalleryView, syncTopBarSheetsCountBadge } from './gallery-view';
 import { ParentGateModal } from './parent-gate-modal';
 import { PatternStudioModal } from './pattern-maker-ui';
-import { SheetsRibbonController } from './sheets-ribbon-controller';
 import { StickerStudioModal } from './sticker-maker-ui';
 import { applyRestoredBackupState, bindAppDebugApi, closeAllStudioDialogs } from './studio-modals-debug';
 import { SurpriseRollerBar } from './surprise-roller-bar';
@@ -39,7 +38,6 @@ export interface StudioModalsBundle {
   galleryView: GalleryView;
   replayPlayer: ReplayPlayer;
   parentGate: ParentGateModal;
-  sheetsRibbon: SheetsRibbonController;
   surpriseRoller: SurpriseRollerBar;
 }
 
@@ -99,6 +97,8 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
 
   const galleryView = new GalleryView(ctx.shell, {
     db: ctx.db,
+    getActiveArtworkId: ctx.getActiveArtworkId,
+    onCountChanged: syncTopBarSheetsCountBadge,
     onOpenArtwork: ctx.openArtworkById,
     onPlayReplay: ctx.launchReplayForArtwork,
     onNewSheet: async () => ctx.startFreshSheet(),
@@ -112,17 +112,6 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.onArtworkRestored?.(id);
       tap();
     },
-  });
-
-  const sheetsRibbon = new SheetsRibbonController(ctx.shell, {
-    db: ctx.db,
-    getActiveArtworkId: ctx.getActiveArtworkId,
-    flushIfDirty: ctx.flushIfDirty,
-    onOpenArtwork: ctx.openArtworkById,
-    onNewSheet: async () => ctx.startFreshSheet(),
-    onOpenGallery: ctx.openGalleryModal,
-    onTapFeedback: tap,
-    closePopovers: ctx.closePopovers,
   });
 
   const tierController = new TierController(ctx.shell, {
@@ -340,7 +329,6 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     galleryView,
     replayPlayer,
     parentGate,
-    sheetsRibbon,
     surpriseRoller,
   };
   return bundle;
@@ -350,7 +338,6 @@ export { bindAppDebugApi, closeAllStudioDialogs };
 
 export function dismissOpenDeskPopoverIfAny(): boolean {
   for (const id of [
-    'sheets-ribbon-popover',
     'addons-popover',
     'paper-popover',
     'shapes-popover',
@@ -379,7 +366,6 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
   const phone = isPhoneViewport();
   const compactTablet = isCompactTabletViewport();
   const candidates: ReadonlyArray<readonly [string, () => HTMLElement | null]> = [
-    ['sheets-ribbon-popover', () => document.getElementById('btn-sheets-ribbon')],
     ['addons-popover', () => document.getElementById('btn-dock-addons')],
     ['paper-popover', () => document.getElementById('btn-paper-sheet')],
     ['desk-menu-popover', () => document.getElementById('btn-desk-menu')],

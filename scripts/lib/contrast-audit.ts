@@ -83,6 +83,12 @@ export async function auditThemeContrast(
     const selectors = [
       'button:not(.swatch-btn):not(.studio-saved-swatch):not(.studio-sb-cell)',
       '.cta-label',
+      '.sheets-count-badge',
+      '.gallery-total-pill',
+      '.gallery-filter-btn',
+      '.gallery-new-label',
+      '.gallery-now-badge',
+      '.gallery-date-chip',
       '.folio-status-label',
       '.tray-title',
       '.box-kicker',

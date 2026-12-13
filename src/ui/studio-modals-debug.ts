@@ -28,7 +28,6 @@ export async function applyRestoredBackupState(
 
 export function closeAllStudioDialogs(modals: StudioModalsBundle, closePopovers: () => void): void {
   closePopovers();
-  modals.sheetsRibbon.close();
   modals.coloringPicker.close();
   modals.foldStudio.close();
   modals.stickerStudio.close();

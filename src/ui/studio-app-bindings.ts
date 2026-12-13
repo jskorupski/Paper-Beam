@@ -52,7 +52,6 @@ export interface StudioAppActionHost {
   openPopover: (id: string) => void;
   togglePopover: (id: string) => void;
   closePopovers: () => void;
-  toggleSheetsRibbon: () => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
   disarmShapes: () => void;
   armDefaultShape: () => boolean;
@@ -421,11 +420,6 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         void h.galleryView.open();
       });
       tapFeedback();
-    },
-    onToggleSheetsRibbon: () => {
-      h.stickerStudio.close();
-      tapFeedback();
-      h.toggleSheetsRibbon();
     },
     onOpenCurrentReplay: () => {
       h.closePopovers();

@@ -316,10 +316,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     gap: 6px;
   }
 
-  #app-shell
-    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover):not(
-      .sheets-ribbon-popover
-    ) {
+  #app-shell .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: 152px;
   }
 
@@ -329,9 +326,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 
   body.left-handed
     #app-shell
-    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover):not(
-      .sheets-ribbon-popover
-    ) {
+    .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: auto;
     right: 152px;
   }

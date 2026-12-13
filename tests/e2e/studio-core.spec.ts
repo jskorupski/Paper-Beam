@@ -543,14 +543,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
     expect(sheet1State.cmds).toBeGreaterThanOrEqual(1);
 
     // 2. Tap + New -> pick Blank Paper -> Sheet 2 starts clean
-    const quickNew = page.locator('#btn-quick-new-sheet');
-    if (await quickNew.isVisible()) {
-      await quickNew.click();
-    } else {
-      await page.locator('#btn-sheets-ribbon').click();
-      await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
-      await page.locator('#btn-ribbon-new-sheet').click();
-    }
+    await page.locator('#btn-quick-new-sheet').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await expect(page.locator('[data-sheet-choice="random"]')).toBeVisible();
     await page.locator('[data-sheet-choice="blank"]').click();
@@ -566,19 +559,19 @@ test.describe('PaperBeam Studio Core Flows', () => {
     const sheet2Hash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(sheet2Hash).not.toBe(sheet1State.hash);
 
-    // 4. Open Peek Sketchbook Ribbon -> verify compact height + Now + Last badges -> click Last to jump back to Sheet 1
+    // 4. Open Unified 1-Tap My Art Browser -> verify count badge, Now pinning, filter chips, & 1-tap switch
+    await expect(page.locator('#sheets-count-badge')).toHaveText('2');
     await page.locator('#btn-sheets-ribbon').click();
-    await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
-    const ribbonBox = await page.locator('#sheets-ribbon-popover').boundingBox();
-    expect(ribbonBox).not.toBeNull();
-    expect(ribbonBox?.height ?? 0).toBeGreaterThan(50);
-    expect(ribbonBox?.height ?? 999).toBeLessThanOrEqual(140);
-    const sheetCards = page.locator('.sheets-ribbon-card[data-artwork-id]');
-    await expect(sheetCards.nth(1)).toBeVisible();
-    await expect(sheetCards.nth(0).locator('.sheets-ribbon-label')).toHaveText('Now');
-    await expect(sheetCards.nth(1).locator('.sheets-ribbon-label')).toHaveText('Last');
-    await sheetCards.nth(1).click();
-    await expect(page.locator('#sheets-ribbon-popover')).toBeHidden();
+    await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
+    const cards = page.locator('.gallery-card[data-artwork-id]');
+    await expect(cards).toHaveCount(2);
+    await expect(cards.nth(0).locator('.gallery-now-badge')).toHaveText('Now');
+    await page.locator('[data-gallery-filter="coloring"]').click();
+    await expect(page.locator('.gallery-empty-filter')).toBeVisible();
+    await page.locator('[data-gallery-filter="drawings"]').click();
+    await expect(cards).toHaveCount(2);
+    await page.locator(`.gallery-card[data-artwork-id="${sheet1State.id}"] .gallery-thumb-btn`).click();
+    await expect(page.locator('#gallery-dialog[open]')).not.toBeVisible();
     await page.waitForFunction(
       (expectedId) => (window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '') === expectedId,
       sheet1State.id
@@ -586,12 +579,10 @@ test.describe('PaperBeam Studio Core Flows', () => {
     const restoredHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(restoredHash).toBe(sheet1State.hash);
 
-    // 5. Gallery remains accessible inside the open Sheets ribbon (and Desk menu on phone)
+    // 5. Reopening My Art directly allows jumping to New Sheet from header CTA
     await page.locator('#btn-sheets-ribbon').click();
-    await expect(page.locator('#btn-gallery')).toBeVisible();
-    await page.locator('#btn-gallery').click();
     await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
-    await expect(page.locator('.gallery-card').nth(1)).toBeVisible();
+    await expect(page.locator('#btn-gallery-new-sheet')).toBeVisible();
     await page.locator('#btn-close-gallery').click();
   });
 

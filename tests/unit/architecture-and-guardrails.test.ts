@@ -128,11 +128,21 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
     expect(indexHtml).toContain('id="sheets-nav-pill"');
     expect(indexHtml).toContain('id="btn-sheets-ribbon"');
+    expect(indexHtml).toContain('id="sheets-count-badge"');
     expect(indexHtml).toContain('id="btn-quick-new-sheet"');
+    expect(indexHtml).not.toContain('id="sheets-ribbon-popover"');
     expect(indexHtml).not.toContain('id="studio-mode-switch"');
     expect(indexHtml).not.toContain('id="studio-tabs"');
     expect(indexHtml).not.toContain('id="btn-coloring-pages"');
     expect(indexHtml).not.toContain('id="studio-quick-strip"');
+
+    const panelAuditSrc = fs.readFileSync(
+      path.join(repoRoot, 'scripts', 'lib', 'panel-radius-audit.ts'),
+      'utf8'
+    );
+    expect(panelAuditSrc).toContain('btn-vclip');
+    expect(panelAuditSrc).toContain('child-clip');
+    expect(panelAuditSrc).toContain('text-clip');
 
     const mobileCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'mobile-slim-desk.css'), 'utf8');
     expect(mobileCss).toContain('grid-template-columns: auto auto minmax(0, 1fr)');

@@ -22,7 +22,7 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
       el.id ? `#${el.id}` : el.getAttribute('aria-label') || el.tagName.toLowerCase();
 
     for (const panel of document.querySelectorAll<HTMLElement>(
-      '.desk-popover, #sticker-studio-drawer, #folio-header, dialog[open] .dialog-card, .picker-header, .sticker-drawer-head, .gallery-card-actions, .parent-gate-header'
+      '#top-calm-bar, #folio-header, #tool-rail, .desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .picker-header, .sticker-drawer-head, .gallery-card-actions, .parent-gate-header'
     )) {
       if (
         ((panel.id === 'color-tray-popover' || panel.id === 'desk-menu-popover') && !phoneMode) ||
@@ -30,8 +30,14 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
       ) {
         continue;
       }
+      const pcs = getComputedStyle(panel);
+      const allowPanelScrollY =
+        panel.hasAttribute('data-allow-scroll') || pcs.overflowY === 'auto' || pcs.overflowY === 'scroll';
       if (panel.scrollWidth > panel.clientWidth + 2) {
         violations.push(`panel-hscroll:${tagOf(panel)}(${panel.scrollWidth}>${panel.clientWidth})`);
+      }
+      if (!allowPanelScrollY && panel.scrollHeight > panel.clientHeight + 2) {
+        violations.push(`panel-vscroll:${tagOf(panel)}(${panel.scrollHeight}>${panel.clientHeight})`);
       }
       if (
         panel.id === 'desk-menu-popover' ||
@@ -50,10 +56,79 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
           violations.push(`uneven-menu-buttons:#desk-menu-popover(${itemHeights.join(',')})`);
         }
       }
-      for (const btn of panel.querySelectorAll<HTMLElement>('button, .cta-label, .gallery-new-label')) {
+      for (const btn of panel.querySelectorAll<HTMLElement>(
+        'button, .clay-btn, .cta-label, .gallery-new-label, .gallery-card, .coloring-card-btn, .tier-card, .symmetry-option-btn, .paper-chip, .palette-tab, .finish-chip, .layer-row, .gallery-filter-btn'
+      )) {
         if (!isVisible(btn)) continue;
+        const isInlineTextSpan =
+          btn.classList.contains('cta-label') || btn.classList.contains('gallery-new-label');
+        const bcs = getComputedStyle(btn);
+        const btnScrollY = bcs.overflowY === 'auto' || bcs.overflowY === 'scroll';
         if (btn.scrollWidth > btn.clientWidth + 2) {
           violations.push(`btn-text-clip:${tagOf(btn)}(${btn.scrollWidth}>${btn.clientWidth})`);
+        }
+        if (isInlineTextSpan) continue;
+        if (!btnScrollY && btn.scrollHeight > btn.clientHeight + 2) {
+          violations.push(`btn-vclip:${tagOf(btn)}(${btn.scrollHeight}>${btn.clientHeight})`);
+        }
+        if (
+          bcs.overflow === 'hidden' ||
+          bcs.overflow === 'clip' ||
+          bcs.overflowY === 'hidden' ||
+          bcs.overflowY === 'clip' ||
+          btn.tagName === 'BUTTON' ||
+          btn.classList.contains('clay-btn')
+        ) {
+          const er = btn.getBoundingClientRect();
+          for (const child of btn.querySelectorAll<HTMLElement>(
+            'svg, .cta-label, .gallery-new-label, span, img'
+          )) {
+            if (!isVisible(child)) continue;
+            if (
+              child.classList.contains('hold-border-ring') ||
+              child.classList.contains('tier-hold-hint') ||
+              child.classList.contains('shape-pill-indicator') ||
+              child.closest('.sr-only') ||
+              getComputedStyle(child).position === 'absolute'
+            ) {
+              continue;
+            }
+            const cr = child.getBoundingClientRect();
+            if (
+              cr.top < er.top - 1.5 ||
+              cr.bottom > er.bottom + 1.5 ||
+              cr.left < er.left - 1.5 ||
+              cr.right > er.right + 1.5
+            ) {
+              violations.push(`child-clip:${tagOf(btn)}>${tagOf(child)}`);
+            }
+          }
+          const walker = document.createTreeWalker(btn, NodeFilter.SHOW_TEXT);
+          let txtNode = walker.nextNode();
+          while (txtNode) {
+            const raw = (txtNode.textContent ?? '').trim();
+            if (
+              raw &&
+              txtNode.parentElement &&
+              isVisible(txtNode.parentElement) &&
+              !txtNode.parentElement.closest('.sr-only')
+            ) {
+              const range = document.createRange();
+              range.selectNodeContents(txtNode);
+              const tr = range.getBoundingClientRect();
+              if (
+                tr.width > 0 &&
+                tr.height > 0 &&
+                (tr.top < er.top - 1.5 ||
+                  tr.bottom > er.bottom + 1.5 ||
+                  tr.left < er.left - 1.5 ||
+                  tr.right > er.right + 1.5)
+              ) {
+                violations.push(`text-clip:${tagOf(btn)}("${raw.slice(0, 16)}")`);
+              }
+            }
+            txtNode = walker.nextNode();
+          }
         }
       }
       for (const group of panel.querySelectorAll<HTMLElement>('.parent-theme-group')) {
@@ -107,7 +182,7 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
     };
 
     const containerSelector =
-      '.desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .parent-theme-card, .layer-row, .gallery-card, .mode-switch-pill, .history-rocker, .sheets-nav-pill, .fold-canvas-mat, .folio-card, .palette-tabs';
+      '.desk-popover, #sticker-studio-drawer, dialog[open] .dialog-card, .parent-theme-card, .layer-row, .gallery-card, .mode-switch-pill, .history-rocker, .fold-canvas-mat, .folio-card, .palette-tabs';
     const containers = Array.from(document.querySelectorAll<HTMLElement>(containerSelector)).filter((el) => {
       if (!isVisible(el)) return false;
       if (el.id === 'desk-menu-popover' && !phoneMode) return false;

@@ -45,7 +45,6 @@ export interface DeskToolbarActions {
   onConfirmClear: () => void;
   onTogglePhoneZoom: () => void;
   onOpenGallery: () => void;
-  onToggleSheetsRibbon: () => void;
   onDeleteSelectedSticker?: () => void;
   onOpenCurrentReplay?: () => void;
   onToggleLineArt?: () => void;
@@ -179,7 +178,6 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-desk-layers', 'layers-popover'],
     ['btn-active-brush', 'brush-popover'],
     ['btn-desk-menu', 'desk-menu-popover'],
-    ['btn-sheets-ribbon', 'sheets-ribbon-popover'],
   ];
   const phone = isPhoneViewport();
   const compactTablet = isCompactTabletViewport();
@@ -207,7 +205,7 @@ export function syncDeskPopoverTriggers(): void {
         continue;
       }
       setAttrIfChanged(btn, 'aria-pressed', isOpen ? 'true' : 'false');
-      if (btnId === 'btn-sheets-ribbon' || btnId === 'btn-dock-addons') {
+      if (btnId === 'btn-dock-addons') {
         setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
       }
       if (btnId === 'btn-active-brush') {
@@ -741,7 +739,7 @@ export function bindDeskToolbarEvents(
     ['btn-mute', actions.onToggleMute],
     ['btn-paper-sheet', actions.onTogglePaperPopover],
     ['btn-quick-new-sheet', actions.onNewSheet],
-    ['btn-sheets-ribbon', actions.onToggleSheetsRibbon],
+    ['btn-sheets-ribbon', actions.onOpenGallery],
     ['btn-drawing-to-coloring', actions.onConvertDrawingToColoring],
     ['btn-phone-zoom', actions.onTogglePhoneZoom],
     ['btn-sticker-delete', () => actions.onDeleteSelectedSticker?.()],

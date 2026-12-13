@@ -10,6 +10,19 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <circle cx="15" cy="20" r="3.4" fill="#FCD116" stroke="#2D231B" stroke-width="1.6"/>
     <path d="M9.5 34.5l7.5-8.5 5.5 5.2 4-3.8 5.5 7.1Z" fill="#3E7C67" stroke="#2D231B" stroke-width="1.8" stroke-linejoin="round"/>
   </symbol>
+  <symbol id="icon-sketchbook" viewBox="0 0 48 48" fill="none">
+    <rect x="10" y="7" width="31" height="34" rx="6" fill="#FCE8E1" stroke="#2D231B" stroke-width="2.3"/>
+    <path d="M17 7v34" stroke="#2D231B" stroke-width="2.3"/>
+    <rect x="7" y="13" width="6" height="4" rx="2" fill="#D95D39" stroke="#2D231B" stroke-width="1.7"/>
+    <rect x="7" y="22" width="6" height="4" rx="2" fill="#E9A825" stroke="#2D231B" stroke-width="1.7"/>
+    <rect x="7" y="31" width="6" height="4" rx="2" fill="#3E7C67" stroke="#2D231B" stroke-width="1.7"/>
+    <circle cx="29" cy="18.5" r="4.2" fill="#E9A825" stroke="#2D231B" stroke-width="1.7"/>
+    <path d="M21 33.5c3-5.2 11.5-5.2 14.8 0" stroke="#3E7C67" stroke-width="2.8" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="icon-plus-new" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round">
+    <path d="M12 5v14M5 12h14"/>
+    <circle cx="18.8" cy="5.2" r="1.7" fill="currentColor" stroke="none"/>
+  </symbol>
   <symbol id="icon-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M9 13 4 8.5 9 4"/>
     <path d="M4.5 8.5h10a5.2 5.2 0 0 1 0 10.4H11"/>

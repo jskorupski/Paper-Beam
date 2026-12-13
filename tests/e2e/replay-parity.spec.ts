@@ -57,14 +57,7 @@ async function dragStroke(
 }
 
 async function openNewSheetChooser(page: Page): Promise<void> {
-  const quickNew = page.locator('#btn-quick-new-sheet');
-  if (await quickNew.isVisible()) {
-    await quickNew.click();
-    return;
-  }
-  await page.locator('#btn-sheets-ribbon').click();
-  await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
-  await page.locator('#btn-ribbon-new-sheet').click();
+  await page.locator('#btn-quick-new-sheet').click();
 }
 
 async function openCurrentReplay(page: Page): Promise<void> {
@@ -146,7 +139,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
 
     const artId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
 
-    // 3. Switch to a blank sheet and switch back via Sheets Ribbon (restoredFromTiles = true path), then draw again
+    // 3. Switch to a blank sheet and switch back via Unified Sheets Browser (restoredFromTiles = true path), then draw again
     await openNewSheetChooser(page);
     await page.locator('[data-sheet-choice="blank"]').click();
     await page.waitForFunction(
@@ -154,8 +147,8 @@ test.describe('Movie Replay & Persistence Parity', () => {
       artId
     );
     await page.locator('#btn-sheets-ribbon').click();
-    await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
-    await page.locator(`.sheets-ribbon-card[data-artwork-id="${artId}"]`).click();
+    await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
+    await page.locator(`.gallery-card[data-artwork-id="${artId}"] .gallery-thumb-btn`).click();
     await page.waitForFunction(
       (expectedId) => (window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '') === expectedId,
       artId

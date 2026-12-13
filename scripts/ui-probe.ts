@@ -227,11 +227,23 @@ async function runAllStatesForViewport(
     await page.locator('#btn-close-desk-menu').click();
   }
 
-  // 4d. Peek Sketchbook Ribbon Open (Recent Sheets + Quick New + All Gallery)
+  // 4d. Unified 1-Tap Sheets Browser Open (Seeded with multiple sheets + filter tabs)
+  await page.evaluate(async () => {
+    await window.__STUDIO_DEBUG__?.loadColoringPage('animals-puppy');
+    window.__STUDIO_DEBUG__?.closeModals();
+  });
+  await drawQuickStroke(page);
+  await page.locator('#btn-quick-new-sheet').click();
+  await page.locator('[data-sheet-choice="blank"]').click();
+  await page.waitForTimeout(100);
+  await drawQuickStroke(page);
   await page.locator('#btn-sheets-ribbon').click();
-  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-  await page.locator('.sheets-ribbon-card').first().waitFor({ state: 'visible' });
-  await record('4d-sheets-ribbon', { stateKind: 'popover', capture: true });
+  await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator('.gallery-card').first().waitFor({ state: 'visible' });
+  await record('4d-sheets-browser', { stateKind: 'modal', capture: true });
+  await page.locator('[data-gallery-filter="coloring"]').click();
+  await record('4d2-sheets-filter-coloring', { stateKind: 'modal', capture: false });
+  await page.locator('[data-gallery-filter="all"]').click();
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
   // 5. Paper Selector + Add-ons Menu + Top Bar Confirm Clear

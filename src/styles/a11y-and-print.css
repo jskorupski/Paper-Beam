@@ -17,7 +17,7 @@ input:focus-visible,
       "colors colors";
   }
 
-  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.sheets-ribbon-popover) {
+  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover) {
     left: auto;
     right: 96px;
   }
@@ -30,7 +30,7 @@ input:focus-visible,
     grid-template-areas: "stage tools";
   }
 
-  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.sheets-ribbon-popover),
+  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover),
   body.left-handed .color-tray-popover {
     left: 4px;
     right: 114px;

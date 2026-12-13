@@ -530,7 +530,7 @@
     padding: 0;
   }
 
-  .desk-popover:not(.sheets-ribbon-popover):not(.desk-menu-popover):not(.layers-popover),
+  .desk-popover:not(.desk-menu-popover):not(.layers-popover),
   .color-tray-popover {
     top: auto;
     left: 0;
@@ -642,7 +642,7 @@
     padding: 0;
   }
 
-  .desk-popover:not(.sheets-ribbon-popover):not(.desk-menu-popover):not(.layers-popover),
+  .desk-popover:not(.desk-menu-popover):not(.layers-popover),
   .color-tray-popover {
     top: auto;
     bottom: 4px;

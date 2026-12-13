@@ -120,13 +120,9 @@ export async function openDeskMenuForControl(page: Page, targetSelector: string)
   const direct = page.locator(targetSelector).first();
   if (await direct.isVisible()) return targetSelector;
   if (targetSelector === '#btn-gallery') {
-    if (await page.locator('#btn-desk-gallery').isVisible()) return '#btn-desk-gallery';
     const sheetsBtn = page.locator('#btn-sheets-ribbon').first();
-    if (await sheetsBtn.isVisible()) {
-      await sheetsBtn.click();
-      await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-      if (await direct.isVisible()) return targetSelector;
-    }
+    if (await sheetsBtn.isVisible()) return '#btn-sheets-ribbon';
+    if (await page.locator('#btn-desk-gallery').isVisible()) return '#btn-desk-gallery';
   }
   if (await page.locator('#btn-desk-menu').isVisible()) {
     await page.locator('#btn-desk-menu').click();

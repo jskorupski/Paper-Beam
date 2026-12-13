@@ -35,6 +35,7 @@ import {
   syncToolButtonsUi,
   syncUndoRedoButtons,
 } from './desk-toolbar';
+import { refreshTopBarSheetsCount } from './gallery-sheet-helpers';
 import { hasUserSheetMarks, NotebookController, resolveScreenMatchedSheetDims } from './notebook-controller';
 import { PanRailController } from './pan-rail-controller';
 import { bindDeskInstallUi } from './pwa-install-controller';
@@ -188,8 +189,14 @@ export class StudioApp {
         this.stack.setArtboardOrientation(o, this.prefs.tier);
         this.syncColoringUi();
       },
-      onArtworkDeleted: (id) => this.notebooks.handleArtworkDeleted(id),
-      onArtworkRestored: (id) => this.notebooks.handleArtworkRestored(id),
+      onArtworkDeleted: (id) => {
+        this.notebooks.handleArtworkDeleted(id);
+        this.refreshSheetsCount();
+      },
+      onArtworkRestored: (id) => {
+        this.notebooks.handleArtworkRestored(id);
+        this.refreshSheetsCount();
+      },
       persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
       openBlankDrawSheet: () => this.notebooks.openBlankDrawSheet(false, { skipStash: true }),
       convertDrawingToColoringPage: () => this.notebooks.convertDrawingToColoringSheet(),
@@ -356,6 +363,10 @@ export class StudioApp {
       syncContainerScrollCue(this.rack);
     };
 
+    const finishApplyState = () => {
+      this.syncColoringUi();
+      this.syncUndoRedoUi();
+    };
     const syncDisplayAndEmptySheet = (allowRotationExpand = false) => {
       const next = VpSync.syncStudioViewportLayout({
         shell: this.shell,
@@ -371,11 +382,7 @@ export class StudioApp {
         prevMetrics: this.cachedMetrics,
         onEmptyColoringOrientationChange: (w, h) =>
           void this.notebooks.reloadEmptyColoringForDimensions(w, h),
-        onExpandedArtboard: () => {
-          // Defer IDB write until user draws so accidental rotations stay 100% lossless across reload
-          this.syncUndoRedoUi();
-          this.syncColoringUi();
-        },
+        onExpandedArtboard: finishApplyState,
         onAfterSync: (coverChanged) => {
           this.panRailCtrl.sync();
           if (coverChanged) this.syncColoringUi();
@@ -417,21 +424,8 @@ export class StudioApp {
     });
   }
 
-  private syncColorTrayForViewport(resetPhoneHidden: boolean): void {
-    const phone = isPhoneViewport();
-    VpSync.syncSheetContextMounts(this.stack.getActiveColoringPageId() !== null);
-    const tray = document.getElementById('color-tray-popover');
-    if (tray) {
-      if (!phone) tray.hidden = false;
-      else if (resetPhoneHidden) tray.hidden = true;
-    }
-    const deskMenu = document.getElementById('desk-menu-popover');
-    if (deskMenu) {
-      if (!phone) deskMenu.hidden = false;
-      else if (resetPhoneHidden) deskMenu.hidden = true;
-    }
-    syncDeskPopoverTriggers();
-  }
+  private syncColorTrayForViewport = (resetPhoneHidden: boolean) =>
+    VpSync.syncColorTrayForViewport(this.stack.getActiveColoringPageId() !== null, resetPhoneHidden);
 
   private selectActiveColor(hex: string, continuous = false): void {
     this.prefs.activeColor = hex;
@@ -488,12 +482,14 @@ export class StudioApp {
   };
 
   private async finishPersist(targetId: string, op: Promise<number>, requestPersist = false): Promise<void> {
+    const prevCount = this.storedCommandCount;
     try {
       const nextCount = await op;
       if (this.activeArtworkId !== targetId) return;
       this.storedCommandCount = nextCount;
       this.notebooks.markActiveNotebookPersisted();
       this.syncColoringUi();
+      if (prevCount === 0 && nextCount > 0) this.refreshSheetsCount();
       if (requestPersist && !this.persistenceRequested) {
         this.persistenceRequested = true;
         void this.db.requestPersistence();
@@ -569,6 +565,7 @@ export class StudioApp {
     } finally {
       this.shell.dataset.restored = 'true';
       onRestored?.();
+      this.refreshSheetsCount();
       window.setTimeout(() => void this.session.ensureCustomAssetsHydrated(), 1500);
       window.setTimeout(() => void this.session.enforceStorageQuotaGuard(), 5000);
     }
@@ -585,14 +582,17 @@ export class StudioApp {
     });
 
   private renderSwatches(): void {
+    const finishTap = () => {
+      this.sound.playButtonTap();
+      this.haptics.trigger('tap');
+      if (isPhoneViewport()) this.closePopovers();
+    };
     renderDeskSwatches(this.rack, this.shell, this.prefs, {
       paletteTab: this.activePaletteTab,
       recentColors: this.recentColors,
       onSelectColor: (hex) => {
         this.selectActiveColor(hex);
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        if (isPhoneViewport()) this.closePopovers();
+        finishTap();
       },
       onSelectRainbowSwirl: () => {
         this.prefs.activeTool = 'rainbow_glitter';
@@ -600,9 +600,7 @@ export class StudioApp {
         savePreferences(this.prefs);
         this.syncToolUi();
         this.renderSwatches();
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
-        if (isPhoneViewport()) this.closePopovers();
+        finishTap();
       },
     });
   }
@@ -650,7 +648,6 @@ export class StudioApp {
       openPopover: (id) => this.openPopover(id),
       togglePopover: (id) => this.togglePopover(id),
       closePopovers: () => this.closePopovers(),
-      toggleSheetsRibbon: () => this.toggleSheetsRibbon(),
       handleSelectColoringPage: (p) => this.handleSelectColoringPage(p),
       disarmShapes: () => this.disarmShapes(),
       armDefaultShape: () => {
@@ -741,14 +738,9 @@ export class StudioApp {
     syncDeskPopoverTriggers();
   }
 
-  private toggleSheetsRibbon(): void {
-    const reopen = !this.modals.sheetsRibbon.isOpen();
-    this.closePopovers();
-    if (reopen) void this.modals.sheetsRibbon.open();
-  }
+  private refreshSheetsCount = (): void => refreshTopBarSheetsCount(this.db);
 
   private closePopovers = () => {
-    this.modals.sheetsRibbon.close();
     closeDeskPopovers();
     if (this.activePaletteTab === 'mix' && !isPhoneViewport()) {
       this.activePaletteTab = 'brights';
@@ -779,6 +771,7 @@ export class StudioApp {
     this.syncUndoRedoUi();
     this.syncColoringUi();
     this.modals.tierController.sync(this.activePaletteTab);
+    this.refreshSheetsCount();
   }
   private setTier(tier: StudioTier): void {
     this.prefs.tier = tier;

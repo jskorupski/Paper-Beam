@@ -194,15 +194,8 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     8
   );
 
-  // Create a 2nd sheet via 1-tap Quick New -> Blank Paper (or inside Sheets ribbon)
-  const quickNew = page.locator('#btn-quick-new-sheet');
-  if (await quickNew.isVisible()) {
-    await quickNew.click();
-  } else {
-    await page.locator('#btn-sheets-ribbon').click();
-    await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-    await page.locator('#btn-ribbon-new-sheet').click();
-  }
+  // Create a 2nd sheet via 1-tap + New -> Blank Paper -> draw mark so 2 sheets exist
+  await page.locator('#btn-quick-new-sheet').click();
   await page.locator('[data-sheet-choice="blank"]').waitFor({ state: 'visible' });
   await page.locator('[data-sheet-choice="blank"]').click();
   await page.waitForTimeout(180);
@@ -215,23 +208,26 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     8
   );
 
-  // Open Peek Sketchbook Ribbon -> verify Now/Last cards -> switch back to Last sheet
+  // Open Unified 1-Tap Sheets Browser -> verify Now pinning, filter chips, count badge, & 1-tap switch
   await page.locator('#btn-sheets-ribbon').click();
-  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-  const ribbonThumbCards = page.locator('.sheets-ribbon-card[data-artwork-id]');
-  await ribbonThumbCards.nth(1).waitFor({ state: 'visible' });
-  const ribbonCardCount = await ribbonThumbCards.count();
-  const ribbonPng = await page.screenshot({ type: 'png' });
-  await ribbonThumbCards.nth(1).click();
-  await page.locator('#sheets-ribbon-popover').waitFor({ state: 'hidden' });
-
-  // Open Gallery via UI trigger (after snapshot flush settles via click)
-  const galleryTrigger = await openDeskMenuForControl(page, '#btn-gallery');
-  await page.locator(galleryTrigger).click();
   await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('.gallery-card').first().waitFor({ state: 'visible' });
   const initialCards = await page.locator('.gallery-card').count();
+  const hasNowBadge = await page.locator('.gallery-card.is-current .gallery-now-badge').isVisible();
+  const badgeText = (await page.locator('#sheets-count-badge').textContent())?.trim() ?? '';
+  await page.locator('[data-gallery-filter="drawings"]').click();
+  const drawCards = await page.locator('.gallery-card').count();
+  await page.locator('[data-gallery-filter="all"]').click();
   const galleryPng = await page.screenshot({ type: 'png' });
+
+  // Switch back to previous sheet via 1-tap card click
+  await page.locator('.gallery-card:not(.is-current) .gallery-thumb-btn').first().click();
+  await page.locator('#gallery-dialog[open]').waitFor({ state: 'hidden' });
+
+  // Reopen Gallery via 1-tap My Art trigger
+  await page.locator('#btn-sheets-ribbon').click();
+  await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator('.gallery-card').first().waitFor({ state: 'visible' });
 
   // Launch Movie Replay at 4x and wait deterministically for command #1+ to paint
   await page.locator('.gallery-play-btn').first().click();
@@ -259,9 +255,8 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   const replayPng = await page.screenshot({ type: 'png' });
   await page.locator('#btn-close-replay').click();
 
-  // Reopen Gallery and test early release (<1.5s) then full 1.65s hold-to-delete + 5s Undo restore
-  const galleryReopen = await openDeskMenuForControl(page, '#btn-gallery');
-  await page.locator(galleryReopen).click();
+  // Reopen My Art and test early release (<1.5s) then full 1.65s hold-to-delete + 5s Undo restore
+  await page.locator('#btn-sheets-ribbon').click();
   await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
   await holdLocator(page, '.gallery-delete-btn', 420);
   const cardsAfterEarlyRelease = await page.locator('.gallery-card').count();
@@ -279,8 +274,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   const film = await saveActionFilmstrip(
     browser,
     [
-      { label: 'Sheets Ribbon', png: ribbonPng },
-      { label: 'Gallery Cards', png: galleryPng },
+      { label: 'My Art Browser', png: galleryPng },
       { label: 'Movie Replay 4x', png: replayPng },
       { label: 'Hold Delete -> Undo', png: restoredPng },
     ],
@@ -288,7 +282,9 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   );
 
   const passed =
-    ribbonCardCount >= 2 &&
+    hasNowBadge &&
+    drawCards >= 2 &&
+    Number(badgeText) >= 2 &&
     initialCards >= 2 &&
     replayNonBlank &&
     cardsAfterEarlyRelease === initialCards &&
@@ -299,7 +295,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     flow: 'gallery-movie-replay-and-safe-delete',
     viewport: preset.name,
     passed,
-    details: `cards=${initialCards}, replay=${replayNonBlank}, early=${cardsAfterEarlyRelease}, del=${cardsAfterDelete}, undo=${cardsAfterUndo}`,
+    details: `cards=${initialCards}, badge=${badgeText}, now=${hasNowBadge}, replay=${replayNonBlank}, early=${cardsAfterEarlyRelease}, del=${cardsAfterDelete}, undo=${cardsAfterUndo}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };

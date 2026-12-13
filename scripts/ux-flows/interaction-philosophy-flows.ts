@@ -283,10 +283,10 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   const colorArtId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   const colorPng = await page.screenshot({ type: 'png' });
 
-  // 3. Switch back to Sheet 1 via Sheets Ribbon -> lossless Sheet 1 restored! Then test Surprise (?)
+  // 3. Switch back to Sheet 1 via Unified Sheets Browser -> lossless Sheet 1 restored! Then test Surprise (?)
   await page.locator('#btn-sheets-ribbon').click();
-  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-  await page.locator(`.sheets-ribbon-card[data-artwork-id="${drawState.artId}"]`).click();
+  await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator(`.gallery-card[data-artwork-id="${drawState.artId}"] .gallery-thumb-btn`).click();
   await page.waitForFunction(
     (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
     drawState.artId
@@ -369,10 +369,10 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     window.__STUDIO_DEBUG__?.setTier('play');
   });
 
-  // Return cleanly to Sheet 1 via Sheets ribbon and verify 1-tap front-and-center Replay opens when marks exist
+  // Return cleanly to Sheet 1 via Unified Sheets Browser and verify 1-tap front-and-center Replay opens when marks exist
   await page.locator('#btn-sheets-ribbon').click();
-  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-  await page.locator(`.sheets-ribbon-card[data-artwork-id="${drawState.artId}"]`).click();
+  await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator(`.gallery-card[data-artwork-id="${drawState.artId}"] .gallery-thumb-btn`).click();
   await page.waitForFunction(
     (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
     drawState.artId
@@ -521,8 +521,8 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   const colorTapNoStrayPaint = undoAfterTapColor === undoBeforeTapColor;
 
   await page.locator('#btn-sheets-ribbon').click();
-  await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-  await page.locator(`.sheets-ribbon-card[data-artwork-id="${firstSheetId}"]`).click();
+  await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+  await page.locator(`.gallery-card[data-artwork-id="${firstSheetId}"] .gallery-thumb-btn`).click();
   await page.waitForFunction(
     (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
     firstSheetId

@@ -27,7 +27,7 @@ PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, s
 - **Curated & Magic Surprise Coloring Pages:** 36 illustrated pages plus 5 procedural **Magic** generators with portrait and landscape layouts, **No Spill** masking, and **Outline Page** photo-to-line conversion in Studio.
 - **Paper Craft Studios:** Zoomed folded **Paper Cutouts** (`2–8` folds & Accordion), **Stickers** (`72` curated + **Make Own** die-cut studio), interactive **Shapes** (`Trail`, `Stamp`, `Grow`, `Box`), and seamless **Pattern Maker**.
 - **Live Symmetry & Multi-Touch:** Mirror, Kaleidoscope (`4–12`-way), Pinwheel, and Spiral guides across brushes, eraser, and shapes, alongside up to 3 layers and 5-finger painting with palm rejection.
-- **Sketchbook, Gallery & Replay:** Grouped **`+ New`** chooser, quick **Sheets** ribbon, local **Gallery** auto-saves, `1×/2×/4×` stroke-by-stroke Movie Replay, PNG export, and printable sheets.
+- **Sketchbook, Gallery & Replay:** Terracotta **`+ New`** sheet chooser, 1-tap **`My Art`** sheet browser (`All | Drawings | Coloring`, live count badge, `Now` pin & recency chips), local auto-saves, `1×/2×/4×` stroke-by-stroke Movie Replay, PNG export, and printable sheets.
 - **Parent Controls:** Timed hold gates protect tier locks, high contrast, reduced motion, left-handed desk mirroring, app updates, and `.json` backups.
 
 ### Growth Stages

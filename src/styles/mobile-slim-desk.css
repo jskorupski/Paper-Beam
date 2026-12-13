@@ -290,7 +290,6 @@
     order: 0;
     flex-basis: auto;
   }
-
   #fold-preview-canvas {
     width: clamp(160px, min(28vw, 29dvh), 236px);
     height: clamp(160px, min(28vw, 29dvh), 236px);
@@ -301,7 +300,6 @@
   #app-shell .desk-workspace {
     grid-template-columns: 136px minmax(0, 1fr);
   }
-
   #app-shell .tool-rail {
     display: grid;
     grid-template-columns: repeat(2, 62px);
@@ -329,6 +327,16 @@
     .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
     left: auto;
     right: 144px;
+  }
+}
+@media (min-width: 1181px) and (min-height: 451px) and (max-height: 860px) {
+  .sticker-drawer {
+    bottom: calc(80px + var(--safe-bottom));
+    width: min(460px, calc(100% - 164px));
+    max-height: min(520px, calc(100% - 92px - var(--safe-bottom)));
+  }
+  .sticker-drawer-head {
+    flex-wrap: wrap;
   }
 }
 
@@ -544,6 +552,7 @@
     display: none;
   }
 
+  .paper-mat:has(> #btn-stay-inside:not([hidden])) > #btn-phone-zoom,
   .paper-mat > #btn-stay-inside:not([hidden]) ~ #btn-phone-zoom {
     right: 58px;
   }
@@ -618,7 +627,7 @@
     grid-template-columns: repeat(5, minmax(44px, 1fr));
   }
 
-  .desk-popover:not(.desk-menu-popover):not(.layers-popover):not(.sheets-ribbon-popover),
+  .desk-popover:not(.desk-menu-popover):not(.layers-popover),
   .color-tray-popover {
     bottom: 52px;
     max-height: calc(100% - 58px);
@@ -690,7 +699,6 @@
     overflow-x: visible;
   }
 }
-
 /* --- Narrowest 320px-340px Bezel & Gap Guard --- */
 @media (max-width: 340px) {
   .desk-menu-popover {
@@ -698,7 +706,6 @@
     padding: 10px;
   }
 }
-
 /* --- Phone Landscape (max-height: 450px): Single-Column Left Dock --- */
 @media (max-height: 450px) and (orientation: landscape) {
   .desk-menu-popover {
@@ -707,20 +714,18 @@
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-
   .tool-rail {
     grid-template-columns: 48px;
     gap: var(--touch-gap);
     align-content: center;
   }
-
   .tool-rail .cta-label {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .desk-popover:not(.desk-menu-popover):not(.layers-popover):not(.sheets-ribbon-popover),
+  .desk-popover:not(.desk-menu-popover):not(.layers-popover),
   .color-tray-popover {
     left: 54px;
     max-width: calc(100% - 58px);
@@ -754,7 +759,6 @@
     min-height: 44px;
     padding: 0 8px;
   }
-
   body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover),
   body.left-handed .color-tray-popover {
     left: 4px;
@@ -766,7 +770,6 @@
     right: 54px;
   }
 }
-
 /* --- High Contrast Overrides (Light & Dark) --- */
 body.high-contrast .history-rocker,
 body.high-contrast .sticker-drawer,
@@ -781,7 +784,6 @@ body.high-contrast .tool-btn.pattern-active {
     0 0 0 2.5px var(--terracotta),
     0 3px 0 var(--terracotta-deep);
 }
-
 @media (max-width: 359px) {
   .history-rocker,
   body.high-contrast .history-rocker {

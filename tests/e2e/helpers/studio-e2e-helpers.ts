@@ -117,13 +117,9 @@ export async function openBoxControl(page: Page, selector: string): Promise<void
 export async function openDeskMenuTrigger(page: Page, selector: string): Promise<string> {
   if (await page.locator(selector).first().isVisible()) return selector;
   if (selector === '#btn-gallery') {
-    if (await page.locator('#btn-desk-gallery').isVisible()) return '#btn-desk-gallery';
     const sheetsBtn = page.locator('#btn-sheets-ribbon').first();
-    if (await sheetsBtn.isVisible()) {
-      await sheetsBtn.click();
-      await page.locator('#sheets-ribbon-popover:not([hidden])').waitFor({ state: 'visible' });
-      if (await page.locator(selector).first().isVisible()) return selector;
-    }
+    if (await sheetsBtn.isVisible()) return '#btn-sheets-ribbon';
+    if (await page.locator('#btn-desk-gallery').isVisible()) return '#btn-desk-gallery';
   }
   if (await page.locator('#btn-desk-menu').isVisible()) {
     await page.locator('#btn-desk-menu').click();

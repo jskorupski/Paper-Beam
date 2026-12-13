@@ -8,6 +8,7 @@ import {
   isPhoneViewport,
   type PaletteTabId,
   syncActiveColorVar,
+  syncDeskPopoverTriggers,
 } from './desk-toolbar';
 import type { ParentGateModal } from './parent-gate-modal';
 import { applyThemePreference } from './theme-controller';
@@ -319,7 +320,7 @@ export function attachStudioViewportObservers(params: {
  * Mounts `#btn-stay-inside`, `#btn-phone-zoom`, and `#btn-layers` cleanly per viewport:
  * - Desktop / Large Tablet: `#folio-controls` (`#folio-header`)
  * - Compact Tablet & Phone Landscape: `#compact-top-context` inside `#top-calm-bar` (`0px` `#folio-header`)
- * - Phone Portrait (`>= 375px`): `#btn-stay-inside` + `#btn-layers` in `#compact-top-context` (unless narrow Coloring),
+ * - Phone Portrait (`>= 375px`): `#btn-stay-inside` (`>= 375px`) + icon-only `#btn-layers` (`>= 400px`) in `#compact-top-context` (unless narrow Coloring),
  *   and `#btn-phone-zoom` floating top-right inside `.paper-mat` only while zoomed
  * - Phone Portrait (`<= 374px`): `#btn-stay-inside` + `#btn-phone-zoom` floating in `.paper-mat`
  */
@@ -351,10 +352,10 @@ export function syncSheetContextMounts(hasColoring: boolean): void {
   }
 
   if (phone) {
-    mount(zoomBtn, paperMat);
     if (w >= 375) {
       mount(stayBtn, topContext);
-      mount(layersBtn, topContext);
+      if (w >= 400) mount(layersBtn, topContext);
+      else mount(layersBtn, folioControls);
       if (w < 480 && hasColoring) topContext.dataset.hideLayers = 'true';
       else delete topContext.dataset.hideLayers;
     } else {
@@ -362,6 +363,7 @@ export function syncSheetContextMounts(hasColoring: boolean): void {
       mount(layersBtn, folioControls);
       delete topContext.dataset.hideLayers;
     }
+    mount(zoomBtn, paperMat);
     return;
   }
 
@@ -387,4 +389,17 @@ export function syncPaletteCycleButton(activeTab: PaletteTabId): void {
   }
   btn.classList.toggle('active', activeTab !== 'mix');
   btn.setAttribute('aria-pressed', activeTab !== 'mix' ? 'true' : 'false');
+}
+
+/** Shows docked color tray / desk menu on tablets+desktop and hides on phone reset. */
+export function syncColorTrayForViewport(hasColoring: boolean, resetPhoneHidden: boolean): void {
+  const phone = isPhoneViewport();
+  syncSheetContextMounts(hasColoring);
+  for (const id of ['color-tray-popover', 'desk-menu-popover']) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    if (!phone) el.hidden = false;
+    else if (resetPhoneHidden) el.hidden = true;
+  }
+  syncDeskPopoverTriggers();
 }

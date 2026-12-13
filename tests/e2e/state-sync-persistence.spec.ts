@@ -39,24 +39,11 @@ async function openPatternModal(page: Page): Promise<void> {
 }
 
 async function openGallery(page: Page): Promise<void> {
-  const topGallery = page.locator('#btn-gallery');
-  if (await topGallery.isVisible()) {
-    await topGallery.click();
-    return;
-  }
   await page.locator('#btn-sheets-ribbon').click();
-  await expect(page.locator('#sheets-ribbon-popover')).toBeVisible();
-  await page.locator('#btn-gallery').click();
 }
 
 async function clickNewBlankSheet(page: Page): Promise<void> {
-  const quickNew = page.locator('#btn-quick-new-sheet');
-  if (await quickNew.isVisible()) {
-    await quickNew.click();
-  } else {
-    await page.locator('#btn-sheets-ribbon').click();
-    await page.locator('#btn-ribbon-new-sheet').click();
-  }
+  await page.locator('#btn-quick-new-sheet').click();
   await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
   await page.locator('[data-sheet-choice="blank"]').click();
   await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();

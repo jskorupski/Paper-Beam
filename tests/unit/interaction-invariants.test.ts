@@ -10,6 +10,11 @@ import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
 import { syncPopoverUiState } from '../../src/ui/desk-toolbar';
 import {
+  computeSheetFilterCounts,
+  filterAndOrderSheets,
+  formatSheetRecency,
+} from '../../src/ui/gallery-sheet-helpers';
+import {
   getAllowedShapeModesForTier,
   getDefaultShapeModeForTier,
   resolveShapeStampRadius,
@@ -17,7 +22,6 @@ import {
   ShapeInteractionController,
   shouldShowShapeSizePresets,
 } from '../../src/ui/shape-interaction';
-import { selectRibbonArtworks } from '../../src/ui/sheets-ribbon-controller';
 import { getDefaultActiveBrushForPicker } from '../../src/ui/studio-app-bindings';
 import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
 import { SYMMETRY_BADGE_LABELS, syncSymmetryModifierButtons } from '../../src/ui/symmetry-popover';
@@ -178,28 +182,46 @@ function makeArtworkStub(id: string, updatedAt: number, deletedAt?: number): Sto
   };
 }
 
-describe('Peek Sketchbook Ribbon ordering (selectRibbonArtworks)', () => {
-  const sample = [
+describe('Unified Sheets Browser filtering and recency helpers', () => {
+  const sample: StoredArtworkMeta[] = [
     makeArtworkStub('sheet-old', 100),
     makeArtworkStub('sheet-trashed', 999, 888),
+    { ...makeArtworkStub('sheet-color', 420), coloringSheetId: 'animals-puppy' },
     makeArtworkStub('sheet-active', 200),
     makeArtworkStub('sheet-prev', 500),
-    makeArtworkStub('sheet-third', 350),
   ];
 
-  it('excludes deleted sheets and places active first (Now) then newest previous (Last)', () => {
-    const tabletPick = selectRibbonArtworks(sample, 'sheet-active', 3);
-    expect(tabletPick.map((a) => a.id)).toEqual(['sheet-active', 'sheet-prev', 'sheet-third']);
-
-    const phonePick = selectRibbonArtworks(sample, 'sheet-active', 2);
-    expect(phonePick.map((a) => a.id)).toEqual(['sheet-active', 'sheet-prev']);
+  it('excludes deleted sheets, filters All/Drawings/Coloring, and pins active sheet first', () => {
+    expect(computeSheetFilterCounts(sample)).toEqual({ all: 4, drawings: 3, coloring: 1 });
+    expect(filterAndOrderSheets(sample, 'sheet-active', 'all').map((a) => a.id)).toEqual([
+      'sheet-active',
+      'sheet-prev',
+      'sheet-color',
+      'sheet-old',
+    ]);
+    expect(filterAndOrderSheets(sample, 'sheet-active', 'drawings').map((a) => a.id)).toEqual([
+      'sheet-active',
+      'sheet-prev',
+      'sheet-old',
+    ]);
+    expect(filterAndOrderSheets(sample, 'sheet-active', 'coloring').map((a) => a.id)).toEqual([
+      'sheet-color',
+    ]);
   });
 
-  it('orders strictly by updatedAt desc when active sheet is unsaved or empty', () => {
-    const pick = selectRibbonArtworks(sample, 'unsaved-draft', 3);
-    expect(pick.map((a) => a.id)).toEqual(['sheet-prev', 'sheet-third', 'sheet-active']);
-    expect(selectRibbonArtworks(sample, '', 2).map((a) => a.id)).toEqual(['sheet-prev', 'sheet-third']);
-    expect(selectRibbonArtworks([], 'sheet-active', 3)).toEqual([]);
+  it('orders strictly by updatedAt desc when active sheet is unsaved and formats recency', () => {
+    const now = new Date(2026, 11, 13, 14, 0, 0).getTime();
+    expect(filterAndOrderSheets(sample, 'unsaved-draft', 'all').map((a) => a.id)).toEqual([
+      'sheet-prev',
+      'sheet-color',
+      'sheet-active',
+      'sheet-old',
+    ]);
+    expect(filterAndOrderSheets([], 'sheet-active', 'all')).toEqual([]);
+    expect(formatSheetRecency(now - 30_000, now)).toBe('Just now');
+    expect(formatSheetRecency(new Date(2026, 11, 13, 9, 0, 0).getTime(), now)).toBe('Today');
+    expect(formatSheetRecency(new Date(2026, 11, 12, 16, 0, 0).getTime(), now)).toBe('Yesterday');
+    expect(formatSheetRecency(new Date(2026, 11, 10, 11, 0, 0).getTime(), now)).toBe('Dec 10');
   });
 });
 

@@ -784,9 +784,5 @@ body.left-handed .sticker-floating-delete {
     body #app-shell {
       padding-top: max(14px, calc(var(--safe-top) + 10px));
     }
-
-    .sheets-ribbon-popover {
-      top: calc(max(14px, calc(var(--safe-top) + 10px)) + 58px);
-    }
   }
 }

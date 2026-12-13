@@ -63,14 +63,14 @@
   <!-- Top Utility Bar -->
   <header id="top-calm-bar" class="top-calm-bar">
   <div class="top-group-left">
-  <div id="sheets-nav-pill" class="sheets-nav-pill" role="group" aria-label="Sheets">
-  <button type="button" id="btn-sheets-ribbon" class="clay-btn sheets-pill-btn" data-touch-role="primary" aria-label="Recent Sheets" aria-expanded="false" aria-controls="sheets-ribbon-popover">
-  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-gallery"/></svg>
-  <span class="cta-label">Sheets</span>
-  <span class="sheets-caret" aria-hidden="true">▾</span>
+  <div id="sheets-nav-pill" class="sheets-nav-pill" role="group" aria-label="My Art and New Sheet">
+  <button type="button" id="btn-sheets-ribbon" class="clay-btn sheets-pill-btn sheets-art-btn" data-touch-role="primary" aria-label="My Art">
+  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-sketchbook"/></svg>
+  <span class="cta-label">My Art</span>
+  <span id="sheets-count-badge" class="sheets-count-badge" data-empty="true">0</span>
   </button>
   <button type="button" id="btn-quick-new-sheet" class="clay-btn sheets-pill-btn sheets-new-btn" data-touch-role="primary" aria-label="New Fresh Sheet">
-  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-new-sheet"/></svg>
+  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-plus-new"/></svg>
   <span class="cta-label">New</span>
   </button>
   </div>
@@ -156,9 +156,6 @@
   </button>
   </div>
   </div>
-  <section id="sheets-ribbon-popover" class="desk-popover sheets-ribbon-popover" aria-label="Quick Sheet Switcher" hidden>
-  <div id="sheets-ribbon-strip" class="sheets-ribbon-strip" role="list"></div>
-  </section>
   </header>
 
   <main id="desk-workspace" class="desk-workspace">

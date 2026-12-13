@@ -94,6 +94,7 @@
 .replay-speed-btn,
 .gallery-new-btn,
 .gallery-empty-new-btn,
+.gallery-filter-btn,
 .undo-toast-btn {
   border-radius: 12px;
 }
@@ -212,14 +213,6 @@
 
   .desk-popover {
     border-radius: 22px;
-  }
-
-  .sheets-ribbon-popover {
-    border-radius: 20px;
-  }
-
-  .sheets-ribbon-card {
-    border-radius: 10px;
   }
 
   .sticker-drawer {

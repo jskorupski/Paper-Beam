@@ -7,7 +7,16 @@ import {
 import type { StoredArtworkMeta } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { StudioDatabase } from '../storage/studio-db';
+import {
+  computeSheetFilterCounts,
+  filterAndOrderSheets,
+  formatSheetRecency,
+  type GallerySheetFilter,
+  syncTopBarSheetsCountBadge,
+} from './gallery-sheet-helpers';
 import { detectInstallPlatform, getPwaInstallController } from './pwa-install-controller';
+
+export { filterAndOrderSheets, formatSheetRecency, type GallerySheetFilter, syncTopBarSheetsCountBadge };
 
 export const GALLERY_DELETE_HOLD_MS = CONST_GALLERY_DELETE_HOLD_MS;
 export const GALLERY_UNDO_TOAST_MS = GALLERY_DELETE_UNDO_MS;
@@ -17,6 +26,8 @@ const A2HS_MIN_ARTWORKS = 3;
 
 export interface GalleryViewCallbacks {
   db: StudioDatabase;
+  getActiveArtworkId?: () => string;
+  onCountChanged?: (count: number) => void;
   onOpenArtwork(id: string): Promise<void>;
   onPlayReplay(id: string, speed?: 1 | 2 | 4): Promise<void>;
   onNewSheet(): Promise<void>;
@@ -121,6 +132,10 @@ export class GalleryView {
   private card: HTMLElement;
   private gridEl: HTMLElement;
   private nudgeSlotEl: HTMLElement;
+  private totalCountEl!: HTMLElement;
+  private filterButtons = new Map<GallerySheetFilter, HTMLButtonElement>();
+  private activeFilter: GallerySheetFilter = 'all';
+  private allArtworks: StoredArtworkMeta[] = [];
 
   private activeObjectUrls: string[] = [];
   private renderSeq = 0;
@@ -170,23 +185,74 @@ export class GalleryView {
     const header = document.createElement('div');
     header.className = 'picker-header gallery-header';
 
+    const titleGroup = document.createElement('div');
+    titleGroup.className = 'gallery-title-group';
+    titleGroup.appendChild(createSvgIcon('#icon-sketchbook', 'btn-svg gallery-title-icon'));
+    const titleEl = document.createElement('h2');
+    titleEl.className = 'picker-title gallery-title';
+    titleEl.textContent = 'My Art';
+    titleGroup.appendChild(titleEl);
+    this.totalCountEl = document.createElement('span');
+    this.totalCountEl.id = 'gallery-total-count';
+    this.totalCountEl.className = 'gallery-total-pill';
+    this.totalCountEl.textContent = '0';
+    titleGroup.appendChild(this.totalCountEl);
+    header.appendChild(titleGroup);
+
+    const filterBar = document.createElement('div');
+    filterBar.className = 'gallery-filter-bar';
+    filterBar.setAttribute('role', 'tablist');
+    filterBar.setAttribute('aria-label', 'Filter Sheets');
+    const filterDefs: ReadonlyArray<readonly [GallerySheetFilter, string]> = [
+      ['all', 'All'],
+      ['drawings', 'Drawings'],
+      ['coloring', 'Coloring'],
+    ];
+    for (const [filterKey, label] of filterDefs) {
+      const fBtn = document.createElement('button');
+      fBtn.type = 'button';
+      fBtn.className =
+        filterKey === this.activeFilter
+          ? 'clay-btn gallery-filter-btn active'
+          : 'clay-btn gallery-filter-btn';
+      fBtn.dataset.galleryFilter = filterKey;
+      fBtn.dataset.touchRole = 'primary';
+      fBtn.setAttribute('role', 'tab');
+      fBtn.setAttribute('aria-selected', filterKey === this.activeFilter ? 'true' : 'false');
+      fBtn.textContent = label;
+      bindTactileButtonTap(fBtn, this.shell, () => {
+        if (this.activeFilter === filterKey) return;
+        this.callbacks.onTapFeedback();
+        this.activeFilter = filterKey;
+        this.syncFilterButtonsUi();
+        this.revokeObjectUrls();
+        this.renderArtworks(this.allArtworks);
+      });
+      this.filterButtons.set(filterKey, fBtn);
+      filterBar.appendChild(fBtn);
+    }
+    header.appendChild(filterBar);
+
+    const headerActions = document.createElement('div');
+    headerActions.className = 'gallery-header-actions';
+
     const newSheetBtn = document.createElement('button');
     newSheetBtn.type = 'button';
     newSheetBtn.id = 'btn-gallery-new-sheet';
-    newSheetBtn.className = 'clay-btn gallery-new-btn';
+    newSheetBtn.className = 'clay-btn sheets-new-btn gallery-new-btn';
     newSheetBtn.dataset.touchRole = 'primary';
     newSheetBtn.setAttribute('aria-label', 'New Sheet');
-    newSheetBtn.appendChild(createSvgIcon('#icon-new-sheet'));
+    newSheetBtn.appendChild(createSvgIcon('#icon-plus-new'));
     const newLabel = document.createElement('span');
     newLabel.className = 'gallery-new-label';
-    newLabel.textContent = '+ New Sheet';
+    newLabel.textContent = 'New';
     newSheetBtn.appendChild(newLabel);
     bindTactileButtonTap(newSheetBtn, this.shell, () => {
       this.callbacks.onTapFeedback();
       this.close();
       void this.callbacks.onNewSheet();
     });
-    header.appendChild(newSheetBtn);
+    headerActions.appendChild(newSheetBtn);
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -199,7 +265,8 @@ export class GalleryView {
       this.callbacks.onTapFeedback();
       this.close();
     });
-    header.appendChild(closeBtn);
+    headerActions.appendChild(closeBtn);
+    header.appendChild(headerActions);
     this.card.appendChild(header);
 
     const nudgeSlotEl = document.createElement('div');
@@ -216,7 +283,25 @@ export class GalleryView {
     return { nudgeSlotEl, gridEl };
   }
 
+  private syncFilterButtonsUi(): void {
+    const counts = computeSheetFilterCounts(this.allArtworks);
+    this.totalCountEl.textContent = String(counts.all);
+    const labels: Record<GallerySheetFilter, string> = {
+      all: counts.all > 0 ? `All (${counts.all})` : 'All',
+      drawings: counts.drawings > 0 ? `Draw (${counts.drawings})` : 'Drawings',
+      coloring: counts.coloring > 0 ? `Color (${counts.coloring})` : 'Coloring',
+    };
+    for (const [key, btn] of this.filterButtons) {
+      const active = key === this.activeFilter;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      btn.textContent = labels[key];
+    }
+  }
+
   async open(): Promise<void> {
+    this.activeFilter = 'all';
+    this.syncFilterButtonsUi();
     if (!this.dialog.open) {
       this.dialog.showModal();
     }
@@ -260,6 +345,10 @@ export class GalleryView {
     }
     if (seq !== this.renderSeq) return;
 
+    this.allArtworks = artworks;
+    syncTopBarSheetsCountBadge(artworks.length);
+    this.callbacks.onCountChanged?.(artworks.length);
+    this.syncFilterButtonsUi();
     this.renderA2hsNudge(artworks.length);
     this.renderArtworks(artworks);
   }
@@ -299,17 +388,19 @@ export class GalleryView {
 
   private renderArtworks(artworks: readonly StoredArtworkMeta[]): void {
     this.gridEl.innerHTML = '';
-    this.renderedCount = artworks.length;
+    const activeId = this.callbacks.getActiveArtworkId?.() ?? '';
+    const filtered = filterAndOrderSheets(artworks, activeId, this.activeFilter);
+    this.renderedCount = filtered.length;
 
     if (artworks.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'gallery-empty-state';
       const emptyBtn = document.createElement('button');
       emptyBtn.type = 'button';
-      emptyBtn.className = 'clay-btn gallery-empty-new-btn';
+      emptyBtn.className = 'clay-btn sheets-new-btn gallery-empty-new-btn';
       emptyBtn.dataset.touchRole = 'primary';
       emptyBtn.setAttribute('aria-label', 'Start a New Drawing');
-      emptyBtn.appendChild(createSvgIcon('#icon-new-sheet'));
+      emptyBtn.appendChild(createSvgIcon('#icon-plus-new'));
       bindTactileButtonTap(emptyBtn, this.shell, () => {
         this.callbacks.onTapFeedback();
         this.close();
@@ -320,25 +411,50 @@ export class GalleryView {
       return;
     }
 
-    for (const art of artworks) {
-      this.gridEl.appendChild(this.createArtworkCard(art));
+    if (filtered.length === 0) {
+      const emptyFilter = document.createElement('div');
+      emptyFilter.className = 'gallery-empty-state gallery-empty-filter';
+      const msg = document.createElement('p');
+      msg.className = 'gallery-empty-msg';
+      msg.textContent =
+        this.activeFilter === 'coloring' ? 'No coloring sheets yet.' : 'No freehand drawings yet.';
+      emptyFilter.appendChild(msg);
+      const showAllBtn = document.createElement('button');
+      showAllBtn.type = 'button';
+      showAllBtn.className = 'clay-btn gallery-filter-btn';
+      showAllBtn.dataset.touchRole = 'primary';
+      showAllBtn.textContent = 'Show All Sheets';
+      bindTactileButtonTap(showAllBtn, this.shell, () => {
+        this.callbacks.onTapFeedback();
+        this.activeFilter = 'all';
+        this.syncFilterButtonsUi();
+        this.revokeObjectUrls();
+        this.renderArtworks(this.allArtworks);
+      });
+      emptyFilter.appendChild(showAllBtn);
+      this.gridEl.appendChild(emptyFilter);
+      return;
+    }
+
+    for (const art of filtered) {
+      this.gridEl.appendChild(this.createArtworkCard(art, art.id === activeId));
     }
   }
 
-  private createArtworkCard(art: StoredArtworkMeta): HTMLElement {
+  private createArtworkCard(art: StoredArtworkMeta, isCurrent: boolean): HTMLElement {
     const cardEl = document.createElement('article');
-    cardEl.className = 'gallery-card';
+    cardEl.className = isCurrent ? 'gallery-card is-current' : 'gallery-card';
     cardEl.dataset.artworkId = art.id;
+    if (isCurrent) cardEl.setAttribute('aria-current', 'page');
 
     const thumbBtn = document.createElement('button');
     thumbBtn.type = 'button';
     thumbBtn.className = 'gallery-thumb-btn';
     thumbBtn.dataset.touchRole = 'primary';
-    thumbBtn.setAttribute('aria-label', 'Open Saved Artwork');
-    thumbBtn.style.setProperty('aspect-ratio', `${art.width || 1600} / ${art.height || 1200}`);
+    thumbBtn.setAttribute('aria-label', isCurrent ? 'Current Sheet' : 'Open Saved Artwork');
 
     if (art.thumbnailBytes && art.thumbnailBytes.byteLength > 0) {
-      const url = URL.createObjectURL(new Blob([art.thumbnailBytes], { type: 'image/png' }));
+      const url = URL.createObjectURL(new Blob([art.thumbnailBytes], { type: 'image/jpeg' }));
       this.activeObjectUrls.push(url);
       const img = document.createElement('img');
       img.className = 'gallery-thumb-img';
@@ -351,10 +467,24 @@ export class GalleryView {
       thumbBtn.appendChild(createPlaceholderThumb(art));
     }
 
+    if (isCurrent) {
+      const nowBadge = document.createElement('span');
+      nowBadge.className = 'gallery-now-badge';
+      nowBadge.textContent = 'Now';
+      thumbBtn.appendChild(nowBadge);
+    }
+
+    const dateChip = document.createElement('span');
+    dateChip.className = 'gallery-date-chip';
+    dateChip.textContent = formatSheetRecency(art.updatedAt);
+    thumbBtn.appendChild(dateChip);
+
     bindTactileButtonTap(thumbBtn, this.shell, () => {
       this.callbacks.onTapFeedback();
       this.close();
-      void this.callbacks.onOpenArtwork(art.id);
+      if (!isCurrent) {
+        void this.callbacks.onOpenArtwork(art.id);
+      }
     });
     cardEl.appendChild(thumbBtn);
 

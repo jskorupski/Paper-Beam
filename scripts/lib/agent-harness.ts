@@ -556,12 +556,7 @@ export async function auditViewportGeometry(
       }
       if ((isTabletOrDesktop || isCompactTablet) && stateKind === 'popover') {
         for (const pop of document.querySelectorAll<HTMLElement>('.desk-popover')) {
-          if (
-            !isVisible(pop) ||
-            pop.id === 'color-tray-popover' ||
-            pop.id === 'desk-menu-popover' ||
-            pop.id === 'sheets-ribbon-popover'
-          ) {
+          if (!isVisible(pop) || pop.id === 'color-tray-popover' || pop.id === 'desk-menu-popover') {
             continue;
           }
           const pr = pop.getBoundingClientRect();
