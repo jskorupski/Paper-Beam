@@ -1,7 +1,7 @@
 import { BRUSH_SPECS, computeDabGeometry, computeRainbowHue } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba, hslToCss } from '../core/prng';
 import type { SampledDab } from '../core/spline';
-import type { BrushToolId, RainbowSubMode } from '../core/types';
+import type { BrushEdgeMode, BrushToolId, RainbowSubMode } from '../core/types';
 import { renderAdvancedBrushDab } from './advanced-brushes';
 import { getPaperHeightmap, getTintedCrayonToothPattern } from './paper-textures';
 
@@ -11,6 +11,7 @@ export interface DabRenderParams {
   color: string;
   sizePx: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   slotIndex: number;
   strokeSeed: number;
   dabIndex: number;
@@ -28,6 +29,7 @@ const MARKER_CHISEL_RAD = -0.610865; // -35 deg chisel nib
 let dabScratchCanvas: HTMLCanvasElement | null = null;
 let dabScratchCtx: CanvasRenderingContext2D | null = null;
 let eraserMaskCanvas: HTMLCanvasElement | null = null;
+let softEraserMaskCanvas: HTMLCanvasElement | null = null;
 const WATERCOLOR_SPRITE_DIM = 128;
 const WATERCOLOR_SPRITE_HALF = WATERCOLOR_SPRITE_DIM * 0.5;
 const WATERCOLOR_SPRITE_VARIANTS = 4;
@@ -223,9 +225,11 @@ function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
   return tinted;
 }
 
-function getEraserMaskCanvas(): HTMLCanvasElement | null {
+function getEraserMaskCanvas(soft: boolean): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  if (eraserMaskCanvas) return eraserMaskCanvas;
+  if (soft ? softEraserMaskCanvas : eraserMaskCanvas) {
+    return soft ? softEraserMaskCanvas : eraserMaskCanvas;
+  }
   const c = document.createElement('canvas');
   c.width = 128;
   c.height = 128;
@@ -233,12 +237,14 @@ function getEraserMaskCanvas(): HTMLCanvasElement | null {
   if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.createRadialGradient !== 'function') {
     return null;
   }
-  const grad = ctx.createRadialGradient(64, 64, 64 * 0.72, 64, 64, 64);
+  const grad = ctx.createRadialGradient(64, 64, 64 * (soft ? 0.16 : 0.72), 64, 64, 64);
   grad.addColorStop(0, 'rgba(0,0,0,1)');
+  if (soft) grad.addColorStop(0.55, 'rgba(0,0,0,0.45)');
   grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 128);
-  eraserMaskCanvas = c;
+  if (soft) softEraserMaskCanvas = c;
+  else eraserMaskCanvas = c;
   return c;
 }
 
@@ -272,6 +278,11 @@ export function disposeReusableDabScratch(): void {
     eraserMaskCanvas.height = 0;
   }
   eraserMaskCanvas = null;
+  if (softEraserMaskCanvas) {
+    softEraserMaskCanvas.width = 0;
+    softEraserMaskCanvas.height = 0;
+  }
+  softEraserMaskCanvas = null;
   for (const c of watercolorMasks) {
     c.width = 0;
     c.height = 0;
@@ -433,16 +444,18 @@ export function renderBrushDab(
 
   switch (params.tool) {
     case 'eraser': {
+      const isSoft = params.brushEdge === 'soft';
       ctx.save();
       ctx.globalCompositeOperation = params.eraseAsMask ? 'source-over' : 'destination-out';
       ctx.globalAlpha = 1;
-      const mask = getEraserMaskCanvas();
+      const mask = getEraserMaskCanvas(isSoft);
       const r = geom.radiusX;
       if (mask) {
         ctx.drawImage(mask, lx - r, ly - r, r * 2, r * 2);
       } else {
-        const grad = ctx.createRadialGradient(lx, ly, r * 0.72, lx, ly, r);
+        const grad = ctx.createRadialGradient(lx, ly, r * (isSoft ? 0.16 : 0.72), lx, ly, r);
         grad.addColorStop(0, 'rgba(0,0,0,1)');
+        if (isSoft) grad.addColorStop(0.55, 'rgba(0,0,0,0.45)');
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -454,6 +467,22 @@ export function renderBrushDab(
     }
 
     case 'marker': {
+      if (params.brushEdge === 'soft') {
+        const rx = geom.radiusX * 1.12;
+        const [r, g, b] = hexToRgba(params.color);
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        const grad = ctx.createRadialGradient(lx, ly, rx * 0.18, lx, ly, rx);
+        grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+        grad.addColorStop(0.62, `rgba(${r},${g},${b},0.62)`);
+        grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(lx, ly, rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
       const nibW = geom.radiusX * 2.1;
       const sprite = typeof ctx.drawImage === 'function' ? getMarkerNibSprite(params.color) : null;
       if (sprite && geom.radiusX >= 3.34) {
@@ -479,6 +508,22 @@ export function renderBrushDab(
 
     case 'watercolor': {
       const baseR = geom.radiusX * (0.92 + sampleDabFloat(params.strokeSeed, params.dabIndex) * 0.2);
+      if (params.brushEdge === 'soft') {
+        const softR = baseR * 1.15;
+        const [r, g, b] = hexToRgba(params.color);
+        ctx.save();
+        ctx.globalCompositeOperation = 'source-over';
+        const grad = ctx.createRadialGradient(lx, ly, softR * 0.08, lx, ly, softR);
+        grad.addColorStop(0, `rgba(${r},${g},${b},0.92)`);
+        grad.addColorStop(0.55, `rgba(${r},${g},${b},0.55)`);
+        grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(lx, ly, softR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
       const sprites = getWatercolorSprites(params.color);
       if (sprites && sprites.length > 0) {
         const variantIdx = params.dabIndex % WATERCOLOR_SPRITE_VARIANTS;
@@ -587,6 +632,7 @@ export function renderBrushDab(
           color: params.color,
           sizePx: params.sizePx,
           opacity: params.opacity,
+          brushEdge: params.brushEdge,
           strokeSeed: params.strokeSeed,
           dabIndex: params.dabIndex,
           prevX: params.prevX,

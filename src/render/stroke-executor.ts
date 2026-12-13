@@ -9,7 +9,14 @@ import {
 import { WET_TILE_SIZE } from '../core/constants';
 import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
 import { sampleSegmentDabs, sampleSplineDabs } from '../core/spline';
-import type { BrushToolId, QuantizedPoint, RainbowSubMode, StrokeCommand, SymmetryMode } from '../core/types';
+import type {
+  BrushEdgeMode,
+  BrushToolId,
+  QuantizedPoint,
+  RainbowSubMode,
+  StrokeCommand,
+  SymmetryMode,
+} from '../core/types';
 import { renderBrushDab } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
@@ -33,6 +40,7 @@ export interface ActiveStrokeState {
   patternTile?: HTMLCanvasElement | null;
   sizePx: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   seed: number;
   symmetry: SymmetryMode;
   symmetryCenter: { x: number; y: number };
@@ -75,6 +83,7 @@ export function createActiveStrokeState(params: {
   patternTile?: HTMLCanvasElement | null;
   sizePx: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   seed: number;
   symmetry: SymmetryMode;
   logicalWidth: number;
@@ -119,8 +128,9 @@ export function createActiveStrokeState(params: {
     patternTile: params.patternTile,
     sizePx: params.sizePx,
     opacity: params.opacity,
+    brushEdge: params.brushEdge,
     seed: params.seed,
-    symmetry: isEraser ? 'none' : params.symmetry,
+    symmetry: params.symmetry,
     symmetryCenter: {
       x: Math.round(params.logicalWidth * 0.5),
       y: Math.round(params.logicalHeight * 0.5),
@@ -174,6 +184,7 @@ export function buildStrokeCommandFromActive(id: number, stroke: ActiveStrokeSta
     patternId: stroke.patternId,
     size: stroke.sizePx,
     opacity: stroke.opacity,
+    brushEdge: stroke.brushEdge,
     symmetry: stroke.symmetry,
     symmetryCenter: stroke.symmetryCenter,
     lockedRegionId: stroke.lockedRegionId > 0 ? stroke.lockedRegionId : undefined,
@@ -315,6 +326,7 @@ export function stampStrokeDab(params: {
   patternTile?: HTMLCanvasElement | null;
   sizePx: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   slotIndex: number;
   seed: number;
   dabIndex: number;
@@ -381,6 +393,7 @@ export function stampStrokeDab(params: {
             color: params.color,
             sizePx: params.sizePx,
             opacity: params.opacity,
+            brushEdge: params.brushEdge,
             slotIndex: params.slotIndex,
             strokeSeed: copySeed,
             dabIndex: params.dabIndex,
@@ -401,6 +414,7 @@ export function stampStrokeDab(params: {
         color: params.color,
         sizePx: params.sizePx,
         opacity: params.opacity,
+        brushEdge: params.brushEdge,
         slotIndex: params.slotIndex,
         strokeSeed: copySeed,
         dabIndex: params.dabIndex,
@@ -424,6 +438,7 @@ function stampDabBatch(params: {
   patternTile?: HTMLCanvasElement | null;
   sizePx: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   slotIndex: number;
   seed: number;
   startDabIndex: number;
@@ -456,6 +471,7 @@ function stampDabBatch(params: {
         patternTile: params.patternTile,
         sizePx: params.sizePx,
         opacity: params.opacity,
+        brushEdge: params.brushEdge,
         slotIndex: params.slotIndex,
         seed: params.seed,
         dabIndex: params.startDabIndex + i,
@@ -551,6 +567,7 @@ function stampDabBatch(params: {
           color: params.color,
           sizePx: params.sizePx,
           opacity: params.opacity,
+          brushEdge: params.brushEdge,
           slotIndex: params.slotIndex,
           strokeSeed: item.seed,
           dabIndex: item.dabIndex,
@@ -592,6 +609,7 @@ export function stampActiveStrokeDab(
     patternTile: stroke.patternTile,
     sizePx: stroke.sizePx,
     opacity: stroke.opacity,
+    brushEdge: stroke.brushEdge,
     slotIndex: stroke.slotIndex,
     seed: stroke.seed,
     dabIndex: stroke.dabIndex,
@@ -657,6 +675,7 @@ export function advanceActiveStrokeSegments(
       patternTile: stroke.patternTile,
       sizePx: stroke.sizePx,
       opacity: stroke.opacity,
+      brushEdge: stroke.brushEdge,
       slotIndex: stroke.slotIndex,
       seed: stroke.seed,
       startDabIndex: stroke.dabIndex,
@@ -727,6 +746,7 @@ export function replayStrokeCommand(params: {
     patternTile,
     sizePx: cmd.size,
     opacity: cmd.opacity,
+    brushEdge: cmd.brushEdge,
     slotIndex: cmd.slotIndex,
     seed: cmd.seed,
     startDabIndex: 0,
@@ -738,7 +758,7 @@ export function replayStrokeCommand(params: {
     hasClipMask: clipMask !== null,
     logicalWidth,
     logicalHeight,
-    symmetry: cmd.tool === 'eraser' ? 'none' : (cmd.symmetry ?? 'none'),
+    symmetry: cmd.symmetry ?? 'none',
     symmetryCenter: cmd.symmetryCenter ?? { x: logicalWidth * 0.5, y: logicalHeight * 0.5 },
   });
   if (useWet) {

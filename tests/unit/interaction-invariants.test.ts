@@ -19,6 +19,7 @@ import {
 import { selectRibbonArtworks } from '../../src/ui/sheets-ribbon-controller';
 import { getDefaultActiveBrushForPicker } from '../../src/ui/studio-app-bindings';
 import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
+import { SYMMETRY_BADGE_LABELS, syncSymmetryModifierButtons } from '../../src/ui/symmetry-popover';
 
 function makeStroke(id: number, layerIndex = 0, tool: 'crayon' | 'eraser' = 'crayon'): StrokeCommand {
   return {
@@ -368,6 +369,55 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     } finally {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
+    }
+  });
+
+  it('persists Mirror modifier badges & highlight across closed popovers and cleans them on Off', () => {
+    expect(SYMMETRY_BADGE_LABELS.none).toBe('');
+    expect(SYMMETRY_BADGE_LABELS.mirror_x).toBe('2×');
+    expect(SYMMETRY_BADGE_LABELS.radial_6).toBe('6×');
+    expect(SYMMETRY_BADGE_LABELS.spiral).toBe('∞');
+
+    const attrs = new Map<string, string>();
+    const classes = new Set<string>();
+    const useAttrs = new Map<string, string>();
+    const badge = { className: 'modifier-badge', textContent: '', hidden: true, setAttribute: () => {} };
+    const useEl = {
+      getAttribute: (k: string) => useAttrs.get(k) ?? null,
+      setAttribute: (k: string, v: string) => useAttrs.set(k, v),
+    };
+    const fakeBtn = {
+      dataset: {} as Record<string, string>,
+      classList: {
+        toggle: (cls: string, force?: boolean) => {
+          if (force === undefined ? !classes.has(cls) : force) classes.add(cls);
+          else classes.delete(cls);
+          return classes.has(cls);
+        },
+        remove: (cls: string) => classes.delete(cls),
+      },
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+      querySelector: (sel: string) => (sel === 'use' ? useEl : sel === '.modifier-badge' ? badge : null),
+      appendChild: () => {},
+    };
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      getElementById: (id: string) => (id === 'btn-dock-mirror' ? fakeBtn : null),
+      createElement: () => badge,
+    } as unknown as Document;
+    try {
+      syncSymmetryModifierButtons('quad');
+      expect(fakeBtn.dataset.symmetryActive).toBe('true');
+      expect(classes.has('modifier-active')).toBe(true);
+      expect(badge.textContent).toBe('4×');
+      expect(badge.hidden).toBe(false);
+
+      syncSymmetryModifierButtons('none');
+      expect(fakeBtn.dataset.symmetryActive).toBe('false');
+      expect(classes.has('modifier-active')).toBe(false);
+      expect(badge.hidden).toBe(true);
+    } finally {
+      globalThis.document = prevDoc;
     }
   });
 });

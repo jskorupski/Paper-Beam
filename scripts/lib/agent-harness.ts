@@ -357,8 +357,6 @@ export async function auditViewportGeometry(
           '#folio-header [data-touch-role="primary"]',
           '#tool-rail',
           '#tool-rail [data-touch-role="primary"]',
-          '#studio-quick-strip',
-          '#studio-quick-strip [data-touch-role="primary"]',
           '#pan-rail-h',
           '#pan-rail-v',
           '#btn-redo',
@@ -370,7 +368,7 @@ export async function auditViewportGeometry(
             : ['#color-tray-popover', '#crayon-rack', '#crayon-rack [data-touch-role="primary"]']),
         ];
         for (const el of document.querySelectorAll(chromeSelectors.join(', '))) {
-          if (!isVisible(el)) continue;
+          if (!isVisible(el) || el.closest('.paper-mat')) continue;
           const r = el.getBoundingClientRect();
           if (intersect(r, canvasRect) > 0.5) canvasOcclusions.push(`occludes-canvas:${tagOf(el)}`);
           if (stageRect && !el.closest('#canvas-stage')) {

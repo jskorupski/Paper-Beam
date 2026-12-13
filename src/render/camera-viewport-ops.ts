@@ -261,6 +261,7 @@ export function renderStackFrameOp(params: {
   symmetryMode: SymmetryMode;
   rippleCount: number;
   symmetryGuideFade: SymmetryGuideFadeController;
+  symmetryActiveShape?: boolean;
 }): boolean {
   const {
     camHost,
@@ -271,9 +272,13 @@ export function renderStackFrameOp(params: {
     symmetryMode,
     rippleCount,
     symmetryGuideFade,
+    symmetryActiveShape,
   } = params;
   const guide = includeTransientOverlays
-    ? symmetryGuideFade.step(symmetryMode, hasActiveSymmetricStroke(activeStrokes, symmetryMode))
+    ? symmetryGuideFade.step(
+        symmetryMode,
+        Boolean(symmetryActiveShape) || hasActiveSymmetricStroke(activeStrokes, symmetryMode)
+      )
     : { opacity: 0, animating: false, changed: false };
   const dirtyRects = dirtyTracker.consumeCompositeRects(
     includeTransientOverlays,

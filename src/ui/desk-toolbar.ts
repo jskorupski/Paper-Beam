@@ -12,6 +12,7 @@ import type {
 } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { getPwaInstallController } from './pwa-install-controller';
+import { syncSymmetryModifierButtons } from './symmetry-popover';
 
 export type PaletteTabId = 'brights' | 'softs' | 'mix';
 
@@ -46,7 +47,6 @@ export interface DeskToolbarActions {
   onOpenGallery: () => void;
   onToggleSheetsRibbon: () => void;
   onDeleteSelectedSticker?: () => void;
-  onQuickOpacityTap?: () => void;
   onOpenCurrentReplay?: () => void;
   onToggleLineArt?: () => void;
   onInstallApp?: () => void;
@@ -171,14 +171,12 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-shapes', 'shapes-popover'],
     ['btn-tablet-shapes', 'shapes-popover'],
     ['btn-compact-shapes', 'shapes-popover'],
-    ['btn-quick-shapes', 'shapes-popover'],
     ['btn-dock-mirror', 'symmetry-popover'],
     ['btn-tablet-mirror', 'symmetry-popover'],
     ['btn-dock-addons', 'addons-popover'],
     ['btn-paper-sheet', 'paper-popover'],
     ['btn-layers', 'layers-popover'],
     ['btn-desk-layers', 'layers-popover'],
-    ['btn-quick-layers', 'layers-popover'],
     ['btn-active-brush', 'brush-popover'],
     ['btn-desk-menu', 'desk-menu-popover'],
     ['btn-sheets-ribbon', 'sheets-ribbon-popover'],
@@ -187,11 +185,27 @@ export function syncDeskPopoverTriggers(): void {
   const compactTablet = isCompactTabletViewport();
   const drawerOpen = document.getElementById('app-shell')?.dataset.stickerDrawerOpen === 'true';
   const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
+  const selectedBrushTool = document.querySelector?.<HTMLElement>('#brush-picker-grid .tool-btn.active')
+    ?.dataset.tool;
+  for (const railTool of document.querySelectorAll?.<HTMLButtonElement>('#tool-rail .tool-btn[data-tool]') ??
+    []) {
+    const isSel = !shapeArmed && railTool.dataset.tool === selectedBrushTool;
+    toggleClassIfChanged(railTool, 'active', isSel);
+    setAttrIfChanged(railTool, 'aria-pressed', isSel ? 'true' : 'false');
+  }
   for (const [btnId, popId] of map) {
     const pop = document.getElementById(popId);
     const btn = document.getElementById(btnId);
     if (btn && pop) {
       const isOpen = !pop.hidden;
+      if (btnId === 'btn-dock-mirror' || btnId === 'btn-tablet-mirror') {
+        const symOn = btn.dataset.symmetryActive === 'true';
+        btn.classList.toggle('modifier-active', symOn);
+        btn.classList.toggle('popover-open', isOpen);
+        setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
+        setAttrIfChanged(btn, 'aria-pressed', symOn ? 'true' : 'false');
+        continue;
+      }
       setAttrIfChanged(btn, 'aria-pressed', isOpen ? 'true' : 'false');
       if (btnId === 'btn-sheets-ribbon' || btnId === 'btn-dock-addons') {
         setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
@@ -201,19 +215,12 @@ export function syncDeskPopoverTriggers(): void {
           document.querySelector('.tool-btn[data-tool="bucket"].active, .tool-btn[data-tool="eraser"].active')
         );
         const isExtra = btn.dataset.extraBrushActive === 'true';
-        toggleClassIfChanged(
-          btn,
-          'active',
-          phone ? true : compactTablet ? !isBucketOrEraser || isOpen : isExtra || isOpen
-        );
+        const showBrushActive =
+          !shapeArmed && (phone ? true : compactTablet ? !isBucketOrEraser || isOpen : isExtra || isOpen);
+        toggleClassIfChanged(btn, 'active', showBrushActive);
       } else if (btnId === 'btn-dock-addons') {
         toggleClassIfChanged(btn, 'active', isOpen || shapeArmed || drawerOpen);
-      } else if (
-        btnId === 'btn-shapes' ||
-        btnId === 'btn-tablet-shapes' ||
-        btnId === 'btn-compact-shapes' ||
-        btnId === 'btn-quick-shapes'
-      ) {
+      } else if (btnId === 'btn-shapes' || btnId === 'btn-tablet-shapes' || btnId === 'btn-compact-shapes') {
         toggleClassIfChanged(btn, 'active', isOpen || btn.dataset.shapeArmed === 'true');
       } else {
         toggleClassIfChanged(btn, 'active', isOpen);
@@ -276,8 +283,10 @@ export function getPickerRememberedBrushes(): { compact: BrushToolId; extra: Bru
 
 /** Syncs active brush highlights, phone/compact dock brush icon/label, and Pattern Fill badges. */
 export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false): void {
+  const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
   for (const el of document.querySelectorAll<HTMLButtonElement>('.tool-btn')) {
-    const active = el.dataset.tool === activeTool;
+    const inRail = Boolean(el.closest('#tool-rail'));
+    const active = el.dataset.tool === activeTool && !(shapeArmed && inRail);
     toggleClassIfChanged(el, 'active', active);
     setAttrIfChanged(el, 'aria-pressed', active ? 'true' : 'false');
   }
@@ -328,8 +337,8 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
   syncDeskPopoverTriggers();
 }
 
-/** Syncs size pebbles, Rainbow/Glitter 2-pip indicator, paper stocks, and symmetry toggle buttons. */
-export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boolean): void {
+/** Syncs size pebbles, Rainbow/Glitter 2-pip indicator, paper stocks, and Mirror modifier state. */
+export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: SymmetryMode): void {
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-size-preset]')) {
     const preset = el.dataset.sizePreset as BrushSizePreset | undefined;
     const active = preset ? SIZE_PEBBLE_PX[preset] === prefs.brushSizePx : false;
@@ -355,15 +364,7 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryActive: boo
     el.classList.toggle('active', active);
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
-  for (const symBtn of [
-    document.getElementById('btn-dock-mirror'),
-    document.getElementById('btn-tablet-mirror'),
-  ]) {
-    if (symBtn) {
-      symBtn.classList.toggle('active', symmetryActive);
-      symBtn.setAttribute('aria-pressed', symmetryActive ? 'true' : 'false');
-    }
-  }
+  syncSymmetryModifierButtons(symmetryMode);
 }
 
 /** Updates sound mute toggle pressed state and icon symbol (`#icon-sound-on`/`off`). */
@@ -524,20 +525,6 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
 
   const layerBadgeText = `L${layerIndex + 1}/${Math.max(1, layerCount)}`;
   setTextIfChanged(document.getElementById('layers-label'), layerBadgeText);
-  setTextIfChanged(document.getElementById('quick-layers-label'), layerBadgeText);
-  const quickOpBtn = document.getElementById('btn-quick-opacity');
-  const quickOpLabel = document.getElementById('quick-opacity-label');
-  if (quickOpBtn && quickOpLabel) {
-    if (prefs.tier === 'studio') {
-      setTextIfChanged(quickOpLabel, 'Size\u00b7%');
-      toggleClassIfChanged(quickOpBtn, 'active', false);
-    } else {
-      const isSoft = prefs.brushOpacity <= 0.7;
-      setTextIfChanged(quickOpLabel, isSoft ? 'Soft' : 'Bold');
-      toggleClassIfChanged(quickOpBtn, 'active', isSoft);
-      setAttrIfChanged(quickOpBtn, 'aria-pressed', isSoft ? 'true' : 'false');
-    }
-  }
 
   for (const rId of ['btn-top-replay', 'btn-desk-replay']) {
     const btn = document.getElementById(rId);
@@ -716,10 +703,6 @@ export function bindDeskToolbarEvents(
     ['btn-tablet-ink-lines', () => actions.onToggleLineArt?.()],
     ['btn-paper-ink-lines', () => actions.onToggleLineArt?.()],
     ['btn-palette-cycle', () => actions.onCyclePaletteTab?.()],
-    ['btn-quick-layers', actions.onToggleLayersPopover],
-    ['btn-quick-shapes', actions.onToggleShapesPopover],
-    ['btn-quick-pattern', actions.onOpenPatternStudio],
-    ['btn-quick-opacity', () => actions.onQuickOpacityTap?.()],
     ['btn-top-replay', () => actions.onOpenCurrentReplay?.()],
     ['btn-desk-replay', () => actions.onOpenCurrentReplay?.()],
     ['btn-mode-pattern', actions.onOpenPatternStudio],

@@ -139,6 +139,11 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       p.brushOpacity = alpha;
       savePreferencesDebounced(p);
     },
+    onSelectBrushEdge: (edge) => {
+      const p = ctx.getPrefs();
+      p.brushEdge = edge;
+      savePreferences(p);
+    },
     onSelectColorHex: (hex, continuous) => ctx.selectActiveColor(hex, continuous),
     onSaveCustomSwatch: (hex) => {
       const p = ctx.getPrefs();

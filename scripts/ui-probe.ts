@@ -310,7 +310,9 @@ async function runAllStatesForViewport(
   await page.locator('#btn-paper-sheet').click();
   await record('8c-studio-box', { stateKind: 'popover' });
   await page.locator('#btn-close-paper-popover').click();
-  if (isPhone && (await page.locator('#btn-desk-menu').isVisible())) {
+  if (await page.locator('#btn-layers').isVisible()) {
+    await page.locator('#btn-layers').click();
+  } else if (isPhone && (await page.locator('#btn-desk-menu').isVisible())) {
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-layers').click();
   } else {

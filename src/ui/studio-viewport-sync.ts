@@ -3,7 +3,12 @@ import type { SoundEngine } from '../audio/sound-engine';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
-import { isPhoneViewport, type PaletteTabId, syncActiveColorVar } from './desk-toolbar';
+import {
+  isCompactTabletViewport,
+  isPhoneViewport,
+  type PaletteTabId,
+  syncActiveColorVar,
+} from './desk-toolbar';
 import type { ParentGateModal } from './parent-gate-modal';
 import { applyThemePreference } from './theme-controller';
 
@@ -310,16 +315,60 @@ export function attachStudioViewportObservers(params: {
   return scheduleViewportSync;
 }
 
-/** Moves sheet-level pills between `#folio-controls` and `#compact-top-context` for Proposal A. */
-export function syncCompactTabletMounts(compactTablet: boolean): void {
-  const target = document.getElementById(compactTablet ? 'compact-top-context' : 'folio-controls');
-  if (!target) return;
-  for (const id of ['btn-stay-inside', 'btn-phone-zoom', 'btn-layers']) {
-    const el = document.getElementById(id);
-    if (el && el.parentElement !== target) {
-      target.appendChild(el);
-    }
+/**
+ * Mounts `#btn-stay-inside`, `#btn-phone-zoom`, and `#btn-layers` cleanly per viewport:
+ * - Desktop / Large Tablet: `#folio-controls` (`#folio-header`)
+ * - Compact Tablet & Phone Landscape: `#compact-top-context` inside `#top-calm-bar` (`0px` `#folio-header`)
+ * - Phone Portrait (`>= 375px`): `#btn-stay-inside` + `#btn-layers` in `#compact-top-context` (unless narrow Coloring),
+ *   and `#btn-phone-zoom` floating top-right inside `.paper-mat` only while zoomed
+ * - Phone Portrait (`<= 374px`): `#btn-stay-inside` + `#btn-phone-zoom` floating in `.paper-mat`
+ */
+export function syncSheetContextMounts(hasColoring: boolean): void {
+  const phone = isPhoneViewport();
+  const compactTablet = isCompactTabletViewport();
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const phoneLandscape = phone && h <= 450 && w > h;
+  const topContext = document.getElementById('compact-top-context');
+  const folioControls = document.getElementById('folio-controls');
+  const paperMat = document.querySelector<HTMLElement>('.paper-mat');
+  if (!topContext || !folioControls || !paperMat) return;
+
+  const stayBtn = document.getElementById('btn-stay-inside');
+  const zoomBtn = document.getElementById('btn-phone-zoom');
+  const layersBtn = document.getElementById('btn-layers');
+
+  const mount = (el: HTMLElement | null, parent: HTMLElement) => {
+    if (el && el.parentElement !== parent) parent.appendChild(el);
+  };
+
+  if (compactTablet || phoneLandscape) {
+    mount(stayBtn, topContext);
+    mount(zoomBtn, topContext);
+    mount(layersBtn, topContext);
+    delete topContext.dataset.hideLayers;
+    return;
   }
+
+  if (phone) {
+    mount(zoomBtn, paperMat);
+    if (w >= 375) {
+      mount(stayBtn, topContext);
+      mount(layersBtn, topContext);
+      if (w < 480 && hasColoring) topContext.dataset.hideLayers = 'true';
+      else delete topContext.dataset.hideLayers;
+    } else {
+      mount(stayBtn, paperMat);
+      mount(layersBtn, folioControls);
+      delete topContext.dataset.hideLayers;
+    }
+    return;
+  }
+
+  delete topContext.dataset.hideLayers;
+  mount(stayBtn, folioControls);
+  mount(zoomBtn, folioControls);
+  mount(layersBtn, folioControls);
 }
 
 /** Updates `#btn-palette-cycle` dot swatches & label so 1-row portrait dish toggles Brights/Softs cleanly. */

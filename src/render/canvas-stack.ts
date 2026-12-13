@@ -642,36 +642,30 @@ export class CanvasStack {
 
   placeShape = (...args: StackUndo.PlaceShapeArgs): T.ShapeCommand =>
     StackUndo.stackPlaceShapeWithUndo(this.getMutationCtx(), args);
-
   beginShapeTrail = () => {
     this.shapeTrailSession = CraftUndo.stackBeginShapeTrail(this.getMutationCtx());
   };
-
   stampShapeTrailItem = (...args: StackUndo.PlaceShapeArgs): T.ShapeCommand | null => {
     if (!this.shapeTrailSession) this.beginShapeTrail();
     return this.shapeTrailSession
       ? CraftUndo.stackStampShapeTrailItem(this.getMutationCtx(), this.shapeTrailSession, args)
       : null;
   };
-
   endShapeTrail = (tier: T.StudioTier): T.ShapeCommand[] => {
     const sess = this.shapeTrailSession;
     this.shapeTrailSession = null;
     return sess ? CraftUndo.stackEndShapeTrail(this.getMutationCtx(), sess, tier) : [];
   };
-
   stampFoldCutout = (
     ...args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]
   ): T.StampCutoutCommand => CraftUndo.stackStampCutoutWithUndo(this.getMutationCtx(), args);
-
   private finishPixelMutation(layerIndex: number): void {
     if (layerIndex >= 0 && layerIndex < this.layerHasPixels.length) this.layerHasPixels[layerIndex] = true;
     this.redraw(true);
   }
 
-  beginStroke = (
-    ...args: [number, number, T.BrushToolId, T.RainbowSubMode, string, number, number, T.QuantizedPoint]
-  ) => StackUndo.stackBeginStrokeWithUndo(this.getMutationCtx(false), ...args);
+  beginStroke = (...args: StackUndo.BeginStrokeArgs) =>
+    StackUndo.stackBeginStrokeWithUndo(this.getMutationCtx(false), ...args);
 
   extendStroke = (pointerId: number, newPoints: readonly T.QuantizedPoint[]) =>
     StackUndo.stackExtendStrokeWithUndo(this.getMutationCtx(false), pointerId, newPoints);
@@ -773,6 +767,9 @@ export class CanvasStack {
   };
   renderImmediate(includeTransientOverlays = true): void {
     this.dirty = false;
+    const symShape =
+      this.shapeTrailSession !== null ||
+      (this.transientShapePreview?.symmetry !== undefined && this.transientShapePreview.symmetry !== 'none');
     const keepAnimating = CamOps.renderStackFrameOp({
       camHost: this.getCamHost(),
       buildBase: (opacity) => this.buildCompositeBase(opacity),
@@ -782,10 +779,10 @@ export class CanvasStack {
       symmetryMode: this.symmetryMode,
       rippleCount: this.ripples.length,
       symmetryGuideFade: this.symmetryGuideFade,
+      symmetryActiveShape: symShape,
     });
     if (keepAnimating) this.markDirty();
   }
-
   getPixelHash = (): string => {
     if (this.dirty) this.renderImmediate();
     return CamOps.computeDisplayPixelHashOp(this.getCamHost(), this.buildCompositeBase());

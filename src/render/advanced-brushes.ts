@@ -1,7 +1,7 @@
 import { BRUSH_SPECS, computeDabGeometry } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba } from '../core/prng';
 import type { SampledDab } from '../core/spline';
-import type { BrushToolId } from '../core/types';
+import type { BrushEdgeMode, BrushToolId } from '../core/types';
 import { getTintedChalkToothPattern } from './paper-textures';
 import {
   compositePatternWetTile,
@@ -17,6 +17,7 @@ export interface AdvancedDabParams {
   color: string;
   sizePx: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   strokeSeed: number;
   dabIndex: number;
   prevX?: number;
@@ -394,10 +395,26 @@ function renderSprayDab(
   color: string,
   radiusX: number,
   alpha: number,
-  rng: ReturnType<typeof createPrng>
+  rng: ReturnType<typeof createPrng>,
+  isSoftEdge = false
 ): void {
   const [r, g, b] = hexToRgba(color);
-  const spread = Math.max(5, radiusX * 1.65);
+  const spread = Math.max(5, radiusX * (isSoftEdge ? 1.95 : 1.65));
+  if (isSoftEdge) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    const mistGrad = ctx.createRadialGradient(lx, ly, spread * 0.04, lx, ly, spread);
+    mistGrad.addColorStop(0, `rgba(${r},${g},${b},${(0.46 * alpha).toFixed(3)})`);
+    mistGrad.addColorStop(0.38, `rgba(${r},${g},${b},${(0.24 * alpha).toFixed(3)})`);
+    mistGrad.addColorStop(0.7, `rgba(${r},${g},${b},${(0.08 * alpha).toFixed(3)})`);
+    mistGrad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = mistGrad;
+    ctx.beginPath();
+    ctx.arc(lx, ly, spread, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   const spriteIdx = rng.nextU32() % SPRAY_VARIANT_COUNT;
   const sprite =
     typeof ctx.drawImage === 'function' ? getTintedSpraySprite(`${r},${g},${b}`, r, g, b, spriteIdx) : null;
@@ -442,6 +459,23 @@ function renderFinelinerDab(
 ): void {
   const entryTaper = params.dabIndex < 4 ? 0.55 + params.dabIndex * 0.15 : 1;
   const nibR = Math.max(0.75, radiusX * 0.62 * entryTaper);
+  if (params.brushEdge === 'soft') {
+    const softR = nibR * 1.35;
+    const [r, g, b] = hexToRgba(color);
+    ctx.save();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = Math.max(0.15, alpha);
+    const grad = ctx.createRadialGradient(lx, ly, softR * 0.25, lx, ly, softR);
+    grad.addColorStop(0, `rgba(${r},${g},${b},1)`);
+    grad.addColorStop(0.65, `rgba(${r},${g},${b},0.48)`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(lx, ly, softR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
   ctx.globalAlpha = Math.max(0.15, alpha);
@@ -645,7 +679,7 @@ export function renderAdvancedBrushDab(
       return;
 
     case 'spray':
-      renderSprayDab(ctx, lx, ly, params.color, rx, alpha, rng);
+      renderSprayDab(ctx, lx, ly, params.color, rx, alpha, rng, params.brushEdge === 'soft');
       return;
 
     case 'fineliner':

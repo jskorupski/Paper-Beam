@@ -461,31 +461,91 @@
     border-width: 1px;
   }
 
-  /* Docked Zero-Occlusion Context Strip: outside #studio-canvas at all times */
+  /* Phones collapse #folio-header to 0px; context pills live in #compact-top-context or .paper-mat corners */
   .folio-header {
-    position: static;
-    min-height: 48px;
-    padding: 2px 6px;
-    background: linear-gradient(180deg, var(--folio-header-top) 0%, var(--folio-header-bottom) 100%);
-    border-bottom: 1px solid var(--folio-header-border);
-    justify-content: center;
-    z-index: 6;
-  }
-
-  .folio-header[data-has-phone-hud="false"] {
     display: none;
   }
 
-  .folio-status-label {
-    display: none;
+  /* Match compact tablet grid so #compact-top-context growth never shifts Undo/Redo */
+  #top-calm-bar {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--touch-gap);
   }
 
-  .folio-controls {
-    pointer-events: auto;
+  #top-calm-bar .top-group-right {
+    justify-self: end;
   }
 
-  .folio-controls .folio-pill {
+  .compact-top-context {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--touch-gap);
+    flex-shrink: 0;
+  }
+
+  .compact-top-context .folio-pill {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0;
+    gap: 2px;
     box-shadow: 0 2px 0 var(--clay-bevel);
+  }
+
+  .compact-top-context #btn-stay-inside .cta-label,
+  .compact-top-context #btn-phone-zoom .cta-label {
+    display: none;
+  }
+
+  .compact-top-context #btn-layers .cta-label {
+    font-size: 9px;
+  }
+
+  .compact-top-context #btn-layers {
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .compact-top-context #btn-layers > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  #app-shell:not([data-tier="play"]) .compact-top-context > #btn-layers {
+    display: inline-flex;
+  }
+
+  #app-shell:not([data-tier="play"]) .compact-top-context[data-hide-layers="true"] > #btn-layers {
+    display: none;
+  }
+
+  .paper-mat > #btn-stay-inside,
+  .paper-mat > #btn-phone-zoom {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 15;
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 8px;
+    box-shadow: 0 3px 10px rgba(45, 35, 27, 0.16);
+  }
+
+  .paper-mat > #btn-stay-inside {
+    width: 44px;
+    padding: 0;
+  }
+
+  .paper-mat > #btn-stay-inside .cta-label {
+    display: none;
+  }
+
+  .paper-mat > #btn-stay-inside:not([hidden]) ~ #btn-phone-zoom {
+    right: 58px;
   }
 
   .paper-mat {
@@ -571,8 +631,24 @@
   }
 }
 
+/* --- Portrait Phones (<= 430px): compact icon-only Clear & Desk keep top bar single-row --- */
+@media (max-width: 430px) and (orientation: portrait) {
+  .clear-top-btn,
+  #btn-desk-menu {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+
+  .clear-top-btn .cta-label,
+  #desk-menu-tier-label {
+    display: none;
+  }
+}
+
 /* --- Compact Portrait Phones (<= 359px): compact layout guards --- */
 @media (max-width: 359px) {
+  #top-calm-bar,
   .top-calm-bar {
     gap: 4px;
   }

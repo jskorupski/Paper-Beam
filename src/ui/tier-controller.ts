@@ -1,5 +1,6 @@
+import { EDGE_SOFTNESS_TOOLS, OPACITY_HIDDEN_TOOLS } from '../core/brush-math';
 import { MAX_PAINT_LAYERS_BY_TIER, TIER_SWITCH_HOLD_MS } from '../core/constants';
-import type { LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
+import type { BrushEdgeMode, LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { flushPendingPreferences } from '../storage/prefs-store';
 import {
@@ -21,6 +22,7 @@ export interface TierControllerCallbacks {
   onSwitchTier(tier: StudioTier): void;
   onSelectBrushSizePx(px: number): void;
   onSelectOpacity(alpha: number): void;
+  onSelectBrushEdge?(edge: BrushEdgeMode): void;
   onSelectColorHex(hex: string, continuous?: boolean): void;
   onSaveCustomSwatch(hex: string): void;
   getLayersInfo(): {
@@ -517,9 +519,9 @@ export class TierController {
       });
       row.appendChild(xlBtn);
 
-      if (prefs.activeTool !== 'eraser') {
+      if (!OPACITY_HIDDEN_TOOLS.has(prefs.activeTool)) {
         for (const chip of [
-          { alpha: 0.55, label: 'Soft', aria: 'Soft Opacity', icon: '#icon-opacity-soft' },
+          { alpha: 0.55, label: 'Light', aria: 'Light Opacity', icon: '#icon-opacity-soft' },
           { alpha: 1.0, label: 'Bold', aria: 'Bold Opacity', icon: '#icon-opacity-bold' },
         ]) {
           const opBtn = document.createElement('button');
@@ -552,6 +554,16 @@ export class TierController {
     const slidersCol = document.createElement('div');
     slidersCol.className = 'studio-sliders-col';
 
+    const sizeHead = document.createElement('div');
+    sizeHead.className = 'studio-slider-header';
+    const sizeTitle = document.createElement('span');
+    sizeTitle.textContent = 'Size';
+    const sizeVal = document.createElement('span');
+    sizeVal.className = 'studio-slider-value';
+    sizeVal.textContent = `${Math.round(prefs.brushSizePx)}px`;
+    sizeHead.append(sizeTitle, sizeVal);
+    slidersCol.append(sizeHead);
+
     const sizeRow = document.createElement('div');
     sizeRow.className = 'studio-slider-row';
     const sizeDot = document.createElement('span');
@@ -570,6 +582,7 @@ export class TierController {
     );
     sizeInput.addEventListener('input', () => {
       const px = Number(sizeInput.value);
+      sizeVal.textContent = `${Math.round(px)}px`;
       sizeDot.style.setProperty('--slider-dot-px', `${Math.max(8, Math.min(28, Math.round(px * 0.3)))}px`);
       this.callbacks.onSelectBrushSizePx(px);
     });
@@ -577,7 +590,17 @@ export class TierController {
     sizeRow.append(sizeDot, sizeInput);
     slidersCol.append(sizeRow);
 
-    if (prefs.activeTool !== 'eraser') {
+    if (!OPACITY_HIDDEN_TOOLS.has(prefs.activeTool)) {
+      const opHead = document.createElement('div');
+      opHead.className = 'studio-slider-header';
+      const opTitle = document.createElement('span');
+      opTitle.textContent = 'Opacity';
+      const opVal = document.createElement('span');
+      opVal.className = 'studio-slider-value';
+      opVal.textContent = `${Math.round(prefs.brushOpacity * 100)}%`;
+      opHead.append(opTitle, opVal);
+      slidersCol.append(opHead);
+
       const opRow = document.createElement('div');
       opRow.className = 'studio-slider-row';
       const opDot = document.createElement('span');
@@ -593,12 +616,51 @@ export class TierController {
       );
       opInput.addEventListener('input', () => {
         const alpha = Number(opInput.value);
+        opVal.textContent = `${Math.round(alpha * 100)}%`;
         opDot.style.setProperty('--slider-dot-alpha', alpha.toFixed(2));
         this.callbacks.onSelectOpacity(alpha);
       });
       opInput.addEventListener('change', () => flushPendingPreferences());
       opRow.append(opDot, opInput);
       slidersCol.append(opRow);
+    }
+
+    if (EDGE_SOFTNESS_TOOLS.has(prefs.activeTool)) {
+      const edgeRow = document.createElement('div');
+      edgeRow.id = 'studio-edge-row';
+      edgeRow.className = 'studio-edge-row';
+      const edgeLabel = document.createElement('span');
+      edgeLabel.className = 'studio-edge-label';
+      edgeLabel.textContent = 'Edge';
+      const edgeGroup = document.createElement('div');
+      edgeGroup.className = 'studio-edge-group';
+      edgeGroup.setAttribute('role', 'group');
+      edgeGroup.setAttribute('aria-label', 'Brush Edge Profile');
+      for (const opt of [
+        { id: 'sharp' as const, label: 'Sharp', aria: 'Sharp Crisp Edge' },
+        { id: 'soft' as const, label: 'Soft', aria: 'Soft Feathered Edge' },
+      ]) {
+        const active = prefs.brushEdge === opt.id;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = active ? 'clay-btn edge-chip active' : 'clay-btn edge-chip';
+        btn.dataset.brushEdge = opt.id;
+        btn.dataset.touchRole = 'primary';
+        btn.setAttribute('aria-label', opt.aria);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        const lbl = document.createElement('span');
+        lbl.className = 'cta-label';
+        lbl.textContent = opt.label;
+        btn.appendChild(lbl);
+        bindTactileButtonTap(btn, this.shell, () => {
+          this.callbacks.onSelectBrushEdge?.(opt.id);
+          this.callbacks.onTapFeedback();
+          this.renderBrushControls();
+        });
+        edgeGroup.appendChild(btn);
+      }
+      edgeRow.append(edgeLabel, edgeGroup);
+      slidersCol.append(edgeRow);
     }
 
     container.appendChild(slidersCol);

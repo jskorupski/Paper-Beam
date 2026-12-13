@@ -249,7 +249,6 @@ export async function runSymmetryMandalaLive(ctx: {
     };
   });
 
-  // Verify Eraser does not summon symmetry guides even while radial_6 is enabled
   await selectTool(page, 'eraser');
   await page.mouse.move(box.left + box.width * 0.42, box.top + box.height * 0.42);
   await page.mouse.down();
@@ -261,11 +260,30 @@ export async function runSymmetryMandalaLive(ctx: {
   await page.waitForTimeout(60);
   const undoPng = await page.screenshot({ type: 'png' });
 
-  // Verify bit-exact underlying canvas match once guide overlay is turned off
-  const finalBlankHash = await page.evaluate(() => {
-    window.__STUDIO_DEBUG__?.setSymmetryMode('none');
-    return window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '';
+  const mirrorModOnAfterClose = await page.evaluate(() => {
+    const dock = document.getElementById('btn-dock-mirror');
+    const tab = document.getElementById('btn-tablet-mirror');
+    const vis = dock && getComputedStyle(dock).display !== 'none' ? dock : tab;
+    return Boolean(vis?.classList.contains('modifier-active') && vis?.dataset.symmetryActive === 'true');
   });
+
+  // Toggle Mirror Off cleanly via visible Off button in #symmetry-popover
+  await openBoxControl(page, '#btn-symmetry');
+  await page.locator('#symmetry-popover-grid [data-symmetry-mode="none"]').click();
+  await page.waitForTimeout(40);
+  const mirrorOffClean = await page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    const dock = document.getElementById('btn-dock-mirror');
+    const tab = document.getElementById('btn-tablet-mirror');
+    const vis = dock && getComputedStyle(dock).display !== 'none' ? dock : tab;
+    return (
+      dbg?.getSymmetryMode() === 'none' &&
+      !vis?.classList.contains('modifier-active') &&
+      vis?.dataset.symmetryActive === 'false'
+    );
+  });
+
+  const finalBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   const filmstrip = await saveActionFilmstrip(
     browser,
@@ -278,7 +296,12 @@ export async function runSymmetryMandalaLive(ctx: {
   );
 
   const guidesFadeOk =
-    idleOpacity === 0 && midStrokeOpacity >= 0.85 && settledOpacity === 0 && eraserOpacity === 0;
+    idleOpacity === 0 &&
+    midStrokeOpacity >= 0.85 &&
+    settledOpacity === 0 &&
+    eraserOpacity >= 0.85 &&
+    mirrorModOnAfterClose &&
+    mirrorOffClean;
   const undoClearedStroke =
     afterUndoInfo.undoDepth === 0 &&
     afterUndoInfo.redoDepth === 1 &&

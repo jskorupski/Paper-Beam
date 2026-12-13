@@ -94,39 +94,6 @@ const POPOVER_BRUSH_SPECS: ReadonlyArray<{
   },
 ];
 
-const QUICK_STRIP_SPECS: ReadonlyArray<{
-  id: string;
-  icon: string;
-  label: string;
-  labelId?: string;
-  aria: string;
-  hasPressed?: boolean;
-}> = [
-  {
-    id: 'btn-quick-layers',
-    icon: '#icon-layers',
-    label: 'L1/2',
-    labelId: 'quick-layers-label',
-    aria: 'Paint Layers',
-    hasPressed: true,
-  },
-  {
-    id: 'btn-quick-shapes',
-    icon: '#icon-shapes',
-    label: 'Shapes',
-    aria: 'Shapes and Stamps',
-    hasPressed: true,
-  },
-  { id: 'btn-quick-pattern', icon: '#icon-mode-pattern', label: 'Pattern', aria: 'Pattern Maker' },
-  {
-    id: 'btn-quick-opacity',
-    icon: '#icon-tool-brush',
-    label: 'Bold',
-    labelId: 'quick-opacity-label',
-    aria: 'Brush Strength and Size',
-  },
-];
-
 function makeIconUseBtn(opts: {
   id?: string;
   className: string;
@@ -196,23 +163,6 @@ export function renderDynamicDeskControls(): void {
       if (isPlayExtra && bucketBtn) toolRail.insertBefore(btn, bucketBtn);
       else if (paperAnchor) toolRail.insertBefore(btn, paperAnchor);
       else toolRail.appendChild(btn);
-    }
-  }
-
-  const quickStrip = document.getElementById('studio-quick-strip');
-  if (quickStrip && quickStrip.childElementCount === 0) {
-    for (const q of QUICK_STRIP_SPECS) {
-      quickStrip.appendChild(
-        makeIconUseBtn({
-          id: q.id,
-          className: 'clay-btn quick-strip-btn',
-          icon: q.icon,
-          label: q.label,
-          labelId: q.labelId,
-          aria: q.aria,
-          pressed: q.hasPressed ? false : undefined,
-        })
-      );
     }
   }
 

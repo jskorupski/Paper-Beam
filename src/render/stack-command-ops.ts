@@ -1,6 +1,7 @@
 import type { CommandHistory } from '../core/command-log';
 import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
 import type {
+  BrushEdgeMode,
   BrushToolId,
   FillCommand,
   FoldCutOp,
@@ -121,8 +122,10 @@ export function stackPlaceShapeOp(
   tier: StudioTier,
   stampPath?: string,
   rotationRad?: number,
-  opacity?: number
+  opacity?: number,
+  symmetry?: SymmetryMode
 ): ShapeCommand {
+  const effectiveSym = symmetry && symmetry !== 'none' ? symmetry : undefined;
   return executeShapeOp({
     shapeKind,
     cx,
@@ -136,6 +139,10 @@ export function stackPlaceShapeOp(
     stampPath,
     rotationRad,
     opacity,
+    symmetry: effectiveSym,
+    symmetryCenter: effectiveSym
+      ? { x: Math.round(h.logicalWidth * 0.5), y: Math.round(h.logicalHeight * 0.5) }
+      : undefined,
     activeLayerIndex: h.activeLayerIndex,
     history: h.history,
     executeCommand: h.executeCommand,
@@ -181,7 +188,8 @@ export function stackBeginStrokeOp(
   color: string,
   sizePx: number,
   opacity: number,
-  pt: QuantizedPoint
+  pt: QuantizedPoint,
+  brushEdge?: BrushEdgeMode
 ): void {
   const seed = (h.baseSeed ^ ((h.history.getCursor() + 1) * 7919) ^ (slotIndex * 104729)) >>> 0;
   const patId = tool === 'pattern_brush' ? (h.activePatternId ?? 'pat-polka') : undefined;
@@ -197,6 +205,7 @@ export function stackBeginStrokeOp(
     patternTile: patTile,
     sizePx,
     opacity,
+    brushEdge,
     seed,
     symmetry: h.symmetryMode,
     logicalWidth: h.logicalWidth,

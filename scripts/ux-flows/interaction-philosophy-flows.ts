@@ -346,15 +346,14 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     rollerHiddenAfterPaint &&
     zeroResizeOnRollerHide;
 
-  // 4. Studio Quick-Strip + Layer Thumbnails + Ink Lines eye toggle + 1-Tap Replay
+  // 4. Phone zero-quick-strip + Layer Thumbnails + Ink Lines eye toggle + 1-Tap Replay
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
   await page.waitForTimeout(40);
-  const isPhone = preset.width <= 699 || (preset.height <= 450 && preset.width > preset.height);
-  const quickStripMatchesViewport = isPhone ? await page.locator('#studio-quick-strip').isVisible() : true;
+  const quickStripMatchesViewport = await page.evaluate(
+    () => document.getElementById('studio-quick-strip') === null
+  );
   if (await page.locator('#btn-layers').isVisible()) {
     await page.locator('#btn-layers').click();
-  } else if (await page.locator('#btn-quick-layers').isVisible()) {
-    await page.locator('#btn-quick-layers').click();
   } else if (await page.locator('#btn-desk-menu').isVisible()) {
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-layers').click();

@@ -1,6 +1,13 @@
 import { SAFARI_EDGE_GUARD_PX } from '../core/constants';
 import { quantizePoint } from '../core/spline';
-import type { BrushToolId, QuantizedPoint, RainbowSubMode, StudioCommand, StudioTier } from '../core/types';
+import type {
+  BrushEdgeMode,
+  BrushToolId,
+  QuantizedPoint,
+  RainbowSubMode,
+  StudioCommand,
+  StudioTier,
+} from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import { PinchGestureController } from './pinch-gesture-controller';
 import { type MachineAction, type PointerSampleInput, TouchStateMachine } from './touch-state-machine';
@@ -12,6 +19,7 @@ export interface ActiveBrushParams {
   color: string;
   sizePx: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   pinchZoomEnabled: boolean;
   allowTwoFingerPan?: boolean;
   maxPinchZoom?: number;
@@ -240,7 +248,8 @@ export class PointerController {
           params.color,
           params.sizePx,
           params.opacity,
-          q0
+          q0,
+          params.brushEdge
         );
         if (act.samples.length > 1) {
           const rest = act.samples
@@ -291,7 +300,8 @@ export class PointerController {
             params.color,
             params.sizePx,
             params.opacity,
-            q0
+            q0,
+            params.brushEdge
           );
           this.callbacks.onStrokeSample(params.tool, 0.5);
         }

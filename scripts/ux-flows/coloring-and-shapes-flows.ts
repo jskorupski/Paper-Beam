@@ -398,6 +398,45 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.locator('#btn-undo').click();
   const afterPng = await page.screenshot({ type: 'png' });
 
+  // Verify Shapes Trail mirrors symmetrically when Mirror X is ON and undoes cleanly
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('mirror_x'));
+  await openBoxControl(page, '#btn-shapes');
+  await page.locator('[data-shape-mode="trail"]').click();
+  await page.locator('[data-shape-stamp="circle"]').click();
+  const symBeforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  await dragStroke(
+    page,
+    canvasBox.x + canvasBox.width * 0.72,
+    canvasBox.y + canvasBox.height * 0.35,
+    canvasBox.x + canvasBox.width * 0.82,
+    canvasBox.y + canvasBox.height * 0.45,
+    6
+  );
+  await page.waitForTimeout(50);
+  const symShapeMirroredOk = await page.evaluate(() => {
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return false;
+    const img = ctx.getImageData(0, 0, c.width, c.height).data;
+    const midY = Math.round(c.height * 0.4);
+    for (let x = Math.round(c.width * 0.16); x <= Math.round(c.width * 0.3); x += 3) {
+      for (let dy = -30; dy <= 30; dy += 4) {
+        const i = ((midY + dy) * c.width + x) * 4;
+        if (img[i] > img[i + 1] + 25) return true;
+      }
+    }
+    return false;
+  });
+  await page.locator('#btn-undo').click();
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? 0) < 0.01, {
+    timeout: 1500,
+  });
+  await page.waitForTimeout(30);
+  const symShapeUndoClean =
+    (await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')) === symBeforeHash;
+  await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));
+  await selectTool(page, 'crayon');
+
   const filmstrip = await saveActionFilmstrip(
     browser,
     [
@@ -425,8 +464,10 @@ export async function runShapesAndSceneStamps(ctx: {
       stampedDiff &&
       trailSingleUndo &&
       undoRestored &&
-      overStickerTrailOk,
-    details: `playOk=${playShapeInvariantsOk}, createHide=${createHidesPlayControls}, pill=${pillActiveOk}/${pillDisarmedOk}, stampedDiff=${stampedDiff}, trailUndo=${trailSingleUndo}, undoRestored=${undoRestored}, overStickerTrail=${overStickerTrailOk}`,
+      overStickerTrailOk &&
+      symShapeMirroredOk &&
+      symShapeUndoClean,
+    details: `playOk=${playShapeInvariantsOk}, createHide=${createHidesPlayControls}, pill=${pillActiveOk}/${pillDisarmedOk}, stampedDiff=${stampedDiff}, trailUndo=${trailSingleUndo}, undoRestored=${undoRestored}, overStickerTrail=${overStickerTrailOk}, symShape=${symShapeMirroredOk}/${symShapeUndoClean}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

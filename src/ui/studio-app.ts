@@ -1,5 +1,6 @@
 import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
+import { EDGE_SOFTNESS_TOOLS } from '../core/brush-math';
 import { getSymmetryModesForTier } from '../core/fold-math';
 import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type {
@@ -101,12 +102,7 @@ export class StudioApp {
     this.viewportGrid = stage.querySelector<HTMLElement>('.paper-viewport-grid') ?? stage;
     this.paperMat = stage.querySelector<HTMLElement>('.paper-mat') ?? stage;
     this.prefs = loadPreferences();
-    if (
-      this.prefs.activeTool !== 'eyedropper' &&
-      this.prefs.activeTool !== 'eraser' &&
-      this.prefs.activeTool !== 'smudge' &&
-      this.prefs.activeTool !== 'bucket'
-    ) {
+    if (!['eyedropper', 'eraser', 'smudge', 'bucket'].includes(this.prefs.activeTool)) {
       this.previousDrawingTool = this.prefs.activeTool;
     }
     this.sound = new SoundEngine(this.prefs.sfxEnabled);
@@ -237,17 +233,21 @@ export class StudioApp {
     );
 
     this.pointerCtrl = new PointerController(canvas, stage, shell, this.stack, {
-      getParams: () => ({
-        tier: this.prefs.tier,
-        tool: this.prefs.activeTool,
-        subMode: this.prefs.rainbowSubMode,
-        color: this.prefs.activeColor,
-        sizePx: this.prefs.brushSizePx,
-        opacity: this.prefs.brushOpacity,
-        pinchZoomEnabled: this.prefs.tier !== 'play',
-        allowTwoFingerPan: this.stack.getZoom() > 1,
-        maxPinchZoom: this.prefs.tier === 'play' ? 2.5 : 4,
-      }),
+      getParams: () => {
+        const p = this.prefs;
+        return {
+          tier: p.tier,
+          tool: p.activeTool,
+          subMode: p.rainbowSubMode,
+          color: p.activeColor,
+          sizePx: p.brushSizePx,
+          opacity: p.brushOpacity,
+          brushEdge: p.tier === 'studio' && EDGE_SOFTNESS_TOOLS.has(p.activeTool) ? p.brushEdge : 'sharp',
+          pinchZoomEnabled: p.tier !== 'play',
+          allowTwoFingerPan: this.stack.getZoom() > 1,
+          maxPinchZoom: p.tier === 'play' ? 2.5 : 4,
+        };
+      },
       onGestureActiveChange: (active) => {
         this.panRailCtrl.setGestureActive(active);
         if (!active) {
@@ -421,7 +421,7 @@ export class StudioApp {
 
   private syncColorTrayForViewport(resetPhoneHidden: boolean): void {
     const phone = isPhoneViewport();
-    VpSync.syncCompactTabletMounts(isCompactTabletViewport());
+    VpSync.syncSheetContextMounts(this.stack.getActiveColoringPageId() !== null);
     const tray = document.getElementById('color-tray-popover');
     if (tray) {
       if (!phone) tray.hidden = false;
@@ -684,6 +684,8 @@ export class StudioApp {
   }
 
   private syncColoringUi(): void {
+    const coloringPageId = this.stack.getActiveColoringPageId();
+    VpSync.syncSheetContextMounts(coloringPageId !== null);
     const dims = this.stack.getDimensions();
     const hasMarks = hasUserSheetMarks(this.stack);
     const liveCmds = this.stack.history.getActiveCommands();
@@ -692,7 +694,7 @@ export class StudioApp {
       (hasMarks || (liveCmds.length > 0 && hasReplayableCommandsAfterClear(liveCmds)));
     syncFolioHeaderUi({
       prefs: this.prefs,
-      coloringPageId: this.stack.getActiveColoringPageId(),
+      coloringPageId,
       symmetryMode: this.stack.getSymmetryMode(),
       layerIndex: this.stack.getActiveLayerIndex(),
       layerCount: this.stack.getLayerCount(),
@@ -708,12 +710,13 @@ export class StudioApp {
 
   private syncToolUi(): void {
     syncToolButtonsUi(this.prefs.activeTool, this.stack.getActivePatternId() !== null);
+    this.modals.tierController.renderBrushControls(this.prefs);
     this.syncPopoverUi();
   }
 
   private syncPopoverUi(): void {
     const sym = this.stack.getSymmetryMode();
-    syncPopoverUiState(this.prefs, sym !== 'none');
+    syncPopoverUiState(this.prefs, sym);
     this.modals.symmetryPopover.render(this.prefs.tier, sym);
   }
 
@@ -761,11 +764,10 @@ export class StudioApp {
       this.prefs.activeTool,
       this.previousDrawingTool
     );
-    if (next !== this.prefs.activeTool) {
-      this.prefs.activeTool = next;
-      savePreferences(this.prefs);
-      this.syncToolUi();
-    }
+    if (next === this.prefs.activeTool) return;
+    this.prefs.activeTool = next;
+    savePreferences(this.prefs);
+    this.syncToolUi();
   }
   private setSymmetryMode(mode: SymmetryMode): void {
     if (mode !== 'none') this.lastActiveSymmetry = mode;

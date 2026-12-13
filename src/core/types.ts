@@ -29,8 +29,8 @@ export type BrushToolId =
   | 'smudge';
 
 export type RainbowSubMode = 'rainbow' | 'glitter';
-
 export type BrushSizePreset = 's' | 'm' | 'l' | 'xl';
+export type BrushEdgeMode = 'sharp' | 'soft';
 
 export type SymmetryMode =
   | 'none'
@@ -100,6 +100,7 @@ export interface StrokeCommand {
   patternId?: string;
   size: number;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   symmetry: SymmetryMode;
   symmetryCenter?: { x: number; y: number };
   lockedRegionId?: number;
@@ -135,6 +136,8 @@ export interface ShapeCommand {
   rotationRad: number;
   color: string;
   opacity?: number;
+  symmetry?: SymmetryMode;
+  symmetryCenter?: { x: number; y: number };
   styleMode: ShapeStyleMode;
   strokeWidth: number;
 }
@@ -370,6 +373,7 @@ export interface StudioPreferences {
   activeColor: string;
   brushSizePx: number;
   brushOpacity: number;
+  brushEdge: BrushEdgeMode;
   savedSwatches: string[];
   activeDrawArtworkId?: string;
   activeColorArtworkId?: string;

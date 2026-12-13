@@ -15,6 +15,7 @@ import type {
   StampCutoutCommand,
   StudioCommand,
   StudioTier,
+  SymmetryMode,
 } from '../core/types';
 import { disposeAdvancedBrushCaches } from './advanced-brushes';
 import { disposeReusableDabScratch } from './brush-renderer';
@@ -593,7 +594,9 @@ export function buildShapeCommandOp(
   strokeWidth: number,
   stampPath?: string,
   rotationRad = 0,
-  opacity?: number
+  opacity?: number,
+  symmetry?: SymmetryMode,
+  symmetryCenter?: { x: number; y: number }
 ): ShapeCommand {
   const cmd: ShapeCommand = {
     kind: 'shape',
@@ -613,6 +616,10 @@ export function buildShapeCommandOp(
   if (opacity !== undefined && opacity < 1) {
     cmd.opacity = opacity;
   }
+  if (symmetry && symmetry !== 'none') {
+    cmd.symmetry = symmetry;
+    if (symmetryCenter) cmd.symmetryCenter = symmetryCenter;
+  }
   return cmd;
 }
 
@@ -629,6 +636,8 @@ export function executeShapeOp(params: {
   stampPath?: string;
   rotationRad?: number;
   opacity?: number;
+  symmetry?: SymmetryMode;
+  symmetryCenter?: { x: number; y: number };
   activeLayerIndex: number;
   history: CommandHistory;
   executeCommand: (cmd: StudioCommand) => void;
@@ -647,7 +656,9 @@ export function executeShapeOp(params: {
     params.strokeWidth,
     params.stampPath,
     params.rotationRad ?? 0,
-    params.opacity
+    params.opacity,
+    params.symmetry,
+    params.symmetryCenter
   );
   params.executeCommand(cmd);
   params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);

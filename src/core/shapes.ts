@@ -1,4 +1,5 @@
-import type { ShapeCommand, ShapeKind, StudioTier } from './types';
+import { expandSymmetryPointInto, type SymmetryCopy } from './fold-math';
+import type { ShapeCommand, ShapeKind, StudioTier, SymmetryMode } from './types';
 
 export const PLAY_SHAPES: readonly ShapeKind[] = [
   'circle',
@@ -132,12 +133,36 @@ export function traceShapePath(ctx: CanvasRenderingContext2D, kind: ShapeKind, r
   }
 }
 
-export function renderShapeCommand(ctx: CanvasRenderingContext2D, cmd: ShapeCommand): void {
+const SHAPE_SYM_SCRATCH: SymmetryCopy[] = [];
+
+function resolveShapeSymmetryFlips(mode: SymmetryMode, copyIndex: number): { flipX: number; flipY: number } {
+  if (mode === 'mirror_x') return { flipX: copyIndex === 1 ? -1 : 1, flipY: 1 };
+  if (mode === 'mirror_y') return { flipX: 1, flipY: copyIndex === 1 ? -1 : 1 };
+  if (mode === 'quad') {
+    return { flipX: copyIndex === 1 || copyIndex === 3 ? -1 : 1, flipY: copyIndex >= 2 ? -1 : 1 };
+  }
+  if (mode === 'radial_6' || mode === 'radial_8' || mode === 'radial_12') {
+    return { flipX: copyIndex % 2 === 1 ? -1 : 1, flipY: 1 };
+  }
+  return { flipX: 1, flipY: 1 };
+}
+
+function renderSingleShape(
+  ctx: CanvasRenderingContext2D,
+  cmd: ShapeCommand,
+  cx: number,
+  cy: number,
+  angleDeltaRad: number,
+  flipX: number,
+  flipY: number
+): void {
   ctx.save();
   if (cmd.opacity !== undefined && cmd.opacity < 1) {
     ctx.globalAlpha *= Math.max(0.05, Math.min(1, cmd.opacity));
   }
-  ctx.translate(cmd.cx, cmd.cy);
+  ctx.translate(cx, cy);
+  ctx.rotate(angleDeltaRad);
+  if (flipX !== 1 || flipY !== 1) ctx.scale(flipX, flipY);
   ctx.rotate(cmd.rotationRad);
 
   if (cmd.stampPath) {
@@ -185,4 +210,56 @@ export function renderShapeCommand(ctx: CanvasRenderingContext2D, cmd: ShapeComm
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** Expands all mirrored copies of a shape into logical bounding boxes for CoW tile undo. */
+export function getShapeSymmetryBoundsList(params: {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+  strokeWidth: number;
+  symmetry?: SymmetryMode;
+  centerX: number;
+  centerY: number;
+}): Array<{ minX: number; minY: number; maxX: number; maxY: number }> {
+  const maxR = Math.ceil(Math.hypot(params.rx, params.ry) * 1.15) + params.strokeWidth + 16;
+  const mode = params.symmetry ?? 'none';
+  if (mode === 'none') {
+    return [
+      { minX: params.cx - maxR, minY: params.cy - maxR, maxX: params.cx + maxR, maxY: params.cy + maxR },
+    ];
+  }
+  const copies: SymmetryCopy[] = [];
+  const count = expandSymmetryPointInto(
+    params.cx,
+    params.cy,
+    params.centerX,
+    params.centerY,
+    mode,
+    0,
+    copies
+  );
+  const out: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const c = copies[i];
+    out.push({ minX: c.x - maxR, minY: c.y - maxR, maxX: c.x + maxR, maxY: c.y + maxR });
+  }
+  return out;
+}
+
+export function renderShapeCommand(ctx: CanvasRenderingContext2D, cmd: ShapeCommand): void {
+  const mode = cmd.symmetry ?? 'none';
+  if (mode === 'none') {
+    renderSingleShape(ctx, cmd, cmd.cx, cmd.cy, 0, 1, 1);
+    return;
+  }
+  const centerX = cmd.symmetryCenter?.x ?? ctx.canvas.width * 0.5;
+  const centerY = cmd.symmetryCenter?.y ?? ctx.canvas.height * 0.5;
+  const count = expandSymmetryPointInto(cmd.cx, cmd.cy, centerX, centerY, mode, 0, SHAPE_SYM_SCRATCH);
+  for (let i = 0; i < count; i++) {
+    const copy = SHAPE_SYM_SCRATCH[i];
+    const { flipX, flipY } = resolveShapeSymmetryFlips(mode, copy.copyIndex);
+    renderSingleShape(ctx, cmd, copy.x, copy.y, copy.angleDeltaRad, flipX, flipY);
+  }
 }

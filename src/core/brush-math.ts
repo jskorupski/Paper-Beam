@@ -9,6 +9,18 @@ export interface BrushSpec {
   defaultAlpha: number;
 }
 
+/** Studio tier tools that support Crisp (`sharp`) vs Feathered (`soft`) edge profiles. */
+export const EDGE_SOFTNESS_TOOLS: ReadonlySet<BrushToolId> = new Set([
+  'marker',
+  'watercolor',
+  'fineliner',
+  'spray',
+  'eraser',
+]);
+
+/** Tools whose mark is unaffected by stroke opacity controls (`bucket`, `eyedropper`, `eraser`). */
+export const OPACITY_HIDDEN_TOOLS: ReadonlySet<BrushToolId> = new Set(['bucket', 'eyedropper', 'eraser']);
+
 export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   crayon: {
     id: 'crayon',

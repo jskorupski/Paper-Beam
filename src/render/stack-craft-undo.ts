@@ -1,3 +1,4 @@
+import { getShapeSymmetryBoundsList } from '../core/shapes';
 import type * as T from '../core/types';
 import { deleteStickerOp } from './command-runner';
 import {
@@ -8,11 +9,7 @@ import {
 } from './stack-command-ops';
 import type { StackInternalState } from './stack-host-builders';
 import { commitUndoCoordsDeltaOp } from './stack-tile-ops';
-import {
-  type PlaceShapeArgs,
-  recordSceneOnlyUndoWithCtx,
-  type StackMutationCtx,
-} from './stack-undo-wrappers';
+import { recordSceneOnlyUndoWithCtx, type StackMutationCtx } from './stack-undo-wrappers';
 import {
   type CompressedUndoTile,
   captureCompressedUndoTiles,
@@ -25,6 +22,53 @@ export interface ShapeTrailUndoSession {
   beforeTilesByKey: Map<string, CompressedUndoTile>;
   coordsByKey: Map<string, { layer: number; tx: number; ty: number }>;
   commands: T.ShapeCommand[];
+}
+
+export type PlaceShapeArgs = [
+  T.ShapeKind,
+  number,
+  number,
+  number,
+  number,
+  string,
+  T.ShapeStyleMode,
+  number,
+  T.StudioTier,
+  string?,
+  number?,
+  number?,
+  T.SymmetryMode?,
+];
+
+/** Collects deduplicated CoW tile coordinates covering all symmetry copies of a stamped shape. */
+export function getShapeSymmetryUndoCoords(
+  args: PlaceShapeArgs,
+  layerIndex: number,
+  width: number,
+  height: number
+): Array<{ layer: number; tx: number; ty: number }> {
+  const [, cx, cy, rx, ry, , , strokeWidth, , , , , symmetry] = args;
+  const boxes = getShapeSymmetryBoundsList({
+    cx,
+    cy,
+    rx,
+    ry,
+    strokeWidth,
+    symmetry,
+    centerX: Math.round(width * 0.5),
+    centerY: Math.round(height * 0.5),
+  });
+  const seen = new Set<string>();
+  const coords: Array<{ layer: number; tx: number; ty: number }> = [];
+  for (const bounds of boxes) {
+    for (const coord of getTouchedUndoTileCoords(bounds, width, height, [layerIndex])) {
+      const key = `${coord.layer}:${coord.tx}:${coord.ty}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      coords.push(coord);
+    }
+  }
+  return coords;
 }
 
 /** Starts an atomic shape-trail drag session that groups all stamped shapes into one undo step. */
@@ -44,10 +88,7 @@ export function stackStampShapeTrailItem(
   args: PlaceShapeArgs
 ): T.ShapeCommand {
   const { width, height } = c.getLogicalSize();
-  const [, cx, cy, rx, ry, , , strokeWidth] = args;
-  const maxR = Math.ceil(Math.hypot(rx, ry) * 1.15) + strokeWidth + 16;
-  const bounds = { minX: cx - maxR, minY: cy - maxR, maxX: cx + maxR, maxY: cy + maxR };
-  const touched = getTouchedUndoTileCoords(bounds, width, height, [c.getActiveLayerIndex()]);
+  const touched = getShapeSymmetryUndoCoords(args, c.getActiveLayerIndex(), width, height);
   const missing: Array<{ layer: number; tx: number; ty: number }> = [];
   for (const coord of touched) {
     const key = `${coord.layer}:${coord.tx}:${coord.ty}`;

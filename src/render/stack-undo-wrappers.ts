@@ -16,6 +16,7 @@ import {
   stackPlaceShapeOp,
   stackUndoOp,
 } from './stack-command-ops';
+import { getShapeSymmetryUndoCoords, type PlaceShapeArgs } from './stack-craft-undo';
 import type { DirtyRectTracker } from './stack-dirty-rect';
 import {
   buildOpsHostFromState,
@@ -44,7 +45,6 @@ import { getTouchedPersistTileCoords } from './tile-store';
 import {
   captureCompressedUndoTiles,
   getAllUndoTileCoords,
-  getTouchedUndoTileCoords,
   restoreCompressedUndoTiles,
   type TileUndoManager,
   type UndoSceneSnapshot,
@@ -139,28 +139,12 @@ export function stackBucketFillWithUndo(
   return cmd;
 }
 
-export type PlaceShapeArgs = [
-  T.ShapeKind,
-  number,
-  number,
-  number,
-  number,
-  string,
-  T.ShapeStyleMode,
-  number,
-  T.StudioTier,
-  string?,
-  number?,
-  number?,
-];
-
+export type { PlaceShapeArgs };
 export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArgs): T.ShapeCommand {
   const { width, height } = c.getLogicalSize();
-  const [, cx, cy, rx, ry, , , strokeWidth, tier] = args;
-  const maxR = Math.ceil(Math.hypot(rx, ry) * 1.15) + strokeWidth + 16;
-  const bounds = { minX: cx - maxR, minY: cy - maxR, maxX: cx + maxR, maxY: cy + maxR };
+  const [, , , , , , , , tier] = args;
   const beforeScene = c.captureSceneSnapshot();
-  const undoCoords = getTouchedUndoTileCoords(bounds, width, height, [c.getActiveLayerIndex()]);
+  const undoCoords = getShapeSymmetryUndoCoords(args, c.getActiveLayerIndex(), width, height);
   const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
   const cmd = stackPlaceShapeOp(c.getOpsHost(), ...args);
   c.finishPixelMutation(cmd.layerIndex);
@@ -181,17 +165,20 @@ export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArg
   return cmd;
 }
 
-export function stackBeginStrokeWithUndo(
-  c: StackMutationCtx,
-  pointerId: number,
-  slotIndex: number,
-  tool: T.BrushToolId,
-  subMode: T.RainbowSubMode,
-  color: string,
-  sizePx: number,
-  opacity: number,
-  pt: T.QuantizedPoint
-): void {
+export type BeginStrokeArgs = [
+  number,
+  number,
+  T.BrushToolId,
+  T.RainbowSubMode,
+  string,
+  number,
+  number,
+  T.QuantizedPoint,
+  T.BrushEdgeMode?,
+];
+
+export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStrokeArgs): void {
+  const [pointerId, slotIndex, tool, subMode, color, sizePx, opacity, pt, brushEdge] = args;
   const { width, height } = c.getLogicalSize();
   const eraseAllLayers = tool === 'eraser' && c.getCurrentTier() === 'play';
   const likelyWet = isStrokeLikelyWet(tool, c.coloring, pt);
@@ -215,14 +202,25 @@ export function stackBeginStrokeWithUndo(
       tool,
       layerIndex: c.getActiveLayerIndex(),
       sizePx,
-      symmetry: eraseAllLayers ? 'none' : c.getSymmetryMode(),
+      symmetry: c.getSymmetryMode(),
       layers: c.layers,
       layerHasPixels: c.layerHasPixels,
       logicalWidth: width,
       logicalHeight: height,
     });
   }
-  stackBeginStrokeOp(c.getOpsHost(), pointerId, slotIndex, tool, subMode, color, sizePx, opacity, pt);
+  stackBeginStrokeOp(
+    c.getOpsHost(),
+    pointerId,
+    slotIndex,
+    tool,
+    subMode,
+    color,
+    sizePx,
+    opacity,
+    pt,
+    brushEdge
+  );
   const startedStroke = c.activeStrokes.get(pointerId);
   if (startedStroke && !startedStroke.isWet) {
     c.layerHasPixels[startedStroke.layerIndex] = true;

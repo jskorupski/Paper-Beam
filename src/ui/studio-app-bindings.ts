@@ -429,19 +429,6 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.syncColoringUi();
       tapFeedback();
     },
-    onQuickOpacityTap: () => {
-      const prefs = h.getPrefs();
-      if (prefs.tier === 'studio') {
-        h.stickerStudio.close();
-        h.togglePopover('brush-popover');
-      } else {
-        prefs.brushOpacity = prefs.brushOpacity <= 0.7 ? 1 : 0.55;
-        savePreferences(prefs);
-        h.tierController.sync();
-        h.syncColoringUi();
-      }
-      tapFeedback();
-    },
     onDeleteSelectedSticker: () => h.stickerInteraction.deleteSelected(),
     onInstallApp: () => {
       h.closePopovers();

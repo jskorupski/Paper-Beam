@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { computeDabGeometry, getBrushDabMarginPx, getWetTileDabMarginPx } from '../../src/core/brush-math';
+import {
+  BRUSH_SPECS,
+  computeDabGeometry,
+  EDGE_SOFTNESS_TOOLS,
+  getBrushDabMarginPx,
+  getWetTileDabMarginPx,
+  OPACITY_HIDDEN_TOOLS,
+} from '../../src/core/brush-math';
 import {
   canvasToWedgePoint,
   computeFoldWedgeViewTransform,
@@ -17,6 +24,7 @@ import {
   type SymmetryCopy,
   wedgeToCanvasPoint,
 } from '../../src/core/fold-math';
+import { getShapeSymmetryBoundsList, renderShapeCommand } from '../../src/core/shapes';
 import type { SymmetryMode } from '../../src/core/types';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { encodeFoldPaperStyle, parseFoldPaperStyle } from '../../src/render/fold-renderer';
@@ -26,6 +34,7 @@ import {
   allocateDryStrokeUndoSession,
   snapshotDryStrokeUndoArea,
 } from '../../src/render/stack-tile-ops';
+import { createActiveStrokeState } from '../../src/render/stroke-executor';
 import {
   hasActiveSymmetricStroke,
   SYMMETRY_GUIDE_FADE_IN_MS,
@@ -413,5 +422,82 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     });
     ctrl.step('mirror_x', true, t + 32, false);
     expect(ctrl.step('none', true, t + 48, false)).toEqual({ opacity: 0, animating: false, changed: true });
+  });
+
+  it('applies active symmetry to Eraser and Shapes, expands shape undo bounds, and gates edge/opacity tools', () => {
+    const eraserStroke = createActiveStrokeState({
+      pointerId: 7,
+      slotIndex: 0,
+      layerIndex: 0,
+      tool: 'eraser',
+      subMode: 'rainbow',
+      color: '#EE3233',
+      sizePx: 24,
+      opacity: 1,
+      brushEdge: 'soft',
+      seed: 123,
+      symmetry: 'quad',
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+      pt: { x: 240, y: 200, p: 0.7, t: 0, a: 0, dt: 0 },
+      eraseAllLayers: true,
+      activeStrokes: new Map(),
+      coloring: { getLockedStrokeRegion: () => ({ lockedRegionId: 0, clipMask: null }) } as never,
+      registry: {} as never,
+      wetPool: new WetTilePool(),
+    });
+    expect(eraserStroke.symmetry).toBe('quad');
+    expect(eraserStroke.brushEdge).toBe('soft');
+
+    const shapeBoxes = getShapeSymmetryBoundsList({
+      cx: 240,
+      cy: 220,
+      rx: 32,
+      ry: 32,
+      strokeWidth: 4,
+      symmetry: 'mirror_x',
+      centerX: 800,
+      centerY: 600,
+    });
+    expect(shapeBoxes).toHaveLength(2);
+    expect((shapeBoxes[1].minX + shapeBoxes[1].maxX) * 0.5).toBeCloseTo(1360, 0);
+
+    const translates: Array<[number, number]> = [];
+    const mockShapeCtx = {
+      canvas: { width: 1600, height: 1200 },
+      save: () => {},
+      restore: () => {},
+      translate: (x: number, y: number) => translates.push([x, y]),
+      rotate: () => {},
+      scale: () => {},
+      beginPath: () => {},
+      ellipse: () => {},
+      fill: () => {},
+      stroke: () => {},
+    } as unknown as CanvasRenderingContext2D;
+    renderShapeCommand(mockShapeCtx, {
+      kind: 'shape',
+      id: 1,
+      layerIndex: 0,
+      shapeKind: 'circle',
+      cx: 300,
+      cy: 250,
+      rx: 28,
+      ry: 28,
+      rotationRad: 0,
+      color: '#EE3233',
+      symmetry: 'mirror_x',
+      symmetryCenter: { x: 800, y: 600 },
+      styleMode: 'fill',
+      strokeWidth: 4,
+    });
+    expect(translates).toEqual([
+      [300, 250],
+      [1300, 250],
+    ]);
+
+    expect([...EDGE_SOFTNESS_TOOLS]).toEqual(['marker', 'watercolor', 'fineliner', 'spray', 'eraser']);
+    expect([...OPACITY_HIDDEN_TOOLS]).toEqual(['bucket', 'eyedropper', 'eraser']);
+    expect(BRUSH_SPECS.eraser.isWetComposite).toBe(true);
   });
 });

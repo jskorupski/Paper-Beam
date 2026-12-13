@@ -258,6 +258,8 @@ export class ShapeInteractionController {
   private buildPreviewCommand(cx: number, cy: number, rx: number, ry: number): ShapeCommand | null {
     if (!this.armedShape) return null;
     const prefs = this.getPrefs();
+    const dims = this.stack.getDimensions();
+    const sym = this.dragMode === 'stamp' ? this.stack.getSymmetryMode() : 'none';
     const strokeWidth = Math.max(6, Math.round(Math.min(rx, ry) * 0.09));
     return {
       kind: 'shape',
@@ -273,6 +275,12 @@ export class ShapeInteractionController {
       strokeWidth,
       rotationRad: 0,
       stampPath: this.armedShape.stampPath,
+      ...(sym !== 'none'
+        ? {
+            symmetry: sym,
+            symmetryCenter: { x: Math.round(dims.width * 0.5), y: Math.round(dims.height * 0.5) },
+          }
+        : {}),
     };
   }
 
@@ -311,7 +319,8 @@ export class ShapeInteractionController {
       prefs.tier,
       this.armedShape.stampPath,
       step.rotationRad,
-      step.opacity
+      step.opacity,
+      this.stack.getSymmetryMode()
     );
     return Math.max(16, baseR * step.spacingMul);
   }
@@ -458,7 +467,10 @@ export class ShapeInteractionController {
       this.styleMode,
       strokeW,
       prefs.tier,
-      this.armedShape.stampPath
+      this.armedShape.stampPath,
+      0,
+      1,
+      this.dragMode === 'stamp' ? this.stack.getSymmetryMode() : 'none'
     );
     void this.persistCommand(cmd);
     this.onSyncUi();
