@@ -29,6 +29,11 @@ async function openPatternModal(page: Page): Promise<void> {
     await tab.click();
     return;
   }
+  if (await page.locator('#btn-compact-stickers').isVisible()) {
+    await page.locator('#btn-active-brush').click();
+    await page.locator('#btn-brush-pattern-maker').click();
+    return;
+  }
   await page.locator('#btn-dock-addons').click();
   await page.locator('#btn-mode-pattern').click();
 }

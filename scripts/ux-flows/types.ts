@@ -96,9 +96,17 @@ export async function openBoxControl(page: Page, selector: string): Promise<void
       }
     }
   }
-  if (selector === '#btn-drawing-to-coloring' && (await page.locator('#btn-tablet-outline').isVisible())) {
-    await page.locator('#btn-tablet-outline').click();
-    return;
+  if (selector === '#btn-drawing-to-coloring') {
+    if (await page.locator('#btn-tablet-outline').isVisible()) {
+      await page.locator('#btn-tablet-outline').click();
+      return;
+    }
+    if (await page.locator('#btn-compact-stickers').isVisible()) {
+      await page.locator('#btn-paper-sheet').click();
+      await page.locator('#btn-paper-outline').waitFor({ state: 'visible' });
+      await page.locator('#btn-paper-outline').click();
+      return;
+    }
   }
   const target = page.locator(selector).first();
   if (!(await target.isVisible())) {
@@ -150,10 +158,19 @@ export async function openModeTab(page: Page, tabBtnSelector: string, dialogSele
       }
     }
   }
-  if (tabBtnSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
-    await page.locator('#btn-tablet-pattern').click();
-    await page.locator(dialogSelector).waitFor({ state: 'visible' });
-    return;
+  if (tabBtnSelector === '#btn-mode-pattern') {
+    if (await page.locator('#btn-tablet-pattern').isVisible()) {
+      await page.locator('#btn-tablet-pattern').click();
+      await page.locator(dialogSelector).waitFor({ state: 'visible' });
+      return;
+    }
+    if (await page.locator('#btn-compact-stickers').isVisible()) {
+      await page.locator('#btn-active-brush').click();
+      await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+      await page.locator('#btn-brush-pattern-maker').click();
+      await page.locator(dialogSelector).waitFor({ state: 'visible' });
+      return;
+    }
   }
   const btn = page.locator(tabBtnSelector).first();
   if (!(await btn.isVisible())) {

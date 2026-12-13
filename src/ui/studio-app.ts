@@ -1,5 +1,6 @@
 import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
+import { getSymmetryModesForTier } from '../core/fold-math';
 import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type {
   BrushToolId,
@@ -73,6 +74,7 @@ export class StudioApp {
   private currentMode: StudioMode = 'draw';
   private activePaletteTab: PaletteTabId = 'brights';
   private previousDrawingTool: BrushToolId = 'crayon';
+  private lastActiveSymmetry: SymmetryMode = 'mirror_x';
   private recentColors: string[] = ['#EE3233', '#00AEEF', '#275DAD'];
   private lastViewportClass = isPhoneViewport() ? 'phone' : isCompactTabletViewport() ? 'compact' : 'tablet';
   private lastFillPan: { x: number; y: number } = { x: 0, y: 0 };
@@ -102,7 +104,8 @@ export class StudioApp {
     if (
       this.prefs.activeTool !== 'eyedropper' &&
       this.prefs.activeTool !== 'eraser' &&
-      this.prefs.activeTool !== 'smudge'
+      this.prefs.activeTool !== 'smudge' &&
+      this.prefs.activeTool !== 'bucket'
     ) {
       this.previousDrawingTool = this.prefs.activeTool;
     }
@@ -241,10 +244,18 @@ export class StudioApp {
         color: this.prefs.activeColor,
         sizePx: this.prefs.brushSizePx,
         opacity: this.prefs.brushOpacity,
-        pinchZoomEnabled: this.prefs.tier !== 'play' || this.stack.getZoom() > 1.05,
+        pinchZoomEnabled: this.prefs.tier !== 'play',
         allowTwoFingerPan: this.stack.getZoom() > 1,
         maxPinchZoom: this.prefs.tier === 'play' ? 2.5 : 4,
       }),
+      onGestureActiveChange: (active) => {
+        this.panRailCtrl.setGestureActive(active);
+        if (!active) {
+          VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
+          this.stack.invalidateCachedRect();
+          this.syncColoringUi();
+        }
+      },
       shouldSuppressCanvasTap: () => dismissOpenDeskPopoverIfAny(),
       onFirstPointerDown: () => {
         this.sound.unlockSync();
@@ -410,6 +421,7 @@ export class StudioApp {
 
   private syncColorTrayForViewport(resetPhoneHidden: boolean): void {
     const phone = isPhoneViewport();
+    VpSync.syncCompactTabletMounts(isCompactTabletViewport());
     const tray = document.getElementById('color-tray-popover');
     if (tray) {
       if (!phone) tray.hidden = false;
@@ -461,6 +473,7 @@ export class StudioApp {
       tabBtn.classList.toggle('active', active);
       tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
     }
+    VpSync.syncPaletteCycleButton(this.activePaletteTab);
     setElementHidden(this.rack, isMix);
     this.modals.tierController.renderColorControls(this.prefs, this.activePaletteTab);
   }
@@ -641,6 +654,16 @@ export class StudioApp {
       toggleSheetsRibbon: () => this.toggleSheetsRibbon(),
       handleSelectColoringPage: (p) => this.handleSelectColoringPage(p),
       disarmShapes: () => this.disarmShapes(),
+      armDefaultShape: () => {
+        const armed = this.shapeInteraction.ensureArmedDefault();
+        if (armed) this.renderShapesUi();
+        return armed;
+      },
+      ensureDefaultSymmetry: () => {
+        const allowed = getSymmetryModesForTier(this.prefs.tier);
+        const next = allowed.includes(this.lastActiveSymmetry) ? this.lastActiveSymmetry : 'mirror_x';
+        this.setSymmetryMode(next);
+      },
       startFreshSheet: () => this.startFreshSheet(),
       convertDrawingToColoring: () => this.notebooks.convertDrawingToColoringSheet(),
       openCurrentReplay: () => this.openCurrentReplay(),
@@ -725,8 +748,12 @@ export class StudioApp {
   private closePopovers = () => {
     this.modals.sheetsRibbon.close();
     closeDeskPopovers();
+    if (this.activePaletteTab === 'mix' && !isPhoneViewport()) {
+      this.activePaletteTab = 'brights';
+      this.syncPaletteTabsUi();
+      this.renderSwatches();
+    }
   };
-
   private prepareToolForFreshSheet(): void {
     this.disarmShapes();
     const next = VpSync.resolveFreshSheetTool(
@@ -740,20 +767,18 @@ export class StudioApp {
       this.syncToolUi();
     }
   }
-
   private setSymmetryMode(mode: SymmetryMode): void {
+    if (mode !== 'none') this.lastActiveSymmetry = mode;
     this.stack.setSymmetryMode(mode);
     this.syncPopoverUi();
     this.syncColoringUi();
   }
-
   private syncAllUi(): void {
     this.syncToolUi();
     this.syncUndoRedoUi();
     this.syncColoringUi();
     this.modals.tierController.sync(this.activePaletteTab);
   }
-
   private setTier(tier: StudioTier): void {
     this.prefs.tier = tier;
     this.prefs.activeTool = VpSync.resolveToolForTier(tier, this.prefs.activeTool);

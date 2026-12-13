@@ -13,6 +13,7 @@ import {
   logicalToDisplayPoint,
   panFromRailNorm,
   resolvePanRailLayout,
+  solveAnchoredPinchPan,
 } from '../../src/core/viewport-canvas-math';
 
 describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPORT-01)', () => {
@@ -205,5 +206,35 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
       );
       expect(landToPortrait.dy).toBeGreaterThan(0);
     }
+  });
+
+  it('smoothly blends letterbox padding across 1.00..1.06x zoom and keeps pinch focal point locked', () => {
+    const z1 = computeSheetCameraTransform(1080, 545, 1600, 1200, 1.0, 0, 0);
+    const z103 = computeSheetCameraTransform(1080, 545, 1600, 1200, 1.03, 0, 0);
+    const z106 = computeSheetCameraTransform(1080, 545, 1600, 1200, 1.06, 0, 0);
+
+    expect(z103.sheetWidth).toBeGreaterThan(z1.sheetWidth);
+    expect(z106.sheetWidth).toBeGreaterThan(z103.sheetWidth);
+    const ratio1 = z103.sheetWidth - z1.sheetWidth;
+    const ratio2 = z106.sheetWidth - z103.sheetWidth;
+    expect(Math.abs(ratio1 - ratio2)).toBeLessThan(8);
+
+    // Anchored pinch focal solver keeps interior focal logical coordinate under current screen midpoint
+    const startFocal = displayToLogicalPoint(z1, 540, 272);
+    const targetPan = solveAnchoredPinchPan({
+      displayWidth: 1080,
+      displayHeight: 545,
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+      nextZoom: 2.2,
+      anchorLogicalX: startFocal.x,
+      anchorLogicalY: startFocal.y,
+      targetDispX: 565,
+      targetDispY: 290,
+    });
+    const zoomed = computeSheetCameraTransform(1080, 545, 1600, 1200, 2.2, targetPan.panX, targetPan.panY);
+    const mapped = logicalToDisplayPoint(zoomed, startFocal.x, startFocal.y);
+    expect(Math.abs(mapped.x - 565)).toBeLessThan(2);
+    expect(Math.abs(mapped.y - 290)).toBeLessThan(2);
   });
 });

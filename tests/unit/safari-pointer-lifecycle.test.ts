@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BrushToolId, QuantizedPoint } from '../../src/core/types';
 import { PointerController } from '../../src/input/pointer-controller';
+import { installViewportGuard, isIosStandalonePwa } from '../../src/input/viewport-guard';
 import type { CanvasStack } from '../../src/render/canvas-stack';
 
 describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
@@ -263,5 +264,80 @@ describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
     expect(allPts.some((p) => p.x === 0 && p.y === 0)).toBe(false);
     expect(h.ends).toEqual([{ id: 1, ok: true }]);
     h.ctrl.dispose();
+  });
+
+  it('keeps CSS 100vh in iOS standalone PWA mode and sets pixel height elsewhere', () => {
+    const prevNavigator = globalThis.navigator;
+    const prevCss = globalThis.CSS;
+    const props = new Map<string, string>();
+    props.set('--app-height', '720px');
+    const winTarget = new EventTarget();
+    const docTarget = new EventTarget();
+
+    globalThis.window = Object.assign(winTarget, {
+      innerHeight: 720,
+      visualViewport: {
+        height: 720,
+        addEventListener: () => {},
+      },
+      matchMedia: (q: string) => ({ matches: q === '(display-mode: standalone)' }),
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+      requestAnimationFrame: (cb: FrameRequestCallback) => {
+        cb(0);
+        return 1;
+      },
+    }) as unknown as Window & typeof globalThis;
+
+    globalThis.document = Object.assign(docTarget, {
+      querySelector: () => null,
+      documentElement: {
+        style: {
+          setProperty: (k: string, v: string) => {
+            props.set(k, v);
+          },
+          removeProperty: (k: string) => {
+            props.delete(k);
+          },
+        },
+      },
+    }) as unknown as Document;
+
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { standalone: true },
+    });
+    Object.defineProperty(globalThis, 'CSS', {
+      configurable: true,
+      value: { supports: (prop: string) => prop === '-webkit-touch-callout' },
+    });
+
+    try {
+      expect(isIosStandalonePwa()).toBe(true);
+      let resizes = 0;
+      installViewportGuard(() => {
+        resizes++;
+      });
+      expect(props.has('--app-height')).toBe(false);
+      expect(resizes).toBe(1);
+
+      Object.defineProperty(globalThis, 'CSS', {
+        configurable: true,
+        value: { supports: () => false },
+      });
+      expect(isIosStandalonePwa()).toBe(false);
+      winTarget.dispatchEvent(new Event('resize'));
+      expect(props.get('--app-height')).toBe('720px');
+      expect(resizes).toBe(2);
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', {
+        configurable: true,
+        value: prevNavigator,
+      });
+      Object.defineProperty(globalThis, 'CSS', {
+        configurable: true,
+        value: prevCss,
+      });
+    }
   });
 });

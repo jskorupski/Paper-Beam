@@ -145,10 +145,6 @@
   .folio-header {
     padding: 2px 10px;
   }
-
-  .sticker-gallery-grid {
-    max-height: 36dvh;
-  }
 }
 
 /* iPad mini Portrait (744x1133) & iPad Portrait (768x1024) */
@@ -210,10 +206,6 @@
 @media (max-width: 820px) {
   .sticker-studio-body {
     grid-template-columns: 1fr;
-  }
-
-  .sticker-gallery-grid {
-    max-height: 28dvh;
   }
 }
 
@@ -458,6 +450,23 @@
     grid-template-columns: repeat(4, minmax(44px, 1fr));
   }
 
+  #coloring-picker-dialog .coloring-theme-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+    padding: 2px;
+  }
+
+  #coloring-picker-dialog .coloring-theme-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fold-controls-col {
+    min-width: 0;
+    max-width: 100%;
+  }
+
   .coloring-pages-grid {
     grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
     gap: var(--touch-gap);
@@ -681,10 +690,6 @@
   #fold-preview-canvas {
     width: clamp(132px, 42dvh, 200px);
     height: clamp(132px, 42dvh, 200px);
-  }
-
-  .sticker-gallery-grid {
-    max-height: 220px;
   }
 
   #sticker-draw-canvas {

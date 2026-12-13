@@ -402,11 +402,11 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     });
   });
 
-  it('escalates DRAWING + second finger to GESTURE, cancels finger 1 stroke, and supports Play 2-finger pan', () => {
+  it('immediately transitions to GESTURE on 2nd finger in Create/Studio, locks until all lift, and supports Play pan', () => {
     const sm = new TouchStateMachine();
     const cfg = { pinchZoomEnabled: true };
 
-    // Finger 1 lands and promotes to DRAWING with short travel (< 28px)
+    // Finger 1 lands and promotes past 9px/44ms with short travel (< 44px)
     sm.handleDown(
       {
         pointerId: 1,
@@ -425,11 +425,11 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       {
         pointerId: 1,
         pointerType: 'touch',
-        clientX: 292,
+        clientX: 286,
         clientY: 300,
         width: 16,
         height: 16,
-        timestampMs: 12,
+        timestampMs: 16,
         viewportWidth: 1024,
         viewportHeight: 768,
       },
@@ -437,8 +437,8 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     );
     expect(start1[0].type).toBe('start_stroke');
 
-    // Finger 2 lands within 220ms and spreads outward -> cancels Finger 1 and starts pinch gesture
-    sm.handleDown(
+    // Finger 2 lands within 220ms -> immediately cancels Finger 1 stroke and emits gesture_start
+    const down2 = sm.handleDown(
       {
         pointerId: 2,
         pointerType: 'touch',
@@ -452,21 +452,7 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       },
       cfg
     );
-    const escalate = sm.handleMove(
-      {
-        pointerId: 2,
-        pointerType: 'touch',
-        clientX: 430,
-        clientY: 300,
-        width: 16,
-        height: 16,
-        timestampMs: 75,
-        viewportWidth: 1024,
-        viewportHeight: 768,
-      },
-      cfg
-    );
-    expect(escalate).toEqual([{ type: 'cancel_stroke', pointerId: 1 }]);
+    expect(down2.map((a) => a.type)).toEqual(['cancel_stroke', 'gesture_start']);
     expect(sm.hasActiveDrawings()).toBe(false);
 
     const pinchMove = sm.handleMove(
@@ -488,6 +474,49 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       expect(pinchMove[0].scaleFactor).toBeGreaterThan(1);
     }
 
+    // Gesture lock: lifting only Finger 2 leaves Finger 1 in GESTURE (zero accidental strokes until all lift)
+    const lift2 = sm.handleUp({
+      pointerId: 2,
+      pointerType: 'touch',
+      clientX: 460,
+      clientY: 300,
+      width: 16,
+      height: 16,
+      timestampMs: 110,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+    });
+    expect(lift2).toEqual([{ type: 'none' }]);
+    const moveRemaining = sm.handleMove(
+      {
+        pointerId: 1,
+        pointerType: 'touch',
+        clientX: 250,
+        clientY: 320,
+        width: 16,
+        height: 16,
+        timestampMs: 160,
+        viewportWidth: 1024,
+        viewportHeight: 768,
+      },
+      cfg
+    );
+    expect(moveRemaining).toEqual([{ type: 'none' }]);
+
+    // Dropping Finger 1 finishes gesture cleanly with gesture_end
+    const lift1 = sm.handleUp({
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 250,
+      clientY: 320,
+      width: 16,
+      height: 16,
+      timestampMs: 180,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+    });
+    expect(lift1).toEqual([{ type: 'gesture_end' }]);
+
     // Play tier zoomed 2-finger pan keeps scaleFactor === 1 while emitting panDx/panDy
     sm.reset();
     const panCfg = { pinchZoomEnabled: false, allowTwoFingerPan: true };
@@ -505,7 +534,7 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       },
       panCfg
     );
-    sm.handleDown(
+    const panStart = sm.handleDown(
       {
         pointerId: 11,
         pointerType: 'touch',
@@ -519,34 +548,7 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       },
       panCfg
     );
-    sm.handleMove(
-      {
-        pointerId: 10,
-        pointerType: 'touch',
-        clientX: 212,
-        clientY: 200,
-        width: 16,
-        height: 16,
-        timestampMs: 30,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      },
-      panCfg
-    );
-    sm.handleMove(
-      {
-        pointerId: 11,
-        pointerType: 'touch',
-        clientX: 292,
-        clientY: 200,
-        width: 16,
-        height: 16,
-        timestampMs: 32,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      },
-      panCfg
-    );
+    expect(panStart.map((a) => a.type)).toEqual(['gesture_start']);
     const panMove = sm.handleMove(
       {
         pointerId: 10,
@@ -570,68 +572,7 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
       expect(Number.isFinite(panMove[0].midY)).toBe(true);
     }
 
-    // Widened 300ms / 36px 2-finger grace still escalates cleanly to pinch gesture
-    const delayedSm = new TouchStateMachine();
-    delayedSm.handleDown(
-      {
-        pointerId: 30,
-        pointerType: 'touch',
-        clientX: 180,
-        clientY: 220,
-        width: 14,
-        height: 14,
-        timestampMs: 0,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      },
-      panCfg
-    );
-    delayedSm.handleDown(
-      {
-        pointerId: 31,
-        pointerType: 'touch',
-        clientX: 280,
-        clientY: 220,
-        width: 14,
-        height: 14,
-        timestampMs: 260,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      },
-      panCfg
-    );
-    const spread = delayedSm.handleMove(
-      {
-        pointerId: 31,
-        pointerType: 'touch',
-        clientX: 320,
-        clientY: 220,
-        width: 14,
-        height: 14,
-        timestampMs: 280,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      },
-      panCfg
-    );
-    expect(spread[0]?.type).toBe('none');
-    const spreadNext = delayedSm.handleMove(
-      {
-        pointerId: 30,
-        pointerType: 'touch',
-        clientX: 165,
-        clientY: 220,
-        width: 14,
-        height: 14,
-        timestampMs: 295,
-        viewportWidth: 390,
-        viewportHeight: 844,
-      },
-      panCfg
-    );
-    expect(spreadNext[0]?.type).toBe('gesture_update');
-
-    // isPalmInput exposes palm geometry and pen cooldown cleanly
+    // isPalmInput exposes palm geometry cleanly
     expect(
       sm.isPalmInput({
         pointerId: 99,

@@ -385,6 +385,8 @@
 
 .gallery-grid {
   display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: var(--touch-gap);
   overflow-y: auto;

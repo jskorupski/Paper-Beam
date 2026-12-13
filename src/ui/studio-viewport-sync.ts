@@ -3,7 +3,7 @@ import type { SoundEngine } from '../audio/sound-engine';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
-import { isPhoneViewport, syncActiveColorVar } from './desk-toolbar';
+import { isPhoneViewport, type PaletteTabId, syncActiveColorVar } from './desk-toolbar';
 import type { ParentGateModal } from './parent-gate-modal';
 import { applyThemePreference } from './theme-controller';
 
@@ -308,4 +308,34 @@ export function attachStudioViewportObservers(params: {
     );
   }
   return scheduleViewportSync;
+}
+
+/** Moves sheet-level pills between `#folio-controls` and `#compact-top-context` for Proposal A. */
+export function syncCompactTabletMounts(compactTablet: boolean): void {
+  const target = document.getElementById(compactTablet ? 'compact-top-context' : 'folio-controls');
+  if (!target) return;
+  for (const id of ['btn-stay-inside', 'btn-phone-zoom', 'btn-layers']) {
+    const el = document.getElementById(id);
+    if (el && el.parentElement !== target) {
+      target.appendChild(el);
+    }
+  }
+}
+
+/** Updates `#btn-palette-cycle` dot swatches & label so 1-row portrait dish toggles Brights/Softs cleanly. */
+export function syncPaletteCycleButton(activeTab: PaletteTabId): void {
+  const btn = document.getElementById('btn-palette-cycle');
+  if (!btn) return;
+  const dots = btn.querySelector<HTMLElement>('.palette-dots');
+  const label = document.getElementById('palette-cycle-label');
+  const isSofts = activeTab === 'softs';
+  if (dots) {
+    dots.classList.toggle('palette-dots-soft', isSofts);
+    dots.classList.toggle('palette-dots-bright', !isSofts);
+  }
+  if (label) {
+    label.textContent = isSofts ? 'Softs' : 'Brights';
+  }
+  btn.classList.toggle('active', activeTab !== 'mix');
+  btn.setAttribute('aria-pressed', activeTab !== 'mix' ? 'true' : 'false');
 }

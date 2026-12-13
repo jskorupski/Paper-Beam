@@ -13,9 +13,11 @@ import {
   getDefaultShapeModeForTier,
   resolveShapeStampRadius,
   resolveShapeTrailBaseRadius,
+  ShapeInteractionController,
   shouldShowShapeSizePresets,
 } from '../../src/ui/shape-interaction';
 import { selectRibbonArtworks } from '../../src/ui/sheets-ribbon-controller';
+import { getDefaultActiveBrushForPicker } from '../../src/ui/studio-app-bindings';
 import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
 
 function makeStroke(id: number, layerIndex = 0, tool: 'crayon' | 'eraser' = 'crayon'): StrokeCommand {
@@ -328,5 +330,44 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     expect(resolveShapeTrailBaseRadius('create', 's', 40)).toBe(
       resolveShapeTrailBaseRadius('create', 'l', 40)
     );
+  });
+
+  it('auto-selects remembered or first tool when opening Brush or Shapes pickers from another tool', () => {
+    expect(getDefaultActiveBrushForPicker('eraser', 'marker', { compactTablet: true })).toBe('crayon');
+    expect(getDefaultActiveBrushForPicker('bucket', 'marker', { phone: true })).toBe('marker');
+    expect(getDefaultActiveBrushForPicker('eraser', 'eraser', { phone: true })).toBe('crayon');
+    expect(getDefaultActiveBrushForPicker('crayon', 'crayon', { phone: false, compactTablet: false })).toBe(
+      'chalk'
+    );
+
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    globalThis.window = { innerWidth: 744, innerHeight: 1133 } as unknown as Window & typeof globalThis;
+    globalThis.document = {
+      getElementById: () => null,
+      querySelector: () => null,
+    } as unknown as Document;
+    try {
+      const ctrl = new ShapeInteractionController(
+        { getZoom: () => 1, setTransientShapePreview: () => {} } as never,
+        { playButtonTap: () => {} } as never,
+        { trigger: () => {} } as never,
+        () => createDefaultPreferences(),
+        async () => {},
+        () => {}
+      );
+      expect(ctrl.isArmed()).toBe(false);
+      expect(ctrl.ensureArmedDefault()).toBe(true);
+      expect(ctrl.getArmedShape()?.kind).toBe('circle');
+      expect(ctrl.armShape({ kind: 'star', label: 'Star' })).toBe(true);
+      expect(ctrl.armShape({ kind: 'star', label: 'Star' })).toBe(true);
+      ctrl.disarm();
+      expect(ctrl.isArmed()).toBe(false);
+      expect(ctrl.ensureArmedDefault()).toBe(true);
+      expect(ctrl.getArmedShape()?.kind).toBe('star');
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
   });
 });

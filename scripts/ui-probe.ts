@@ -266,13 +266,24 @@ async function runAllStatesForViewport(
   if (isPhone && (await page.locator('#btn-color-pot').isVisible())) {
     await page.locator('#btn-color-pot').click();
   }
-  await page.locator('[data-palette-tab="softs"]').click();
+  const softsTab = page.locator('[data-palette-tab="softs"]');
+  const cycleBtn = page.locator('#btn-palette-cycle');
+  if (await softsTab.isVisible()) {
+    await softsTab.click();
+  } else if (await cycleBtn.isVisible()) {
+    await cycleBtn.click();
+  }
   await record('7b-create-softs', {
     stateKind: isPhone ? 'popover' : 'clean',
     checkReachability: true,
     capture: false,
   });
-  await page.locator('[data-palette-tab="brights"]').click();
+  const brightsTab = page.locator('[data-palette-tab="brights"]');
+  if (await brightsTab.isVisible()) {
+    await brightsTab.click();
+  } else if (await cycleBtn.isVisible()) {
+    await cycleBtn.click();
+  }
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
   // 8. Studio Tier + Mix + Layers / Symmetry / Shapes / Box
@@ -284,9 +295,16 @@ async function runAllStatesForViewport(
   if (isPhone && (await page.locator('#btn-color-pot').isVisible())) {
     await page.locator('#btn-color-pot').click();
   }
-  await page.locator('[data-palette-tab="mix"]').click();
+  const mixTab = page.locator('[data-palette-tab="mix"]');
+  if (await mixTab.isVisible()) {
+    await mixTab.click();
+  }
   await record('8b-studio-mix', { stateKind: isPhone ? 'popover' : 'clean', checkReachability: true });
-  await page.locator('[data-palette-tab="brights"]').click();
+  if (await brightsTab.isVisible()) {
+    await brightsTab.click();
+  } else if (await cycleBtn.isVisible()) {
+    await cycleBtn.click();
+  }
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
   await page.locator('#btn-paper-sheet').click();
@@ -365,6 +383,10 @@ async function runAllStatesForViewport(
       async () => {
         if (await page.locator('#btn-tablet-pattern').isVisible()) {
           await page.locator('#btn-tablet-pattern').click();
+        } else if (await page.locator('#btn-compact-stickers').isVisible()) {
+          await page.locator('#btn-active-brush').click();
+          await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+          await page.locator('#btn-brush-pattern-maker').click();
         } else {
           await page.locator('#btn-dock-addons').click();
           await page.locator('#btn-mode-pattern').click();

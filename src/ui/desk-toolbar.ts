@@ -19,6 +19,7 @@ export interface DeskToolbarActions {
   onSelectColor: (hex: string) => void;
   onSelectRainbowSwirl: () => void;
   onSelectPaletteTab: (tab: PaletteTabId) => void;
+  onCyclePaletteTab?: () => void;
   onToggleColorTray: () => void;
   onToggleActiveBrushPopover: () => void;
   onToggleDeskMenu: () => void;
@@ -76,6 +77,7 @@ const CORE_TABLET_TOOLS = new Set<BrushToolId>([
   'bucket',
   'eraser',
 ]);
+const NON_BRUSH_TOOLS = new Set<BrushToolId>(['bucket', 'eraser', 'eyedropper', 'smudge']);
 
 const PAPER_SHORT_NAMES: Record<PaperId, string> = {
   warm_ivory: 'Warm Ivory',
@@ -266,6 +268,11 @@ export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
 }
 
 let lastCompactTabletBrush: BrushToolId = 'crayon';
+let lastExtraTabletBrush: BrushToolId = 'chalk';
+
+export function getPickerRememberedBrushes(): { compact: BrushToolId; extra: BrushToolId } {
+  return { compact: lastCompactTabletBrush, extra: lastExtraTabletBrush };
+}
 
 /** Syncs active brush highlights, phone/compact dock brush icon/label, and Pattern Fill badges. */
 export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false): void {
@@ -277,8 +284,11 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
 
   const phone = isPhoneViewport();
   const compactTablet = isCompactTabletViewport();
-  if (compactTablet && activeTool !== 'bucket' && activeTool !== 'eraser') {
+  if (compactTablet && !NON_BRUSH_TOOLS.has(activeTool)) {
     lastCompactTabletBrush = activeTool;
+  }
+  if (!CORE_TABLET_TOOLS.has(activeTool)) {
+    lastExtraTabletBrush = activeTool;
   }
   const activeBrushBtn = document.getElementById('btn-active-brush');
   if (activeBrushBtn) {
@@ -291,7 +301,7 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
           : activeTool
         : isExtra
           ? activeTool
-          : 'chalk';
+          : lastExtraTabletBrush;
     const meta = TOOL_BUTTON_META[displayTool];
     const nextEraser = phone && activeTool === 'eraser' ? 'true' : 'false';
     const nextExtra = isExtra ? 'true' : 'false';
@@ -481,15 +491,22 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     prefs.stayInsideLines ? 'No Spill: ON' : 'No Spill: OFF'
   );
 
-  const inkLinesBtn = document.getElementById('btn-tablet-ink-lines');
-  if (inkLinesBtn) {
-    const showInkBtn = prefs.tier === 'studio' && hasColoring;
-    setElementHidden(inkLinesBtn, !showInkBtn);
+  for (const inkLinesBtn of [
+    document.getElementById('btn-tablet-ink-lines'),
+    document.getElementById('btn-paper-ink-lines'),
+  ]) {
+    if (!inkLinesBtn) continue;
+    setElementHidden(inkLinesBtn, !(prefs.tier === 'studio' && hasColoring));
     const lineVis = state.lineArtVisible ?? true;
     toggleClassIfChanged(inkLinesBtn, 'active', lineVis);
     setAttrIfChanged(inkLinesBtn, 'aria-pressed', lineVis ? 'true' : 'false');
     setAttrIfChanged(inkLinesBtn.querySelector('use'), 'href', lineVis ? '#icon-eye-open' : '#icon-eye-off');
   }
+  toggleClassIfChanged(
+    document.getElementById('btn-paper-sheet'),
+    'has-page-tools',
+    prefs.tier === 'studio' && isCompactTabletViewport() && hasColoring
+  );
 
   const zoomed = zoom > 1.05;
   const zoomIconHref = zoomed ? '#icon-zoom-out' : '#icon-zoom';
@@ -693,8 +710,12 @@ export function bindDeskToolbarEvents(
     ['btn-compact-shapes', actions.onToggleShapesPopover],
     ['btn-tablet-mirror', actions.onToggleSymmetryPopover],
     ['btn-tablet-pattern', actions.onOpenPatternStudio],
+    ['btn-brush-pattern-maker', actions.onOpenPatternStudio],
     ['btn-tablet-outline', actions.onConvertDrawingToColoring],
+    ['btn-paper-outline', actions.onConvertDrawingToColoring],
     ['btn-tablet-ink-lines', () => actions.onToggleLineArt?.()],
+    ['btn-paper-ink-lines', () => actions.onToggleLineArt?.()],
+    ['btn-palette-cycle', () => actions.onCyclePaletteTab?.()],
     ['btn-quick-layers', actions.onToggleLayersPopover],
     ['btn-quick-shapes', actions.onToggleShapesPopover],
     ['btn-quick-pattern', actions.onOpenPatternStudio],

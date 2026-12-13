@@ -3,13 +3,37 @@
  * Freezes `--app-height` when a `<dialog>` modal is open so virtual keyboards never shrink the canvas.
  */
 
+/**
+ * Detects an iOS/iPadOS installed Home Screen PWA (standalone WebKit), where WebKit's
+ * `visualViewport.height` & `100dvh` under-measure by the status-bar inset on launch and
+ * leave a bottom gap unless CSS forces full physical `100vh`. Strictly false on Android/desktop.
+ */
+export function isIosStandalonePwa(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return false;
+  }
+  const standaloneDisplay =
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches) ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  if (!standaloneDisplay) return false;
+  return (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('-webkit-touch-callout', 'none')
+  );
+}
+
 export function installViewportGuard(onResizeCallback: () => void): void {
   let orientTimer = 0;
   const syncHeight = (): void => {
     const openModal = document.querySelector('dialog[open]');
     if (openModal) return;
-    const height = window.visualViewport?.height ?? window.innerHeight;
-    document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
+    if (isIosStandalonePwa()) {
+      document.documentElement.style.removeProperty('--app-height');
+    } else {
+      const height = window.visualViewport?.height ?? window.innerHeight;
+      document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
+    }
     onResizeCallback();
   };
 

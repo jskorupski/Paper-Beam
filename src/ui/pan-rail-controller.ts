@@ -35,6 +35,7 @@ export class PanRailController {
   private lastMatW = 1;
   private lastMatH = 1;
   private lastLayout: PanRailLayoutResult | null = null;
+  private gestureActive = false;
 
   constructor(
     private shell: HTMLElement,
@@ -50,6 +51,13 @@ export class PanRailController {
     this.thumbH = document.getElementById('pan-thumb-h');
     this.thumbV = document.getElementById('pan-thumb-v');
     this.bindControls();
+  }
+
+  /** Locks rail visibility during active 2-finger pinch/pan so canvas layout never shifts mid-gesture. */
+  setGestureActive(active: boolean): void {
+    if (this.gestureActive === active) return;
+    this.gestureActive = active;
+    if (!active) this.sync();
   }
 
   private isBlocked(): boolean {
@@ -263,7 +271,7 @@ export class PanRailController {
     const zoom = this.stack.getZoom();
     const pan = this.stack.getPan();
 
-    if (this.activeScrubAxis !== null) {
+    if (this.activeScrubAxis !== null || this.gestureActive) {
       const ov = computePanOverflowAxes(
         Math.max(1, this.lastMatW),
         Math.max(1, this.lastMatH),

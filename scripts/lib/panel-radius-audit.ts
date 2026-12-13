@@ -75,6 +75,19 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
           `scroller-hscroll:${tagOf(scroller)}(${scroller.scrollWidth}>${scroller.clientWidth})`
         );
       }
+      if (scroller.scrollHeight > scroller.clientHeight + 8) {
+        const minVisibleH =
+          window.innerHeight <= 450
+            ? Math.min(132, Math.round(window.innerHeight * 0.32))
+            : window.innerWidth < 700
+              ? Math.min(180, Math.round(window.innerHeight * 0.27))
+              : Math.min(200, Math.round(window.innerHeight * 0.28));
+        if (scroller.clientHeight < minVisibleH) {
+          violations.push(
+            `cramped-scroller:${tagOf(scroller)}(${Math.round(scroller.clientHeight)}<${minVisibleH})`
+          );
+        }
+      }
       const cs = getComputedStyle(scroller);
       const hasThumbToken = cs.getPropertyValue('--scrollbar-thumb').trim().length > 0;
       if (!hasThumbToken || cs.scrollbarColor === 'auto') {

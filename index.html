@@ -27,29 +27,17 @@
     <meta property="og:locale" content="en_US" />
     <meta property="og:url" content="https://paperbeam.example.com/" />
     <meta property="og:title" content="PaperBeam — Creative Art Desk for Kids" />
-    <meta
-      property="og:description"
-      content="Tactile offline art studio for kids ages 5 to 9 with realistic brushes and craft paper, Magic Surprise portrait & landscape coloring pages, stickers, folded paper cutouts, live symmetry, and Movie Replay."
-    />
+    <meta property="og:description" content="Tactile offline art studio for kids 5-9: realistic brushes, craft paper, portrait and landscape coloring pages, stickers, cutouts, symmetry, and Movie Replay." />
     <meta property="og:image" content="https://paperbeam.example.com/og-image.png" />
     <meta property="og:image:type" content="image/png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta
-      property="og:image:alt"
-      content="PaperBeam tactile creative art desk for kids featuring brushes, Magic Surprise coloring pages, stickers, and folded paper cutouts"
-    />
+    <meta property="og:image:alt" content="PaperBeam tactile creative art desk for kids" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="PaperBeam — Creative Art Desk for Kids" />
-    <meta
-      name="twitter:description"
-      content="Tactile offline art studio for kids ages 5 to 9 with realistic brushes, Magic Surprise coloring pages, stickers, paper cutouts, live symmetry, and Movie Replay."
-    />
+    <meta name="twitter:description" content="Tactile offline art studio for kids 5-9 with realistic brushes, coloring pages, stickers, paper cutouts, symmetry, and Movie Replay." />
     <meta name="twitter:image" content="https://paperbeam.example.com/og-image.png" />
-    <meta
-      name="twitter:image:alt"
-      content="PaperBeam tactile creative art desk for kids featuring brushes, Magic Surprise coloring pages, stickers, and folded paper cutouts"
-    />
+    <meta name="twitter:image:alt" content="PaperBeam tactile creative art desk for kids" />
     <meta name="color-scheme" content="light dark" />
     <meta id="meta-theme-color" name="theme-color" content="#F4ECE0" />
     <meta id="meta-theme-color-dark" name="theme-color" media="(prefers-color-scheme: dark)" content="#3F3832" />
@@ -111,6 +99,7 @@
   </div>
 
   <div class="top-group-right">
+  <div id="compact-top-context" class="compact-top-context" aria-label="Sheet Controls"></div>
   <button type="button" id="btn-desk-menu" class="clay-btn util-btn phone-only-btn" data-touch-role="primary" aria-label="Studio Desk Menu" aria-pressed="false">
   <svg id="desk-menu-tier-icon" class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tier-play"/></svg>
   <span id="desk-menu-tier-label" class="cta-label">Play</span>
@@ -379,6 +368,7 @@
   <div class="color-tray-head">
   <span class="popover-title color-tray-play-title">Colors</span>
   <div id="palette-tabs" class="palette-tabs" role="tablist" aria-label="Color Palettes">
+  <button type="button" id="btn-palette-cycle" class="clay-btn palette-tab palette-cycle-btn" data-touch-role="primary" aria-label="Switch Bright and Soft Colors"><span class="palette-dots palette-dots-bright" aria-hidden="true"></span><span id="palette-cycle-label">Brights</span></button>
   <button type="button" id="btn-palette-brights" class="clay-btn palette-tab active" data-palette-tab="brights" data-touch-role="primary" role="tab" aria-selected="true" aria-label="Bright Colors"><span class="palette-dots palette-dots-bright" aria-hidden="true"></span><span>Brights</span></button>
   <button type="button" id="btn-palette-softs" class="clay-btn palette-tab" data-palette-tab="softs" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Soft Colors"><span class="palette-dots palette-dots-soft" aria-hidden="true"></span><span>Softs</span></button>
   <button type="button" id="btn-palette-mix" class="clay-btn palette-tab studio-only-tool" data-palette-tab="mix" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Color Mixer"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-color-mixer"/></svg><span class="cta-label">Mix</span></button>
@@ -395,18 +385,13 @@
   <div id="brush-popover" class="desk-popover brush-popover" hidden>
   <div class="tray-head">
   <span class="tray-title">Brush &amp; Size</span>
-  <button type="button" id="btn-close-brush-popover" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Brush Picker">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
-  </button>
+  <button type="button" id="btn-close-brush-popover" class="clay-btn done-pill-btn" data-touch-role="primary" aria-label="Close Brush Picker"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg></button>
   </div>
   <div class="brush-scroll-body explicit-scroll" data-allow-scroll="y">
   <div id="brush-picker-grid" class="box-brushes-grid" aria-label="Choose Brush"></div>
   <div id="rainbow-sub-toggle" class="popover-row" hidden>
   <button type="button" class="clay-btn active" data-rainbow-sub="rainbow" data-touch-role="primary" aria-label="Rainbow Ribbon"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-rainbow"/></svg><span class="cta-label">Rainbow</span></button>
-  <button type="button" class="clay-btn" data-rainbow-sub="glitter" data-touch-role="primary" aria-label="Glitter Sparkle">
-  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg>
-  <span class="cta-label">Glitter</span>
-  </button>
+  <button type="button" class="clay-btn" data-rainbow-sub="glitter" data-touch-role="primary" aria-label="Glitter Sparkle"><svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-tool-sparkle"/></svg><span class="cta-label">Glitter</span></button>
   </div>
   <div class="popover-row">
   <button type="button" class="clay-btn size-pebble" data-size-preset="s" data-touch-role="primary" aria-label="Small brush size"><span class="pebble-dot pebble-s"></span><span class="cta-label">S</span></button>
@@ -414,6 +399,10 @@
   <button type="button" class="clay-btn size-pebble" data-size-preset="l" data-touch-role="primary" aria-label="Large brush size"><span class="pebble-dot pebble-l"></span><span class="cta-label">L</span></button>
   </div>
   <div id="tier-brush-controls" class="tier-brush-controls"></div>
+  <div id="brush-pattern-row" class="brush-pattern-row create-only-tool">
+  <button type="button" id="btn-brush-pattern-maker" class="clay-btn brush-pattern-btn" data-touch-role="primary" aria-label="Pattern Maker"><svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-pattern"/></svg><span class="cta-label">Pattern Maker</span></button>
+  </button>
+  </div>
   </div>
   </div>
 
@@ -484,6 +473,10 @@
   <button type="button" class="clay-btn paper-chip" data-paper-stock="kraft_tan" data-touch-role="primary" aria-label="Kraft Tan Paper">Kraft</button>
   <button type="button" class="clay-btn paper-chip" data-paper-stock="starry_midnight" data-touch-role="primary" aria-label="Starry Midnight Paper">Midnight</button>
   </div>
+  <div id="paper-studio-tools" class="paper-studio-tools studio-only-tool" aria-label="Page Tools">
+  <button type="button" id="btn-paper-ink-lines" class="clay-btn paper-tool-btn active" data-touch-role="primary" aria-label="Toggle Coloring Lines" aria-pressed="true" hidden><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-eye-open"/></svg><span class="cta-label">Lines</span></button>
+  <button type="button" id="btn-paper-outline" class="clay-btn paper-tool-btn" data-touch-role="primary" aria-label="Make Outline Coloring Page"><svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-drawing-to-coloring"/></svg><span class="cta-label">Outline</span></button>
+  </div>
   </div>
 
   <!-- Anchored Paint Layers Popover (Create/Studio) -->
@@ -512,13 +505,8 @@
   <div class="picker-header">
   <span class="tray-title">Paper Cutout</span>
   <div class="top-group-right">
-  <button type="button" id="btn-fold-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo Last Cut">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg>
-  <span class="cta-label">Undo</span>
-  </button>
-  <button type="button" id="btn-close-fold-studio" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Paper Cutout">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
-  </button>
+  <button type="button" id="btn-fold-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo Last Cut"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg><span class="cta-label">Undo</span></button>
+  <button type="button" id="btn-close-fold-studio" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Paper Cutout"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg></button>
   </div>
   </div>
   <div class="fold-studio-body explicit-scroll" data-allow-scroll="y">
@@ -536,22 +524,12 @@
   <div id="fold-mode-tabs" class="coloring-theme-tabs" role="tablist" aria-label="Paper Fold Styles"></div>
   <div id="fold-tool-mode-bar" class="fold-tool-mode-bar create-only-tool">
   <div class="fold-segmented-group" role="group" aria-label="Cut Tool">
-  <button type="button" id="btn-fold-punch-mode" class="clay-btn active" data-touch-role="primary" aria-label="Shape Punch Tool" aria-pressed="true">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-heart"/></svg>
-  <span class="cta-label">Punch</span>
-  </button>
-  <button type="button" id="btn-fold-scissors" class="clay-btn" data-touch-role="primary" aria-label="Safety Scissors" aria-pressed="false">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-scissors"/></svg>
-  <span class="cta-label">Snip</span>
-  </button>
+  <button type="button" id="btn-fold-punch-mode" class="clay-btn active" data-touch-role="primary" aria-label="Shape Punch Tool" aria-pressed="true"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-heart"/></svg><span class="cta-label">Punch</span></button>
+  <button type="button" id="btn-fold-scissors" class="clay-btn" data-touch-role="primary" aria-label="Safety Scissors" aria-pressed="false"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-scissors"/></svg><span class="cta-label">Snip</span></button>
   </div>
   <div id="fold-punch-size-group" class="fold-segmented-group" role="group" aria-label="Punch Hole Size">
-  <button type="button" class="clay-btn fold-punch-size-btn" data-fold-size="small" data-touch-role="primary" aria-label="Small Punch" aria-pressed="false">
-  <span class="cta-label">S</span>
-  </button>
-  <button type="button" class="clay-btn fold-punch-size-btn active" data-fold-size="large" data-touch-role="primary" aria-label="Large Punch" aria-pressed="true">
-  <span class="cta-label">L</span>
-  </button>
+  <button type="button" class="clay-btn fold-punch-size-btn" data-fold-size="small" data-touch-role="primary" aria-label="Small Punch" aria-pressed="false"><span class="cta-label">S</span></button>
+  <button type="button" class="clay-btn fold-punch-size-btn active" data-fold-size="large" data-touch-role="primary" aria-label="Large Punch" aria-pressed="true"><span class="cta-label">L</span></button>
   </div>
   </div>
   <div class="fold-tools-strip">

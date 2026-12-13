@@ -191,15 +191,17 @@ export function computeSheetCameraTransform(
   const safeZoom = clamp(Number.isFinite(zoom) ? zoom : 1, 1, 4);
   const dispAr = safeDispW / safeDispH;
   const logAr = safeLogW / safeLogH;
-  const isLetterboxedAtFit = safeZoom <= 1.001 && Math.abs(logAr - dispAr) / Math.max(logAr, dispAr) > 0.07;
+  // Blend letterbox mat padding continuously across 1.00..1.06 so initial pinch zoom has zero jump
+  const padWeight =
+    Math.abs(logAr - dispAr) / Math.max(logAr, dispAr) > 0.07 ? clamp((1.06 - safeZoom) / 0.06, 0, 1) : 0;
   let padX = 0;
   let padTop = 0;
   let padBottom = 0;
   let fitScale = Math.min(safeDispW / safeLogW, safeDispH / safeLogH);
-  if (isLetterboxedAtFit && safeDispW > 80 && safeDispH > 80) {
-    padX = Math.max(6, Math.min(16, Math.round(safeDispW * 0.016)));
-    padTop = Math.max(6, Math.min(14, Math.round(safeDispH * 0.016)));
-    padBottom = Math.max(8, Math.min(18, Math.round(safeDispH * 0.024)));
+  if (padWeight > 0 && safeDispW > 80 && safeDispH > 80) {
+    padX = Math.max(6, Math.min(16, Math.round(safeDispW * 0.016))) * padWeight;
+    padTop = Math.max(6, Math.min(14, Math.round(safeDispH * 0.016))) * padWeight;
+    padBottom = Math.max(8, Math.min(18, Math.round(safeDispH * 0.024))) * padWeight;
     const availW = Math.max(1, safeDispW - padX * 2);
     const availH = Math.max(1, safeDispH - padTop - padBottom);
     fitScale = Math.min(availW / safeLogW, availH / safeLogH);
@@ -226,6 +228,38 @@ export function computeSheetCameraTransform(
     sheetHeight,
     panX: clampedPanX,
     panY: clampedPanY,
+  };
+}
+
+/**
+ * Closed-form pinch-zoom & pan solver that keeps logical `(anchorLogicalX, anchorLogicalY)`
+ * pinned exactly under display coordinates `(targetDispX, targetDispY)` across zoom updates
+ * with zero cumulative rounding drift.
+ */
+export function solveAnchoredPinchPan(params: {
+  displayWidth: number;
+  displayHeight: number;
+  logicalWidth: number;
+  logicalHeight: number;
+  nextZoom: number;
+  anchorLogicalX: number;
+  anchorLogicalY: number;
+  targetDispX: number;
+  targetDispY: number;
+}): { panX: number; panY: number } {
+  const baseCam = computeSheetCameraTransform(
+    params.displayWidth,
+    params.displayHeight,
+    params.logicalWidth,
+    params.logicalHeight,
+    params.nextZoom,
+    0,
+    0
+  );
+  const s = Math.max(0.0001, baseCam.scale);
+  return {
+    panX: (params.targetDispX - baseCam.sheetLeft) / s - params.anchorLogicalX,
+    panY: (params.targetDispY - baseCam.sheetTop) / s - params.anchorLogicalY,
   };
 }
 

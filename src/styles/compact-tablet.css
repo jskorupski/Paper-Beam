@@ -15,7 +15,7 @@
 
   #app-shell {
     padding-top: max(6px, var(--safe-top));
-    padding-bottom: max(6px, calc(var(--safe-bottom) * 0.5));
+    padding-bottom: max(6px, calc(var(--safe-bottom) * 0.4));
     padding-inline: var(--bezel-inline);
     gap: 6px;
   }
@@ -113,16 +113,80 @@
     padding: 4px 6px;
   }
 
-  /* Contextual #folio-header: 0px in Play Draw, 46px strip when Coloring / Zoomed / Create / Studio */
+  /* Proposal A: always 0px #folio-header on compact tablets; sheet pills live cleanly in #top-calm-bar */
+  #folio-header,
+  .folio-header[data-has-compact-hud="true"],
   .folio-header[data-has-compact-hud="false"] {
     display: none;
   }
 
-  .folio-header[data-has-compact-hud="true"] {
-    min-height: 40px;
-    padding: 2px 8px;
+  .compact-top-context {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .compact-top-context .folio-pill {
+    width: auto;
+    min-width: 48px;
+    min-height: 48px;
+    height: 48px;
+    padding: 0 9px;
+    gap: 5px;
+    border-radius: 13px;
+  }
+
+  .compact-top-context #btn-layers {
+    padding: 0 9px;
+  }
+
+  #app-shell[data-tier="studio"] .paper-studio-tools {
+    display: flex;
     gap: 6px;
-    justify-content: center;
+    padding-top: 6px;
+    border-top: 1px solid var(--walnut-outline);
+  }
+
+  .paper-tool-btn {
+    flex: 1 1 0;
+    width: auto;
+    height: 46px;
+    min-height: 46px;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .paper-tool-btn.active {
+    background: var(--terracotta-soft);
+    border-color: var(--terracotta);
+    color: var(--terracotta);
+  }
+
+  #btn-paper-sheet.has-page-tools::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--sage);
+  }
+
+  #app-shell:not([data-tier="play"]) .brush-pattern-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+  }
+
+  .brush-pattern-btn {
+    width: 100%;
+    height: 46px;
+    min-height: 46px;
+    padding: 0 12px;
+    gap: 6px;
   }
 
   .folio-status-label,
@@ -203,19 +267,26 @@
   }
 
   .layers-popover {
-    top: 52px;
-    right: 10px;
+    top: 58px;
+    right: 12px;
     left: auto;
     bottom: auto;
-    max-height: calc(100% - 62px);
+    max-height: calc(100% - 70px);
   }
 }
 
 /* Portrait Compact Tablets (e.g. iPad mini 744x1133, Safari 744x1010, iPad 768x1024) */
 @media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) and (orientation: portrait) {
   #top-calm-bar {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    align-items: center;
     gap: 6px;
     min-height: 52px;
+  }
+
+  #top-calm-bar .top-group-right {
+    justify-self: end;
   }
 
   #top-calm-bar .top-group-left,
@@ -253,6 +324,11 @@
   }
 
   #top-calm-bar .util-btn:not(#btn-clear-trigger) .cta-label {
+    display: none;
+  }
+
+  #app-shell #compact-top-context #btn-phone-zoom .cta-label,
+  #app-shell:not([data-tier="play"]) #compact-top-context #btn-stay-inside .cta-label {
     display: none;
   }
 
@@ -299,36 +375,79 @@
 
   #app-shell .color-tray-popover {
     order: 3;
-    flex-direction: column;
+    flex-direction: row;
     flex-wrap: nowrap;
-    align-items: stretch;
-    justify-content: center;
+    align-items: center;
+    justify-content: space-between;
     gap: 5px;
-    padding: 5px 8px;
+    padding: 4px 5px;
     width: 100%;
     flex-shrink: 0;
   }
 
   #app-shell .color-tray-popover .color-tray-head {
-    order: 1;
-    justify-content: center;
-    gap: 6px;
+    order: 0;
+    flex-shrink: 0;
+    justify-content: flex-start;
+    gap: 0;
+  }
+
+  #app-shell .color-tray-popover #palette-tabs {
+    border: none;
+    padding: 0;
+    background: transparent;
+    gap: 5px;
+  }
+
+  #app-shell .color-tray-popover #btn-palette-brights,
+  #app-shell .color-tray-popover #btn-palette-softs {
+    display: none;
+  }
+
+  #app-shell .color-tray-popover #btn-palette-cycle {
+    display: inline-flex;
+    min-width: 46px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0 7px;
+    gap: 4px;
+    border-color: var(--walnut-outline);
+    background: var(--ceramic-cream);
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-cycle {
+    width: 46px;
+    padding: 0;
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #palette-cycle-label,
+  #app-shell[data-tier="studio"] #palette-tabs #btn-palette-mix .cta-label {
+    display: none;
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-mix {
+    width: 46px;
+    min-width: 46px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0;
+    border-color: var(--walnut-outline);
+    background: var(--ceramic-cream);
   }
 
   #app-shell .color-tray-popover .crayon-rack {
-    order: 2;
-    flex: 0 0 auto;
-    flex-basis: auto;
+    order: 1;
+    flex: 1 1 auto;
     flex-wrap: nowrap;
     justify-content: space-between;
     gap: 5px;
     row-gap: 0;
-    padding: 2px;
+    padding: 0;
   }
 
   #app-shell .color-tray-popover .tier-color-controls:not([hidden]) {
-    bottom: calc(100% + 72px);
-    max-height: calc(100dvh - 260px);
+    bottom: calc(100% + 70px);
+    max-height: calc(100dvh - 200px);
   }
 
   #app-shell
@@ -336,10 +455,10 @@
       .sheets-ribbon-popover
     ) {
     top: auto;
-    bottom: 184px;
+    bottom: 128px;
     left: 0;
     right: auto;
-    max-height: calc(100% - 192px);
+    max-height: calc(100% - 136px);
     width: fit-content;
     max-width: min(440px, 100%);
   }
@@ -358,8 +477,26 @@
     left: 0;
     right: 0;
     bottom: 0;
-    max-height: min(350px, 46%);
+    width: auto;
+    max-height: min(520px, 56%);
     z-index: 45;
+  }
+
+  #sticker-studio-drawer .sticker-drawer-head {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  #sticker-studio-drawer .sticker-finish-strip {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  #sticker-studio-drawer .finish-chip,
+  #sticker-studio-drawer .palette-tab {
+    height: 46px;
+    min-height: 46px;
+    padding: 0 10px;
   }
 }
 
@@ -368,12 +505,27 @@
     orientation: landscape
   ) {
   #app-shell {
-    padding-bottom: max(6px, calc(var(--safe-bottom) * 0.5));
+    padding-bottom: max(6px, calc(var(--safe-bottom) * 0.4));
   }
 
   #top-calm-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
     gap: 6px;
     min-height: 50px;
+  }
+
+  #top-calm-bar .top-group-left {
+    justify-self: start;
+  }
+
+  #top-calm-bar .top-history-actions {
+    justify-self: center;
+  }
+
+  #top-calm-bar .top-group-right {
+    justify-self: end;
   }
 
   #top-calm-bar .clay-btn,
@@ -501,8 +653,26 @@
     left: 78px;
     right: 0;
     bottom: 0;
-    max-height: min(340px, 64%);
+    width: auto;
+    max-height: min(480px, 76%);
     z-index: 45;
+  }
+
+  #sticker-studio-drawer .sticker-drawer-head {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  #sticker-studio-drawer .sticker-finish-strip {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  #sticker-studio-drawer .finish-chip,
+  #sticker-studio-drawer .palette-tab {
+    height: 46px;
+    min-height: 46px;
+    padding: 0 10px;
   }
 
   body.left-handed #sticker-studio-drawer {

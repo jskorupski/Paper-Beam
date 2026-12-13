@@ -163,13 +163,29 @@
 
 .sticker-pack-pane {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 8px;
   min-height: 0;
 }
 
+.sticker-pack-pane > .coloring-theme-tabs {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
+  gap: var(--touch-gap);
+}
+
+.sticker-pack-pane > .coloring-theme-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .sticker-drawer .sticker-gallery-grid {
-  max-height: min(26dvh, 210px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
 }
 
 .sticker-own-controls {
@@ -259,14 +275,18 @@
   .sticker-drawer {
     position: absolute;
     right: 12px;
-    bottom: 112px;
-    width: min(372px, calc(100% - 164px));
-    max-height: min(390px, calc(100% - 124px));
+    bottom: 108px;
+    width: min(680px, calc(100% - 164px));
+    max-height: min(520px, calc(100% - 116px));
     z-index: 28;
     overflow: hidden;
   }
 
-  #app-shell[data-tier="play"] .sticker-finish-strip {
+  .sticker-drawer-head {
+    flex-wrap: nowrap;
+  }
+
+  .sticker-drawer .sticker-finish-strip {
     order: 0;
     flex-basis: auto;
   }
@@ -516,11 +536,17 @@
     overflow: hidden;
     padding: 8px 10px;
     border-radius: 18px;
-    max-height: min(52dvh, 390px);
+    max-height: min(64dvh, 520px);
   }
 
-  .sticker-drawer .sticker-gallery-grid {
-    max-height: min(22dvh, 172px);
+  .sticker-drawer-head {
+    gap: 6px;
+  }
+
+  .sticker-drawer .palette-tab {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 8px;
   }
 
   .sticker-drawer #sticker-draw-canvas {
@@ -578,6 +604,15 @@
     font-size: 0.78rem;
     white-space: nowrap;
   }
+
+  .sticker-drawer {
+    max-height: min(74dvh, 430px);
+  }
+
+  .sticker-pack-pane > .coloring-theme-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
 }
 
 /* --- Narrowest 320px-340px Bezel & Gap Guard --- */
@@ -617,11 +652,31 @@
 
   .sticker-drawer {
     position: absolute;
+    left: 54px;
     right: 6px;
-    bottom: 6px;
-    width: min(320px, calc(100% - 62px));
-    max-height: calc(100% - 12px);
+    bottom: 4px;
+    width: auto;
+    max-height: calc(100% - 8px);
     overflow: hidden;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .sticker-drawer-head {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .sticker-drawer .sticker-finish-strip {
+    order: 0;
+    flex-basis: auto;
+  }
+
+  .sticker-drawer .palette-tab,
+  .sticker-drawer .finish-chip {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 8px;
   }
 
   body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover),
@@ -632,7 +687,7 @@
 
   body.left-handed .sticker-drawer {
     left: 6px;
-    right: auto;
+    right: 54px;
   }
 }
 

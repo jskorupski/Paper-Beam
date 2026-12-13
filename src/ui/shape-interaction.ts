@@ -1,6 +1,7 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { computeShapeTrailStep } from '../core/shape-trail-math';
+import { PLAY_SHAPES } from '../core/shapes';
 import type {
   ShapeCommand,
   ShapeKind,
@@ -86,6 +87,10 @@ export function resolveShapeTrailBaseRadius(
  */
 export class ShapeInteractionController {
   private armedShape: ArmedShapeSpec | null = null;
+  private lastSelectedShape: ArmedShapeSpec = {
+    kind: PLAY_SHAPES[0],
+    label: SHAPE_META[PLAY_SHAPES[0]].label,
+  };
   private styleMode: ShapeStyleMode = 'fill';
   private dragMode: ShapeDragMode = 'trail';
   private sizePreset: ShapeSizePreset = 'm';
@@ -151,11 +156,18 @@ export class ShapeInteractionController {
   }
 
   armShape(spec: ArmedShapeSpec): boolean {
-    const same =
-      this.armedShape?.kind === spec.kind && (this.armedShape.stampPath ?? '') === (spec.stampPath ?? '');
-    this.armedShape = same ? null : spec;
+    this.armedShape = spec;
+    this.lastSelectedShape = spec;
     this.syncTriggerAttrs();
-    return this.armedShape !== null;
+    return true;
+  }
+
+  /** Arms the remembered (or first) shape immediately if Shapes is not currently armed. */
+  ensureArmedDefault(): boolean {
+    if (this.armedShape) return false;
+    this.armedShape = this.lastSelectedShape;
+    this.syncTriggerAttrs();
+    return true;
   }
 
   disarm(): void {

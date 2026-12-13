@@ -742,7 +742,11 @@ body.left-handed .sticker-floating-delete {
 }
 
 .phone-only-btn,
-.compact-only-tier-btn {
+.compact-only-tier-btn,
+.compact-top-context,
+.palette-cycle-btn,
+.paper-studio-tools,
+.brush-pattern-row {
   display: none;
 }
 
@@ -750,9 +754,20 @@ body.left-handed .sticker-floating-delete {
   display: none;
 }
 
-/* iOS 26/27 installed PWA Liquid Glass blur mitigation (strictly iOS/iPadOS standalone only, zero Android impact) */
+/* iOS 26/27 installed PWA edge fixes (strictly iOS/iPadOS standalone only, zero Android impact) */
 @media (display-mode: standalone) {
   @supports (-webkit-touch-callout: none) {
+    :root {
+      --app-height: 100vh;
+    }
+
+    html,
+    body,
+    body #app-shell {
+      height: 100vh;
+      min-height: 100vh;
+    }
+
     .ios-top-edge-guard {
       display: block;
       position: fixed;
@@ -767,7 +782,11 @@ body.left-handed .sticker-floating-delete {
     }
 
     body #app-shell {
-      padding-top: max(6px, calc(var(--safe-top) + 2px));
+      padding-top: max(14px, calc(var(--safe-top) + 10px));
+    }
+
+    .sheets-ribbon-popover {
+      top: calc(max(14px, calc(var(--safe-top) + 10px)) + 58px);
     }
   }
 }

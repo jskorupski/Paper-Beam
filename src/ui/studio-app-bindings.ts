@@ -7,12 +7,14 @@ import { savePreferences } from '../storage/prefs-store';
 import type { ArtworkSessionManager } from './artwork-session';
 import type { ColoringPickerModal } from './coloring-picker';
 import type { DeskToolbarActions, PaletteTabId } from './desk-toolbar';
+import { getPickerRememberedBrushes, isCompactTabletViewport, isPhoneViewport } from './desk-toolbar';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { PatternStudioModal } from './pattern-maker-ui';
 import { getPwaInstallController } from './pwa-install-controller';
 import type { StickerInteractionController } from './sticker-interaction';
 import type { StickerStudioModal } from './sticker-maker-ui';
+import { resolveToolForTier } from './studio-viewport-sync';
 import type { SymmetryPopover } from './symmetry-popover';
 import type { TierController } from './tier-controller';
 
@@ -53,6 +55,8 @@ export interface StudioAppActionHost {
   toggleSheetsRibbon: () => void;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
   disarmShapes: () => void;
+  armDefaultShape: () => boolean;
+  ensureDefaultSymmetry: () => void;
   startFreshSheet: () => Promise<void>;
   convertDrawingToColoring: () => Promise<number>;
   openCurrentReplay: () => Promise<void>;
@@ -84,6 +88,43 @@ function showInfoToast(shell: HTMLElement, message: string): void {
   }, 3500);
 }
 
+const NON_BRUSH_TOOLS = new Set<BrushToolId>(['bucket', 'eraser', 'eyedropper', 'smudge']);
+const CORE_TABLET_TOOLS = new Set<BrushToolId>([
+  'crayon',
+  'marker',
+  'watercolor',
+  'rainbow_glitter',
+  'bucket',
+  'eraser',
+]);
+
+/**
+ * Resolves the brush tool that `#btn-active-brush` should immediately activate on tap
+ * so kids switch out of Eraser, Fill, or core rail tools with zero confirmation clicks.
+ */
+export function getDefaultActiveBrushForPicker(
+  activeTool: BrushToolId,
+  previousDrawingTool: BrushToolId,
+  opts?: {
+    phone?: boolean;
+    compactTablet?: boolean;
+    compactBrush?: BrushToolId;
+    extraBrush?: BrushToolId;
+  }
+): BrushToolId {
+  const phone = opts?.phone ?? (typeof window !== 'undefined' ? isPhoneViewport() : false);
+  const compactTablet =
+    opts?.compactTablet ?? (typeof window !== 'undefined' ? isCompactTabletViewport() : false);
+  if (compactTablet) {
+    return NON_BRUSH_TOOLS.has(activeTool) ? (opts?.compactBrush ?? 'crayon') : activeTool;
+  }
+  if (phone) {
+    if (!NON_BRUSH_TOOLS.has(activeTool)) return activeTool;
+    return NON_BRUSH_TOOLS.has(previousDrawingTool) ? 'crayon' : previousDrawingTool;
+  }
+  return CORE_TABLET_TOOLS.has(activeTool) ? (opts?.extraBrush ?? 'chalk') : activeTool;
+}
+
 /**
  * Builds toolbar action handlers cleanly outside `StudioApp` (`ARCH-ERGONOMICS-01`).
  */
@@ -108,6 +149,13 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.renderSwatches();
       tapFeedback();
     },
+    onCyclePaletteTab: () => {
+      const isBrights = document.getElementById('btn-palette-brights')?.classList.contains('active') ?? true;
+      h.setPaletteTab(isBrights ? 'softs' : 'brights');
+      h.syncPaletteTabsUi();
+      h.renderSwatches();
+      tapFeedback();
+    },
     onToggleColorTray: () => {
       h.stickerStudio.close();
       tapFeedback();
@@ -115,13 +163,20 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onToggleActiveBrushPopover: () => {
       h.stickerStudio.close();
+      h.disarmShapes();
       tapFeedback();
       const prefs = h.getPrefs();
-      if (prefs.activeTool === 'eraser') {
-        const prev = h.getPreviousDrawingTool();
-        prefs.activeTool = prev === 'eraser' ? 'crayon' : prev;
+      const mem = getPickerRememberedBrushes();
+      const picked = getDefaultActiveBrushForPicker(prefs.activeTool, h.getPreviousDrawingTool(), {
+        compactBrush: mem.compact,
+        extraBrush: mem.extra,
+      });
+      const resolvedTool = resolveToolForTier(prefs.tier, picked);
+      if (prefs.activeTool !== resolvedTool) {
+        prefs.activeTool = resolvedTool;
         savePreferences(prefs);
         h.syncToolUi();
+        h.renderSwatches();
       }
       h.togglePopover('brush-popover');
     },
@@ -140,9 +195,10 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.stickerStudio.close();
       h.disarmShapes();
       const prefs = h.getPrefs();
-      const nonMarking = (t: BrushToolId) => t === 'eyedropper' || t === 'eraser' || t === 'smudge';
-      if (nonMarking(toolId)) {
-        if (!nonMarking(prefs.activeTool) && prefs.activeTool !== 'rainbow_glitter') {
+      const nonBrush = (t: BrushToolId) =>
+        t === 'eyedropper' || t === 'eraser' || t === 'smudge' || t === 'bucket';
+      if (nonBrush(toolId)) {
+        if (!nonBrush(prefs.activeTool) && prefs.activeTool !== 'rainbow_glitter') {
           h.setPreviousDrawingTool(prefs.activeTool);
         }
       } else if (toolId !== 'rainbow_glitter') {
@@ -191,6 +247,10 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onToggleSymmetryPopover: () => {
       h.stickerStudio.close();
       tapFeedback();
+      const wasOpen = !(document.getElementById('symmetry-popover')?.hidden ?? true);
+      if (!wasOpen && h.stack.getSymmetryMode() === 'none') {
+        h.ensureDefaultSymmetry();
+      }
       h.symmetryPopover.render(h.getPrefs().tier, h.stack.getSymmetryMode());
       h.togglePopover('symmetry-popover');
     },
@@ -205,6 +265,10 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onToggleShapesPopover: () => {
       h.stickerStudio.close();
       tapFeedback();
+      const wasOpen = !(document.getElementById('shapes-popover')?.hidden ?? true);
+      if (!wasOpen) {
+        h.armDefaultShape();
+      }
       h.togglePopover('shapes-popover');
     },
     onSelectSizePreset: (preset) => {

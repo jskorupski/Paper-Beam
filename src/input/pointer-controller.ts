@@ -2,6 +2,7 @@ import { SAFARI_EDGE_GUARD_PX } from '../core/constants';
 import { quantizePoint } from '../core/spline';
 import type { BrushToolId, QuantizedPoint, RainbowSubMode, StudioCommand, StudioTier } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
+import { PinchGestureController } from './pinch-gesture-controller';
 import { type MachineAction, type PointerSampleInput, TouchStateMachine } from './touch-state-machine';
 
 export interface ActiveBrushParams {
@@ -35,6 +36,7 @@ export interface PointerControllerCallbacks {
   onBucketFill: (x: number, y: number) => void;
   onEyedropperSample?: (x: number, y: number) => void;
   onStrokeEnd: (cmd: StudioCommand) => void;
+  onGestureActiveChange?: (active: boolean) => void;
 }
 
 const STICKER_TAP_SLOP_PX = 10;
@@ -88,6 +90,7 @@ export class PointerController {
   private pendingStickerCandidate: PendingStickerCandidate | null = null;
   private pendingExtendByPointer = new Map<number, { points: QuantizedPoint[]; tool: BrushToolId }>();
   private extendRafId: number | null = null;
+  private pinchCtrl = new PinchGestureController();
 
   private flushPendingExtends(onlyPointerId?: number): void {
     if (onlyPointerId === undefined) {
@@ -164,6 +167,7 @@ export class PointerController {
   dispose(): void {
     this.listenerAbort.abort();
     this.clearPendingStickerCandidate();
+    this.pinchCtrl.dispose();
     if (this.extendRafId !== null) {
       window.cancelAnimationFrame(this.extendRafId);
       this.extendRafId = null;
@@ -194,6 +198,7 @@ export class PointerController {
   private syncToolbarLock(): void {
     const next =
       this.machine.hasActiveDrawings() ||
+      this.pinchCtrl.isActive() ||
       this.activeShapePointerId !== null ||
       this.activeStickerDragPointerId !== null ||
       this.pendingStickerCandidate !== null;
@@ -298,25 +303,24 @@ export class PointerController {
         this.downClientPos.delete(act.pointerId);
         this.strokeStartMs.delete(act.pointerId);
         this.stack.cancelStroke(act.pointerId);
+      } else if (act.type === 'gesture_start') {
+        this.flushPendingExtends();
+        this.pinchCtrl.begin(
+          this.stack,
+          this.canvas,
+          act.span,
+          act.midX,
+          act.midY,
+          params.maxPinchZoom ?? 4,
+          params.pinchZoomEnabled
+        );
+        this.callbacks.onGestureActiveChange?.(true);
       } else if (act.type === 'gesture_update') {
         this.flushPendingExtends();
-        const pan = this.stack.getPan();
-        const dims = this.stack.getDimensions();
-        const sheetRect = this.stack.getSheetClientRect();
-        const canvasRect = this.canvas.getBoundingClientRect();
-        const currentZoom = this.stack.getZoom();
-        const maxZoom = Math.max(1, Math.min(4, params.maxPinchZoom ?? 4));
-        const nextZoom = Math.max(
-          1,
-          Math.min(maxZoom, params.pinchZoomEnabled ? currentZoom * act.scaleFactor : currentZoom)
-        );
-        const clientScale0 = Math.max(0.01, sheetRect.width / Math.max(1, dims.width));
-        const clientScale1 = clientScale0 * (nextZoom / Math.max(0.01, currentZoom));
-        const cx = canvasRect.left + canvasRect.width * 0.5;
-        const cy = canvasRect.top + canvasRect.height * 0.5;
-        const nextPanX = pan.x + (act.midX - cx) / clientScale1 - (act.midX - act.panDx - cx) / clientScale0;
-        const nextPanY = pan.y + (act.midY - cy) / clientScale1 - (act.midY - act.panDy - cy) / clientScale0;
-        this.stack.setZoom(nextZoom, nextPanX, nextPanY);
+        this.pinchCtrl.update(this.stack, act.span, act.midX, act.midY);
+      } else if (act.type === 'gesture_end') {
+        this.pinchCtrl.end(this.stack);
+        this.callbacks.onGestureActiveChange?.(false);
       }
     }
     this.syncToolbarLock();
@@ -594,12 +598,7 @@ export class PointerController {
         const isTapOnlyTool = params.tool === 'bucket' || params.tool === 'eyedropper';
 
         let batchedPoints: QuantizedPoint[] | null = null;
-        let gestureScale = 1;
-        let gestureDx = 0;
-        let gestureDy = 0;
-        let gestureMidX = 0;
-        let gestureMidY = 0;
-        let hasGesture = false;
+        let lastGesture: Extract<MachineAction, { type: 'gesture_update' }> | null = null;
 
         const queueAndScheduleExtend = () => {
           if (!batchedPoints || batchedPoints.length === 0) return;
@@ -615,26 +614,11 @@ export class PointerController {
         };
 
         const flushBatchedGesture = () => {
-          if (!hasGesture) return;
+          if (!lastGesture) return;
+          const act = lastGesture;
+          lastGesture = null;
           this.flushPendingExtends();
-          this.dispatchActions(
-            [
-              {
-                type: 'gesture_update',
-                scaleFactor: gestureScale,
-                panDx: gestureDx,
-                panDy: gestureDy,
-                midX: gestureMidX,
-                midY: gestureMidY,
-              },
-            ],
-            e,
-            params
-          );
-          gestureScale = 1;
-          gestureDx = 0;
-          gestureDy = 0;
-          hasGesture = false;
+          this.dispatchActions([act], e, params);
         };
 
         for (let i = 0; i < list.length; i++) {
@@ -688,12 +672,7 @@ export class PointerController {
               }
             } else if (act.type === 'gesture_update') {
               flushBatchedExtendNow();
-              gestureScale *= act.scaleFactor;
-              gestureDx += act.panDx;
-              gestureDy += act.panDy;
-              gestureMidX = act.midX;
-              gestureMidY = act.midY;
-              hasGesture = true;
+              lastGesture = act;
             } else if (act.type !== 'none') {
               flushBatchedExtendNow();
               flushBatchedGesture();
@@ -756,6 +735,10 @@ export class PointerController {
       this.strokeStartMs.clear();
       this.downClientPos.clear();
       this.lastClientPos.clear();
+      if (this.pinchCtrl.isActive()) {
+        this.pinchCtrl.end(this.stack);
+        this.callbacks.onGestureActiveChange?.(false);
+      }
       this.machine.reset();
       this.syncToolbarLock();
     };
