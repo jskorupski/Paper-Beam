@@ -1,6 +1,12 @@
-import { MAX_STUDIO_BRUSH_SIZE_PX, MIN_STUDIO_BRUSH_SIZE_PX } from '../core/brush-math';
+import {
+  BRUSH_SPECS,
+  EDGE_SOFTNESS_TOOLS,
+  MAX_STUDIO_BRUSH_SIZE_PX,
+  MIN_STUDIO_BRUSH_SIZE_PX,
+  OPACITY_HIDDEN_TOOLS,
+} from '../core/brush-math';
 import { PREFS_STORAGE_KEY } from '../core/constants';
-import type { StudioPreferences } from '../core/types';
+import type { BrushEdgeMode, BrushToolId, StudioPreferences } from '../core/types';
 
 /** Returns baseline child-safe preferences, inheriting OS `prefers-reduced-motion`. */
 export function createDefaultPreferences(): StudioPreferences {
@@ -28,6 +34,8 @@ export function createDefaultPreferences(): StudioPreferences {
     brushSizePx: 26,
     brushOpacity: 1,
     brushEdge: 'sharp',
+    toolOpacities: {},
+    toolEdges: {},
     savedSwatches: ['#EE3233', '#FF7A1A', '#FCD116', '#00A86B', '#00AEEF', '#7B4BB7'],
   };
 }
@@ -59,6 +67,45 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
     rawLastW / rawLastH >= 0.42 &&
     rawLastW / rawLastH <= 2.75;
 
+  const activeTool =
+    typeof obj.activeTool === 'string' && obj.activeTool in BRUSH_SPECS
+      ? (obj.activeTool as BrushToolId)
+      : 'crayon';
+  const legacyOpacity =
+    typeof obj.brushOpacity === 'number' && obj.brushOpacity >= 0.1 && obj.brushOpacity <= 1
+      ? obj.brushOpacity
+      : 1;
+  const legacyEdge: BrushEdgeMode = obj.brushEdge === 'soft' ? 'soft' : 'sharp';
+
+  const toolOpacities: Partial<Record<BrushToolId, number>> = {};
+  if (obj.toolOpacities && typeof obj.toolOpacities === 'object') {
+    for (const [k, v] of Object.entries(obj.toolOpacities as Record<string, unknown>)) {
+      if (
+        k in BRUSH_SPECS &&
+        !OPACITY_HIDDEN_TOOLS.has(k as BrushToolId) &&
+        typeof v === 'number' &&
+        Number.isFinite(v) &&
+        v >= 0.1 &&
+        v <= 1
+      ) {
+        toolOpacities[k as BrushToolId] = v;
+      }
+    }
+  } else if (legacyOpacity < 1 && !OPACITY_HIDDEN_TOOLS.has(activeTool)) {
+    toolOpacities[activeTool] = legacyOpacity;
+  }
+
+  const toolEdges: Partial<Record<BrushToolId, BrushEdgeMode>> = {};
+  if (obj.toolEdges && typeof obj.toolEdges === 'object') {
+    for (const [k, v] of Object.entries(obj.toolEdges as Record<string, unknown>)) {
+      if (EDGE_SOFTNESS_TOOLS.has(k as BrushToolId) && (v === 'soft' || v === 'sharp')) {
+        toolEdges[k as BrushToolId] = v;
+      }
+    }
+  } else if (legacyEdge === 'soft' && EDGE_SOFTNESS_TOOLS.has(activeTool)) {
+    toolEdges[activeTool] = 'soft';
+  }
+
   return {
     schemaVersion: 1,
     tier,
@@ -72,8 +119,7 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
     colorShapeHelpers: Boolean(obj.colorShapeHelpers),
     stayInsideLines: typeof obj.stayInsideLines === 'boolean' ? obj.stayInsideLines : true,
     activePaper: paper,
-    activeTool:
-      typeof obj.activeTool === 'string' ? (obj.activeTool as StudioPreferences['activeTool']) : 'crayon',
+    activeTool,
     rainbowSubMode: sub,
     activeColor:
       typeof obj.activeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.activeColor)
@@ -85,11 +131,10 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
       obj.brushSizePx <= MAX_STUDIO_BRUSH_SIZE_PX
         ? obj.brushSizePx
         : 26,
-    brushOpacity:
-      typeof obj.brushOpacity === 'number' && obj.brushOpacity >= 0.1 && obj.brushOpacity <= 1
-        ? obj.brushOpacity
-        : 1,
-    brushEdge: obj.brushEdge === 'soft' ? 'soft' : 'sharp',
+    brushOpacity: legacyOpacity,
+    brushEdge: legacyEdge,
+    toolOpacities,
+    toolEdges,
     savedSwatches: Array.isArray(obj.savedSwatches)
       ? obj.savedSwatches
           .filter((c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c))

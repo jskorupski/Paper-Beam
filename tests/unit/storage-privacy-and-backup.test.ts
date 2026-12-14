@@ -41,6 +41,22 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     expect(sanitizePreferences({ brushSizePx: 3 }).brushSizePx).toBe(3);
     expect(sanitizePreferences({ brushSizePx: 2 }).brushSizePx).toBe(26);
     expect(sanitized.activePaper).toBe('starry_midnight');
+
+    const perTool = sanitizePreferences({
+      tier: 'studio',
+      activeTool: 'marker',
+      toolOpacities: { watercolor: 0.4, eraser: 0.2, fake_tool: 0.5, marker: 5 },
+      toolEdges: { eraser: 'soft', fineliner: 'soft', marker: 'bogus' },
+    });
+    expect(perTool.toolOpacities).toEqual({ watercolor: 0.4 });
+    expect(perTool.toolEdges).toEqual({ eraser: 'soft' });
+    const migrated = sanitizePreferences({
+      activeTool: 'watercolor',
+      brushOpacity: 0.55,
+      brushEdge: 'soft',
+    });
+    expect(migrated.toolOpacities).toEqual({ watercolor: 0.55 });
+    expect(migrated.toolEdges).toEqual({ watercolor: 'soft' });
     expect(sanitizePreferences({ themePreference: 'dark' }).themePreference).toBe('dark');
     expect(sanitizePreferences({ themePreference: 'light' }).themePreference).toBe('light');
   });

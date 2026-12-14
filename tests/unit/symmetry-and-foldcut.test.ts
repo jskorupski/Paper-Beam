@@ -496,7 +496,7 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
       [1300, 250],
     ]);
 
-    expect([...EDGE_SOFTNESS_TOOLS]).toEqual(['marker', 'watercolor', 'fineliner', 'spray', 'eraser']);
+    expect([...EDGE_SOFTNESS_TOOLS]).toEqual(['marker', 'watercolor', 'spray', 'eraser']);
     expect([...OPACITY_HIDDEN_TOOLS]).toEqual(['bucket', 'eyedropper', 'eraser']);
     expect(BRUSH_SPECS.eraser.isWetComposite).toBe(true);
   });

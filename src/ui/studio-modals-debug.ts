@@ -1,4 +1,5 @@
 import { isProceduralTheme } from '../content/procedural-coloring';
+import { OPACITY_HIDDEN_TOOLS, resolveEffectiveToolOpacity } from '../core/brush-math';
 import type { StudioMode, StudioPreferences } from '../core/types';
 import { savePreferences } from '../storage/prefs-store';
 import { installStudioDebugApi } from './studio-debug-api';
@@ -136,10 +137,14 @@ export function bindAppDebugApi(
     },
     openParentGate: () => modals.parentGate.open(),
     getActiveColor: () => ctx.getPrefs().activeColor,
-    getBrushOpacity: () => ctx.getPrefs().brushOpacity,
+    getBrushOpacity: () => resolveEffectiveToolOpacity(ctx.getPrefs()),
     setBrushOpacity: (alpha) => {
       const p = ctx.getPrefs();
-      p.brushOpacity = Math.max(0.1, Math.min(1, alpha));
+      const clamped = Math.max(0.1, Math.min(1, alpha));
+      p.brushOpacity = clamped;
+      if (!OPACITY_HIDDEN_TOOLS.has(p.activeTool)) {
+        p.toolOpacities = { ...p.toolOpacities, [p.activeTool]: clamped };
+      }
       savePreferences(p);
       modals.tierController.sync(ctx.getPaletteTab());
     },

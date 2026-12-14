@@ -5,11 +5,14 @@ import {
   BRUSH_SPECS,
   computeDabGeometry,
   computeRainbowHue,
+  computeSmudgeTransferAlpha,
   getBrushDabMarginPx,
   getDabStepPx,
+  getWetDabOpacity,
   MAX_STUDIO_BRUSH_SIZE_PX,
   MIN_STUDIO_BRUSH_SIZE_PX,
   SIZE_PEBBLE_PX,
+  shouldUseWetTileComposite,
 } from '../../src/core/brush-math';
 import { MAX_BACKING_STORE_BYTES, WET_TILE_POOL_CAP, WET_TILE_SIZE } from '../../src/core/constants';
 import { createPrng, deriveSeed, hexToRgba } from '../../src/core/prng';
@@ -176,9 +179,18 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
     );
     expect(getWetCommitAlpha('eraser', 1)).toBe(1);
     expect(getWetCommitAlpha('eraser', 0.3)).toBeCloseTo(BRUSH_SPECS.eraser.defaultAlpha * 0.3, 5);
-    for (const tool of ['crayon', 'chalk', 'spray', 'fineliner', 'rainbow_glitter', 'smudge'] as const) {
-      expect(getWetCommitAlpha(tool, 0.3)).toBe(1);
+    expect(getWetCommitAlpha('smudge', 0.3)).toBe(1);
+    for (const tool of ['crayon', 'chalk', 'spray', 'fineliner', 'rainbow_glitter'] as const) {
+      expect(getWetCommitAlpha(tool, 0.3)).toBeCloseTo(0.3, 5);
+      expect(shouldUseWetTileComposite(tool, 0.3, false)).toBe(true);
+      expect(shouldUseWetTileComposite(tool, 1, false)).toBe(false);
+      expect(getWetDabOpacity(tool, 0.3)).toBe(1);
     }
+    expect(shouldUseWetTileComposite('smudge', 0.3, false)).toBe(false);
+    expect(getWetDabOpacity('smudge', 0.3)).toBe(0.3);
+    expect(computeSmudgeTransferAlpha(0.15)).toBeCloseTo(0.1, 4);
+    expect(computeSmudgeTransferAlpha(0.5)).toBeGreaterThan(computeSmudgeTransferAlpha(0.25));
+    expect(computeSmudgeTransferAlpha(1)).toBeCloseTo(0.72, 4);
 
     const recordedOps: string[] = [];
     const recordedFillStyles: string[] = [];
@@ -610,6 +622,23 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
       expect(ops).toEqual([
         { op: 'source-over', alpha: 0.42, dx: 0, dy: 0 },
         { op: 'source-over', alpha: 0.42, dx: 0, dy: 0 },
+      ]);
+
+      ops.length = 0;
+      compositeWatercolorTiles({
+        tiles: [
+          { tx: 0, ty: 0, tile: { canvas: tileCanvas, ctx: {} as CanvasRenderingContext2D }, version: 1 },
+        ],
+        getNeighborCanvas: () => null,
+        targetCtx,
+        compositeOp: 'multiply',
+        opacity: 1,
+        softEdge: true,
+      });
+      // Soft edge keeps 2 wash passes (multiply 0.18 + source-over 0.36) and skips hard capillary rim pass
+      expect(ops).toEqual([
+        { op: 'multiply', alpha: 0.18, dx: 0, dy: 0 },
+        { op: 'source-over', alpha: 0.36, dx: 0, dy: 0 },
       ]);
     } finally {
       disposeWatercolorWorkScratches();

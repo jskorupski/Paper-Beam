@@ -1,5 +1,5 @@
 import { hexToRgba } from './prng';
-import type { BrushSizePreset, BrushToolId } from './types';
+import type { BrushEdgeMode, BrushSizePreset, BrushToolId, StudioPreferences } from './types';
 
 export interface BrushSpec {
   id: BrushToolId;
@@ -9,17 +9,41 @@ export interface BrushSpec {
   defaultAlpha: number;
 }
 
-/** Studio tier tools that support Crisp (`sharp`) vs Feathered (`soft`) edge profiles. */
+/** Tools whose mark does not depend on brush radius (`bucket`, `eyedropper`). */
+export const SIZE_HIDDEN_TOOLS: ReadonlySet<BrushToolId> = new Set(['bucket', 'eyedropper']);
+
+/** Studio tier tools that support Sharp vs Soft edge profiles (`marker`, `watercolor`, `spray`, `eraser`). */
 export const EDGE_SOFTNESS_TOOLS: ReadonlySet<BrushToolId> = new Set([
   'marker',
   'watercolor',
-  'fineliner',
   'spray',
   'eraser',
 ]);
 
 /** Tools whose mark is unaffected by stroke opacity controls (`bucket`, `eyedropper`, `eraser`). */
 export const OPACITY_HIDDEN_TOOLS: ReadonlySet<BrushToolId> = new Set(['bucket', 'eyedropper', 'eraser']);
+
+/** Resolves effective opacity for a tool, locking Play and opacity-hidden tools strictly to 1. */
+export function resolveEffectiveToolOpacity(
+  prefs: Pick<StudioPreferences, 'tier' | 'activeTool' | 'brushOpacity' | 'toolOpacities'>,
+  tool: BrushToolId = prefs.activeTool
+): number {
+  if (prefs.tier === 'play' || OPACITY_HIDDEN_TOOLS.has(tool)) return 1;
+  const perTool = prefs.toolOpacities?.[tool];
+  if (typeof perTool === 'number' && Number.isFinite(perTool) && perTool >= 0.1 && perTool <= 1) {
+    return perTool;
+  }
+  return 1;
+}
+
+/** Resolves effective edge profile for a tool, gating `Soft` strictly to supported Studio tools. */
+export function resolveEffectiveToolEdge(
+  prefs: Pick<StudioPreferences, 'tier' | 'activeTool' | 'brushEdge' | 'toolEdges'>,
+  tool: BrushToolId = prefs.activeTool
+): BrushEdgeMode {
+  if (prefs.tier !== 'studio' || !EDGE_SOFTNESS_TOOLS.has(tool)) return 'sharp';
+  return prefs.toolEdges?.[tool] === 'soft' ? 'soft' : 'sharp';
+}
 
 export const BRUSH_SPECS: Record<BrushToolId, BrushSpec> = {
   crayon: {
@@ -224,9 +248,34 @@ export function getWetCompositeOp(tool: BrushToolId, color?: string): GlobalComp
   return 'source-over';
 }
 
+/**
+ * Determines whether a stroke must be isolated in `WetTilePool` before single-pass compositing.
+ * Routes dry brushes (< 100% opacity) through `WetTilePool` so translucent strokes never blotch on overlap.
+ */
+export function shouldUseWetTileComposite(tool: BrushToolId, opacity: number, hasClipMask: boolean): boolean {
+  if (BRUSH_SPECS[tool].isWetComposite || hasClipMask) return true;
+  return tool !== 'smudge' && opacity < 0.99;
+}
+
+/**
+ * Returns per-dab opacity passed into `renderBrushDab`: wet-pooled strokes render texture dabs at
+ * full opacity inside the pool and apply stroke opacity once on commit/preview.
+ */
+export function getWetDabOpacity(tool: BrushToolId, opacity: number): number {
+  return tool === 'smudge' ? opacity : 1;
+}
+
+/** Maps Studio Blend slider opacity (`0.15..1`) smoothly across blend transfer strength (`0.10..0.72`). */
+export function computeSmudgeTransferAlpha(opacity: number): number {
+  const clamped = Math.max(0.15, Math.min(1, opacity));
+  return 0.1 + ((clamped - 0.15) / 0.85) * 0.62;
+}
+
 export function getWetCommitAlpha(tool: BrushToolId, opacity: number): number {
   const spec = BRUSH_SPECS[tool];
-  return spec.isWetComposite ? spec.defaultAlpha * opacity : 1;
+  if (spec.isWetComposite) return spec.defaultAlpha * opacity;
+  if (tool === 'smudge') return 1;
+  return Math.max(0.05, Math.min(1, opacity));
 }
 
 /**

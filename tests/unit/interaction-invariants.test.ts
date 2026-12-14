@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { BRUSH_SPECS } from '../../src/core/brush-math';
+import {
+  BRUSH_SPECS,
+  resolveEffectiveToolEdge,
+  resolveEffectiveToolOpacity,
+  SIZE_HIDDEN_TOOLS,
+} from '../../src/core/brush-math';
 import { CommandHistory } from '../../src/core/command-log';
 import { UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
@@ -363,6 +368,11 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
 
   it('auto-selects remembered or first tool when opening Brush or Shapes pickers from another tool', () => {
     expect(getDefaultActiveBrushForPicker('eraser', 'marker', { compactTablet: true })).toBe('crayon');
+    expect(getDefaultActiveBrushForPicker('bucket', 'marker', { compactTablet: true })).toBe('crayon');
+    expect(getDefaultActiveBrushForPicker('smudge', 'marker', { compactTablet: true })).toBe('smudge');
+    expect(getDefaultActiveBrushForPicker('eyedropper', 'marker', { compactTablet: true })).toBe(
+      'eyedropper'
+    );
     expect(getDefaultActiveBrushForPicker('bucket', 'marker', { phone: true })).toBe('bucket');
     expect(getDefaultActiveBrushForPicker('eraser', 'marker', { phone: true })).toBe('eraser');
     expect(getDefaultActiveBrushForPicker('crayon', 'crayon', { phone: false, compactTablet: false })).toBe(
@@ -471,9 +481,13 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     const mBtn = mkBtn('m');
     const lBtn = mkBtn('l');
     const xlBtn = mkBtn('xl');
+    const pebblesRow = {
+      hidden: false,
+      style: { setProperty: () => undefined, removeProperty: () => undefined },
+    };
     const prevDoc = globalThis.document;
     globalThis.document = {
-      getElementById: () => null,
+      getElementById: (id: string) => (id === 'brush-size-pebbles-row' ? pebblesRow : null),
       querySelectorAll: (sel: string) =>
         sel === '[data-size-preset]' ? ([sBtn, mBtn, lBtn, xlBtn] as unknown as NodeListOf<Element>) : [],
     } as unknown as Document;
@@ -493,8 +507,42 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
           expect(btn.getAttribute('aria-pressed')).toBe(btn === expected ? 'true' : 'false');
         }
       }
+
+      expect(SIZE_HIDDEN_TOOLS.has('bucket')).toBe(true);
+      expect(SIZE_HIDDEN_TOOLS.has('eyedropper')).toBe(true);
+      prefs.activeTool = 'bucket';
+      syncPopoverUiState(prefs, 'none');
+      expect(pebblesRow.hidden).toBe(true);
+      prefs.activeTool = 'crayon';
+      syncPopoverUiState(prefs, 'none');
+      expect(pebblesRow.hidden).toBe(false);
     } finally {
       globalThis.document = prevDoc;
     }
+  });
+
+  it('isolates Play from Studio/Create opacity & edge and remembers tuning per tool', () => {
+    const prefs = createDefaultPreferences();
+    prefs.tier = 'studio';
+    prefs.activeTool = 'watercolor';
+    prefs.toolOpacities = { watercolor: 0.4, marker: 0.75 };
+    prefs.toolEdges = { eraser: 'soft', marker: 'soft' };
+
+    expect(resolveEffectiveToolOpacity(prefs)).toBe(0.4);
+    expect(resolveEffectiveToolEdge(prefs)).toBe('sharp');
+
+    prefs.activeTool = 'fineliner';
+    expect(resolveEffectiveToolOpacity(prefs)).toBe(1);
+    expect(resolveEffectiveToolEdge(prefs)).toBe('sharp');
+
+    prefs.activeTool = 'eraser';
+    expect(resolveEffectiveToolOpacity(prefs)).toBe(1);
+    expect(resolveEffectiveToolEdge(prefs)).toBe('soft');
+
+    // Play tier stays vibrant (1.0 opacity, sharp edge) regardless of stored Create/Studio tuning
+    prefs.tier = 'play';
+    prefs.activeTool = 'watercolor';
+    expect(resolveEffectiveToolOpacity(prefs)).toBe(1);
+    expect(resolveEffectiveToolEdge(prefs)).toBe('sharp');
   });
 });

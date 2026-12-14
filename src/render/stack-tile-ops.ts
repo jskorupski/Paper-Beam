@@ -1,4 +1,4 @@
-import { BRUSH_SPECS, getBrushDabMarginPx } from '../core/brush-math';
+import { getBrushDabMarginPx, shouldUseWetTileComposite } from '../core/brush-math';
 import { COLORING_WALL_DILATE_PX } from '../core/constants';
 import { expandSymmetryPoint } from '../core/fold-math';
 import type {
@@ -399,14 +399,15 @@ export function finalizeStrokeUndoEntry(params: {
 }
 
 /**
- * Estimates the wet-stroke prediction flag matching `createActiveStrokeState` (`isWetComposite || stayInsideLines`).
+ * Estimates the wet-stroke prediction flag matching `createActiveStrokeState`.
  */
 export function isStrokeLikelyWet(
   tool: ActiveStrokeState['tool'],
   coloring: ColoringLayerController,
-  pt?: { x: number; y: number }
+  pt?: { x: number; y: number },
+  opacity = 1
 ): boolean {
-  if (BRUSH_SPECS[tool].isWetComposite) return true;
+  if (shouldUseWetTileComposite(tool, opacity, false)) return true;
   if (tool === 'eraser') return false;
   if (pt) return coloring.willLockRegionAt(pt.x, pt.y);
   return coloring.isStayInsideLinesEnabled() && coloring.getRegionMap() !== null;

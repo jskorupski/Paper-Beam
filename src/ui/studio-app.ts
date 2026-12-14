@@ -1,6 +1,6 @@
 import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
-import { EDGE_SOFTNESS_TOOLS } from '../core/brush-math';
+import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity } from '../core/brush-math';
 import { getSymmetryModesForTier } from '../core/fold-math';
 import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type {
@@ -246,8 +246,8 @@ export class StudioApp {
           subMode: p.rainbowSubMode,
           color: p.activeColor,
           sizePx: p.brushSizePx,
-          opacity: p.brushOpacity,
-          brushEdge: p.tier === 'studio' && EDGE_SOFTNESS_TOOLS.has(p.activeTool) ? p.brushEdge : 'sharp',
+          opacity: resolveEffectiveToolOpacity(p),
+          brushEdge: resolveEffectiveToolEdge(p),
           pinchZoomEnabled: p.tier !== 'play',
           allowTwoFingerPan: this.stack.getZoom() > 1,
           maxPinchZoom: p.tier === 'play' ? 2.5 : 4,

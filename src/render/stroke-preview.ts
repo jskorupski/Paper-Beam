@@ -3,6 +3,7 @@ import {
   getMarkerGlazePasses,
   getWetCommitAlpha,
   getWetCompositeOp,
+  getWetDabOpacity,
   getWetTileDabMarginPx,
 } from '../core/brush-math';
 import { ARTBOARD_LANDSCAPE, WET_TILE_SIZE } from '../core/constants';
@@ -42,7 +43,8 @@ function stampTailBucketDabs(
         subMode: stroke.subMode,
         color: stroke.color,
         sizePx: stroke.sizePx,
-        opacity: stroke.opacity,
+        opacity: getWetDabOpacity(stroke.tool, stroke.opacity),
+        brushEdge: stroke.brushEdge,
         slotIndex: stroke.slotIndex,
         strokeSeed: item.seed,
         dabIndex: item.dabIndex,
@@ -236,6 +238,7 @@ export function renderLiveStrokePreview(params: {
         targetCtx: ctx,
         compositeOp: wetOp,
         opacity: stroke.opacity,
+        softEdge: stroke.brushEdge === 'soft',
         clipMask: stroke.clipMask,
         strokeCacheId: stroke.pointerId,
         isTransientTile: (tx, ty) => clonedTailTiles.has(packTileKey(tx, ty)),
@@ -252,7 +255,8 @@ export function renderLiveStrokePreview(params: {
       stroke.tool === 'watercolor'
         ? (() => {
             const useHybrid = wetOp === 'multiply';
-            const washTopAlpha = Math.max(0.06, Math.min(0.95, (useHybrid ? 0.3 : 0.42) * stroke.opacity));
+            const topScale = stroke.brushEdge === 'soft' ? (useHybrid ? 0.36 : 0.48) : useHybrid ? 0.3 : 0.42;
+            const washTopAlpha = Math.max(0.06, Math.min(0.95, topScale * stroke.opacity));
             if (useHybrid) {
               return [
                 {
@@ -410,6 +414,7 @@ export function renderLiveStrokePreview(params: {
           color: stroke.color,
           sizePx: stroke.sizePx,
           opacity: stroke.opacity,
+          brushEdge: stroke.brushEdge,
           slotIndex: stroke.slotIndex,
           strokeSeed: copySeed,
           dabIndex: dabIdx,

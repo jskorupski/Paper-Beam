@@ -393,6 +393,7 @@ export function compositeWatercolorTiles(params: {
   targetCtx: CanvasRenderingContext2D;
   compositeOp: GlobalCompositeOperation;
   opacity: number;
+  softEdge?: boolean;
   clipMask?: RegionClipMask | null;
   strokeCacheId?: number;
   getNeighborVersion?: (tx: number, ty: number) => number;
@@ -404,6 +405,7 @@ export function compositeWatercolorTiles(params: {
     targetCtx,
     compositeOp,
     opacity,
+    softEdge,
     clipMask,
     strokeCacheId,
     getNeighborVersion,
@@ -416,7 +418,8 @@ export function compositeWatercolorTiles(params: {
   const granulation = getWatercolorGranulationPattern(rim.ctx);
   const useHybridGlaze = compositeOp === 'multiply';
   const glazeAlpha = Math.max(0.04, Math.min(0.95, 0.18 * opacity));
-  const washTopAlpha = Math.max(0.06, Math.min(0.95, (useHybridGlaze ? 0.3 : 0.42) * opacity));
+  const topScale = softEdge ? (useHybridGlaze ? 0.36 : 0.48) : useHybridGlaze ? 0.3 : 0.42;
+  const washTopAlpha = Math.max(0.06, Math.min(0.95, topScale * opacity));
   const rimAlpha = Math.max(0.06, Math.min(0.95, 0.42 * opacity));
 
   let strokeCache: Map<number, CachedWcTile> | null = null;
@@ -498,10 +501,12 @@ export function compositeWatercolorTiles(params: {
       const item = cachedReady[i];
       targetCtx.drawImage(item.pair.wash, item.destX, item.destY);
     }
-    targetCtx.globalAlpha = rimAlpha;
-    for (let i = 0; i < cachedReady.length; i++) {
-      const item = cachedReady[i];
-      targetCtx.drawImage(item.pair.rim, item.destX, item.destY);
+    if (!softEdge) {
+      targetCtx.globalAlpha = rimAlpha;
+      for (let i = 0; i < cachedReady.length; i++) {
+        const item = cachedReady[i];
+        targetCtx.drawImage(item.pair.rim, item.destX, item.destY);
+      }
     }
   }
 
@@ -534,9 +539,11 @@ export function compositeWatercolorTiles(params: {
       targetCtx.globalAlpha = washTopAlpha;
       targetCtx.drawImage(wash.canvas, destX, destY);
     }
-    targetCtx.globalCompositeOperation = useHybridGlaze ? 'source-over' : compositeOp;
-    targetCtx.globalAlpha = rimAlpha;
-    targetCtx.drawImage(rim.canvas, destX, destY);
+    if (!softEdge) {
+      targetCtx.globalCompositeOperation = useHybridGlaze ? 'source-over' : compositeOp;
+      targetCtx.globalAlpha = rimAlpha;
+      targetCtx.drawImage(rim.canvas, destX, destY);
+    }
   }
   targetCtx.restore();
 

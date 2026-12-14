@@ -374,6 +374,8 @@ export interface StudioPreferences {
   brushSizePx: number;
   brushOpacity: number;
   brushEdge: BrushEdgeMode;
+  toolOpacities?: Partial<Record<BrushToolId, number>>;
+  toolEdges?: Partial<Record<BrushToolId, BrushEdgeMode>>;
   savedSwatches: string[];
   activeDrawArtworkId?: string;
   activeColorArtworkId?: string;

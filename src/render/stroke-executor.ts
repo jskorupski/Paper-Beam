@@ -1,10 +1,11 @@
 import {
-  BRUSH_SPECS,
   getDabStepPx,
   getMarkerGlazePasses,
   getWetCommitAlpha,
   getWetCompositeOp,
+  getWetDabOpacity,
   getWetTileDabMarginPx,
+  shouldUseWetTileComposite,
 } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
 import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
@@ -114,7 +115,7 @@ export function createActiveStrokeState(params: {
     lockedRegionId = locked.lockedRegionId;
     clipMask = locked.clipMask;
   }
-  const useWet = BRUSH_SPECS[params.tool].isWetComposite || lockedRegionId > 0;
+  const useWet = shouldUseWetTileComposite(params.tool, params.opacity, lockedRegionId > 0);
   if (useWet) params.wetPool.beginStroke(params.pointerId);
 
   const stroke: ActiveStrokeState = {
@@ -203,12 +204,24 @@ function commitWetToolStroke(params: {
   tool: BrushToolId;
   color: string;
   opacity: number;
+  brushEdge?: BrushEdgeMode;
   targetCtx: CanvasRenderingContext2D;
   allLayerCtxs?: readonly CanvasRenderingContext2D[];
   clipMask: RegionClipMask | null;
   patternTile?: HTMLCanvasElement | null;
 }): void {
-  const { wetPool, pointerId, tool, color, opacity, targetCtx, allLayerCtxs, clipMask, patternTile } = params;
+  const {
+    wetPool,
+    pointerId,
+    tool,
+    color,
+    opacity,
+    brushEdge,
+    targetCtx,
+    allLayerCtxs,
+    clipMask,
+    patternTile,
+  } = params;
   if (tool === 'watercolor') {
     compositeWatercolorTiles({
       tiles: wetPool.getStrokeTiles(pointerId),
@@ -216,6 +229,7 @@ function commitWetToolStroke(params: {
       targetCtx,
       compositeOp: getWetCompositeOp(tool, color),
       opacity,
+      softEdge: brushEdge === 'soft',
       clipMask,
       strokeCacheId: pointerId >= 0 ? pointerId : undefined,
       getNeighborVersion: (tx, ty) => wetPool.getStrokeTile(pointerId, tx, ty)?.version ?? -1,
@@ -279,6 +293,7 @@ export function commitActiveStrokeWetTiles(params: {
     tool: stroke.tool,
     color: stroke.color,
     opacity: stroke.opacity,
+    brushEdge: stroke.brushEdge,
     targetCtx: layerCtx,
     allLayerCtxs: stroke.eraseAllLayers ? layerCtxs : undefined,
     clipMask: stroke.clipMask,
@@ -392,7 +407,7 @@ export function stampStrokeDab(params: {
             subMode: params.subMode,
             color: params.color,
             sizePx: params.sizePx,
-            opacity: params.opacity,
+            opacity: getWetDabOpacity(params.tool, params.opacity),
             brushEdge: params.brushEdge,
             slotIndex: params.slotIndex,
             strokeSeed: copySeed,
@@ -566,7 +581,7 @@ function stampDabBatch(params: {
           subMode: params.subMode,
           color: params.color,
           sizePx: params.sizePx,
-          opacity: params.opacity,
+          opacity: getWetDabOpacity(params.tool, params.opacity),
           brushEdge: params.brushEdge,
           slotIndex: params.slotIndex,
           strokeSeed: item.seed,
@@ -722,14 +737,13 @@ export function replayStrokeCommand(params: {
     logicalHeight,
     patternTile,
   } = params;
-  const spec = BRUSH_SPECS[cmd.tool];
   const step = getDabStepPx(cmd.tool, cmd.size);
   const dabs = sampleSplineDabs(cmd.points, step);
   const clipMask =
     cmd.lockedRegionId && cmd.tool !== 'eraser'
       ? coloring.resolveReplayRegionClipMask(cmd.lockedRegionId, cmd.points[0], registry)
       : null;
-  const useWet = spec.isWetComposite || clipMask !== null;
+  const useWet = shouldUseWetTileComposite(cmd.tool, cmd.opacity, clipMask !== null);
   const tempId = -1000 - cmd.id;
   const prevCopies = new Map<number, { x: number; y: number }>();
 
@@ -768,6 +782,7 @@ export function replayStrokeCommand(params: {
       tool: cmd.tool,
       color: cmd.color,
       opacity: cmd.opacity,
+      brushEdge: cmd.brushEdge,
       targetCtx,
       allLayerCtxs: cmd.eraseAllLayers ? allLayerCtxs : undefined,
       clipMask,

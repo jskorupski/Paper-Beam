@@ -1,5 +1,5 @@
 import { getColoringPageById } from '../content/coloring';
-import { SIZE_PEBBLE_PX } from '../core/brush-math';
+import { SIZE_HIDDEN_TOOLS, SIZE_PEBBLE_PX } from '../core/brush-math';
 import { PAPER_STOCKS, SWATCH_PALETTE } from '../core/color-palettes';
 import type {
   BrushSizePreset,
@@ -357,6 +357,10 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: Symme
               : false;
     el.classList.toggle('active', active);
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  const pebblesRow = document.getElementById('brush-size-pebbles-row');
+  if (pebblesRow) {
+    setElementHidden(pebblesRow, SIZE_HIDDEN_TOOLS.has(prefs.activeTool));
   }
   const subGroup = document.getElementById('rainbow-sub-toggle');
   if (subGroup) {

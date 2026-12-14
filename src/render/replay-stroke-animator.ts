@@ -1,4 +1,4 @@
-import { BRUSH_SPECS, getDabStepPx } from '../core/brush-math';
+import { getDabStepPx, shouldUseWetTileComposite } from '../core/brush-math';
 import { MAX_CHECKPOINTS } from '../core/constants';
 import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
 import { type SampledDab, sampleSplineDabs } from '../core/spline';
@@ -351,7 +351,6 @@ export class ReplayStrokeAnimator {
     const targetCtx = deps.layerCtxs[cmd.layerIndex];
     if (!targetCtx) return;
 
-    const spec = BRUSH_SPECS[cmd.tool];
     const step = getDabStepPx(cmd.tool, cmd.size);
     const dabs = sampleSplineDabs(cmd.points, step);
     if (dabs.length === 0) return;
@@ -360,7 +359,7 @@ export class ReplayStrokeAnimator {
       cmd.lockedRegionId && cmd.tool !== 'eraser'
         ? deps.coloring.resolveReplayRegionClipMask(cmd.lockedRegionId, cmd.points[0], deps.registry)
         : null;
-    const isWet = spec.isWetComposite || clipMask !== null;
+    const isWet = shouldUseWetTileComposite(cmd.tool, cmd.opacity, clipMask !== null);
     if (isWet) deps.wetPool.beginStroke(REPLAY_ANIM_POINTER_ID);
 
     const patternTile =
@@ -465,6 +464,7 @@ export class ReplayStrokeAnimator {
         patternTile: this.stroke.patternTile,
         sizePx: this.cmd.size,
         opacity: this.cmd.opacity,
+        brushEdge: this.cmd.brushEdge,
         slotIndex: this.cmd.slotIndex,
         seed: this.cmd.seed,
         dabIndex: i,

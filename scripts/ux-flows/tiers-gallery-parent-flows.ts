@@ -88,15 +88,37 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   await page.locator('#studio-edge-row [data-brush-edge="soft"]').click();
   const softPressed =
     (await page.locator('#studio-edge-row [data-brush-edge="soft"]').getAttribute('aria-pressed')) === 'true';
-  await page.locator('#studio-edge-row [data-brush-edge="sharp"]').click();
   await page.locator('#btn-close-brush-popover').click();
   await openBrushPopoverForTool(page, 'eraser');
   const studioEraserOk =
     !(await page.locator('input[aria-label="Brush Opacity"]').isVisible()) &&
-    (await page.locator('#studio-edge-row').isVisible());
+    (await page.locator('#studio-edge-row').isVisible()) &&
+    (await page.locator('#studio-edge-row [data-brush-edge="sharp"]').getAttribute('aria-pressed')) ===
+      'true';
+  await page.locator('#btn-close-brush-popover').click();
+  await openBrushPopoverForTool(page, 'fineliner');
+  const finelinerEdgeHidden = !(await page.locator('#studio-edge-row').isVisible());
+  await page.locator('#btn-close-brush-popover').click();
+  await openBrushPopoverForTool(page, 'smudge');
+  const smudgeStrengthVisible = await page.locator('input[aria-label="Blend Strength"]').isVisible();
+  await page.locator('#btn-close-brush-popover').click();
+  await selectTool(page, 'bucket');
+  const bucketHidesBrushControls =
+    !(await page.locator('#tier-brush-controls').isVisible()) &&
+    !(await page.locator('#brush-size-pebbles-row').isVisible());
+  // Reset marker sharp cleanly for deterministic subsequent drawing steps
+  await openBrushPopoverForTool(page, 'marker');
+  await page.locator('#studio-edge-row [data-brush-edge="sharp"]').click();
   await page.locator('#btn-close-brush-popover').click();
   const tierPopoverControlsOk =
-    createLightBoldVisible && createEraserHidesOpacity && studioBrushOk && softPressed && studioEraserOk;
+    createLightBoldVisible &&
+    createEraserHidesOpacity &&
+    studioBrushOk &&
+    softPressed &&
+    studioEraserOk &&
+    finelinerEdgeHidden &&
+    smudgeStrengthVisible &&
+    bucketHidesBrushControls;
 
   // 3. Draw closed shape/lines in Studio tier with fineliner on Layer 0 and chalk on Layer 1
   const box = await page.locator('#studio-canvas').boundingBox();

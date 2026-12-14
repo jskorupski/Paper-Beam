@@ -181,7 +181,7 @@ export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStro
   const [pointerId, slotIndex, tool, subMode, color, sizePx, opacity, pt, brushEdge] = args;
   const { width, height } = c.getLogicalSize();
   const eraseAllLayers = tool === 'eraser' && c.getCurrentTier() === 'play';
-  const likelyWet = isStrokeLikelyWet(tool, c.coloring, pt);
+  const likelyWet = isStrokeLikelyWet(tool, c.coloring, pt, opacity);
   const targetLayers = eraseAllLayers ? c.layers.map((_, idx) => idx) : [c.getActiveLayerIndex()];
   const undoSess = allocateDryStrokeUndoSession({
     beforeScene: c.captureSceneSnapshot(),

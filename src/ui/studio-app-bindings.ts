@@ -87,7 +87,7 @@ function showInfoToast(shell: HTMLElement, message: string): void {
   }, 3500);
 }
 
-const NON_BRUSH_TOOLS = new Set<BrushToolId>(['bucket', 'eraser', 'eyedropper', 'smudge']);
+const COMPACT_DOCK_NON_BRUSH_TOOLS = new Set<BrushToolId>(['bucket', 'eraser']);
 const CORE_TABLET_TOOLS = new Set<BrushToolId>([
   'crayon',
   'marker',
@@ -115,7 +115,7 @@ export function getDefaultActiveBrushForPicker(
   const compactTablet =
     opts?.compactTablet ?? (typeof window !== 'undefined' ? isCompactTabletViewport() : false);
   if (compactTablet) {
-    return NON_BRUSH_TOOLS.has(activeTool) ? (opts?.compactBrush ?? 'crayon') : activeTool;
+    return COMPACT_DOCK_NON_BRUSH_TOOLS.has(activeTool) ? (opts?.compactBrush ?? 'crayon') : activeTool;
   }
   if (phone) return activeTool;
   return CORE_TABLET_TOOLS.has(activeTool) ? (opts?.extraBrush ?? 'chalk') : activeTool;

@@ -1,4 +1,4 @@
-import { BRUSH_SPECS, computeDabGeometry } from '../core/brush-math';
+import { BRUSH_SPECS, computeDabGeometry, computeSmudgeTransferAlpha } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba } from '../core/prng';
 import type { SampledDab } from '../core/spline';
 import type { BrushEdgeMode, BrushToolId } from '../core/types';
@@ -507,7 +507,7 @@ function renderSmudgeDab(
   lx: number,
   ly: number,
   radiusX: number,
-  alpha: number,
+  _alpha: number,
   params: AdvancedDabParams,
   originX: number,
   originY: number
@@ -638,7 +638,7 @@ function renderSmudgeDab(
 
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = Math.max(0.24, Math.min(0.68, alpha));
+  ctx.globalAlpha = computeSmudgeTransferAlpha(params.opacity);
   ctx.drawImage(scratch.canvas, 0, 0, diam, diam, Math.round(lx) - r, Math.round(ly) - r, diam, diam);
   ctx.restore();
 }

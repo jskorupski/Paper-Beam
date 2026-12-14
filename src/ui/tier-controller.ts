@@ -3,6 +3,9 @@ import {
   MAX_STUDIO_BRUSH_SIZE_PX,
   MIN_STUDIO_BRUSH_SIZE_PX,
   OPACITY_HIDDEN_TOOLS,
+  resolveEffectiveToolEdge,
+  resolveEffectiveToolOpacity,
+  SIZE_HIDDEN_TOOLS,
   SIZE_PEBBLE_PX,
 } from '../core/brush-math';
 import { MAX_PAINT_LAYERS_BY_TIER, TIER_SWITCH_HOLD_MS } from '../core/constants';
@@ -498,41 +501,53 @@ export class TierController {
       setElementHidden(container, true);
       return;
     }
-    setElementHidden(container, false);
+
+    const hideSize = SIZE_HIDDEN_TOOLS.has(prefs.activeTool);
+    const hideOpacity = OPACITY_HIDDEN_TOOLS.has(prefs.activeTool);
+    const hasEdge = EDGE_SOFTNESS_TOOLS.has(prefs.activeTool);
+    const effectiveOpacity = resolveEffectiveToolOpacity(prefs);
+    const effectiveEdge = resolveEffectiveToolEdge(prefs);
 
     if (prefs.tier === 'create') {
+      if (hideSize && hideOpacity) {
+        setElementHidden(container, true);
+        return;
+      }
+      setElementHidden(container, false);
       const row = document.createElement('div');
       row.className = 'popover-row tier-create-row';
 
-      const xlBtn = document.createElement('button');
-      xlBtn.type = 'button';
-      const isXl = prefs.brushSizePx >= 60;
-      xlBtn.className = isXl ? 'clay-btn size-pebble active' : 'clay-btn size-pebble';
-      xlBtn.dataset.sizePreset = 'xl';
-      xlBtn.dataset.touchRole = 'primary';
-      xlBtn.setAttribute('aria-label', 'Extra large brush size');
-      xlBtn.setAttribute('aria-pressed', isXl ? 'true' : 'false');
-      const xlDot = document.createElement('span');
-      xlDot.className = 'pebble-dot pebble-xl';
-      const xlLabel = document.createElement('span');
-      xlLabel.className = 'cta-label';
-      xlLabel.textContent = 'XL';
-      xlBtn.append(xlDot, xlLabel);
-      bindTactileButtonTap(xlBtn, this.shell, () => {
-        this.callbacks.onSelectBrushSizePx(SIZE_PEBBLE_PX.xl);
-        this.callbacks.onTapFeedback();
-        this.renderBrushControls();
-      });
-      row.appendChild(xlBtn);
+      if (!hideSize) {
+        const xlBtn = document.createElement('button');
+        xlBtn.type = 'button';
+        const isXl = prefs.brushSizePx >= 60;
+        xlBtn.className = isXl ? 'clay-btn size-pebble active' : 'clay-btn size-pebble';
+        xlBtn.dataset.sizePreset = 'xl';
+        xlBtn.dataset.touchRole = 'primary';
+        xlBtn.setAttribute('aria-label', 'Extra large brush size');
+        xlBtn.setAttribute('aria-pressed', isXl ? 'true' : 'false');
+        const xlDot = document.createElement('span');
+        xlDot.className = 'pebble-dot pebble-xl';
+        const xlLabel = document.createElement('span');
+        xlLabel.className = 'cta-label';
+        xlLabel.textContent = 'XL';
+        xlBtn.append(xlDot, xlLabel);
+        bindTactileButtonTap(xlBtn, this.shell, () => {
+          this.callbacks.onSelectBrushSizePx(SIZE_PEBBLE_PX.xl);
+          this.callbacks.onTapFeedback();
+          this.renderBrushControls();
+        });
+        row.appendChild(xlBtn);
+      }
 
-      if (!OPACITY_HIDDEN_TOOLS.has(prefs.activeTool)) {
+      if (!hideOpacity) {
         for (const chip of [
           { alpha: 0.55, label: 'Light', aria: 'Light Opacity', icon: '#icon-opacity-soft' },
           { alpha: 1.0, label: 'Bold', aria: 'Bold Opacity', icon: '#icon-opacity-bold' },
         ]) {
           const opBtn = document.createElement('button');
           opBtn.type = 'button';
-          const active = Math.abs(prefs.brushOpacity - chip.alpha) < 0.2;
+          const active = chip.alpha < 0.78 ? effectiveOpacity < 0.78 : effectiveOpacity >= 0.78;
           opBtn.className = active ? 'clay-btn opacity-chip active' : 'clay-btn opacity-chip';
           opBtn.dataset.opacityChip = String(chip.alpha);
           opBtn.dataset.touchRole = 'primary';
@@ -557,56 +572,65 @@ export class TierController {
       return;
     }
 
+    if (hideSize && hideOpacity && !hasEdge) {
+      setElementHidden(container, true);
+      return;
+    }
+    setElementHidden(container, false);
+
     const slidersCol = document.createElement('div');
     slidersCol.className = 'studio-sliders-col';
 
-    const sizeHead = document.createElement('div');
-    sizeHead.className = 'studio-slider-header';
-    const sizeTitle = document.createElement('span');
-    sizeTitle.textContent = 'Size';
-    const sizeVal = document.createElement('span');
-    sizeVal.className = 'studio-slider-value';
-    sizeVal.textContent = `${Math.round(prefs.brushSizePx)}px`;
-    sizeHead.append(sizeTitle, sizeVal);
-    slidersCol.append(sizeHead);
+    if (!hideSize) {
+      const sizeHead = document.createElement('div');
+      sizeHead.className = 'studio-slider-header';
+      const sizeTitle = document.createElement('span');
+      sizeTitle.textContent = 'Size';
+      const sizeVal = document.createElement('span');
+      sizeVal.className = 'studio-slider-value';
+      sizeVal.textContent = `${Math.round(prefs.brushSizePx)}px`;
+      sizeHead.append(sizeTitle, sizeVal);
+      slidersCol.append(sizeHead);
 
-    const sizeRow = document.createElement('div');
-    sizeRow.className = 'studio-slider-row';
-    const sizeDot = document.createElement('span');
-    sizeDot.className = 'studio-slider-dot';
-    sizeDot.style.setProperty(
-      '--slider-dot-px',
-      `${Math.max(4, Math.min(28, Math.round(3 + prefs.brushSizePx * 0.26)))}px`
-    );
-    const sizeInput = makeRangeInput(
-      String(MIN_STUDIO_BRUSH_SIZE_PX),
-      String(MAX_STUDIO_BRUSH_SIZE_PX),
-      '1',
-      String(Math.round(prefs.brushSizePx)),
-      'studio-range',
-      'Brush Size'
-    );
-    sizeInput.addEventListener('input', () => {
-      const px = Number(sizeInput.value);
-      sizeVal.textContent = `${Math.round(px)}px`;
+      const sizeRow = document.createElement('div');
+      sizeRow.className = 'studio-slider-row';
+      const sizeDot = document.createElement('span');
+      sizeDot.className = 'studio-slider-dot';
       sizeDot.style.setProperty(
         '--slider-dot-px',
-        `${Math.max(4, Math.min(28, Math.round(3 + px * 0.26)))}px`
+        `${Math.max(4, Math.min(28, Math.round(3 + prefs.brushSizePx * 0.26)))}px`
       );
-      this.callbacks.onSelectBrushSizePx(px);
-    });
-    sizeInput.addEventListener('change', () => flushPendingPreferences());
-    sizeRow.append(sizeDot, sizeInput);
-    slidersCol.append(sizeRow);
+      const sizeInput = makeRangeInput(
+        String(MIN_STUDIO_BRUSH_SIZE_PX),
+        String(MAX_STUDIO_BRUSH_SIZE_PX),
+        '1',
+        String(Math.round(prefs.brushSizePx)),
+        'studio-range',
+        'Brush Size'
+      );
+      sizeInput.addEventListener('input', () => {
+        const px = Number(sizeInput.value);
+        sizeVal.textContent = `${Math.round(px)}px`;
+        sizeDot.style.setProperty(
+          '--slider-dot-px',
+          `${Math.max(4, Math.min(28, Math.round(3 + px * 0.26)))}px`
+        );
+        this.callbacks.onSelectBrushSizePx(px);
+      });
+      sizeInput.addEventListener('change', () => flushPendingPreferences());
+      sizeRow.append(sizeDot, sizeInput);
+      slidersCol.append(sizeRow);
+    }
 
-    if (!OPACITY_HIDDEN_TOOLS.has(prefs.activeTool)) {
+    if (!hideOpacity) {
+      const isBlend = prefs.activeTool === 'smudge';
       const opHead = document.createElement('div');
       opHead.className = 'studio-slider-header';
       const opTitle = document.createElement('span');
-      opTitle.textContent = 'Opacity';
+      opTitle.textContent = isBlend ? 'Strength' : 'Opacity';
       const opVal = document.createElement('span');
       opVal.className = 'studio-slider-value';
-      opVal.textContent = `${Math.round(prefs.brushOpacity * 100)}%`;
+      opVal.textContent = `${Math.round(effectiveOpacity * 100)}%`;
       opHead.append(opTitle, opVal);
       slidersCol.append(opHead);
 
@@ -614,14 +638,14 @@ export class TierController {
       opRow.className = 'studio-slider-row';
       const opDot = document.createElement('span');
       opDot.className = 'studio-slider-dot studio-opacity-preview';
-      opDot.style.setProperty('--slider-dot-alpha', prefs.brushOpacity.toFixed(2));
+      opDot.style.setProperty('--slider-dot-alpha', effectiveOpacity.toFixed(2));
       const opInput = makeRangeInput(
         '0.15',
         '1',
         '0.05',
-        prefs.brushOpacity.toFixed(2),
+        effectiveOpacity.toFixed(2),
         'studio-range',
-        'Brush Opacity'
+        isBlend ? 'Blend Strength' : 'Brush Opacity'
       );
       opInput.addEventListener('input', () => {
         const alpha = Number(opInput.value);
@@ -634,7 +658,7 @@ export class TierController {
       slidersCol.append(opRow);
     }
 
-    if (EDGE_SOFTNESS_TOOLS.has(prefs.activeTool)) {
+    if (hasEdge) {
       const edgeRow = document.createElement('div');
       edgeRow.id = 'studio-edge-row';
       edgeRow.className = 'studio-edge-row';
@@ -649,7 +673,7 @@ export class TierController {
         { id: 'sharp' as const, label: 'Sharp', aria: 'Sharp Crisp Edge' },
         { id: 'soft' as const, label: 'Soft', aria: 'Soft Feathered Edge' },
       ]) {
-        const active = prefs.brushEdge === opt.id;
+        const active = effectiveEdge === opt.id;
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = active ? 'clay-btn edge-chip active' : 'clay-btn edge-chip';

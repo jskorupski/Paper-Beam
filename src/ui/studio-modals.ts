@@ -127,11 +127,13 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     onSelectOpacity: (alpha) => {
       const p = ctx.getPrefs();
       p.brushOpacity = alpha;
+      p.toolOpacities = { ...p.toolOpacities, [p.activeTool]: alpha };
       savePreferencesDebounced(p);
     },
     onSelectBrushEdge: (edge) => {
       const p = ctx.getPrefs();
       p.brushEdge = edge;
+      p.toolEdges = { ...p.toolEdges, [p.activeTool]: edge };
       savePreferences(p);
     },
     onSelectColorHex: (hex, continuous) => ctx.selectActiveColor(hex, continuous),
