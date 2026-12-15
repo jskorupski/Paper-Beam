@@ -1,5 +1,12 @@
 import { SAFARI_EDGE_GUARD_PX } from '../core/constants';
-import { quantizePoint } from '../core/spline';
+import {
+  finiteOr,
+  normalizeCoalescedTime,
+  type PointerSampleMeta,
+  quantizePointerSample,
+  type SmootherPointerType,
+  StrokeInputSession,
+} from '../core/stroke-smoother';
 import type {
   BrushEdgeMode,
   BrushToolId,
@@ -60,19 +67,12 @@ interface PendingStickerCandidate {
   timerId: number;
 }
 
-function finiteOr(value: number | undefined, fallback = 0): number {
-  return value !== undefined && Number.isFinite(value) ? value : fallback;
-}
-
-function normalizeCoalescedTime(cevTs: number, parentTs: number, parentPerfNow: number): number {
-  if (Number.isFinite(cevTs) && Number.isFinite(parentTs)) {
-    const delta = cevTs - parentTs;
-    // Safari 27.2 can emit OS uptime timestamps (~8e11) on coalesced events; keep only bounded offsets.
-    if (delta >= -64 && delta <= 0) {
-      return parentPerfNow + delta;
-    }
-  }
-  return parentPerfNow;
+function pointerSampleMeta(e: PointerEvent | undefined): PointerSampleMeta {
+  return {
+    pressure: e && Number.isFinite(e.pressure) && e.pressure > 0 ? e.pressure : 0.5,
+    tiltX: e && Number.isFinite(e.tiltX) ? e.tiltX : 0,
+    tiltY: e && Number.isFinite(e.tiltY) ? e.tiltY : 0,
+  };
 }
 
 /**
@@ -87,16 +87,15 @@ export class PointerController {
   private shell: HTMLElement;
   private stack: CanvasStack;
   private callbacks: PointerControllerCallbacks;
-  private strokeStartMs = new Map<number, number>();
   private downClientPos = new Map<number, { x: number; y: number }>();
   private lastClientPos = new Map<number, { x: number; y: number }>();
   private listenerAbort = new AbortController();
-  private firstDownFired = false;
   private lastStrokeActive = false;
   private activeStickerDragPointerId: number | null = null;
   private activeShapePointerId: number | null = null;
   private pendingStickerCandidate: PendingStickerCandidate | null = null;
   private pendingExtendByPointer = new Map<number, { points: QuantizedPoint[]; tool: BrushToolId }>();
+  private strokeSession = new StrokeInputSession();
   private extendRafId: number | null = null;
   private pinchCtrl = new PinchGestureController();
 
@@ -181,26 +180,64 @@ export class PointerController {
       this.extendRafId = null;
     }
     this.pendingExtendByPointer.clear();
-    this.strokeStartMs.clear();
+    this.strokeSession.clear();
     this.downClientPos.clear();
     this.lastClientPos.clear();
   }
 
-  private toQuantized(
+  private filterSamples(
+    pointerId: number,
+    samples: readonly { clientX: number; clientY: number; timestampMs: number }[],
+    startIdx: number,
+    e: PointerEvent | undefined,
+    finishLast = false
+  ): QuantizedPoint[] {
+    const meta = pointerSampleMeta(e);
+    const out: QuantizedPoint[] = [];
+    for (let s = startIdx; s < samples.length; s++) {
+      const smp = samples[s];
+      const raw = this.stack.clientToLogical(smp.clientX, smp.clientY);
+      const qp = this.strokeSession.filter(
+        pointerId,
+        raw.x,
+        raw.y,
+        smp.timestampMs,
+        meta,
+        finishLast && s === samples.length - 1
+      );
+      if (qp) out.push(qp);
+    }
+    return out;
+  }
+
+  private capturePointer(pointerId: number): void {
+    try {
+      this.canvas.setPointerCapture(pointerId);
+    } catch {
+      // Ignore synthetic test pointers
+    }
+  }
+
+  private buildSampleInput(
+    pointerId: number,
+    pointerType: SmootherPointerType,
     clientX: number,
     clientY: number,
-    e: PointerEvent | undefined,
-    startMs: number,
-    timestampMs?: number
-  ): QuantizedPoint {
-    const pt = this.stack.clientToLogical(clientX, clientY);
-    const tiltX = e && Number.isFinite(e.tiltX) ? e.tiltX : 0;
-    const tiltY = e && Number.isFinite(e.tiltY) ? e.tiltY : 0;
-    const tiltMag = Math.min(1, Math.hypot(tiltX, tiltY) / 90);
-    const tiltAzimuth = Math.atan2(tiltY, tiltX);
-    const pressure = e && Number.isFinite(e.pressure) && e.pressure > 0 ? e.pressure : 0.5;
-    const sampleMs = Number.isFinite(timestampMs) ? (timestampMs as number) : startMs;
-    return quantizePoint(pt.x, pt.y, pressure, tiltMag, tiltAzimuth, sampleMs - startMs);
+    width: number,
+    height: number,
+    timestampMs: number
+  ): PointerSampleInput {
+    return {
+      pointerId,
+      pointerType,
+      clientX,
+      clientY,
+      width,
+      height,
+      timestampMs,
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+    };
   }
 
   private syncToolbarLock(): void {
@@ -218,7 +255,7 @@ export class PointerController {
   private ownsPointer(pointerId: number): boolean {
     return (
       this.machine.hasPointer(pointerId) ||
-      this.strokeStartMs.has(pointerId) ||
+      this.strokeSession.has(pointerId) ||
       this.activeStickerDragPointerId === pointerId ||
       this.activeShapePointerId === pointerId ||
       this.pendingStickerCandidate?.pointerId === pointerId
@@ -232,14 +269,26 @@ export class PointerController {
     fallbackNowMs = performance.now()
   ): void {
     const isTapOnlyTool = params.tool === 'bucket' || params.tool === 'eyedropper';
-    for (const act of actions) {
+    const meta = pointerSampleMeta(e);
+    for (let idx = 0; idx < actions.length; idx++) {
+      const act = actions[idx];
       if (act.type === 'start_stroke') {
         if (isTapOnlyTool) continue;
         const startMs = act.samples[0]?.timestampMs ?? fallbackNowMs;
-        this.strokeStartMs.set(act.pointerId, startMs);
         const first = act.samples[0];
         if (!first) continue;
-        const q0 = this.toQuantized(first.clientX, first.clientY, e, startMs, first.timestampMs);
+        const pType: SmootherPointerType =
+          e?.pointerType === 'pen' || e?.pointerType === 'mouse' ? e.pointerType : 'touch';
+        const raw0 = this.stack.clientToLogical(first.clientX, first.clientY);
+        const q0 = this.strokeSession.start(
+          act.pointerId,
+          pType,
+          raw0.x,
+          raw0.y,
+          startMs,
+          first.timestampMs,
+          meta
+        );
         this.stack.beginStroke(
           act.pointerId,
           act.slotIndex,
@@ -252,24 +301,23 @@ export class PointerController {
           params.brushEdge
         );
         if (act.samples.length > 1) {
-          const rest = act.samples
-            .slice(1)
-            .map((s) => this.toQuantized(s.clientX, s.clientY, e, startMs, s.timestampMs));
-          this.stack.extendStroke(act.pointerId, rest);
+          const rest = this.filterSamples(act.pointerId, act.samples, 1, e);
+          if (rest.length > 0) this.stack.extendStroke(act.pointerId, rest);
         }
         this.callbacks.onStrokeSample(params.tool, 0.4);
       } else if (act.type === 'extend_stroke') {
         if (isTapOnlyTool) continue;
         this.flushPendingExtends(act.pointerId);
-        const startMs = this.strokeStartMs.get(act.pointerId) ?? fallbackNowMs;
-        const qPts = act.samples.map((s) =>
-          this.toQuantized(s.clientX, s.clientY, e, startMs, s.timestampMs)
-        );
-        this.stack.extendStroke(act.pointerId, qPts);
-        this.callbacks.onStrokeSample(params.tool, 0.7);
+        const nextAct = actions[idx + 1];
+        const isEnding = nextAct?.type === 'end_stroke' && nextAct.pointerId === act.pointerId;
+        const qPts = this.filterSamples(act.pointerId, act.samples, 0, e, isEnding);
+        if (qPts.length > 0) {
+          this.stack.extendStroke(act.pointerId, qPts);
+          this.callbacks.onStrokeSample(params.tool, 0.7);
+        }
       } else if (act.type === 'end_stroke') {
         this.flushPendingExtends(act.pointerId);
-        const hasActiveBrushStroke = this.strokeStartMs.has(act.pointerId);
+        const hasActiveBrushStroke = this.strokeSession.has(act.pointerId);
         if (isTapOnlyTool && !hasActiveBrushStroke) {
           const down = this.downClientPos.get(act.pointerId);
           this.downClientPos.delete(act.pointerId);
@@ -285,13 +333,8 @@ export class PointerController {
         }
         this.downClientPos.delete(act.pointerId);
         if (act.commitQuickDot && act.sample) {
-          const q0 = this.toQuantized(
-            act.sample.clientX,
-            act.sample.clientY,
-            e,
-            act.sample.timestampMs,
-            act.sample.timestampMs
-          );
+          const raw0 = this.stack.clientToLogical(act.sample.clientX, act.sample.clientY);
+          const q0 = quantizePointerSample(raw0.x, raw0.y, meta.pressure, meta.tiltX, meta.tiltY, 0);
           this.stack.beginStroke(
             act.pointerId,
             act.slotIndex ?? 0,
@@ -304,14 +347,17 @@ export class PointerController {
             params.brushEdge
           );
           this.callbacks.onStrokeSample(params.tool, 0.5);
+        } else {
+          const qTail = this.strokeSession.finishTail(act.pointerId, fallbackNowMs, meta);
+          if (qTail) this.stack.extendStroke(act.pointerId, [qTail]);
         }
-        this.strokeStartMs.delete(act.pointerId);
+        this.strokeSession.delete(act.pointerId);
         const cmd = this.stack.endStroke(act.pointerId, params.tier);
         if (cmd) this.callbacks.onStrokeEnd(cmd);
       } else if (act.type === 'cancel_stroke') {
         this.pendingExtendByPointer.delete(act.pointerId);
+        this.strokeSession.delete(act.pointerId);
         this.downClientPos.delete(act.pointerId);
-        this.strokeStartMs.delete(act.pointerId);
         this.stack.cancelStroke(act.pointerId);
       } else if (act.type === 'gesture_start') {
         this.flushPendingExtends();
@@ -371,17 +417,11 @@ export class PointerController {
       }
       const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
       const nowMs = performance.now();
-      const actions = this.machine.handleUp({
-        pointerId: e.pointerId,
-        pointerType: pType,
-        clientX,
-        clientY,
-        width: Number.isFinite(e.width) ? e.width : 0,
-        height: Number.isFinite(e.height) ? e.height : 0,
-        timestampMs: nowMs,
-        viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-      });
+      const w = Number.isFinite(e.width) ? e.width : 0;
+      const h = Number.isFinite(e.height) ? e.height : 0;
+      const actions = this.machine.handleUp(
+        this.buildSampleInput(e.pointerId, pType, clientX, clientY, w, h, nowMs)
+      );
       this.dispatchActions(actions, e, this.callbacks.getParams(), nowMs);
     };
 
@@ -420,9 +460,6 @@ export class PointerController {
         if (this.activeShapePointerId !== null || this.activeStickerDragPointerId !== null) return;
         const suppressTap = this.callbacks.shouldSuppressCanvasTap?.() ?? false;
         this.callbacks.onFirstPointerDown();
-        if (!this.firstDownFired) {
-          this.firstDownFired = true;
-        }
         if (suppressTap) return;
 
         const nowMs = performance.now();
@@ -431,17 +468,15 @@ export class PointerController {
         }
         const params = this.callbacks.getParams();
         const pType = e.pointerType === 'pen' || e.pointerType === 'mouse' ? e.pointerType : 'touch';
-        const sampleInput: PointerSampleInput = {
-          pointerId: e.pointerId,
-          pointerType: pType,
-          clientX: e.clientX,
-          clientY: e.clientY,
-          width: Number.isFinite(e.width) ? e.width : 0,
-          height: Number.isFinite(e.height) ? e.height : 0,
-          timestampMs: nowMs,
-          viewportWidth: window.innerWidth,
-          viewportHeight: window.innerHeight,
-        };
+        const sampleInput = this.buildSampleInput(
+          e.pointerId,
+          pType,
+          e.clientX,
+          e.clientY,
+          Number.isFinite(e.width) ? e.width : 0,
+          Number.isFinite(e.height) ? e.height : 0,
+          nowMs
+        );
 
         if (
           this.pendingStickerCandidate &&
@@ -473,11 +508,7 @@ export class PointerController {
           if (this.callbacks.onShapePointerDown?.(pt)) {
             this.activeShapePointerId = e.pointerId;
             this.syncToolbarLock();
-            try {
-              this.canvas.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore synthetic test pointers
-            }
+            this.capturePointer(e.pointerId);
             return;
           }
         }
@@ -515,21 +546,13 @@ export class PointerController {
               timerId,
             };
             this.syncToolbarLock();
-            try {
-              this.canvas.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore synthetic test pointers
-            }
+            this.capturePointer(e.pointerId);
             return;
           }
           if (stickerResult === 'handled' || stickerResult === true) {
             this.activeStickerDragPointerId = e.pointerId;
             this.syncToolbarLock();
-            try {
-              this.canvas.setPointerCapture(e.pointerId);
-            } catch {
-              // Ignore synthetic test pointers
-            }
+            this.capturePointer(e.pointerId);
             return;
           }
         }
@@ -545,11 +568,7 @@ export class PointerController {
           this.downClientPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
         }
 
-        try {
-          this.canvas.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignore synthetic test pointers
-        }
+        this.capturePointer(e.pointerId);
         const actions = this.machine.handleDown(sampleInput, {
           pinchZoomEnabled: params.pinchZoomEnabled,
           allowTwoFingerPan: params.allowTwoFingerPan ?? this.stack.getZoom() > 1,
@@ -603,8 +622,6 @@ export class PointerController {
         const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
         const list = events.length > 0 ? events : [e];
         const allowTwoFingerPan = params.allowTwoFingerPan ?? this.stack.getZoom() > 1;
-        const vpW = window.innerWidth;
-        const vpH = window.innerHeight;
         const isTapOnlyTool = params.tool === 'bucket' || params.tool === 'eyedropper';
 
         let batchedPoints: QuantizedPoint[] | null = null;
@@ -644,17 +661,7 @@ export class PointerController {
           const sampleH = finiteOr(cev.height, finiteOr(e.height));
           const sampleTs = normalizeCoalescedTime(cev.timeStamp, e.timeStamp, moveNowMs);
           const actions = this.machine.handleMove(
-            {
-              pointerId: e.pointerId,
-              pointerType: pType,
-              clientX: sampleX,
-              clientY: sampleY,
-              width: sampleW,
-              height: sampleH,
-              timestampMs: sampleTs,
-              viewportWidth: vpW,
-              viewportHeight: vpH,
-            },
+            this.buildSampleInput(e.pointerId, pType, sampleX, sampleY, sampleW, sampleH, sampleTs),
             { pinchZoomEnabled: params.pinchZoomEnabled, allowTwoFingerPan }
           );
           for (let a = 0; a < actions.length; a++) {
@@ -662,24 +669,9 @@ export class PointerController {
             if (act.type === 'extend_stroke' && act.pointerId === e.pointerId) {
               if (isTapOnlyTool) continue;
               flushBatchedGesture();
-              const startMs = this.strokeStartMs.get(act.pointerId) ?? sampleTs;
               if (!batchedPoints) batchedPoints = [];
-              for (let s = 0; s < act.samples.length; s++) {
-                const smp = act.samples[s];
-                const qp = this.toQuantized(smp.clientX, smp.clientY, cev, startMs, smp.timestampMs);
-                const prev = batchedPoints[batchedPoints.length - 1];
-                if (
-                  prev &&
-                  prev.x === qp.x &&
-                  prev.y === qp.y &&
-                  prev.p === qp.p &&
-                  prev.t === qp.t &&
-                  prev.a === qp.a
-                ) {
-                  continue;
-                }
-                batchedPoints.push(qp);
-              }
+              const filtered = this.filterSamples(act.pointerId, act.samples, 0, cev);
+              if (filtered.length > 0) batchedPoints.push(...filtered);
             } else if (act.type === 'gesture_update') {
               flushBatchedExtendNow();
               lastGesture = act;
@@ -738,11 +730,11 @@ export class PointerController {
         this.callbacks.onShapePointerCancel?.();
       }
       const params = this.callbacks.getParams();
-      for (const pointerId of Array.from(this.strokeStartMs.keys())) {
+      for (const pointerId of Array.from(this.strokeSession.keys())) {
         const cmd = this.stack.endStroke(pointerId, params.tier);
         if (cmd) this.callbacks.onStrokeEnd(cmd);
       }
-      this.strokeStartMs.clear();
+      this.strokeSession.clear();
       this.downClientPos.clear();
       this.lastClientPos.clear();
       if (this.pinchCtrl.isActive()) {

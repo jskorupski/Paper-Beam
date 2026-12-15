@@ -228,7 +228,14 @@ export function stackExtendStrokeOp(
 ): boolean {
   const stroke = h.activeStrokes.get(pointerId);
   if (!stroke || newPoints.length === 0) return false;
-  for (const pt of newPoints) stroke.points.push(pt);
+  let appended = false;
+  for (const pt of newPoints) {
+    const prev = stroke.points[stroke.points.length - 1];
+    if (prev && prev.x === pt.x && prev.y === pt.y) continue;
+    stroke.points.push(pt);
+    appended = true;
+  }
+  if (!appended) return false;
   advanceActiveStrokeSegments(
     stroke,
     false,

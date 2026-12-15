@@ -266,6 +266,139 @@ describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
     h.ctrl.dispose();
   });
 
+  it('suppresses cross-frame duplicate touch coordinates while flushing residual One-Euro tail on stationary pointerup', () => {
+    const h = setupController('crayon');
+    const mkEvt = (type: string, extra: Record<string, unknown>) => {
+      const { timeStamp, ...rest } = extra;
+      const ev = Object.assign(new Event(type, { bubbles: true, cancelable: true }), rest);
+      if (timeStamp !== undefined) Object.defineProperty(ev, 'timeStamp', { value: timeStamp });
+      return ev;
+    };
+
+    h.canvas.dispatchEvent(
+      mkEvt('pointerdown', {
+        pointerId: 22,
+        pointerType: 'touch',
+        clientX: 300,
+        clientY: 400,
+        width: 48,
+        height: 48,
+        timeStamp: 1000,
+      })
+    );
+    h.advanceNow(40);
+    // Move far enough to promote CANDIDATE -> DRAWING, then repeat identical coordinates across frames
+    h.canvas.dispatchEvent(
+      mkEvt('pointermove', {
+        pointerId: 22,
+        pointerType: 'touch',
+        clientX: 340,
+        clientY: 400,
+        width: 48,
+        height: 48,
+        timeStamp: 1040,
+        getCoalescedEvents: () => [
+          { pointerType: 'touch', clientX: 340, clientY: 400, width: 48, height: 48, timeStamp: 1040 },
+        ],
+      })
+    );
+    const countAfterFirstMove = h.extendsLog.flat().length;
+    h.advanceNow(16);
+    h.canvas.dispatchEvent(
+      mkEvt('pointermove', {
+        pointerId: 22,
+        pointerType: 'touch',
+        clientX: 340,
+        clientY: 400,
+        width: 48,
+        height: 48,
+        timeStamp: 1056,
+        getCoalescedEvents: () => [
+          { pointerType: 'touch', clientX: 340, clientY: 400, width: 48, height: 48, timeStamp: 1056 },
+        ],
+      })
+    );
+
+    // Stationary pointerup (tailDist === 0) must still flush the bounded One-Euro catch-up point before endStroke
+    h.advanceNow(16);
+    h.winTarget.dispatchEvent(
+      mkEvt('pointerup', {
+        pointerId: 22,
+        pointerType: 'touch',
+        clientX: 340,
+        clientY: 400,
+        width: 48,
+        height: 48,
+        timeStamp: 1072,
+      })
+    );
+    const finalPts = h.extendsLog.flat();
+    expect(finalPts.length).toBeGreaterThanOrEqual(countAfterFirstMove);
+    for (let i = 1; i < finalPts.length; i++) {
+      expect(finalPts[i].x === finalPts[i - 1].x && finalPts[i].y === finalPts[i - 1].y).toBe(false);
+    }
+    expect(finalPts[finalPts.length - 1]?.x ?? 0).toBeLessThanOrEqual(340);
+    expect(h.ends).toEqual([{ id: 22, ok: true }]);
+    h.ctrl.dispose();
+  });
+
+  it('passes Apple Pencil (pen) coordinates straight through without touch smoothing lag', () => {
+    const h = setupController('fineliner');
+    const mkEvt = (type: string, extra: Record<string, unknown>) =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), extra);
+
+    h.canvas.dispatchEvent(
+      mkEvt('pointerdown', {
+        pointerId: 33,
+        pointerType: 'pen',
+        clientX: 100,
+        clientY: 100,
+        pressure: 0.65,
+        tiltX: 12,
+        tiltY: 4,
+      })
+    );
+    h.advanceNow(16);
+    h.canvas.dispatchEvent(
+      mkEvt('pointermove', {
+        pointerId: 33,
+        pointerType: 'pen',
+        clientX: 148,
+        clientY: 112,
+        pressure: 0.7,
+        tiltX: 12,
+        tiltY: 4,
+        getCoalescedEvents: () => [
+          {
+            pointerType: 'pen',
+            clientX: 148,
+            clientY: 112,
+            pressure: 0.7,
+            tiltX: 12,
+            tiltY: 4,
+            timeStamp: 1016,
+          },
+        ],
+      })
+    );
+    h.advanceNow(16);
+    h.winTarget.dispatchEvent(
+      mkEvt('pointerup', {
+        pointerId: 33,
+        pointerType: 'pen',
+        clientX: 180,
+        clientY: 130,
+        pressure: 0.5,
+      })
+    );
+    const pts = h.extendsLog.flat();
+    expect(pts).toEqual([
+      expect.objectContaining({ x: 148, y: 112 }),
+      expect.objectContaining({ x: 180, y: 130 }),
+    ]);
+    h.ctrl.dispose();
+  });
+
   it('keeps CSS 100vh in iOS standalone PWA mode and sets pixel height elsewhere', () => {
     const prevNavigator = globalThis.navigator;
     const prevCss = globalThis.CSS;
