@@ -274,21 +274,18 @@
 
   .sticker-drawer {
     position: absolute;
-    right: 12px;
+    right: 2px;
     bottom: 108px;
-    width: min(680px, calc(100% - 164px));
+    width: min(422px, 41.5%);
     max-height: min(520px, calc(100% - 116px));
+    padding: 10px 8px;
     z-index: 28;
     overflow: hidden;
   }
 
-  .sticker-drawer-head {
-    flex-wrap: nowrap;
-  }
-
-  .sticker-drawer .sticker-finish-strip {
-    order: 0;
-    flex-basis: auto;
+  body.left-handed .sticker-drawer {
+    left: 2px;
+    right: auto;
   }
   #fold-preview-canvas {
     width: clamp(160px, min(28vw, 29dvh), 236px);
@@ -334,9 +331,6 @@
     bottom: calc(80px + var(--safe-bottom));
     width: min(460px, calc(100% - 164px));
     max-height: min(520px, calc(100% - 92px - var(--safe-bottom)));
-  }
-  .sticker-drawer-head {
-    flex-wrap: wrap;
   }
 }
 
@@ -662,12 +656,7 @@
     gap: 4px;
   }
 
-  .rocker-btn {
-    width: 44px;
-    min-width: 44px;
-    padding: 0;
-  }
-
+  .rocker-btn,
   .clear-top-btn {
     width: 44px;
     min-width: 44px;
@@ -688,15 +677,6 @@
     padding: 0 6px;
     font-size: 0.78rem;
     white-space: nowrap;
-  }
-
-  .sticker-drawer {
-    max-height: min(74dvh, 430px);
-  }
-
-  .sticker-pack-pane > .coloring-theme-tabs {
-    flex-wrap: wrap;
-    overflow-x: visible;
   }
 }
 /* --- Narrowest 320px-340px Bezel & Gap Guard --- */
@@ -733,24 +713,22 @@
 
   .sticker-drawer {
     position: absolute;
-    left: 54px;
+    left: auto;
     right: 6px;
     bottom: 4px;
-    width: auto;
+    width: min(350px, 42%);
     max-height: calc(100% - 8px);
     overflow: hidden;
-    padding: 6px 8px;
-    gap: 6px;
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .sticker-drawer .sticker-pack-pane {
+    gap: 4px;
   }
 
   .sticker-drawer-head {
-    flex-wrap: nowrap;
-    gap: 6px;
-  }
-
-  .sticker-drawer .sticker-finish-strip {
-    order: 0;
-    flex-basis: auto;
+    gap: 4px;
   }
 
   .sticker-drawer .palette-tab,
@@ -767,7 +745,7 @@
 
   body.left-handed .sticker-drawer {
     left: 6px;
-    right: 54px;
+    right: auto;
   }
 }
 /* --- High Contrast Overrides (Light & Dark) --- */

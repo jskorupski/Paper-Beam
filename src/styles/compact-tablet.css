@@ -478,7 +478,7 @@
     right: 0;
     bottom: 0;
     width: auto;
-    max-height: min(520px, 56%);
+    max-height: min(460px, 46%);
     z-index: 45;
   }
 
@@ -645,22 +645,16 @@
 
   #sticker-studio-drawer {
     position: absolute;
-    left: 78px;
-    right: 0;
+    left: auto;
+    right: 8px;
     bottom: 0;
-    width: auto;
-    max-height: min(480px, 76%);
+    width: min(440px, 42%);
+    max-height: calc(100% - 8px);
     z-index: 45;
   }
 
   #sticker-studio-drawer .sticker-drawer-head {
-    flex-wrap: nowrap;
     gap: 6px;
-  }
-
-  #sticker-studio-drawer .sticker-finish-strip {
-    order: 0;
-    flex-basis: auto;
   }
 
   #sticker-studio-drawer .finish-chip,
@@ -671,7 +665,61 @@
   }
 
   body.left-handed #sticker-studio-drawer {
-    left: 0;
-    right: 78px;
+    left: 8px;
+    right: auto;
+  }
+}
+
+/* Compact 320px-359px Live Stickers Drawer: single-row controls + single-row theme tabs */
+@media (max-width: 359px) {
+  #sticker-studio-drawer {
+    max-height: min(54dvh, 304px);
+    padding: 6px 4px;
+    gap: 6px;
+  }
+
+  #sticker-studio-drawer .sticker-drawer-head {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  #sticker-studio-drawer #sticker-mode-switch,
+  #sticker-studio-drawer .sticker-finish-strip {
+    order: 0;
+    flex-basis: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    gap: 6px;
+  }
+
+  #sticker-studio-drawer .sticker-drawer-head .cta-label {
+    display: none;
+  }
+
+  #sticker-studio-drawer .palette-tab,
+  #sticker-studio-drawer .finish-chip {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+
+  #sticker-studio-drawer .sticker-pack-pane {
+    gap: 6px;
+  }
+
+  #sticker-studio-drawer .sticker-pack-pane > .coloring-theme-tabs {
+    padding: 0;
+    gap: 6px;
+    justify-content: space-between;
+  }
+
+  #sticker-studio-drawer .sticker-pack-pane > .coloring-theme-tabs > .palette-tab {
+    flex: 0 0 44px;
+  }
+
+  #sticker-studio-drawer #sticker-draw-canvas {
+    width: 112px;
+    height: 112px;
   }
 }

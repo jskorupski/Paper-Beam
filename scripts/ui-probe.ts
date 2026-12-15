@@ -367,6 +367,38 @@ async function runAllStatesForViewport(
   }
   await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
   await record('9c-live-stickers', { stateKind: 'popover', capture: true });
+  const stickerDrawerIssue = await page.evaluate(() => {
+    const canvas = document.getElementById('studio-canvas');
+    const drawer = document.getElementById('sticker-studio-drawer');
+    const tabsHost = document.querySelector('#sticker-pack-pane .coloring-theme-tabs');
+    const sheetRect = window.__STUDIO_DEBUG__?.getSheetClientRect?.();
+    if (!canvas || !drawer) return 'missing #studio-canvas or #sticker-studio-drawer';
+    const canvasRect = canvas.getBoundingClientRect();
+    if (canvasRect.height < 120) {
+      return `crushed live canvas height ${Math.round(canvasRect.height)}px < 120px`;
+    }
+    if (sheetRect) {
+      const cx = sheetRect.left + sheetRect.width * 0.5;
+      const cy = sheetRect.top + sheetRect.height * 0.5;
+      const dr = drawer.getBoundingClientRect();
+      if (cx >= dr.left && cx <= dr.right && cy >= dr.top && cy <= dr.bottom) {
+        return `drawer (${Math.round(dr.left)}..${Math.round(dr.right)}, ${Math.round(dr.top)}..${Math.round(dr.bottom)}) covers sheet center (${Math.round(cx)}, ${Math.round(cy)})`;
+      }
+    }
+    if (tabsHost) {
+      const tops = Array.from(tabsHost.querySelectorAll<HTMLElement>('button, .palette-tab'))
+        .map((btn) => btn.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => r.top);
+      if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 6) {
+        return `sticker category tabs wrapped onto multiple rows (top delta ${Math.round(Math.max(...tops) - Math.min(...tops))}px)`;
+      }
+    }
+    return null;
+  });
+  if (stickerDrawerIssue) {
+    extraFailures.push(`[${preset.name}] STICKER-LIVE-DRAWER-01: ${stickerDrawerIssue}`);
+  }
   await page.locator('#btn-sticker-tab-own').click();
   await page.locator('#sticker-draw-canvas').waitFor({ state: 'visible' });
   await record('9c2-live-stickers-own', { stateKind: 'popover', capture: true });
