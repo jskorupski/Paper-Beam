@@ -6,10 +6,7 @@ import type { CanvasStack } from '../render/canvas-stack';
 import type { UndoSceneSnapshot } from '../render/tile-undo';
 
 export type StickerPointerResult =
-  | 'handled'
-  | 'deselected'
-  | { kind: 'candidate'; stickerId: string }
-  | false;
+  'handled' | 'deselected' | { kind: 'candidate'; stickerId: string } | false;
 
 export interface StickerInteractionController {
   getSelectedStickerId: () => string | null;

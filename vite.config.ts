@@ -149,7 +149,7 @@ export default defineConfig(({ mode }) => {
       outDir: 'dist',
       assetsDir: 'assets',
       sourcemap: false,
-      minify: 'esbuild' as const,
+      minify: true,
       chunkSizeWarningLimit: SINGLE_BUNDLE_WARNING_LIMIT_KB,
     },
     server: {

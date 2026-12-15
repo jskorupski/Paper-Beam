@@ -5,12 +5,7 @@
  */
 
 export type InstallPlatform =
-  | 'installed'
-  | 'native-prompt'
-  | 'ios-safari'
-  | 'ios-other'
-  | 'macos-safari'
-  | 'browser-manual';
+  'installed' | 'native-prompt' | 'ios-safari' | 'ios-other' | 'macos-safari' | 'browser-manual';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
