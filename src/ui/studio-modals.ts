@@ -9,6 +9,7 @@ import { flushPendingPreferences, savePreferences, savePreferencesDebounced } fr
 import type { StudioDatabase } from '../storage/studio-db';
 import type { ArtworkSessionManager } from './artwork-session';
 import { ColoringPickerModal } from './coloring-picker';
+import { syncRailBrushSizeButton } from './desk-tool-grid';
 import {
   closeDeskPopovers,
   hexToHsv,
@@ -122,6 +123,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       const p = ctx.getPrefs();
       p.brushSizePx = px;
       savePreferencesDebounced(p);
+      syncRailBrushSizeButton(p);
       if (p.tier === 'create') ctx.syncPopoverUi();
     },
     onSelectOpacity: (alpha) => {
@@ -393,7 +395,8 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
       () =>
         (phone || compactTablet
           ? document.getElementById('btn-active-brush')
-          : document.querySelector<HTMLElement>('.tool-btn.active')) ??
+          : (document.getElementById('btn-rail-brush-size') ??
+            document.querySelector<HTMLElement>('.tool-btn.active'))) ??
         document.getElementById('btn-active-brush'),
     ],
   ];

@@ -48,8 +48,13 @@
 
   #app-shell .tool-rail > .tablet-rail-tool:not([data-tool="bucket"]):not([data-tool="eraser"]),
   #app-shell .tool-rail > #btn-color-pot,
-  #app-shell .tool-rail > #btn-dock-addons {
+  #app-shell .tool-rail > #btn-dock-addons,
+  #app-shell .tool-rail > #btn-rail-brush-size {
     display: none;
+  }
+
+  #app-shell .tool-rail > .tablet-rail-tool[data-tool="eraser"].active .cta-label::after {
+    content: " ▾";
   }
 
   #app-shell .tool-rail > #btn-active-brush,

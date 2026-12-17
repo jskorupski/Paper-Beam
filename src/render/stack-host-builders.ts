@@ -14,6 +14,7 @@ import {
   buildStackCompositeBaseOp,
   type CachedCanvasRect,
   type DisplayViewportSize,
+  ensureDisplayBackingSyncedOp,
   renderCleanExportToCanvasOp,
   sampleDisplayColorOp,
   type ViewportCameraHost,
@@ -29,6 +30,7 @@ import {
   resetLayerStylesOp,
 } from './layer-ops';
 import type { StackCommandOpsHost } from './stack-command-ops';
+import type { DirtyRectTracker } from './stack-dirty-rect';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
@@ -135,6 +137,11 @@ export function buildCamHostFromState(s: StackInternalState): ViewportCameraHost
     panY: s.panY,
     cachedCanvasRect: s.cachedCanvasRect,
   };
+}
+
+/** Synchronizes display backing to actual `#studio-canvas` rect whenever cached rect was cleared. */
+export function syncStackDisplayBackingOp(s: StackInternalState, dirtyTracker: DirtyRectTracker) {
+  return ensureDisplayBackingSyncedOp(buildCamHostFromState(s), dirtyTracker);
 }
 
 /** Projects `StackInternalState` into a `StackCommandOpsHost` adapter. */

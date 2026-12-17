@@ -28,7 +28,12 @@ async function openBrushPopoverForTool(page: Page, toolId: string): Promise<void
       await railTool.click();
     }
     if (!(await page.locator('#brush-popover').isVisible())) {
-      await railTool.click();
+      const sizeBtn = page.locator('#btn-rail-brush-size');
+      if (await sizeBtn.isVisible()) {
+        await sizeBtn.click();
+      } else {
+        await railTool.click();
+      }
     }
     await page.locator('#brush-popover').waitFor({ state: 'visible' });
     return;

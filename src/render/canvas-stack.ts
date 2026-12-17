@@ -125,6 +125,7 @@ export class CanvasStack {
 
   getZoom = () => this.zoom;
   getPan = () => ({ x: this.panX, y: this.panY });
+  getDisplayCanvas = () => this.displayCanvas;
   getFillZoom = (railSlotPx = 0) => CamOps.getCoverFillZoomOp(this.getCamHost(), railSlotPx);
   getSheetClientRect = () => CamOps.getSheetClientRectOp(this.getCamHost());
   getInitialSnapshot = () => ({
@@ -181,25 +182,15 @@ export class CanvasStack {
     this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 0 };
     return RotExp.mergeRotationDeltaOp(this.rotState, out);
   };
-  captureAllPersistTiles = (artworkId: string) =>
-    captureAllPersistTiles(
-      this.layers,
-      artworkId,
-      this.logicalWidth,
-      this.logicalHeight,
-      this.layerHasPixels
-    );
+  captureAllPersistTiles = (id: string) =>
+    captureAllPersistTiles(this.layers, id, this.logicalWidth, this.logicalHeight, this.layerHasPixels);
   captureSceneSnapshot = (): UndoSceneSnapshot => this.getMutationCtx(false).captureSceneSnapshot();
-  private recordSceneOnlyUndo(beforeScene: UndoSceneSnapshot, commandCursorDelta = 1): void {
-    StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), beforeScene, commandCursorDelta);
-  }
-  getTotalBackingStoreBytes(): number {
-    return (
-      this.registry.getTotalBytes() +
-      this.wetPool.getBackingStoreBytes() +
-      this.stickers.getBackingStoreBytes()
-    );
-  }
+  private recordSceneOnlyUndo = (before: UndoSceneSnapshot, delta = 1) =>
+    StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), before, delta);
+  getTotalBackingStoreBytes = () =>
+    this.registry.getTotalBytes() +
+    this.wetPool.getBackingStoreBytes() +
+    this.stickers.getBackingStoreBytes();
 
   redraw = (immediate = false) => {
     this.dirtyTracker.markFullDirty();
@@ -242,13 +233,7 @@ export class CanvasStack {
   transformSelectedSticker = (
     cx: number,
     cy: number,
-    options?: {
-      scale?: number;
-      rotationRad?: number;
-      tier?: T.StudioTier;
-      recordCommand?: boolean;
-      beforeScene?: UndoSceneSnapshot;
-    }
+    options?: Parameters<typeof CraftUndo.stackTransformStickerWithUndo>[4]
   ): T.StudioCommand | null =>
     CraftUndo.stackTransformStickerWithUndo(
       this.getMutationCtx(Boolean(options?.recordCommand)),
@@ -289,13 +274,21 @@ export class CanvasStack {
     return res.rect;
   }
 
+  private ensureDisplayBackingSynced(): boolean {
+    if (this.cachedCanvasRect && this.cachedCanvasRect.width > 0) return false;
+    const res = HostBuild.syncStackDisplayBackingOp(this.getInternalState(false), this.dirtyTracker);
+    if (res.rect) this.cachedCanvasRect = res.rect;
+    if (res.resized) [this.panX, this.panY] = [res.panX, res.panY];
+    return res.resized;
+  }
+
   private getCamHost = () => HostBuild.buildCamHostFromState(this.getInternalState());
   private getOpsHost = () => HostBuild.buildOpsHostFromState(this.getInternalState());
   private getRunnerHost = () => HostBuild.buildRunnerHostFromState(this.getInternalState());
   private buildCompositeBase = (guideOpacity = this.symmetryGuideFade.getOpacity()) =>
     HostBuild.buildCompositeBaseFromState({ ...this.getInternalState(), symmetryGuideOpacity: guideOpacity });
 
-  getInternalState(): HostBuild.StackInternalState {
+  getInternalState(measureRect = true): HostBuild.StackInternalState {
     return {
       displayCanvas: this.displayCanvas,
       displayCtx: this.displayCtx,
@@ -333,7 +326,7 @@ export class CanvasStack {
       currentTier: this.currentTier,
       selectedStickerId: this.selectedStickerId,
       activePatternId: this.activePatternId,
-      cachedCanvasRect: this.getOrMeasureCanvasRect(),
+      cachedCanvasRect: measureRect ? this.getOrMeasureCanvasRect() : this.cachedCanvasRect,
       transientShapePreview: this.transientShapePreview,
       setActivePaper: (p) => {
         this.activePaper = p;
@@ -597,8 +590,10 @@ export class CanvasStack {
     });
   }
 
-  clientToLogical = (clientX: number, clientY: number) =>
-    CamOps.clientToLogicalWithCameraOp(this.getCamHost(), clientX, clientY);
+  clientToLogical = (clientX: number, clientY: number) => {
+    if (this.ensureDisplayBackingSynced()) this.markDirty();
+    return CamOps.clientToLogicalWithCameraOp(this.getCamHost(), clientX, clientY);
+  };
 
   private getMutationCtx = (commitRotation = true): StackUndo.StackMutationCtx => {
     if (commitRotation) this.commitRotationOriginIfNeeded();
@@ -766,6 +761,7 @@ export class CanvasStack {
     if (this.dirty) this.renderImmediate();
   };
   renderImmediate(includeTransientOverlays = true): void {
+    this.ensureDisplayBackingSynced();
     this.dirty = false;
     const symShape =
       this.shapeTrailSession !== null ||

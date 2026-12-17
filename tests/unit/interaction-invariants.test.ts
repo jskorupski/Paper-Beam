@@ -13,6 +13,7 @@ import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand 
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
+import { formatRailBrushSizeState } from '../../src/ui/desk-tool-grid';
 import { syncPopoverUiState } from '../../src/ui/desk-toolbar';
 import {
   computeSheetFilterCounts,
@@ -544,5 +545,36 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     prefs.activeTool = 'watercolor';
     expect(resolveEffectiveToolOpacity(prefs)).toBe(1);
     expect(resolveEffectiveToolEdge(prefs)).toBe('sharp');
+  });
+
+  it('formats wide-rail Size control live dot/label across tiers and disables on non-sized tools', () => {
+    const prefs = createDefaultPreferences();
+    prefs.tier = 'play';
+    prefs.activeTool = 'crayon';
+    prefs.brushSizePx = 9;
+    expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: false, label: 'Size S' });
+
+    prefs.brushSizePx = 28;
+    expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: false, label: 'Size M' });
+
+    prefs.tier = 'create';
+    prefs.brushSizePx = 68;
+    const xl = formatRailBrushSizeState(prefs);
+    expect(xl.disabled).toBe(false);
+    expect(xl.label).toBe('Size XL');
+
+    prefs.tier = 'studio';
+    prefs.activeTool = 'eraser';
+    prefs.brushSizePx = 42;
+    const studioState = formatRailBrushSizeState(prefs);
+    expect(studioState.disabled).toBe(false);
+    expect(studioState.label).toBe('Size 42');
+    expect(studioState.dotPx).toBeGreaterThan(8);
+
+    prefs.activeTool = 'bucket';
+    expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: true, label: 'Size' });
+
+    prefs.activeTool = 'eyedropper';
+    expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: true, label: 'Size' });
   });
 });

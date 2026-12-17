@@ -1,5 +1,137 @@
-import type { BrushToolId } from '../core/types';
-import { svgNode } from './desk-toolbar';
+import { SIZE_HIDDEN_TOOLS } from '../core/brush-math';
+import type { BrushToolId, StudioPreferences } from '../core/types';
+
+export interface RailBrushSizeState {
+  disabled: boolean;
+  dotPx: number;
+  label: string;
+  ariaLabel: string;
+}
+
+/** Formats wide-rail `Size` indicator state (dot diameter, short label, and accessibility label). */
+export function formatRailBrushSizeState(prefs: StudioPreferences): RailBrushSizeState {
+  if (SIZE_HIDDEN_TOOLS.has(prefs.activeTool)) {
+    return {
+      disabled: true,
+      dotPx: 7,
+      label: 'Size',
+      ariaLabel: 'Brush Size (not used by current tool)',
+    };
+  }
+  const px = Math.round(prefs.brushSizePx);
+  const dotPx = Math.max(5, Math.min(20, Math.round(4 + prefs.brushSizePx * 0.18)));
+  if (prefs.tier === 'studio') {
+    return {
+      disabled: false,
+      dotPx,
+      label: `Size ${px}`,
+      ariaLabel: `Brush Size: ${px}px`,
+    };
+  }
+  const code = px <= 17 ? 'S' : px <= 37 ? 'M' : px < 60 ? 'L' : 'XL';
+  return {
+    disabled: false,
+    dotPx,
+    label: `Size ${code}`,
+    ariaLabel: `Brush Size: ${code}`,
+  };
+}
+
+/** Syncs the wide-viewport `#btn-rail-brush-size` live dot, label, and disabled state. */
+export function syncRailBrushSizeButton(prefs: StudioPreferences): void {
+  const el = document.getElementById('btn-rail-brush-size');
+  if (!el) return;
+  const btn = el as HTMLButtonElement;
+  const state = formatRailBrushSizeState(prefs);
+  if (btn.disabled !== state.disabled) btn.disabled = state.disabled;
+  btn.setAttribute('aria-disabled', state.disabled ? 'true' : 'false');
+  btn.setAttribute('aria-label', state.ariaLabel);
+  const dot = document.getElementById('rail-size-dot');
+  if (dot) {
+    const pxVal = `${state.dotPx}px`;
+    if (dot.style.getPropertyValue('--rail-size-dot-px') !== pxVal) {
+      dot.style.setProperty('--rail-size-dot-px', pxVal);
+    }
+  }
+  const lbl = document.getElementById('rail-size-label');
+  if (lbl && lbl.textContent !== state.label) lbl.textContent = state.label;
+}
+
+/** Converts `#RRGGBB` or `#RGB` hex colors into HSV (`h` in `[0, 360]`, `s`/`v` in `[0, 1]`). */
+export function hexToHsv(hex: string): { h: number; s: number; v: number } {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+      : clean.padEnd(6, '0');
+  const r = (Number.parseInt(full.slice(0, 2), 16) || 0) / 255;
+  const g = (Number.parseInt(full.slice(2, 4), 16) || 0) / 255;
+  const b = (Number.parseInt(full.slice(4, 6), 16) || 0) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+    else if (max === g) h = ((b - r) / d + 2) * 60;
+    else h = ((r - g) / d + 4) * 60;
+  }
+  const s = max === 0 ? 0 : d / max;
+  return { h: Math.round(h), s, v: max };
+}
+
+/** Creates a namespaced SVG element with initial attributes applied. */
+export function svgNode<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string>
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, v);
+  }
+  return el;
+}
+
+/** Builds an inline outline SVG icon button child from stroke path definitions. */
+export function createStrokeIcon(
+  paths: ReadonlyArray<[string, Record<string, string>]>,
+  strokeWidth = '2'
+): SVGSVGElement {
+  const svg = svgNode('svg', {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': strokeWidth,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+    class: 'btn-svg',
+  });
+  for (const [tag, attrs] of paths) {
+    svg.appendChild(svgNode(tag as keyof SVGElementTagNameMap, attrs));
+  }
+  return svg;
+}
+
+/** Builds an accessible range slider input element. */
+export function makeRangeInput(
+  min: string,
+  max: string,
+  step: string,
+  value: string,
+  className: string,
+  ariaLabel: string
+): HTMLInputElement {
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.min = min;
+  input.max = max;
+  input.step = step;
+  input.value = value;
+  input.className = className;
+  input.setAttribute('aria-label', ariaLabel);
+  return input;
+}
 
 const POPOVER_BRUSH_SPECS: ReadonlyArray<{
   tool: BrushToolId;

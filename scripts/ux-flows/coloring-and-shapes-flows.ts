@@ -119,6 +119,12 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   const railMagic = page.locator('#tool-rail .tool-btn[data-tool="rainbow_glitter"]').first();
   if (await railMagic.isVisible()) {
     await tapControl(railMagic);
+    const sizeBtn = page.locator('#btn-rail-brush-size');
+    if (await sizeBtn.isVisible()) {
+      await tapControl(sizeBtn);
+    } else if (!(await page.locator('#brush-popover').isVisible())) {
+      await tapControl(railMagic);
+    }
   } else {
     await tapControl(page.locator('#btn-active-brush'));
     const gridMagic = page.locator('#brush-picker-grid .tool-btn[data-tool="rainbow_glitter"]');

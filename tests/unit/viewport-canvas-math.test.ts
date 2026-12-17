@@ -15,6 +15,13 @@ import {
   resolvePanRailLayout,
   solveAnchoredPinchPan,
 } from '../../src/core/viewport-canvas-math';
+import { ensureDisplayBackingSyncedOp } from '../../src/render/camera-viewport-ops';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
+import type { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import { ensureResizedPaintLayers } from '../../src/render/command-runner';
+import { computeOccupiedContentRect } from '../../src/render/rotation-expansion';
+import { DirtyRectTracker } from '../../src/render/stack-dirty-rect';
+import { StickerLayerManager } from '../../src/render/sticker-layer';
 
 describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPORT-01)', () => {
   it('computes 16px-aligned screen-matched logical artboards within ~1.92 MP across phone and tablet orientations', () => {
@@ -252,5 +259,143 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
     const mapped = logicalToDisplayPoint(zoomed, startFocal.x, startFocal.y);
     expect(Math.abs(mapped.x - 565)).toBeLessThan(2);
     expect(Math.abs(mapped.y - 290)).toBeLessThan(2);
+  });
+
+  it('syncs stale display backing immediately when cachedCanvasRect is invalidated', () => {
+    let measureCalls = 0;
+    const curW = 800;
+    const curH = 600;
+    const registry = new CanvasSurfaceRegistry();
+    const displayCanvas = {
+      width: 400,
+      height: 300,
+      getBoundingClientRect: () => {
+        measureCalls++;
+        return { left: 0, top: 0, width: curW, height: curH };
+      },
+    } as unknown as HTMLCanvasElement;
+    const tracker = new DirtyRectTracker();
+
+    // Valid cached rect stays an O(1) zero-layout-read no-op
+    const cachedRes = ensureDisplayBackingSyncedOp(
+      {
+        displayCanvas,
+        displayCtx: {} as CanvasRenderingContext2D,
+        registry,
+        vp: { width: 400, height: 300 },
+        logicalWidth: 1600,
+        logicalHeight: 1200,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        cachedCanvasRect: { left: 0, top: 0, width: 400, height: 300 },
+      },
+      tracker
+    );
+    expect(cachedRes.resized).toBe(false);
+    expect(measureCalls).toBe(0);
+
+    // Invalidated rect syncs vp + displayCanvas backing store immediately
+    const vp = { width: 400, height: 300 };
+    const staleRes = ensureDisplayBackingSyncedOp(
+      {
+        displayCanvas,
+        displayCtx: {} as CanvasRenderingContext2D,
+        registry,
+        vp,
+        logicalWidth: 1600,
+        logicalHeight: 1200,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        cachedCanvasRect: null,
+      },
+      tracker
+    );
+    expect(measureCalls).toBe(1);
+    expect(staleRes.resized).toBe(true);
+    expect(vp).toEqual({ width: 800, height: 600 });
+    expect(displayCanvas.width).toBe(800);
+    expect(displayCanvas.height).toBe(600);
+  });
+
+  it('remaps L1 paint layers even when target dimensions match while remap shifts or scales content', () => {
+    const drawCalls: Array<unknown[]> = [];
+    const oldCanvas = {
+      width: 1600,
+      height: 1200,
+    } as unknown as HTMLCanvasElement;
+    const oldCtx = {
+      getImageData: () => ({ data: new Uint8ClampedArray([0, 0, 0, 255]) }),
+    } as unknown as CanvasRenderingContext2D;
+    const newCtx = {
+      clearRect: () => undefined,
+      drawImage: (...args: unknown[]) => drawCalls.push(args),
+    } as unknown as CanvasRenderingContext2D;
+    const allocatedCanvas = {
+      width: 1600,
+      height: 1200,
+      getContext: () => newCtx,
+    } as unknown as HTMLCanvasElement;
+    const fakeRegistry = {
+      allocateCanvas: () => allocatedCanvas,
+    } as unknown as CanvasSurfaceRegistry;
+
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          drawImage: () => undefined,
+          getImageData: () => ({ data: new Uint8ClampedArray([0, 0, 0, 255]) }),
+        }),
+      }),
+    } as unknown as Document;
+    try {
+      const layers = [oldCanvas];
+      const ctxs = [oldCtx];
+      ensureResizedPaintLayers(layers, ctxs, 1, 1600, 1200, fakeRegistry, true, {
+        dx: 120,
+        dy: 0,
+        drawW: 1360,
+        drawH: 1020,
+      });
+      expect(drawCalls).toHaveLength(1);
+      expect(drawCalls[0]?.slice(5)).toEqual([120, 0, 1360, 1020]);
+      expect(layers[0]).toBe(allocatedCanvas);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('preserves faint brush washes and 4px edge padding in computeOccupiedContentRect', () => {
+    const rgba = new Uint8ClampedArray(20 * 20 * 4);
+    rgba[(10 * 20 + 10) * 4 + 3] = 5;
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 0,
+        height: 0,
+        getContext: () => ({
+          clearRect: () => undefined,
+          drawImage: () => undefined,
+          getImageData: () => ({ data: rgba }),
+        }),
+      }),
+    } as unknown as Document;
+    try {
+      const rect = computeOccupiedContentRect({
+        layers: [{} as HTMLCanvasElement],
+        layerHasPixels: [true],
+        coloring: { getLineArtCanvas: () => null } as unknown as ColoringLayerController,
+        stickers: new StickerLayerManager(),
+        width: 20,
+        height: 20,
+      });
+      expect(rect).toEqual({ sx: 6, sy: 6, sw: 9, sh: 9 });
+    } finally {
+      globalThis.document = prevDoc;
+    }
   });
 });

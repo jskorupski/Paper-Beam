@@ -329,6 +329,7 @@ export class StudioApp {
         this.panRailCtrl.sync();
         this.stack.invalidateCachedRect();
         this.syncColoringUi();
+        VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
       });
     };
     this.applyBodyPrefs();
@@ -383,6 +384,7 @@ export class StudioApp {
         onEmptyColoringOrientationChange: (w, h) =>
           void this.notebooks.reloadEmptyColoringForDimensions(w, h),
         onExpandedArtboard: finishApplyState,
+        onBeforeSync: onViewportChange,
         onAfterSync: (coverChanged) => {
           this.panRailCtrl.sync();
           if (coverChanged) this.syncColoringUi();

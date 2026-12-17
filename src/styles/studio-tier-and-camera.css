@@ -257,6 +257,10 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 }
 
 /* --- Tablet Tier Differentiation Across All Heights (>= 700px & >= 451px) --- */
+.rail-size-cta {
+  display: none;
+}
+
 @media (min-width: 700px) and (min-height: 451px) {
   .layers-scroll-body {
     max-height: calc(100dvh - 150px);
@@ -307,13 +311,55 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     min-height: 56px;
   }
 
+  #app-shell .tool-rail > #btn-rail-brush-size,
   #app-shell .tool-rail > #btn-paper-sheet {
-    grid-column: 1 / -1;
-    width: 100%;
+    display: inline-flex;
+    grid-column: auto;
+    width: 62px;
     height: 56px;
     min-height: 56px;
-    flex-direction: row;
-    gap: 6px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 3px 2px;
+  }
+
+  .rail-size-well {
+    width: 24px;
+    height: 24px;
+    flex: 0 0 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+
+  .rail-size-dot {
+    width: var(--rail-size-dot-px, 12px);
+    height: var(--rail-size-dot-px, 12px);
+    border-radius: 999px;
+    background: var(--ink);
+    transition:
+      width 120ms ease,
+      height 120ms ease,
+      background-color 120ms ease;
+  }
+
+  #app-shell .tool-rail > #btn-rail-brush-size.active .rail-size-dot {
+    background: var(--terracotta);
+  }
+
+  #app-shell .tool-rail > #btn-rail-brush-size:disabled {
+    opacity: 0.48;
+    cursor: default;
+    pointer-events: none;
+    box-shadow: none;
+  }
+
+  #app-shell .tool-rail > #btn-rail-brush-size:disabled .rail-size-dot {
+    opacity: 0.5;
   }
 
   #app-shell .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
@@ -363,7 +409,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     flex-wrap: wrap;
   }
 
-  #app-shell[data-tier="play"] #brush-picker-grid {
+  #app-shell #brush-picker-grid {
     display: none;
   }
 }

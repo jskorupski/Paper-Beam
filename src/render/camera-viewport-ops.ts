@@ -80,6 +80,30 @@ export function getCoverFillZoomOp(h: ViewportCameraHost, railSlotPx = 0): numbe
   );
 }
 
+/** Synchronizes display backing to actual `#studio-canvas` CSS box when cached rect was invalidated. */
+export function ensureDisplayBackingSyncedOp(
+  h: ViewportCameraHost,
+  dirtyTracker: DirtyRectTracker
+): { resized: boolean; panX: number; panY: number; rect: CachedCanvasRect | null } {
+  const cached = h.cachedCanvasRect;
+  if (cached && cached.width > 0 && cached.height > 0) {
+    return { resized: false, panX: h.panX, panY: h.panY, rect: cached };
+  }
+  const r = h.displayCanvas.getBoundingClientRect();
+  if (r.width < 32 || r.height < 32) {
+    return { resized: false, panX: h.panX, panY: h.panY, rect: null };
+  }
+  const rect: CachedCanvasRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+  const resized = syncViewportCanvasBackingOp(h, r.width, r.height, dpr);
+  if (!resized) {
+    return { resized: false, panX: h.panX, panY: h.panY, rect };
+  }
+  dirtyTracker.markFullDirty();
+  const cam = getCameraTransformOp(h, h.zoom, h.panX, h.panY);
+  return { resized: true, panX: cam.panX, panY: cam.panY, rect };
+}
+
 /** Resizes the display canvas backing store when CSS dimensions or DPR change. */
 export function syncViewportCanvasBackingOp(
   h: ViewportCameraHost,

@@ -354,7 +354,18 @@ export function ensureResizedPaintLayers(
   const needsResize: boolean[] = [];
   for (let i = 0; i < count; i++) {
     const existing = layers[i];
-    const dirty = !existing || existing.width !== logicalWidth || existing.height !== logicalHeight;
+    const remapShifts =
+      Boolean(remap && existing) &&
+      ((remap?.sx ?? 0) !== 0 ||
+        (remap?.sy ?? 0) !== 0 ||
+        remap?.dx !== 0 ||
+        remap?.dy !== 0 ||
+        (remap?.sw ?? existing.width) !== existing.width ||
+        (remap?.sh ?? existing.height) !== existing.height ||
+        remap?.drawW !== existing.width ||
+        remap?.drawH !== existing.height);
+    const dirty =
+      !existing || existing.width !== logicalWidth || existing.height !== logicalHeight || remapShifts;
     needsResize[i] = dirty;
     let preserved: { canvas: HTMLCanvasElement; oldW: number; oldH: number } | null = null;
     if (dirty && preservePixels && existing && existing.width > 0 && existing.height > 0) {

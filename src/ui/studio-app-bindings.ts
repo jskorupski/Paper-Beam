@@ -1,6 +1,6 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
-import { SIZE_PEBBLE_PX } from '../core/brush-math';
+import { SIZE_HIDDEN_TOOLS, SIZE_PEBBLE_PX } from '../core/brush-math';
 import type { BrushToolId, StudioCommand, StudioMode, StudioPreferences } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import { savePreferences } from '../storage/prefs-store';
@@ -176,6 +176,14 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       }
       h.togglePopover('brush-popover');
     },
+    onToggleRailBrushSize: () => {
+      const prefs = h.getPrefs();
+      if (SIZE_HIDDEN_TOOLS.has(prefs.activeTool)) return;
+      h.stickerStudio.close();
+      h.disarmShapes();
+      tapFeedback();
+      h.togglePopover('brush-popover');
+    },
     onToggleDeskMenu: () => {
       h.stickerStudio.close();
       tapFeedback();
@@ -207,7 +215,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
       if (alreadyActive && toolId !== 'bucket' && toolId !== 'eyedropper') {
         h.togglePopover('brush-popover');
-      } else if (toolId === 'rainbow_glitter') {
+      } else if (toolId === 'rainbow_glitter' && (isPhoneViewport() || isCompactTabletViewport())) {
         h.openPopover('brush-popover');
         document.getElementById('rainbow-sub-toggle')?.scrollIntoView({ block: 'nearest' });
       } else {

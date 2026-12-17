@@ -57,7 +57,7 @@ function scanCanvasAlphaBounds(
   width: number,
   height: number,
   bounds: { minX: number; minY: number; maxX: number; maxY: number },
-  alphaThreshold = 8
+  alphaThreshold = 4
 ): void {
   ctx.clearRect(0, 0, width, height);
   ctx.drawImage(source, 0, 0, width, height);
@@ -105,7 +105,7 @@ export function computeOccupiedContentRect(params: {
   height: number;
   padPx?: number;
 }): ContentBoundsRect | null {
-  const { layers, layerHasPixels, coloring, stickers, width, height, padPx = 0 } = params;
+  const { layers, layerHasPixels, coloring, stickers, width, height, padPx = 4 } = params;
   const bounds = { minX: width, minY: height, maxX: -1, maxY: -1 };
   const lineArt = coloring.getLineArtCanvas();
   const needCanvasScan = Boolean(lineArt) || layerHasPixels.some(Boolean);

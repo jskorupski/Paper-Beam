@@ -217,6 +217,9 @@ async function runAllStatesForViewport(
     await page.locator('#brush-picker-grid [data-tool="rainbow_glitter"]').click();
   } else {
     await page.locator('#tool-rail [data-tool="rainbow_glitter"]').click();
+    if (await page.locator('#btn-rail-brush-size').isVisible()) {
+      await page.locator('#btn-rail-brush-size').click();
+    }
   }
   await record('4b-brush-popover', { stateKind: 'popover' });
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
@@ -352,6 +355,32 @@ async function runAllStatesForViewport(
     await page.locator('#btn-active-brush').click();
     await record('8g-studio-brush-popover', { stateKind: 'popover', capture: true });
     await page.locator('#btn-close-brush-popover').click();
+  } else if (await page.locator('#btn-rail-brush-size').isVisible()) {
+    const paperBefore = await page.locator('#btn-paper-sheet').boundingBox();
+    await page.locator('#btn-rail-brush-size').click();
+    await record('8g-studio-brush-popover', { stateKind: 'popover', capture: true });
+    const wideOk = await page.evaluate(() => {
+      const sizeBtn = document.getElementById('btn-rail-brush-size');
+      const grid = document.getElementById('brush-picker-grid');
+      const pop = document.getElementById('brush-popover');
+      const sb = sizeBtn?.getBoundingClientRect();
+      return {
+        open: Boolean(pop && !pop.hidden),
+        gridHidden: !grid || getComputedStyle(grid).display === 'none',
+        heightOk: Boolean(sb && sb.height >= 55.5),
+      };
+    });
+    if (!wideOk.open || !wideOk.gridHidden || !wideOk.heightOk) {
+      extraFailures.push(`[${preset.name}] RAIL-BRUSH-SIZE-01: ${JSON.stringify(wideOk)}`);
+    }
+    await page.locator('#btn-close-brush-popover').click();
+    await page.locator('#tool-rail [data-tool="bucket"]').click();
+    const fillDisabled = await page.locator('#btn-rail-brush-size').isDisabled();
+    const paperAfter = await page.locator('#btn-paper-sheet').boundingBox();
+    if (!fillDisabled || !paperBefore || !paperAfter || Math.abs(paperBefore.y - paperAfter.y) > 1) {
+      extraFailures.push(`[${preset.name}] RAIL-BRUSH-SIZE-FILL-01: disabled=${fillDisabled}`);
+    }
+    await page.locator('#tool-rail [data-tool="crayon"]').click();
   }
 
   // 9. Modals + Live Stickers Drawer

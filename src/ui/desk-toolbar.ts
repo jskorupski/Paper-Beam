@@ -11,8 +11,17 @@ import type {
   SymmetryMode,
 } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import {
+  createStrokeIcon,
+  hexToHsv,
+  makeRangeInput,
+  svgNode,
+  syncRailBrushSizeButton,
+} from './desk-tool-grid';
 import { getPwaInstallController } from './pwa-install-controller';
 import { syncSymmetryModifierButtons } from './symmetry-popover';
+
+export { createStrokeIcon, hexToHsv, makeRangeInput, svgNode };
 
 export type PaletteTabId = 'brights' | 'softs' | 'mix';
 
@@ -23,6 +32,7 @@ export interface DeskToolbarActions {
   onCyclePaletteTab?: () => void;
   onToggleColorTray: () => void;
   onToggleActiveBrushPopover: () => void;
+  onToggleRailBrushSize?: () => void;
   onToggleDeskMenu: () => void;
   onToggleLayersPopover: () => void;
   onSelectTool: (toolId: BrushToolId, wasActive: boolean) => void;
@@ -177,6 +187,7 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-layers', 'layers-popover'],
     ['btn-desk-layers', 'layers-popover'],
     ['btn-active-brush', 'brush-popover'],
+    ['btn-rail-brush-size', 'brush-popover'],
     ['btn-desk-menu', 'desk-menu-popover'],
   ];
   const phone = isPhoneViewport();
@@ -382,9 +393,8 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: Symme
     el.setAttribute('aria-pressed', active ? 'true' : 'false');
   }
   syncSymmetryModifierButtons(symmetryMode);
+  syncRailBrushSizeButton(prefs);
 }
-
-/** Updates sound mute toggle pressed state and icon symbol (`#icon-sound-on`/`off`). */
 export function syncMuteButtonUi(sfxEnabled: boolean): void {
   const muteBtn = document.getElementById('btn-mute');
   if (!muteBtn) return;
@@ -394,82 +404,6 @@ export function syncMuteButtonUi(sfxEnabled: boolean): void {
   if (useEl) {
     useEl.setAttribute('href', sfxEnabled ? '#icon-sound-on' : '#icon-sound-off');
   }
-}
-
-/** Converts `#RRGGBB` or `#RGB` hex colors into HSV (`h` in `[0, 360]`, `s`/`v` in `[0, 1]`). */
-export function hexToHsv(hex: string): { h: number; s: number; v: number } {
-  const clean = hex.replace('#', '').trim();
-  const full =
-    clean.length === 3
-      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
-      : clean.padEnd(6, '0');
-  const r = (Number.parseInt(full.slice(0, 2), 16) || 0) / 255;
-  const g = (Number.parseInt(full.slice(2, 4), 16) || 0) / 255;
-  const b = (Number.parseInt(full.slice(4, 6), 16) || 0) / 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const d = max - min;
-  let h = 0;
-  if (d > 0) {
-    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
-    else if (max === g) h = ((b - r) / d + 2) * 60;
-    else h = ((r - g) / d + 4) * 60;
-  }
-  const s = max === 0 ? 0 : d / max;
-  return { h: Math.round(h), s, v: max };
-}
-
-/** Creates a namespaced SVG element with initial attributes applied. */
-export function svgNode<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string>
-): SVGElementTagNameMap[K] {
-  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    el.setAttribute(k, v);
-  }
-  return el;
-}
-
-/** Builds an inline outline SVG icon button child from stroke path definitions. */
-export function createStrokeIcon(
-  paths: ReadonlyArray<[string, Record<string, string>]>,
-  strokeWidth = '2'
-): SVGSVGElement {
-  const svg = svgNode('svg', {
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': strokeWidth,
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-    'aria-hidden': 'true',
-    class: 'btn-svg',
-  });
-  for (const [tag, attrs] of paths) {
-    svg.appendChild(svgNode(tag as keyof SVGElementTagNameMap, attrs));
-  }
-  return svg;
-}
-
-/** Builds an accessible range slider input element. */
-export function makeRangeInput(
-  min: string,
-  max: string,
-  step: string,
-  value: string,
-  className: string,
-  ariaLabel: string
-): HTMLInputElement {
-  const input = document.createElement('input');
-  input.type = 'range';
-  input.min = min;
-  input.max = max;
-  input.step = step;
-  input.value = value;
-  input.className = className;
-  input.setAttribute('aria-label', ariaLabel);
-  return input;
 }
 
 export interface FolioHeaderState {
@@ -726,6 +660,7 @@ export function bindDeskToolbarEvents(
     ['btn-mode-pattern', actions.onOpenPatternStudio],
     ['btn-color-pot', actions.onToggleColorTray],
     ['btn-active-brush', actions.onToggleActiveBrushPopover],
+    ['btn-rail-brush-size', () => actions.onToggleRailBrushSize?.()],
     ['btn-close-brush-popover', actions.onClosePopovers],
     ['btn-close-shapes-popover', actions.onClosePopovers],
     ['btn-close-symmetry-popover', actions.onClosePopovers],

@@ -209,8 +209,10 @@ export function syncStudioViewportLayout(params: {
   prevMetrics: CachedGridMetrics;
   onEmptyColoringOrientationChange: (width: number, height: number) => void;
   onExpandedArtboard: () => void;
+  onBeforeSync?: () => void;
   onAfterSync: (coverChanged: boolean) => void;
 }): { metrics: CachedGridMetrics } {
+  params.onBeforeSync?.();
   const ready =
     (params.shell.dataset.restored === 'true' || !params.lastActiveArtworkId) &&
     !params.stickerStudioOpen &&
@@ -258,14 +260,16 @@ export function attachStudioViewportObservers(params: {
     if (isWindowResize) {
       const curW = window.innerWidth;
       const curH = window.innerHeight;
-      if (Math.abs(curW - lastVpW) > 24 || Math.abs(curH - lastVpH) > 24) {
+      if (curW !== lastVpW || curH !== lastVpH) {
         lastVpW = curW;
         lastVpH = curH;
         window.clearTimeout(rotationSettleTimer);
         rotationSettleTimer = window.setTimeout(() => {
           rotationSettleTimer = 0;
+          lastVpW = window.innerWidth;
+          lastVpH = window.innerHeight;
           params.syncDisplay(true);
-        }, 75);
+        }, 110);
       }
     }
     if (resizeRaf !== 0) return;
@@ -301,6 +305,10 @@ export function attachStudioViewportObservers(params: {
   if (typeof ResizeObserver !== 'undefined') {
     const matObserver = new ResizeObserver(() => scheduleViewportSync(false));
     matObserver.observe(params.paperMat);
+    const canvasEl = params.stack.getDisplayCanvas();
+    if (canvasEl && canvasEl !== params.paperMat) {
+      matObserver.observe(canvasEl);
+    }
   }
   if (params.onHideFlush) {
     const flushOnHide = params.onHideFlush;
