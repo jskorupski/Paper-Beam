@@ -1,4 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { MAX_TRAY_CUSTOM_PATTERNS, MAX_TRAY_CUSTOM_STICKERS } from '../../src/core/constants';
+import {
+  compressAssetRgbaBuffer,
+  decodeAssetRgbaToBytes,
+  isCompressedRgbaBuffer,
+} from '../../src/core/rle-codec';
 import type {
   BackupPayloadV1,
   PatternAsset,
@@ -14,6 +20,8 @@ import {
   parseAndValidateStudioBackup,
   serializeStudioBackup,
 } from '../../src/storage/backup-codec';
+import { runReplaceAllRecordsAtomicOp } from '../../src/storage/db-bulk-ops';
+import { runIdbTx } from '../../src/storage/db-tile-ops';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
 import { PARENT_HOLD_DURATION_MS } from '../../src/ui/parent-gate-modal';
 
@@ -239,5 +247,241 @@ describe('Atomic CRC32 Backup Codec, Base64 & Parent Gate Constants', () => {
 
   it('locks Parent Hold-Gate constant at 2000ms', () => {
     expect(PARENT_HOLD_DURATION_MS).toBe(2000);
+  });
+
+  it('rejects malformed backup commands, invalid asset dims/bytes, and aborts without wiping IDB', async () => {
+    const signPayload = (body: Omit<BackupPayloadV1, 'crc32'>): string => {
+      const crc32 = computeCrc32Hex(JSON.stringify(body));
+      return JSON.stringify({ ...body, crc32 });
+    };
+    const baseBody: Omit<BackupPayloadV1, 'crc32'> = {
+      schemaVersion: 1,
+      exportedAt: 1700000010000,
+      preferences: createDefaultPreferences(),
+      artworks: [],
+      replays: [],
+      stickers: [],
+      patterns: [],
+    };
+
+    // Valid CRC32 but malformed stroke command (`points: null`) and `null` element
+    const badStrokeBackup = signPayload({
+      ...baseBody,
+      replays: [
+        {
+          artworkId: 'art-bad',
+          seed: 1337,
+          commands: [{ kind: 'stroke', id: 1, points: null } as never],
+        },
+      ],
+    });
+    expect(parseAndValidateStudioBackup(badStrokeBackup).ok).toBe(false);
+
+    const nullCmdBackup = signPayload({
+      ...baseBody,
+      replays: [{ artworkId: 'art-null', seed: 1, commands: [null as never] }],
+    });
+    expect(parseAndValidateStudioBackup(nullCmdBackup).ok).toBe(false);
+
+    // Out-of-bounds sticker dim & mismatched rgba byteLength
+    const badStickerDim = signPayload({
+      ...baseBody,
+      stickers: [
+        {
+          id: 'stk-bad-dim',
+          createdAt: 1,
+          trayVisible: true,
+          width: 9999,
+          height: 16,
+          finish: 'matte',
+          rgbaB64: arrayBufferToBase64(new ArrayBuffer(16)),
+        },
+      ],
+    });
+    expect(parseAndValidateStudioBackup(badStickerDim).ok).toBe(false);
+
+    const badPatternBytes = signPayload({
+      ...baseBody,
+      patterns: [
+        {
+          id: 'pat-bad-len',
+          createdAt: 1,
+          trayVisible: true,
+          width: 16,
+          height: 16,
+          tiling: 'grid',
+          rgbaB64: arrayBufferToBase64(new ArrayBuffer(12)),
+        },
+      ],
+    });
+    expect(parseAndValidateStudioBackup(badPatternBytes).ok).toBe(false);
+
+    // Pre-encoding in runReplaceAllRecordsAtomicOp rejects BEFORE opening IDB tx or clearing stores
+    const clearCalls: string[] = [];
+    const txSpy = vi.fn(() => {
+      throw new Error('transaction should not open for invalid commands');
+    });
+    const fakeDb = { transaction: txSpy } as unknown as IDBDatabase;
+    await expect(
+      runReplaceAllRecordsAtomicOp(
+        fakeDb,
+        {
+          artworks: [],
+          replays: [{ artworkId: 'art-bad', seed: 1, commands: [{ kind: 'stroke', points: null } as never] }],
+          stickers: [],
+          patterns: [],
+        },
+        new Map()
+      )
+    ).rejects.toThrow();
+    expect(txSpy).not.toHaveBeenCalled();
+
+    // Mid-transaction throw aborts tx cleanly so cleared stores never commit
+    let aborted = false;
+    const abortingDb = {
+      transaction: () => ({
+        objectStore: (name: string) => ({
+          clear: () => clearCalls.push(name),
+          put: () => {
+            throw new Error('simulated quota throw');
+          },
+        }),
+        abort: () => {
+          aborted = true;
+        },
+        oncomplete: null,
+        onerror: null,
+        onabort: null,
+      }),
+    } as unknown as IDBDatabase;
+    await expect(
+      runReplaceAllRecordsAtomicOp(
+        abortingDb,
+        {
+          artworks: [
+            {
+              id: 'a1',
+              createdAt: 1,
+              updatedAt: 2,
+              width: 16,
+              height: 16,
+              layerCount: 1,
+              paperId: 'warm_ivory',
+              referencedAssetIds: [],
+              thumbnailBytes: new ArrayBuffer(0),
+              compositeBytes: new ArrayBuffer(0),
+            },
+          ],
+          replays: [],
+          stickers: [],
+          patterns: [],
+        },
+        new Map()
+      )
+    ).rejects.toThrow('simulated quota throw');
+    expect(aborted).toBe(true);
+    expect(clearCalls.length).toBeGreaterThan(0);
+  });
+
+  it('rejects runIdbTx cleanly on tx.onabort and resets handle on InvalidStateError', async () => {
+    // Safari background abort fires tx.onabort without tx.onerror
+    const abortDb = {
+      transaction: () => {
+        const tx = {
+          error: new Error('Safari background abort'),
+          oncomplete: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onabort: null as (() => void) | null,
+          abort: () => undefined,
+        };
+        queueMicrotask(() => tx.onabort?.());
+        return tx;
+      },
+    } as unknown as IDBDatabase;
+    await expect(runIdbTx(abortDb, 'artworks', 'readonly', 'testAbort', () => () => 1)).rejects.toThrow(
+      'Safari background abort'
+    );
+
+    // Dead DB handle throws InvalidStateError -> calls onInvalidState reset callback
+    const resetSpy = vi.fn();
+    const deadDb = {
+      transaction: () => {
+        const err = new Error('The database connection is closing');
+        err.name = 'InvalidStateError';
+        throw err;
+      },
+    } as unknown as IDBDatabase;
+    await expect(
+      runIdbTx(deadDb, 'artworks', 'readonly', 'testInvalidState', () => () => 1, resetSpy)
+    ).rejects.toThrow('closing');
+    expect(resetSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('roundtrips PBR2 custom stickers/patterns + legacy raw RGBA and fits 32 stickers + 24 patterns under 25 MB', () => {
+    const makeStickerRgba = (seed: number, w: number, h: number): Uint8ClampedArray => {
+      const out = new Uint8ClampedArray(w * h * 4);
+      for (let y = 32; y < h - 32; y++) {
+        for (let x = 32; x < w - 32; x++) {
+          const i = (y * w + x) * 4;
+          out[i] = (seed * 29) & 0xff;
+          out[i + 1] = 140;
+          out[i + 2] = 210;
+          out[i + 3] = 255;
+        }
+      }
+      return out;
+    };
+
+    // PBR2 & legacy raw RGBA roundtrip verification
+    const rawRgba = makeStickerRgba(7, 64, 64);
+    const compressedBuf = compressAssetRgbaBuffer(rawRgba);
+    expect(isCompressedRgbaBuffer(new Uint8Array(compressedBuf))).toBe(true);
+    expect(compressedBuf.byteLength).toBeLessThan(rawRgba.byteLength);
+
+    const decodedPbr = new Uint8ClampedArray(64 * 64 * 4);
+    decodeAssetRgbaToBytes(compressedBuf, decodedPbr, 64 * 64);
+    expect(Array.from(decodedPbr)).toEqual(Array.from(rawRgba));
+
+    const decodedLegacy = new Uint8ClampedArray(64 * 64 * 4);
+    decodeAssetRgbaToBytes(rawRgba.slice().buffer, decodedLegacy, 64 * 64);
+    expect(Array.from(decodedLegacy)).toEqual(Array.from(rawRgba));
+
+    // Full app-cap backup: 32 max-size custom stickers (384x384) + 24 custom patterns (256x256)
+    const stickers: StickerAsset[] = Array.from({ length: MAX_TRAY_CUSTOM_STICKERS }, (_, i) => ({
+      id: `stk-custom-${i + 1}`,
+      createdAt: 1000 + i,
+      trayVisible: true,
+      width: 384,
+      height: 384,
+      finish: 'matte',
+      rgbaBytes: compressAssetRgbaBuffer(makeStickerRgba(i + 1, 384, 384)),
+    }));
+    const patterns: PatternAsset[] = Array.from({ length: MAX_TRAY_CUSTOM_PATTERNS }, (_, i) => ({
+      id: `pat-custom-${i + 1}`,
+      createdAt: 2000 + i,
+      trayVisible: true,
+      width: 256,
+      height: 256,
+      tiling: 'grid',
+      rgbaBytes: compressAssetRgbaBuffer(makeStickerRgba(i + 40, 256, 256)),
+    }));
+
+    const json = serializeStudioBackup({
+      preferences: createDefaultPreferences(),
+      artworks: [],
+      replays: [],
+      stickers,
+      patterns,
+      exportedAt: 1700000020000,
+    });
+    const byteLength = new TextEncoder().encode(json).byteLength;
+    expect(byteLength).toBeLessThan(MAX_BACKUP_BYTES);
+    expect(byteLength).toBeLessThan(2 * 1024 * 1024);
+
+    const parsed = parseAndValidateStudioBackup(json);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.stickers).toHaveLength(MAX_TRAY_CUSTOM_STICKERS);
+    expect(parsed.patterns).toHaveLength(MAX_TRAY_CUSTOM_PATTERNS);
   });
 });

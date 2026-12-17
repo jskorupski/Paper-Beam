@@ -58,6 +58,25 @@ interface HoldSession {
   rafId: number;
 }
 
+function setCssProps(el: HTMLElement, props: Record<string, string>): void {
+  for (const [k, v] of Object.entries(props)) el.style.setProperty(k, v);
+}
+
+function createIconSvg(iconHref: string, resolveSymbolViewBox = false): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'btn-svg');
+  const sym =
+    resolveSymbolViewBox && typeof document !== 'undefined' ? document.querySelector(iconHref) : null;
+  const viewBox =
+    sym?.getAttribute('viewBox') ?? (iconHref === '#icon-new-sheet' ? '0 0 48 48' : '0 0 24 24');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('aria-hidden', 'true');
+  const useEl = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  useEl.setAttribute('href', iconHref);
+  svg.appendChild(useEl);
+  return svg;
+}
+
 function formatMb(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return mb >= 10 ? `${mb.toFixed(0)} MB` : `${mb.toFixed(1)} MB`;
@@ -228,17 +247,19 @@ export class ParentGateModal {
     if (computed.backgroundColor !== 'rgba(0, 0, 0, 0)' && computed.backgroundColor !== 'transparent') {
       return;
     }
-    this.card.style.setProperty('background', 'var(--clay-bg)');
-    this.card.style.setProperty('border', '3px solid var(--clay-border)');
-    this.card.style.setProperty('border-radius', '28px');
-    this.card.style.setProperty('padding', '20px');
-    this.card.style.setProperty('width', 'min(94vw, 620px)');
-    this.card.style.setProperty('max-height', '86dvh');
-    this.card.style.setProperty('overflow-y', 'auto');
-    this.card.style.setProperty('box-shadow', '0 22px 48px rgba(45, 36, 28, 0.25)');
-    this.card.style.setProperty('display', 'flex');
-    this.card.style.setProperty('flex-direction', 'column');
-    this.card.style.setProperty('gap', '14px');
+    setCssProps(this.card, {
+      background: 'var(--clay-bg)',
+      border: '3px solid var(--clay-border)',
+      'border-radius': '28px',
+      padding: '20px',
+      width: 'min(94vw, 620px)',
+      'max-height': '86dvh',
+      'overflow-y': 'auto',
+      'box-shadow': '0 22px 48px rgba(45, 36, 28, 0.25)',
+      display: 'flex',
+      'flex-direction': 'column',
+      gap: '14px',
+    });
   }
 
   private renderCard(): void {
@@ -255,14 +276,12 @@ export class ParentGateModal {
     const title = document.createElement('h2');
     title.className = 'parent-gate-title';
     title.textContent = 'Parent Settings';
-    title.style.setProperty('font-family', 'var(--font-display)');
-    title.style.setProperty('margin', '0');
+    setCssProps(title, { 'font-family': 'var(--font-display)', margin: '0' });
 
     const badge = document.createElement('p');
     badge.className = 'parent-gate-subtitle';
     badge.textContent = 'Offline-first on-device art studio';
-    badge.style.setProperty('font-family', 'var(--font-ui)');
-    badge.style.setProperty('margin', '2px 0 0');
+    setCssProps(badge, { 'font-family': 'var(--font-ui)', margin: '2px 0 0' });
 
     titleWrap.append(title, badge);
 
@@ -272,18 +291,19 @@ export class ParentGateModal {
     closeBtn.className = 'clay-btn modal-close-btn';
     closeBtn.dataset.touchRole = 'primary';
     closeBtn.setAttribute('aria-label', 'Close Parent Settings');
-    closeBtn.innerHTML =
-      '<svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>';
+    closeBtn.appendChild(createIconSvg('#icon-close'));
     bindTactileButtonTap(closeBtn, this.shell, () => {
       this.callbacks.onTapFeedback();
       this.close();
     });
 
     header.append(titleWrap, closeBtn);
-    header.style.setProperty('display', 'flex');
-    header.style.setProperty('align-items', 'center');
-    header.style.setProperty('justify-content', 'space-between');
-    header.style.setProperty('gap', '12px');
+    setCssProps(header, {
+      display: 'flex',
+      'align-items': 'center',
+      'justify-content': 'space-between',
+      gap: '12px',
+    });
 
     const toggleList = document.createElement('div');
     toggleList.className = 'parent-toggle-list';
@@ -314,17 +334,10 @@ export class ParentGateModal {
       btn.setAttribute('role', 'radio');
       btn.dataset.touchRole = 'primary';
       btn.dataset.themePref = opt.pref;
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', 'btn-svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('aria-hidden', 'true');
-      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-      use.setAttribute('href', opt.icon);
-      svg.appendChild(use);
       const span = document.createElement('span');
       span.className = 'cta-label';
       span.textContent = opt.label;
-      btn.append(svg, span);
+      btn.append(createIconSvg(opt.icon), span);
       bindTactileButtonTap(btn, this.shell, () => {
         this.callbacks.onTapFeedback();
         this.callbacks.onUpdatePrefs({ themePreference: opt.pref });
@@ -362,9 +375,7 @@ export class ParentGateModal {
       input.className = 'parent-switch-input';
       input.dataset.prefKey = spec.key;
       input.setAttribute('aria-label', spec.title);
-      input.style.setProperty('width', '26px');
-      input.style.setProperty('height', '26px');
-      input.style.setProperty('flex-shrink', '0');
+      setCssProps(input, { width: '26px', height: '26px', 'flex-shrink': '0' });
 
       input.addEventListener('change', () => {
         this.callbacks.onTapFeedback();
@@ -395,7 +406,13 @@ export class ParentGateModal {
             `paperbeam-art-${Date.now()}.png`,
             paperHex
           );
-          this.setStatus(result === 'shared' ? 'Artwork shared.' : 'PNG downloaded.');
+          this.setStatus(
+            result === 'shared'
+              ? 'Artwork shared.'
+              : result === 'cancelled'
+                ? 'Export cancelled.'
+                : 'PNG downloaded.'
+          );
         } catch {
           this.setStatus('Could not export PNG.');
         } finally {
@@ -410,8 +427,15 @@ export class ParentGateModal {
       'Print Coloring / Art Sheet',
       () => {
         this.callbacks.onTapFeedback();
-        printCurrentArtworkSheet();
-        this.setStatus('Opened print sheet.');
+        try {
+          const paperId = this.callbacks.getActivePaper?.() ?? this.callbacks.getPrefs().activePaper;
+          printCurrentArtworkSheet(this.callbacks.getActiveCanvas(), PAPER_STOCKS[paperId].baseHex);
+          this.setStatus('Opened print sheet.');
+        } catch {
+          this.setStatus('Could not open print sheet.');
+        } finally {
+          this.callbacks.onAfterExport?.();
+        }
       }
     );
 
@@ -436,7 +460,7 @@ export class ParentGateModal {
             anchor.click();
             anchor.remove();
           } finally {
-            URL.revokeObjectURL(url);
+            window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
           }
           this.setStatus('Backup downloaded.');
         } catch {
@@ -448,16 +472,9 @@ export class ParentGateModal {
     const restoreLabel = document.createElement('label');
     restoreLabel.className = 'parent-action-btn parent-file-label';
     restoreLabel.dataset.touchRole = 'primary';
-    const restoreIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    restoreIcon.setAttribute('class', 'btn-svg');
-    restoreIcon.setAttribute('viewBox', '0 0 24 24');
-    restoreIcon.setAttribute('aria-hidden', 'true');
-    const restoreUse = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    restoreUse.setAttribute('href', '#icon-upload');
-    restoreIcon.appendChild(restoreUse);
     const restoreSpan = document.createElement('span');
     restoreSpan.textContent = 'Restore Backup File';
-    restoreLabel.append(restoreIcon, restoreSpan);
+    restoreLabel.append(createIconSvg('#icon-upload'), restoreSpan);
 
     const restoreInput = document.createElement('input');
     restoreInput.type = 'file';
@@ -465,11 +482,13 @@ export class ParentGateModal {
     restoreInput.className = 'parent-file-input';
     restoreInput.accept = '.json,.paperbeam-backup.json';
     restoreInput.setAttribute('aria-label', 'Restore Backup File');
-    restoreInput.style.setProperty('position', 'absolute');
-    restoreInput.style.setProperty('width', '1px');
-    restoreInput.style.setProperty('height', '1px');
-    restoreInput.style.setProperty('opacity', '0');
-    restoreInput.style.setProperty('overflow', 'hidden');
+    setCssProps(restoreInput, {
+      position: 'absolute',
+      width: '1px',
+      height: '1px',
+      opacity: '0',
+      overflow: 'hidden',
+    });
 
     restoreInput.addEventListener('change', async () => {
       const file = restoreInput.files?.[0];
@@ -508,17 +527,21 @@ export class ParentGateModal {
 
     const storageTrack = document.createElement('div');
     storageTrack.className = 'parent-storage-track';
-    storageTrack.style.setProperty('height', '10px');
-    storageTrack.style.setProperty('border-radius', '999px');
-    storageTrack.style.setProperty('background', 'var(--clay-border)');
-    storageTrack.style.setProperty('overflow', 'hidden');
+    setCssProps(storageTrack, {
+      height: '10px',
+      'border-radius': '999px',
+      background: 'var(--clay-border)',
+      overflow: 'hidden',
+    });
 
     const storageFill = document.createElement('div');
     storageFill.className = 'parent-storage-fill';
-    storageFill.style.setProperty('height', '100%');
-    storageFill.style.setProperty('width', '0%');
-    storageFill.style.setProperty('background', 'var(--accent-coral)');
-    storageFill.style.setProperty('border-radius', '999px');
+    setCssProps(storageFill, {
+      height: '100%',
+      width: '0%',
+      background: 'var(--accent-coral)',
+      'border-radius': '999px',
+    });
 
     storageTrack.appendChild(storageFill);
     storageCard.append(storageText, storageTrack);
@@ -533,15 +556,15 @@ export class ParentGateModal {
 
     const tipTitle = document.createElement('h3');
     tipTitle.className = 'parent-tip-title';
-    tipTitle.style.setProperty('font-family', 'var(--font-display)');
-    tipTitle.style.setProperty('font-size', '0.98rem');
-    tipTitle.style.setProperty('margin', '0 0 4px');
+    setCssProps(tipTitle, {
+      'font-family': 'var(--font-display)',
+      'font-size': '0.98rem',
+      margin: '0 0 4px',
+    });
 
     const tipBody = document.createElement('p');
     tipBody.className = 'parent-tip-body';
-    tipBody.style.setProperty('font-size', '0.84rem');
-    tipBody.style.setProperty('line-height', '1.4');
-    tipBody.style.setProperty('margin', '0');
+    setCssProps(tipBody, { 'font-size': '0.84rem', 'line-height': '1.4', margin: '0' });
 
     const pwaInstall = getPwaInstallController();
     const installBtn = this.createActionButton(
@@ -578,8 +601,7 @@ export class ParentGateModal {
     statusBanner.setAttribute('role', 'status');
     statusBanner.setAttribute('aria-live', 'polite');
     statusBanner.hidden = true;
-    statusBanner.style.setProperty('font-size', '0.86rem');
-    statusBanner.style.setProperty('font-weight', '600');
+    setCssProps(statusBanner, { 'font-size': '0.86rem', 'font-weight': '600' });
     this.statusEl = statusBanner;
 
     const pwaCtrl = getPwaUpdateController();
@@ -630,19 +652,9 @@ export class ParentGateModal {
     btn.id = id;
     btn.className = 'parent-action-btn';
     btn.dataset.touchRole = 'primary';
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'btn-svg');
-    const sym = typeof document !== 'undefined' ? document.querySelector(iconHref) : null;
-    const viewBox =
-      sym?.getAttribute('viewBox') ?? (iconHref === '#icon-new-sheet' ? '0 0 48 48' : '0 0 24 24');
-    svg.setAttribute('viewBox', viewBox);
-    svg.setAttribute('aria-hidden', 'true');
-    const useEl = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    useEl.setAttribute('href', iconHref);
-    svg.appendChild(useEl);
     const span = document.createElement('span');
     span.textContent = label;
-    btn.append(svg, span);
+    btn.append(createIconSvg(iconHref, true), span);
     bindTactileButtonTap(btn, this.shell, () => {
       void onClick();
     });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { CommandHistory } from '../../src/core/command-log';
-import { CURRENT_REPLAY_VERSION, isReplayVersionSupported } from '../../src/core/constants';
+import { CURRENT_REPLAY_VERSION, isReplayVersionSupported, REPLAY_MAX_OPS } from '../../src/core/constants';
 import { hasReplayableCommandsAfterClear, trimReplayAfterFullClear } from '../../src/core/replay-trim';
 import type {
   PatternAsset,
@@ -538,5 +538,179 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
     } finally {
       globalThis.window = prevWin;
     }
+  });
+
+  it('clears pendingUndoQueue on persistCommand so Undo -> Draw -> Undo preserves exact order and cursor', async () => {
+    const events: Array<{ op: 'cmd' | 'undo'; cursor: number; paper: string }> = [];
+    let livePaper: 'warm_ivory' | 'cold_press' | 'kraft_tan' = 'warm_ivory';
+    let nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 1 };
+    let cmdCommitCount = 0;
+
+    const fakeDb = {
+      commitArtworkDelta: async (p: { commandCursor: number; paperId: string }) => {
+        cmdCommitCount += 1;
+        if (cmdCommitCount === 1) await new Promise((r) => setTimeout(r, 25));
+        events.push({ op: 'cmd', cursor: p.commandCursor, paper: p.paperId });
+      },
+      commitUndoDelta: async (p: { commandCursor: number; paperId: string }) => {
+        events.push({ op: 'undo', cursor: p.commandCursor, paper: p.paperId });
+      },
+    } as unknown as StudioDatabase;
+
+    const fakeStack = {
+      consumeLastMutationDelta: () => nextDelta,
+      getDimensions: () => ({ width: 1600, height: 1200 }),
+      getInitialSnapshot: () => ({
+        width: 1600,
+        height: 1200,
+        paperId: 'warm_ivory' as const,
+        coloringSheetId: null,
+      }),
+      getLayerCount: () => 1,
+      getActivePaper: () => livePaper,
+      getActiveColoringPageId: () => null,
+      getColoringPlacementLayout: () => null,
+      getActiveLayerIndex: () => 0,
+      getLayerMetaSnapshots: () => [{ visible: true, opacity: 1, blendMode: 'normal' as const }],
+      isLineArtVisible: () => true,
+      stickers: { getInstances: () => [] },
+      getActivePatternId: () => null,
+      hasVisualMarks: () => true,
+      getLayerCanvases: () => [],
+      captureAllPersistTiles: async () => [],
+    } as unknown as CanvasStack;
+
+    const prevWin = globalThis.window;
+    globalThis.window = {
+      setTimeout: globalThis.setTimeout.bind(globalThis),
+      clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    } as unknown as Window & typeof globalThis;
+    try {
+      const session = new ArtworkSessionManager(fakeDb, fakeStack);
+      const prefs = createDefaultPreferences();
+
+      // 1) Initial slow stroke keeps persistTail busy
+      livePaper = 'cold_press';
+      nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 1 };
+      const p1 = session.persistCommand(
+        'art-race-undo',
+        { kind: 'set_paper', id: 1, paperId: 'cold_press' },
+        prefs
+      );
+
+      // 2) While persistTail is busy: Undo 1 -> Draw cmd2 -> Undo 2 synchronously
+      livePaper = 'warm_ivory';
+      nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: -1 };
+      const pUndo1 = session.persistUndoRedoOrReorder('art-race-undo', prefs);
+
+      livePaper = 'kraft_tan';
+      nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 1 };
+      const pCmd2 = session.persistCommand(
+        'art-race-undo',
+        { kind: 'set_paper', id: 2, paperId: 'kraft_tan' },
+        prefs
+      );
+
+      livePaper = 'warm_ivory';
+      nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: -1 };
+      const pUndo2 = session.persistUndoRedoOrReorder('art-race-undo', prefs);
+
+      await Promise.all([p1, pUndo1, pCmd2, pUndo2]);
+      await session.flushPendingPersistence();
+
+      // Undo 2 MUST run after cmd2 with warm_ivory (not coalesce into Undo 1 before cmd2)
+      expect(events).toEqual([
+        { op: 'cmd', cursor: 1, paper: 'cold_press' },
+        { op: 'undo', cursor: 0, paper: 'warm_ivory' },
+        { op: 'cmd', cursor: 1, paper: 'kraft_tan' },
+        { op: 'undo', cursor: 0, paper: 'warm_ivory' },
+      ]);
+      expect(session.getArtworkCommandCursor('art-race-undo')).toBe(0);
+    } finally {
+      globalThis.window = prevWin;
+    }
+  });
+
+  it('does not duplicate post-Clear or REPLAY_MAX_OPS commands in buildReplayForOpenOp', async () => {
+    const mkStroke = (id: number): StudioCommand => ({
+      kind: 'stroke',
+      id,
+      layerIndex: 0,
+      tool: 'crayon',
+      color: '#EE3233',
+      size: 20,
+      opacity: 1,
+      symmetry: 'none',
+      slotIndex: 0,
+      seed: id,
+      points: [
+        { x: 10, y: 10, p: 0.5, t: 0, a: 0, dt: 0 },
+        { x: 30, y: 30, p: 0.5, t: 0, a: 0, dt: 10 },
+      ],
+    });
+    const s1 = mkStroke(1);
+    const clearAll: StudioCommand = {
+      kind: 'clear_layer',
+      id: 2,
+      layerIndex: 0,
+      allLayers: true,
+      clearStickers: true,
+    };
+    const s2 = mkStroke(3);
+    const s3 = mkStroke(4);
+    const mockStack = {
+      getDimensions: () => ({ width: 1600, height: 1200 }),
+      getInitialSnapshot: () => ({
+        width: 1600,
+        height: 1200,
+        paperId: 'warm_ivory' as const,
+        coloringSheetId: null,
+      }),
+      getActiveColoringPageId: () => null,
+      getActivePaper: () => 'warm_ivory' as const,
+      getColoringPlacementLayout: () => null,
+      getLayerCount: () => 1,
+      stickers: { getCustomAsset: () => undefined },
+      coloring: { getCustomAsset: () => undefined },
+    };
+    const mockDb = {
+      getReplay: async () => ({ artworkId: 'art-clr', seed: 1337, commands: [s1, clearAll, s2, s3] }),
+      getArtworkMeta: async () => null,
+      getStickerAsset: async () => null,
+      getPatternAsset: async () => null,
+    };
+
+    const res = await buildReplayForOpenOp({
+      artworkId: 'art-clr',
+      liveCommands: [s3],
+      restoredFromTiles: true,
+      db: mockDb as never,
+      stack: mockStack as never,
+      customPatternsById: new Map(),
+      sessionState: { commandCursor: 4, baseRestoredCursor: 3, replayVersion: CURRENT_REPLAY_VERSION },
+      referencedAssetIds: [],
+    });
+    expect(res?.replay.commands.map((c) => c.id)).toEqual([3, 4]);
+
+    // Also verify capped log (>= REPLAY_MAX_OPS) never appends duplicate live tail
+    const cappedCmds = Array.from({ length: REPLAY_MAX_OPS }, (_, i) => mkStroke(i + 1));
+    const cappedRes = await buildReplayForOpenOp({
+      artworkId: 'art-cap',
+      liveCommands: [mkStroke(REPLAY_MAX_OPS + 1)],
+      restoredFromTiles: true,
+      db: {
+        ...mockDb,
+        getReplay: async () => ({ artworkId: 'art-cap', seed: 1337, commands: cappedCmds }),
+      } as never,
+      stack: mockStack as never,
+      customPatternsById: new Map(),
+      sessionState: {
+        commandCursor: REPLAY_MAX_OPS + 1,
+        baseRestoredCursor: REPLAY_MAX_OPS,
+        replayVersion: CURRENT_REPLAY_VERSION,
+      },
+      referencedAssetIds: [],
+    });
+    expect(cappedRes?.replay.commands).toHaveLength(REPLAY_MAX_OPS);
   });
 });

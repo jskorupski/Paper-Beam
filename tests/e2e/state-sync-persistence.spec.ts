@@ -273,12 +273,16 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     );
     expect(await countNonPaperPixels(page)).toBe(0);
 
-    // Undo Delete restores the deleted artwork back cleanly
+    // Undo Delete restores the deleted artwork back cleanly and preserves slot-0 "Now" pin
     await page.locator('#btn-undo-delete').click();
     await page.waitForFunction(
       (oldId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === oldId,
       activeId
     );
+    const firstCard = page.locator('.gallery-grid .gallery-card').first();
+    await expect(firstCard).toHaveAttribute('data-artwork-id', activeId);
+    await expect(firstCard).toHaveClass(/is-current/);
+    await expect(firstCard.locator('.gallery-now-badge')).toHaveText('Now');
     await page.locator('#btn-close-gallery').click();
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(originalHash);
   });

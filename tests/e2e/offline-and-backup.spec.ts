@@ -179,4 +179,129 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     await expect(page.locator('#btn-parent-install-app')).toBeHidden();
     await expect(page.locator('#parent-install-card')).toContainText('Offline App Installed');
   });
+
+  test('Undo -> Shape -> Undo -> Reload never resurrects undone shape', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    // Draw two strokes to ensure active IDB persistence and busy persistTail
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.2, canvasBox.y + canvasBox.height * 0.3);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.3, {
+      steps: 6,
+    });
+    await page.mouse.up();
+
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.2, canvasBox.y + canvasBox.height * 0.55);
+    await page.mouse.down();
+    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.55, {
+      steps: 6,
+    });
+    await page.mouse.up();
+
+    // Immediately execute synchronous Undo -> placeShape('star') -> Undo while persistTail is busy
+    const liveHash = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return '';
+      dbg.triggerUndo();
+      dbg.placeShape('star', 800, 600, 180, 180);
+      dbg.triggerUndo();
+      return dbg.getCanvasPixelHash();
+    });
+
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? -1)
+      .toBe(1);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+
+    const reloadedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const reloadedCmds = await page.evaluate(
+      async () => (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? -1
+    );
+    expect(reloadedHash).toBe(liveHash);
+    expect(reloadedCmds).toBe(1);
+  });
+
+  test('Draw -> Clear -> Draw -> Reload -> Draw -> Replay has exact non-duplicated command count', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+
+    const drag = async (x0: number, y0: number, x1: number, y1: number) => {
+      await page.mouse.move(canvasBox.x + canvasBox.width * x0, canvasBox.y + canvasBox.height * y0);
+      await page.mouse.down();
+      await page.mouse.move(canvasBox.x + canvasBox.width * x1, canvasBox.y + canvasBox.height * y1, {
+        steps: 6,
+      });
+      await page.mouse.up();
+    };
+
+    // Draw S1 -> Clear All -> Draw S2 -> Reload -> Draw S3
+    await drag(0.2, 0.25, 0.7, 0.25);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+    await drag(0.2, 0.55, 0.7, 0.55);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
+      .toBe(3);
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+
+    await drag(0.2, 0.75, 0.7, 0.75);
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
+      .toBe(4);
+
+    // Open Movie Replay: post-Clear trimmed timeline must have exact 2 steps ([S2, S3]), NOT 3
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    const maxSteps = await page.evaluate(() => {
+      const slider = document.querySelector('#replay-dialog input[type="range"]') as HTMLInputElement | null;
+      return slider ? Number(slider.max) : -1;
+    });
+    expect(maxSteps).toBe(2);
+    await page.locator('#btn-close-replay').click();
+  });
+
+  test('Export Backup on untouched blank sheet does not create a phantom gallery artwork', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+
+    const beforeCount = await page.evaluate(
+      async () => (await window.__STUDIO_DEBUG__?.getGalleryCount()) ?? -1
+    );
+    expect(beforeCount).toBe(0);
+
+    const backupJson = await page.evaluate(
+      async () => (await window.__STUDIO_DEBUG__?.exportBackupJson()) ?? ''
+    );
+    const parsed = JSON.parse(backupJson) as { artworks: unknown[] };
+    expect(parsed.artworks).toHaveLength(0);
+
+    const afterCount = await page.evaluate(
+      async () => (await window.__STUDIO_DEBUG__?.getGalleryCount()) ?? -1
+    );
+    expect(afterCount).toBe(0);
+  });
 });

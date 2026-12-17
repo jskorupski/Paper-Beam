@@ -33,7 +33,7 @@ export interface GalleryViewCallbacks {
   onNewSheet(): Promise<void>;
   onTapFeedback(): void;
   onDeletedArtwork(id: string): void;
-  onRestoredArtwork(id: string): void;
+  onRestoredArtwork(id: string): void | Promise<void>;
 }
 
 export function isNonStandaloneIos(): boolean {
@@ -724,7 +724,7 @@ export class GalleryView {
     const restored = await this.callbacks.db.restoreArtwork(artworkId);
     if (!restored) return;
     this.callbacks.onTapFeedback();
-    this.callbacks.onRestoredArtwork(artworkId);
+    await this.callbacks.onRestoredArtwork(artworkId);
     if (this.dialog.open) {
       await this.refresh();
       const restoredBtn =

@@ -255,6 +255,47 @@ export function decompressRgba32(encoded: Uint8Array): Uint32Array {
   return decompressRgba32Into(encoded, new Uint32Array(pixelCount));
 }
 
+/** Returns true when `bytes` begins with a `PBR1` or `PBR2` RGBA RLE header. */
+export function isCompressedRgbaBuffer(bytes: Uint8Array): boolean {
+  return (
+    bytes.byteLength >= 8 &&
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x42 &&
+    bytes[2] === 0x52 &&
+    (bytes[3] === 0x31 || bytes[3] === 0x32)
+  );
+}
+
+/** Compresses an RGBA `Uint8ClampedArray` into a tight `byteOffset === 0` `PBR2` `ArrayBuffer`. */
+export function compressAssetRgbaBuffer(rgba: Uint8ClampedArray): ArrayBuffer {
+  const px32 =
+    (rgba.byteOffset & 3) === 0
+      ? new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength >>> 2)
+      : new Uint32Array(rgba.slice().buffer);
+  const compressed = compressRgba32(px32);
+  if (compressed.byteOffset === 0 && compressed.byteLength === compressed.buffer.byteLength) {
+    return compressed.buffer as ArrayBuffer;
+  }
+  return compressed.slice().buffer;
+}
+
+/** Decodes either `PBR1`/`PBR2`-compressed or legacy raw RGBA asset bytes into `outRgba`. */
+export function decodeAssetRgbaToBytes(
+  rgbaBytes: ArrayBuffer,
+  outRgba: Uint8ClampedArray,
+  expectedPixels: number
+): void {
+  const raw = new Uint8Array(rgbaBytes);
+  if (isCompressedRgbaBuffer(raw)) {
+    decompressRgba32Into(raw, new Uint32Array(outRgba.buffer, outRgba.byteOffset, expectedPixels));
+    return;
+  }
+  const expectedBytes = expectedPixels * 4;
+  const src =
+    raw.byteLength === expectedBytes ? raw : raw.subarray(0, Math.min(raw.byteLength, expectedBytes));
+  outRgba.set(src);
+}
+
 /** Compresses 8-bit region-alpha masks into a bounded `PBB1` byte RLE buffer. */
 export function compressBytesRle(data: Uint8Array): Uint8Array {
   const len = data.length;

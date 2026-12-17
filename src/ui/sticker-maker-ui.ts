@@ -8,12 +8,14 @@ import {
   fitStickerDimensions,
   STICKER_MAX_DIM,
 } from '../core/die-cut';
+import { compressAssetRgbaBuffer, decodeAssetRgbaToBytes } from '../core/rle-codec';
 import type { CuratedStickerDef, StickerAsset, StickerFinish, StudioTier, ThemeId } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
 
 export const STICKER_DRAW_BUFFER_PX = 320;
 const STICKER_STROKE_WIDTH_PX = 14;
+const STICKER_TRAY_THUMB_MAX_PX = 128;
 
 const THEME_ICONS: Record<ThemeId, string> = {
   animals: '#icon-theme-animals',
@@ -310,16 +312,37 @@ export class StickerStudioModal {
       btn.dataset.customStickerId = asset.id;
       btn.setAttribute('aria-label', 'Place Custom Sticker');
 
+      const scale = Math.min(1, STICKER_TRAY_THUMB_MAX_PX / Math.max(1, asset.width, asset.height));
+      const thumbW = Math.max(1, Math.round(asset.width * scale));
+      const thumbH = Math.max(1, Math.round(asset.height * scale));
       const thumb = document.createElement('canvas');
       thumb.className = 'sticker-thumb-canvas';
-      thumb.width = asset.width;
-      thumb.height = asset.height;
+      thumb.width = thumbW;
+      thumb.height = thumbH;
       thumb.setAttribute('aria-hidden', 'true');
       const tctx = thumb.getContext('2d');
       if (tctx) {
-        const img = tctx.createImageData(asset.width, asset.height);
-        img.data.set(new Uint8ClampedArray(asset.rgbaBytes));
-        tctx.putImageData(img, 0, 0);
+        if (thumbW === asset.width && thumbH === asset.height) {
+          const img = tctx.createImageData(asset.width, asset.height);
+          decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
+          tctx.putImageData(img, 0, 0);
+        } else {
+          const tmp = document.createElement('canvas');
+          tmp.width = asset.width;
+          tmp.height = asset.height;
+          try {
+            const tmpCtx = tmp.getContext('2d');
+            if (tmpCtx) {
+              const img = tmpCtx.createImageData(asset.width, asset.height);
+              decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
+              tmpCtx.putImageData(img, 0, 0);
+              tctx.drawImage(tmp, 0, 0, thumbW, thumbH);
+            }
+          } finally {
+            tmp.width = 0;
+            tmp.height = 0;
+          }
+        }
       }
       btn.appendChild(thumb);
 
@@ -533,8 +556,7 @@ export class StickerStudioModal {
       return;
     }
 
-    const rgbaBytes = new ArrayBuffer(dieCut.rgba.byteLength);
-    new Uint8ClampedArray(rgbaBytes).set(dieCut.rgba);
+    const rgbaBytes = compressAssetRgbaBuffer(dieCut.rgba);
 
     const asset: StickerAsset = {
       id: `stk-custom-${Date.now()}-${this.customCounter++}`,

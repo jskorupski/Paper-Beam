@@ -82,7 +82,7 @@ export interface StudioModalsContext {
   restoreLatestArtwork: (force?: boolean) => Promise<void>;
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
   onArtworkDeleted?: (id: string) => void;
-  onArtworkRestored?: (id: string) => void;
+  onArtworkRestored?: (id: string) => void | Promise<void>;
   persistSceneMetaOnly?: () => Promise<void>;
   openBlankDrawSheet?: () => Promise<void>;
   convertDrawingToColoringPage?: () => Promise<number>;
@@ -115,9 +115,9 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.sound.playClearWhoosh();
       ctx.haptics.trigger('undo');
     },
-    onRestoredArtwork: (id) => {
-      ctx.onArtworkRestored?.(id);
+    onRestoredArtwork: async (id) => {
       tap();
+      await ctx.onArtworkRestored?.(id);
     },
   });
 
@@ -210,7 +210,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       tierController.sync();
       ctx.syncMuteUi();
     },
-    onExportBackup: () => ctx.session.exportBackupJson(ctx.getPrefs(), ctx.getActiveArtworkId()),
+    onExportBackup: async () => {
+      await ctx.flushIfDirty();
+      return ctx.session.exportBackupJson(ctx.getPrefs());
+    },
     onImportBackup: (json) =>
       ctx.session.importBackupJson(json, async (restored, artworksCount) => {
         await applyRestoredBackupState(ctx, bundle, restored, artworksCount);

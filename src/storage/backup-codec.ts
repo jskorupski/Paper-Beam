@@ -1,3 +1,5 @@
+import { BRUSH_SPECS } from '../core/brush-math';
+import { isCompressedRgbaBuffer } from '../core/rle-codec';
 import type {
   BackupPayloadV1,
   BackupSerializedArtwork,
@@ -13,11 +15,13 @@ import type {
   StickerInstance,
   StoredArtworkMeta,
   StoredArtworkReplay,
+  StudioCommand,
   StudioPreferences,
 } from '../core/types';
 import { sanitizePreferences } from './prefs-store';
 
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
+const MAX_BACKUP_DIM_PX = 4096;
 
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const BASE64_LOOKUP = new Int16Array(128).fill(-1);
@@ -41,6 +45,146 @@ const VALID_BLEND_MODES = new Set<LayerBlendMode>(['normal', 'multiply', 'screen
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNum(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isValidDim(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= MAX_BACKUP_DIM_PX;
+}
+
+function isLayerIdx(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 8;
+}
+
+function isValidAssetRgbaPayload(buf: ArrayBuffer, width: number, height: number): boolean {
+  const expectedPixels = width * height;
+  if (buf.byteLength === expectedPixels * 4) return true;
+  const bytes = new Uint8Array(buf);
+  if (!isCompressedRgbaBuffer(bytes)) return false;
+  if (bytes[3] === 0x31 && bytes.byteLength < 12) return false;
+  const dv = new DataView(buf);
+  return dv.getUint32(4, true) === expectedPixels;
+}
+
+function isValidQuantizedPoint(pt: unknown): boolean {
+  return (
+    isPlainObject(pt) &&
+    isFiniteNum(pt.x) &&
+    isFiniteNum(pt.y) &&
+    isFiniteNum(pt.p) &&
+    isFiniteNum(pt.t) &&
+    isFiniteNum(pt.a) &&
+    isFiniteNum(pt.dt)
+  );
+}
+
+function isValidStudioCommand(raw: unknown): raw is StudioCommand {
+  if (!isPlainObject(raw) || typeof raw.kind !== 'string' || !isFiniteNum(raw.id)) return false;
+  switch (raw.kind) {
+    case 'stroke':
+      return (
+        isLayerIdx(raw.layerIndex) &&
+        typeof raw.tool === 'string' &&
+        Object.hasOwn(BRUSH_SPECS, raw.tool) &&
+        typeof raw.color === 'string' &&
+        isFiniteNum(raw.size) &&
+        isFiniteNum(raw.opacity) &&
+        typeof raw.symmetry === 'string' &&
+        isFiniteNum(raw.slotIndex) &&
+        isFiniteNum(raw.seed) &&
+        Array.isArray(raw.points) &&
+        raw.points.every(isValidQuantizedPoint)
+      );
+    case 'fill':
+      return (
+        isLayerIdx(raw.layerIndex) &&
+        isFiniteNum(raw.x) &&
+        isFiniteNum(raw.y) &&
+        typeof raw.color === 'string' &&
+        isFiniteNum(raw.seed)
+      );
+    case 'pattern_fill':
+      return (
+        isLayerIdx(raw.layerIndex) &&
+        typeof raw.patternId === 'string' &&
+        isFiniteNum(raw.x) &&
+        isFiniteNum(raw.y)
+      );
+    case 'shape':
+      return (
+        isLayerIdx(raw.layerIndex) &&
+        typeof raw.shapeKind === 'string' &&
+        isFiniteNum(raw.cx) &&
+        isFiniteNum(raw.cy) &&
+        isFiniteNum(raw.rx) &&
+        isFiniteNum(raw.ry) &&
+        isFiniteNum(raw.rotationRad) &&
+        typeof raw.color === 'string' &&
+        typeof raw.styleMode === 'string' &&
+        isFiniteNum(raw.strokeWidth)
+      );
+    case 'stamp_cutout':
+      return (
+        isLayerIdx(raw.layerIndex) &&
+        typeof raw.foldMode === 'string' &&
+        typeof raw.paperColor === 'string' &&
+        isFiniteNum(raw.cx) &&
+        isFiniteNum(raw.cy) &&
+        isFiniteNum(raw.sizePx) &&
+        Array.isArray(raw.cuts)
+      );
+    case 'place_sticker':
+      return (
+        isPlainObject(raw.instance) &&
+        typeof raw.instance.instanceId === 'string' &&
+        typeof raw.instance.assetId === 'string' &&
+        isFiniteNum(raw.instance.cx) &&
+        isFiniteNum(raw.instance.cy) &&
+        isFiniteNum(raw.instance.scale) &&
+        isFiniteNum(raw.instance.rotationRad) &&
+        typeof raw.instance.finish === 'string' &&
+        VALID_FINISHES.has(raw.instance.finish as StickerFinish)
+      );
+    case 'transform_sticker':
+      return (
+        typeof raw.instanceId === 'string' &&
+        isFiniteNum(raw.cx) &&
+        isFiniteNum(raw.cy) &&
+        isFiniteNum(raw.scale) &&
+        isFiniteNum(raw.rotationRad)
+      );
+    case 'remove_sticker':
+      return typeof raw.instanceId === 'string';
+    case 'set_coloring':
+      return raw.pageId === null || typeof raw.pageId === 'string';
+    case 'clear_layer':
+      return isLayerIdx(raw.layerIndex);
+    case 'set_paper':
+      return typeof raw.paperId === 'string' && VALID_PAPERS.has(raw.paperId as PaperId);
+    case 'set_layer_style':
+      return isLayerIdx(raw.layerIndex);
+    case 'reorder_layer':
+      return isLayerIdx(raw.fromIndex) && isLayerIdx(raw.toIndex);
+    case 'remap_artboard':
+      return (
+        isValidDim(raw.width) &&
+        isValidDim(raw.height) &&
+        isFiniteNum(raw.sx) &&
+        isFiniteNum(raw.sy) &&
+        isFiniteNum(raw.sw) &&
+        isFiniteNum(raw.sh) &&
+        isFiniteNum(raw.dx) &&
+        isFiniteNum(raw.dy) &&
+        isFiniteNum(raw.drawW) &&
+        isFiniteNum(raw.drawH) &&
+        isFiniteNum(raw.scale)
+      );
+    default:
+      return false;
+  }
 }
 
 /**
@@ -212,11 +356,15 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
   if (!isPlainObject(raw)) return null;
   if (
     typeof raw.id !== 'string' ||
-    typeof raw.createdAt !== 'number' ||
-    typeof raw.updatedAt !== 'number' ||
-    typeof raw.width !== 'number' ||
-    typeof raw.height !== 'number' ||
+    raw.id.length === 0 ||
+    !isFiniteNum(raw.createdAt) ||
+    !isFiniteNum(raw.updatedAt) ||
+    !isValidDim(raw.width) ||
+    !isValidDim(raw.height) ||
     typeof raw.layerCount !== 'number' ||
+    !Number.isInteger(raw.layerCount) ||
+    raw.layerCount < 1 ||
+    raw.layerCount > 8 ||
     typeof raw.paperId !== 'string' ||
     !VALID_PAPERS.has(raw.paperId as PaperId) ||
     !Array.isArray(raw.referencedAssetIds) ||
@@ -249,10 +397,12 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
     if (!isPlainObject(val)) return undefined;
     if (
       (val.orientation === 'portrait' || val.orientation === 'landscape') &&
-      typeof val.dx === 'number' &&
-      typeof val.dy === 'number' &&
-      typeof val.drawW === 'number' &&
-      typeof val.drawH === 'number'
+      isFiniteNum(val.dx) &&
+      isFiniteNum(val.dy) &&
+      isFiniteNum(val.drawW) &&
+      val.drawW > 0 &&
+      isFiniteNum(val.drawH) &&
+      val.drawH > 0
     ) {
       return {
         orientation: val.orientation,
@@ -266,8 +416,8 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
   };
   const parsedCl = parseLayout(raw.coloringLayout);
   if (parsedCl) meta.coloringLayout = parsedCl;
-  if (typeof raw.initialWidth === 'number' && raw.initialWidth > 0) meta.initialWidth = raw.initialWidth;
-  if (typeof raw.initialHeight === 'number' && raw.initialHeight > 0) meta.initialHeight = raw.initialHeight;
+  if (isValidDim(raw.initialWidth)) meta.initialWidth = raw.initialWidth;
+  if (isValidDim(raw.initialHeight)) meta.initialHeight = raw.initialHeight;
   if (typeof raw.initialPaperId === 'string' && VALID_PAPERS.has(raw.initialPaperId as PaperId)) {
     meta.initialPaperId = raw.initialPaperId as PaperId;
   }
@@ -351,8 +501,16 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
 
 function decodeReplayRecord(raw: unknown): StoredArtworkReplay | null {
   if (!isPlainObject(raw)) return null;
-  if (typeof raw.artworkId !== 'string' || typeof raw.seed !== 'number' || !Array.isArray(raw.commands)) {
+  if (
+    typeof raw.artworkId !== 'string' ||
+    raw.artworkId.length === 0 ||
+    !isFiniteNum(raw.seed) ||
+    !Array.isArray(raw.commands)
+  ) {
     return null;
+  }
+  for (const cmd of raw.commands) {
+    if (!isValidStudioCommand(cmd)) return null;
   }
   return {
     artworkId: raw.artworkId,
@@ -365,16 +523,19 @@ function decodeStickerRecord(raw: unknown): StickerAsset | null {
   if (!isPlainObject(raw)) return null;
   if (
     typeof raw.id !== 'string' ||
-    typeof raw.createdAt !== 'number' ||
+    raw.id.length === 0 ||
+    !isFiniteNum(raw.createdAt) ||
     typeof raw.trayVisible !== 'boolean' ||
-    typeof raw.width !== 'number' ||
-    typeof raw.height !== 'number' ||
+    !isValidDim(raw.width) ||
+    !isValidDim(raw.height) ||
     typeof raw.finish !== 'string' ||
     !VALID_FINISHES.has(raw.finish as StickerFinish) ||
     typeof raw.rgbaB64 !== 'string'
   ) {
     return null;
   }
+  const rgbaBytes = base64ToArrayBuffer(raw.rgbaB64);
+  if (!isValidAssetRgbaPayload(rgbaBytes, raw.width, raw.height)) return null;
   return {
     id: raw.id,
     createdAt: raw.createdAt,
@@ -382,7 +543,7 @@ function decodeStickerRecord(raw: unknown): StickerAsset | null {
     width: raw.width,
     height: raw.height,
     finish: raw.finish as StickerFinish,
-    rgbaBytes: base64ToArrayBuffer(raw.rgbaB64),
+    rgbaBytes,
   };
 }
 
@@ -390,16 +551,19 @@ function decodePatternRecord(raw: unknown): PatternAsset | null {
   if (!isPlainObject(raw)) return null;
   if (
     typeof raw.id !== 'string' ||
-    typeof raw.createdAt !== 'number' ||
+    raw.id.length === 0 ||
+    !isFiniteNum(raw.createdAt) ||
     typeof raw.trayVisible !== 'boolean' ||
-    typeof raw.width !== 'number' ||
-    typeof raw.height !== 'number' ||
+    !isValidDim(raw.width) ||
+    !isValidDim(raw.height) ||
     typeof raw.tiling !== 'string' ||
     !VALID_TILINGS.has(raw.tiling as PatternTilingMode) ||
     typeof raw.rgbaB64 !== 'string'
   ) {
     return null;
   }
+  const rgbaBytes = base64ToArrayBuffer(raw.rgbaB64);
+  if (!isValidAssetRgbaPayload(rgbaBytes, raw.width, raw.height)) return null;
   return {
     id: raw.id,
     createdAt: raw.createdAt,
@@ -407,7 +571,7 @@ function decodePatternRecord(raw: unknown): PatternAsset | null {
     width: raw.width,
     height: raw.height,
     tiling: raw.tiling as PatternTilingMode,
-    rgbaBytes: base64ToArrayBuffer(raw.rgbaB64),
+    rgbaBytes,
   };
 }
 

@@ -530,15 +530,17 @@ export async function stackRestoreTileBundleWithCtx(
   c: StackMutationCtx,
   meta: T.StoredArtworkMeta,
   tiles: readonly T.StoredTileRecord[],
-  tier: T.StudioTier
-): Promise<void> {
+  tier: T.StudioTier,
+  isCancelled?: () => boolean
+): Promise<boolean> {
+  if (isCancelled?.()) return false;
   c.tileUndo.clear();
   c.activeStrokeUndo.clear();
   c.resetHistory();
   c.setSelectedStickerId(null);
   c.activeStrokes.clear();
   c.wetPool.disposeAll();
-  await restoreStackFromTileBundleOp({
+  const applied = await restoreStackFromTileBundleOp({
     meta,
     tiles,
     tier,
@@ -558,9 +560,12 @@ export async function stackRestoreTileBundleWithCtx(
     setInitialColoringPageId: c.setInitialColoringPageId,
     setLineArtVisible: c.setLineArtVisible,
     setActiveLayerIndex: c.setActiveLayerIndex,
+    isCancelled,
   });
+  if (!applied || isCancelled?.()) return false;
   c.syncTier(tier);
   c.renderFull();
+  return true;
 }
 
 export function buildStackMutationCtxOp(

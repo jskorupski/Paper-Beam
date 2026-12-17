@@ -6,6 +6,7 @@ import type {
   FillCommand,
   FoldCutOp,
   FoldMode,
+  PatternAsset,
   PatternFillCommand,
   PlaceStickerCommand,
   QuantizedPoint,
@@ -56,6 +57,7 @@ export interface StackCommandOpsHost {
   coloring: ColoringLayerController;
   stickers: StickerLayerManager;
   customPatternTiles: Map<string, HTMLCanvasElement>;
+  customPatternAssets?: Map<string, PatternAsset>;
   layers: HTMLCanvasElement[];
   layerCtxs: CanvasRenderingContext2D[];
   activeStrokes: Map<number, ActiveStrokeState>;
@@ -102,7 +104,7 @@ export function stackBucketFillOp(
     coloring: h.coloring,
     ripples: h.ripples,
     onBeforeCommit,
-    resolvePatternTile: (id) => resolvePatternTileCanvas(id, h.customPatternTiles),
+    resolvePatternTile: (id) => resolvePatternTileCanvas(id, h.customPatternTiles, h.customPatternAssets),
     captureCheckpoint: h.captureCheckpoint
       ? () => h.captureCheckpoint?.(h.activeLayerIndex) ?? null
       : undefined,
@@ -194,7 +196,7 @@ export function stackBeginStrokeOp(
 ): void {
   const seed = (h.baseSeed ^ ((h.history.getCursor() + 1) * 7919) ^ (slotIndex * 104729)) >>> 0;
   const patId = tool === 'pattern_brush' ? (h.activePatternId ?? 'pat-polka') : undefined;
-  const patTile = patId ? resolvePatternTileCanvas(patId, h.customPatternTiles) : null;
+  const patTile = patId ? resolvePatternTileCanvas(patId, h.customPatternTiles, h.customPatternAssets) : null;
   createActiveStrokeState({
     pointerId,
     slotIndex,
@@ -332,14 +334,19 @@ export async function stackReplaySequenceOp(
   resetBlank: (tier: StudioTier) => void,
   setInitialPage: (pageId: string | null, tier: StudioTier) => Promise<void>,
   ensureLayerCount: (count: number) => void,
-  loadPage: (pageId: string | null, tier: StudioTier, record: boolean) => Promise<void>
-): Promise<void> {
+  loadPage: (pageId: string | null, tier: StudioTier, record: boolean) => Promise<void>,
+  isCancelled?: () => boolean
+): Promise<boolean> {
+  if (isCancelled?.()) return false;
   resetBlank(tier);
-  if (initialColoringPageId) await setInitialPage(initialColoringPageId, tier);
+  if (initialColoringPageId) {
+    await setInitialPage(initialColoringPageId, tier);
+    if (isCancelled?.()) return false;
+  }
   const maxLayer = getReplayMaxLayer(commands);
   ensureLayerCount(Math.max(MAX_PAINT_LAYERS_BY_TIER[tier], maxLayer + 1));
   history.loadPersistedCommands(commands);
-  await runReplaySequence(runnerHost, commands, (p) => loadPage(p, tier, false));
+  return runReplaySequence(runnerHost, commands, (p) => loadPage(p, tier, false), isCancelled);
 }
 
 /** Places a matte/glitter/holo sticker on L3 at default cascade or explicit coordinates. */

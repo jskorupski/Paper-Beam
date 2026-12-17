@@ -633,13 +633,17 @@ export function getReplayMaxLayer(commands: readonly StudioCommand[]): number {
 export async function runReplaySequence(
   host: CommandRunnerHost,
   commands: readonly StudioCommand[],
-  loadColoringPage: (pageId: string | null) => Promise<void>
-): Promise<void> {
+  loadColoringPage: (pageId: string | null) => Promise<void>,
+  isCancelled?: () => boolean
+): Promise<boolean> {
   for (const cmd of commands) {
+    if (isCancelled?.()) return false;
     if (cmd.kind === 'set_coloring') {
       await loadColoringPage(cmd.pageId);
+      if (isCancelled?.()) return false;
     } else {
       executeStudioCommand(host, cmd);
     }
   }
+  return !isCancelled?.();
 }

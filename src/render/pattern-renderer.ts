@@ -5,6 +5,7 @@ import {
   type PatternTileStroke,
 } from '../core/pattern-math';
 import { createPrng, deriveSeed } from '../core/prng';
+import { decodeAssetRgbaToBytes } from '../core/rle-codec';
 import type { PatternAsset, PatternTilingMode, StarterPatternDef } from '../core/types';
 
 export {
@@ -514,13 +515,13 @@ export function renderTiledPatternPreview(
 }
 
 /**
- * Reconstructs a pattern tile canvas from stored `PatternAsset` RGBA bytes.
+ * Reconstructs a pattern tile canvas from stored `PatternAsset` RGBA bytes (`PBR2` or legacy raw).
  */
 export function createPatternFromRgbaBytes(asset: PatternAsset): HTMLCanvasElement {
   const { canvas, ctx } = createTileCanvas(asset.width, asset.height);
   canvas.dataset.patternTiling = asset.tiling;
   const imgData = ctx.createImageData(asset.width, asset.height);
-  imgData.data.set(new Uint8ClampedArray(asset.rgbaBytes));
+  decodeAssetRgbaToBytes(asset.rgbaBytes, imgData.data, asset.width * asset.height);
   ctx.putImageData(imgData, 0, 0);
   return canvas;
 }

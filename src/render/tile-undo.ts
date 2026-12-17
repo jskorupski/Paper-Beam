@@ -419,6 +419,17 @@ export class TileUndoManager {
     return this.totalBytes;
   }
 
+  collectSceneAssetRefs(): string[] {
+    const refs = new Set<string>();
+    for (const entry of this.entries) {
+      for (const scene of [entry.beforeScene, entry.afterScene]) {
+        if (scene.coloringPageId) refs.add(scene.coloringPageId);
+        for (const s of scene.stickers) refs.add(s.assetId);
+      }
+    }
+    return Array.from(refs);
+  }
+
   clear(): void {
     this.entries = [];
     this.cursor = 0;

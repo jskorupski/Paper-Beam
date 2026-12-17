@@ -156,15 +156,17 @@ export function bindAppDebugApi(
     },
     getGalleryCount: async () => (await ctx.db.listArtworks()).length,
     openGallery: async () => {
-      await ctx.session.flushPendingPersistence();
-      await ctx.session.flushSnapshotNow(extra.getActiveArtworkId(), ctx.getPrefs());
+      await ctx.flushIfDirty();
       await modals.galleryView.open();
     },
     openTierSwitcher: () => modals.tierController.open(),
     playMovieReplay: async (speed) => {
       await ctx.launchReplayForArtwork(extra.getActiveArtworkId(), speed);
     },
-    exportBackupJson: () => ctx.session.exportBackupJson(ctx.getPrefs(), extra.getActiveArtworkId()),
+    exportBackupJson: async () => {
+      await ctx.flushIfDirty();
+      return ctx.session.exportBackupJson(ctx.getPrefs());
+    },
     importBackupJson: async (json) => {
       const res = await ctx.session.importBackupJson(json, async (restored, artworksCount) => {
         await applyRestoredBackupState(ctx, modals, restored, artworksCount, extra.syncPaletteTabsUi);

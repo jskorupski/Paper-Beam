@@ -221,17 +221,14 @@ export function snapshotDryStrokeUndoArea(params: {
   const missingByKey = session.dryTouchedCoordsByKey ?? new Map<string, TileCoord>();
 
   const collectBox = (minX: number, minY: number, maxX: number, maxY: number) => {
-    const coords = getTouchedUndoTileCoords(
+    for (const c of getTouchedUndoTileCoords(
       { minX, minY, maxX, maxY },
       logicalWidth,
       logicalHeight,
       targetLayers
-    );
-    for (const c of coords) {
+    )) {
       const key = `${c.layer}:${c.tx}:${c.ty}`;
-      if (!session.beforeTilesByKey.has(key) && !missingByKey.has(key)) {
-        missingByKey.set(key, c);
-      }
+      if (!session.beforeTilesByKey.has(key) && !missingByKey.has(key)) missingByKey.set(key, c);
     }
   };
 
@@ -335,12 +332,9 @@ export function prepareWetStrokeBeforeTiles(params: {
   const coords: TileCoord[] = [];
   const maxTx = Math.floor(Math.max(0, logicalWidth - 1) / UNDO_TILE_SIZE);
   const maxTy = Math.floor(Math.max(0, logicalHeight - 1) / UNDO_TILE_SIZE);
-
   for (const entry of wetTiles) {
     if (entry.tx < 0 || entry.ty < 0 || entry.tx > maxTx || entry.ty > maxTy) continue;
-    for (const layer of targetLayers) {
-      coords.push({ layer, tx: entry.tx, ty: entry.ty });
-    }
+    for (const layer of targetLayers) coords.push({ layer, tx: entry.tx, ty: entry.ty });
   }
   const captured = captureCompressedUndoTiles(
     layers,
@@ -349,9 +343,7 @@ export function prepareWetStrokeBeforeTiles(params: {
     logicalHeight,
     params.layerHasPixels
   );
-  for (const t of captured) {
-    session.beforeTilesByKey.set(`${t.layer}:${t.tx}:${t.ty}`, t);
-  }
+  for (const t of captured) session.beforeTilesByKey.set(`${t.layer}:${t.tx}:${t.ty}`, t);
   return coords;
 }
 
@@ -382,28 +374,16 @@ export function finalizeStrokeUndoEntry(params: {
       );
     } else {
       beforeTiles = Array.from(session.beforeTilesByKey.values());
-      touchedCoords = beforeTiles.map((t) => ({
-        layer: t.layer,
-        tx: t.tx,
-        ty: t.ty,
-      }));
+      touchedCoords = beforeTiles.map((t) => ({ layer: t.layer, tx: t.tx, ty: t.ty }));
     }
     const afterTiles = captureCompressedUndoTiles(layers, touchedCoords, logicalWidth, logicalHeight);
     tileUndo.push(
-      {
-        commandCursorDelta: 1,
-        beforeScene: session.beforeScene,
-        afterScene,
-        beforeTiles,
-        afterTiles,
-      },
+      { commandCursorDelta: 1, beforeScene: session.beforeScene, afterScene, beforeTiles, afterTiles },
       tier
     );
     return undoTilesToPersistCoords(touchedCoords, logicalWidth, logicalHeight);
   } finally {
-    if (registry) {
-      releaseDryBackupSurfaces(session, registry);
-    }
+    if (registry) releaseDryBackupSurfaces(session, registry);
   }
 }
 
@@ -621,7 +601,9 @@ export async function restoreStackFromTileBundleOp(params: {
   setInitialColoringPageId: (p: string | null) => void;
   setLineArtVisible: (v: boolean) => void;
   setActiveLayerIndex: (idx: number) => void;
-}): Promise<void> {
+  isCancelled?: () => boolean;
+}): Promise<boolean> {
+  if (params.isCancelled?.()) return false;
   const { meta, tiles, tier } = params;
   const w = meta.width || 1600;
   const h = meta.height || 1200;
@@ -662,14 +644,23 @@ export async function restoreStackFromTileBundleOp(params: {
 
   if (meta.coloringSheetId) {
     await params.coloring.loadPage(meta.coloringSheetId, params.registry, w, h, meta.coloringLayout);
+    if (params.isCancelled?.()) return false;
   } else {
     params.coloring.clear(params.registry);
   }
 
-  const restoredHasPixels = await restorePersistTilesToLayers(tiles, params.layerCtxs, w, h);
+  const restoredHasPixels = await restorePersistTilesToLayers(
+    tiles,
+    params.layerCtxs,
+    w,
+    h,
+    params.isCancelled
+  );
+  if (params.isCancelled?.()) return false;
   for (let i = 0; i < params.layerHasPixels.length; i++) {
     params.layerHasPixels[i] = restoredHasPixels[i] ?? false;
   }
+  return true;
 }
 
 export function performTileUndoOrRedoOnStack(params: {

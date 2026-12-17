@@ -1,6 +1,6 @@
 import { getCuratedStickerById } from '../content/starter-stickers';
 import { applyDieCutBorderToRgba, DIE_CUT_BORDER_PX } from '../core/die-cut';
-import { decompressRgba32Into } from '../core/rle-codec';
+import { decodeAssetRgbaToBytes } from '../core/rle-codec';
 import type { StickerAsset, StickerFinish, StickerInstance } from '../core/types';
 
 export const STICKER_CACHE_MAX_LRU = 16;
@@ -527,18 +527,7 @@ export class StickerLayerManager {
         return null;
       }
       const imgData = cctx.createImageData(custom.width, custom.height);
-      const rawBytes = new Uint8Array(custom.rgbaBytes);
-      const isCompressed =
-        rawBytes.byteLength >= 8 &&
-        rawBytes[0] === 0x50 &&
-        rawBytes[1] === 0x42 &&
-        rawBytes[2] === 0x52 &&
-        (rawBytes[3] === 0x31 || rawBytes[3] === 0x32);
-      if (isCompressed) {
-        decompressRgba32Into(rawBytes, new Uint32Array(imgData.data.buffer));
-      } else {
-        imgData.data.set(new Uint8ClampedArray(custom.rgbaBytes));
-      }
+      decodeAssetRgbaToBytes(custom.rgbaBytes, imgData.data, custom.width * custom.height);
       cctx.putImageData(imgData, 0, 0);
       const alphaBytes = extractAlphaChannel(imgData.data);
       const baked = bakeStickerShadowCanvas(rawCanvas, custom.width, custom.height);

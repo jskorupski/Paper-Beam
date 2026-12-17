@@ -52,7 +52,7 @@ export async function shareOrDownloadArtworkPng(
   sourceCanvas: HTMLCanvasElement,
   filename = 'paperbeam-artwork.png',
   paperColorHex = '#FCF9F2'
-): Promise<'shared' | 'downloaded'> {
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const blob = await flattenCanvasToPngBlob(sourceCanvas, paperColorHex);
 
   if (
@@ -71,7 +71,7 @@ export async function shareOrDownloadArtworkPng(
         return 'shared';
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
-          return 'shared';
+          return 'cancelled';
         }
       }
     }
@@ -87,24 +87,68 @@ export async function shareOrDownloadArtworkPng(
     anchor.click();
     anchor.remove();
   } finally {
-    URL.revokeObjectURL(objectUrl);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
   }
 
   return 'downloaded';
 }
 
+function buildCleanPrintSheetContainer(
+  sourceCanvas: HTMLCanvasElement,
+  paperColorHex: string
+): HTMLElement | null {
+  const width = sourceCanvas.width;
+  const height = sourceCanvas.height;
+  if (width <= 0 || height <= 0) return null;
+
+  const tempCanvas = document.createElement('canvas');
+  tempCanvas.width = width;
+  tempCanvas.height = height;
+  let dataUrl = '';
+  try {
+    const ctx = tempCanvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = paperColorHex;
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(sourceCanvas, 0, 0);
+    dataUrl = tempCanvas.toDataURL('image/png');
+  } finally {
+    tempCanvas.width = 0;
+    tempCanvas.height = 0;
+  }
+  if (!dataUrl) return null;
+
+  const container = document.createElement('div');
+  container.id = 'paperbeam-print-sheet';
+  container.className = 'paperbeam-print-sheet';
+  const img = document.createElement('img');
+  img.className = 'paperbeam-print-img';
+  img.alt = 'PaperBeam Artwork';
+  img.src = dataUrl;
+  container.appendChild(img);
+  return container;
+}
+
 /**
- * Marks the document body for `@media print` sheet formatting and triggers `window.print()`.
+ * Mounts a clean 1x unzoomed light-mat artwork sheet for `@media print` (when `sourceCanvas`
+ * is provided), triggers `window.print()`, and tears down the print container on `afterprint`.
  */
-export function printCurrentArtworkSheet(): void {
+export function printCurrentArtworkSheet(sourceCanvas?: HTMLCanvasElement, paperColorHex = '#FCF9F2'): void {
   const body = document.body;
+  document.getElementById('paperbeam-print-sheet')?.remove();
+  const printContainer = sourceCanvas ? buildCleanPrintSheetContainer(sourceCanvas, paperColorHex) : null;
+  if (printContainer) {
+    body.appendChild(printContainer);
+    body.classList.add('has-clean-print-sheet');
+  }
   body.classList.add('is-printing-sheet');
 
   let cleanedUp = false;
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
-    body.classList.remove('is-printing-sheet');
+    body.classList.remove('is-printing-sheet', 'has-clean-print-sheet');
+    printContainer?.remove();
     window.removeEventListener('afterprint', cleanup);
   };
 

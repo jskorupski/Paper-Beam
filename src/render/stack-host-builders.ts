@@ -47,6 +47,7 @@ export interface StackInternalState {
   coloring: ColoringLayerController;
   stickers: StickerLayerManager;
   customPatternTiles: Map<string, HTMLCanvasElement>;
+  customPatternAssets?: Map<string, PatternAsset>;
   layers: HTMLCanvasElement[];
   layerCtxs: CanvasRenderingContext2D[];
   layerVisible: boolean[];
@@ -102,6 +103,7 @@ export function clearStackCustomAssetsOp(s: StackInternalState, resetActivePatte
     c.height = 0;
   }
   s.customPatternTiles.clear();
+  s.customPatternAssets?.clear();
   resetActivePattern();
 }
 
@@ -156,6 +158,7 @@ export function buildOpsHostFromState(s: StackInternalState): StackCommandOpsHos
     coloring: s.coloring,
     stickers: s.stickers,
     customPatternTiles: s.customPatternTiles,
+    customPatternAssets: s.customPatternAssets,
     layers: s.layers,
     layerCtxs: s.layerCtxs,
     activeStrokes: s.activeStrokes,
@@ -181,6 +184,7 @@ export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHo
     coloring: s.coloring,
     stickers: s.stickers,
     customPatternTiles: s.customPatternTiles,
+    customPatternAssets: s.customPatternAssets,
     getLogicalSize: () => ({ width: s.logicalWidth, height: s.logicalHeight }),
     getLayerCtx: (idx) => s.layerCtxs[idx],
     getAllLayerCtxs: () => s.layerCtxs,

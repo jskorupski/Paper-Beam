@@ -2,6 +2,7 @@ import { getStarterPatternById, STARTER_PATTERNS } from '../content/starter-patt
 import { getSwatchesForTier } from '../core/color-palettes';
 import { getPatternTilingsForTier, PATTERN_TILE_SIZE, type PatternTileStroke } from '../core/pattern-math';
 import { deriveSeed } from '../core/prng';
+import { compressAssetRgbaBuffer } from '../core/rle-codec';
 import type { PatternAsset, PatternTilingMode, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import {
@@ -424,15 +425,13 @@ export class PatternStudioModal {
       return;
     }
     const img = tileCtx.getImageData(0, 0, PATTERN_TILE_SIZE, PATTERN_TILE_SIZE);
-    const bytes = new Uint8ClampedArray(img.data);
+    const rgbaBytes = compressAssetRgbaBuffer(img.data);
     tile.width = 0;
     tile.height = 0;
 
     const customSig = starter ? null : `${effectiveTiling}|${this.bgHex}|${JSON.stringify(this.strokes)}`;
     if (customSig && customSig === this.lastCustomSig && this.lastCustomAsset) {
       const cached = this.lastCustomAsset;
-      tile.width = 0;
-      tile.height = 0;
       this.onTapFeedback();
       this.close();
       this.onCommit({ patternId: cached.id, starterId: null, tiling: cached.tiling, asset: cached });
@@ -447,7 +446,7 @@ export class PatternStudioModal {
       width: PATTERN_TILE_SIZE,
       height: PATTERN_TILE_SIZE,
       tiling: effectiveTiling,
-      rgbaBytes: bytes.buffer,
+      rgbaBytes,
     };
     if (customSig) {
       this.lastCustomSig = customSig;

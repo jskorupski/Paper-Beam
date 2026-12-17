@@ -339,6 +339,10 @@ html body.reduced-motion #app-shell *::after {
   }
 }
 
+.paperbeam-print-sheet {
+  display: none;
+}
+
 @media print {
   :root {
     color-scheme: light;
@@ -350,6 +354,11 @@ html body.reduced-motion #app-shell *::after {
   body #app-shell .tool-rail,
   body #app-shell .color-tray-popover,
   body #app-shell .desk-popover,
+  body #app-shell .pan-rail,
+  body #app-shell #sticker-studio-drawer,
+  body #app-shell #surprise-roller-bar,
+  body #app-shell #studio-info-toast,
+  body #app-shell #ios-top-edge-guard,
   body #app-shell dialog,
   body #app-shell .undo-toast {
     display: none;
@@ -376,5 +385,29 @@ html body.reduced-motion #app-shell *::after {
     max-width: 100%;
     width: 100%;
     height: auto;
+  }
+
+  body.has-clean-print-sheet #app-shell {
+    display: none;
+  }
+
+  body.has-clean-print-sheet #paperbeam-print-sheet {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: auto;
+    background: #ffffff;
+    margin: 0;
+    padding: 0;
+  }
+
+  body.has-clean-print-sheet .paperbeam-print-img {
+    display: block;
+    max-width: 100%;
+    max-height: 100vh;
+    width: auto;
+    height: auto;
+    object-fit: contain;
   }
 }

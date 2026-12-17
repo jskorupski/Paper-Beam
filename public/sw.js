@@ -84,6 +84,8 @@ async function hasPoisonedPreviousShellCache() {
     for (const key of keys) {
       if (key !== SHELL_CACHE && key.endsWith('-shell')) {
         const prevCache = await caches.open(key);
+        const prevKeys = await prevCache.keys();
+        if (prevKeys.length === 0) continue;
         const prevIndex = await prevCache.match('/');
         if (!isValidResponseForPath('/', prevIndex)) {
           return true;
@@ -153,70 +155,75 @@ self.addEventListener('install', (event) => {
   }
   event.waitUntil(
     (async () => {
-      const cache = await caches.open(SHELL_CACHE);
+      try {
+        const cache = await caches.open(SHELL_CACHE);
 
-      await Promise.all(
-        APP_SHELL_URLS.map(async (url) => {
-          const isCritical = isCriticalShellUrl(url);
-          try {
-            const res = await fetch(url, { cache: isCritical ? 'reload' : 'no-cache' });
-            if (!isValidResponseForPath(url, res)) {
-              if (isCritical) {
-                throw new Error(
-                  `Critical app shell fetch failed (${url}: ${res ? res.status : 'no response'})`
-                );
-              }
-              return;
-            }
-            const cleanRes = await stripRedirectFlag(res);
-            await cache.put(url, cleanRes);
-          } catch (err) {
-            if (isCritical) throw err;
-          }
-        })
-      );
-
-      const indexRes = await cache.match('/');
-      if (!isValidResponseForPath('/', indexRes)) {
-        throw new Error('Critical app shell HTML missing or invalid in cache');
-      }
-      const html = await indexRes.clone().text();
-      if (!html.includes('id="app-shell"')) {
-        throw new Error('Critical app shell HTML missing #app-shell root');
-      }
-      const assetMatches = html.match(/\/assets\/[^"'\s>]+/g) || [];
-      const uniqueAssets = [...new Set(assetMatches)];
-      const expectedAssets = APP_SHELL_URLS.filter((u) => u.startsWith('/assets/'));
-      if (expectedAssets.length > 0) {
-        const assetSet = new Set(uniqueAssets);
-        for (const expectedAsset of expectedAssets) {
-          if (!assetSet.has(expectedAsset)) {
-            throw new Error(`App shell HTML asset skew detected (missing ${expectedAsset})`);
-          }
-        }
-      }
-      if (uniqueAssets.length > 0) {
         await Promise.all(
-          uniqueAssets.map(async (url) => {
-            const existing = await cache.match(url);
-            if (isValidResponseForPath(url, existing)) {
-              return;
+          APP_SHELL_URLS.map(async (url) => {
+            const isCritical = isCriticalShellUrl(url);
+            try {
+              const res = await fetch(url, { cache: isCritical ? 'reload' : 'no-cache' });
+              if (!isValidResponseForPath(url, res)) {
+                if (isCritical) {
+                  throw new Error(
+                    `Critical app shell fetch failed (${url}: ${res ? res.status : 'no response'})`
+                  );
+                }
+                return;
+              }
+              const cleanRes = await stripRedirectFlag(res);
+              await cache.put(url, cleanRes);
+            } catch (err) {
+              if (isCritical) throw err;
             }
-            const res = await fetch(url, { cache: 'reload' });
-            if (!isValidResponseForPath(url, res)) {
-              throw new Error(
-                `Critical hashed asset fetch failed (${url}: ${res ? res.status : 'no response'})`
-              );
-            }
-            const cleanRes = await stripRedirectFlag(res);
-            await cache.put(url, cleanRes);
           })
         );
-      }
 
-      // Only skipWaiting automatically on initial install or to heal a poisoned shell cache!
-      if (!self.registration.active || (await hasPoisonedPreviousShellCache())) {
-        await self.skipWaiting();
+        const indexRes = await cache.match('/');
+        if (!isValidResponseForPath('/', indexRes)) {
+          throw new Error('Critical app shell HTML missing or invalid in cache');
+        }
+        const html = await indexRes.clone().text();
+        if (!html.includes('id="app-shell"')) {
+          throw new Error('Critical app shell HTML missing #app-shell root');
+        }
+        const assetMatches = html.match(/\/assets\/[^"'\s>]+/g) || [];
+        const uniqueAssets = [...new Set(assetMatches)];
+        const expectedAssets = APP_SHELL_URLS.filter((u) => u.startsWith('/assets/'));
+        if (expectedAssets.length > 0) {
+          const assetSet = new Set(uniqueAssets);
+          for (const expectedAsset of expectedAssets) {
+            if (!assetSet.has(expectedAsset)) {
+              throw new Error(`App shell HTML asset skew detected (missing ${expectedAsset})`);
+            }
+          }
+        }
+        if (uniqueAssets.length > 0) {
+          await Promise.all(
+            uniqueAssets.map(async (url) => {
+              const existing = await cache.match(url);
+              if (isValidResponseForPath(url, existing)) {
+                return;
+              }
+              const res = await fetch(url, { cache: 'reload' });
+              if (!isValidResponseForPath(url, res)) {
+                throw new Error(
+                  `Critical hashed asset fetch failed (${url}: ${res ? res.status : 'no response'})`
+                );
+              }
+              const cleanRes = await stripRedirectFlag(res);
+              await cache.put(url, cleanRes);
+            })
+          );
+        }
+
+        // Only skipWaiting automatically on initial install or to heal a poisoned shell cache!
+        if (!self.registration.active || (await hasPoisonedPreviousShellCache())) {
+          await self.skipWaiting();
+        }
+      } catch (err) {
+        await caches.delete(SHELL_CACHE).catch(() => undefined);
+        throw err;
       }
     })()
   );

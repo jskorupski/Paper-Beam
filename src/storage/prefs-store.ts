@@ -68,7 +68,7 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
     rawLastW / rawLastH <= 2.75;
 
   const activeTool =
-    typeof obj.activeTool === 'string' && obj.activeTool in BRUSH_SPECS
+    typeof obj.activeTool === 'string' && Object.hasOwn(BRUSH_SPECS, obj.activeTool)
       ? (obj.activeTool as BrushToolId)
       : 'crayon';
   const legacyOpacity =
@@ -81,7 +81,7 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
   if (obj.toolOpacities && typeof obj.toolOpacities === 'object') {
     for (const [k, v] of Object.entries(obj.toolOpacities as Record<string, unknown>)) {
       if (
-        k in BRUSH_SPECS &&
+        Object.hasOwn(BRUSH_SPECS, k) &&
         !OPACITY_HIDDEN_TOOLS.has(k as BrushToolId) &&
         typeof v === 'number' &&
         Number.isFinite(v) &&

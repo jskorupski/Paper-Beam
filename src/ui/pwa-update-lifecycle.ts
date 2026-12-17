@@ -29,6 +29,7 @@ export interface PwaLifecycleHost {
   hadControllerAtBoot: boolean;
   isStrokeActive: () => boolean;
   isModalOpen?: () => boolean;
+  flushBeforeReload?: () => Promise<void>;
   reloadPage: () => void;
   readLastReloadAt?: () => number;
   writeLastReloadAt?: (ts: number) => void;
@@ -37,6 +38,7 @@ export interface PwaLifecycleHost {
 
 export class PwaUpdateStateMachine {
   private interacted = false;
+  private interactionSeq = 0;
   private idleResumeWindowOpen = false;
   private approved = false;
   private pendingActivationReload = false;
@@ -48,6 +50,7 @@ export class PwaUpdateStateMachine {
 
   markUserInteracted(): void {
     this.interacted = true;
+    this.interactionSeq += 1;
     this.idleResumeWindowOpen = false;
   }
 
@@ -127,7 +130,7 @@ export class PwaUpdateStateMachine {
   canAutoReloadOnControllerChange(hasWaiting = this.waitingWorker !== null): boolean {
     if (this.host.isStrokeActive()) return false;
     if (this.approved) return true;
-    if (this.interacted) return false;
+    if (this.interacted || this.host.isModalOpen?.()) return false;
     return this.host.hadControllerAtBoot || hasWaiting;
   }
 
@@ -161,12 +164,34 @@ export class PwaUpdateStateMachine {
     if (!waiting || this.host.isStrokeActive()) return false;
     if (explicit) {
       this.approved = true;
-    } else if (this.isInReloadCooldown()) {
+    } else if (this.isInReloadCooldown() || this.host.isModalOpen?.()) {
       return false;
     }
 
-    if (waiting.state === 'activated') {
+    const startInteractionSeq = this.interactionSeq;
+    const canFinishReload = (): boolean =>
+      explicit ||
+      this.approved ||
+      (this.interactionSeq === startInteractionSeq &&
+        !this.host.isStrokeActive() &&
+        !this.host.isModalOpen?.() &&
+        !this.isInReloadCooldown());
+
+    const finishReload = () => {
+      if (this.reloadTriggered) return;
+      if (!canFinishReload()) return;
+      if (this.host.flushBeforeReload) {
+        void this.host.flushBeforeReload().then(() => {
+          if (this.reloadTriggered || !canFinishReload()) return;
+          this.triggerSafeReload();
+        });
+        return;
+      }
       this.triggerSafeReload();
+    };
+
+    if (waiting.state === 'activated') {
+      finishReload();
       return true;
     }
     if (waiting.state === 'redundant') {
@@ -179,7 +204,7 @@ export class PwaUpdateStateMachine {
       if (waiting.state === 'activated') {
         waiting.removeEventListener('statechange', onStateChange);
         if (fallbackId) clearTimeout(fallbackId);
-        this.triggerSafeReload();
+        finishReload();
       } else if (waiting.state === 'redundant') {
         waiting.removeEventListener('statechange', onStateChange);
         if (fallbackId) clearTimeout(fallbackId);
@@ -196,10 +221,10 @@ export class PwaUpdateStateMachine {
         this.setWaitingWorker(null);
         return;
       }
-      if (this.host.isStrokeActive()) {
+      if ((explicit || this.approved) && this.host.isStrokeActive()) {
         this.pendingActivationReload = true;
       } else {
-        this.triggerSafeReload();
+        finishReload();
       }
     }, fallbackTimerMs);
     return true;
@@ -248,16 +273,26 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     'serviceWorker' in navigator &&
     Boolean(navigator.serviceWorker.controller);
 
+  let flushHook: (() => Promise<void>) | null = null;
+  const flushBeforeReload = async () => {
+    if (!flushHook) return;
+    try {
+      await Promise.race([flushHook(), new Promise<void>((resolve) => window.setTimeout(resolve, 1500))]);
+    } catch {
+      // Non-fatal: still complete deferred reload
+    }
+  };
+
   const machine = new PwaUpdateStateMachine({
     hadControllerAtBoot,
     isStrokeActive,
     isModalOpen,
+    flushBeforeReload,
     reloadPage: () => window.location.reload(),
     readLastReloadAt: safeReadLastReloadAt,
     writeLastReloadAt: safeWriteLastReloadAt,
   });
 
-  let flushHook: (() => Promise<void>) | null = null;
   let activeReg: ServiceWorkerRegistration | null = null;
   let regPromise: Promise<ServiceWorkerRegistration | null> | null = null;
   let installingWorker: ServiceWorker | null = null;
@@ -281,8 +316,8 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     machine.markUserInteracted();
     clearIdleResumeWindow();
   };
-  window.addEventListener('pointerdown', latchInput, { capture: true, passive: true, once: true });
-  window.addEventListener('keydown', latchInput, { capture: true, passive: true, once: true });
+  window.addEventListener('pointerdown', latchInput, { capture: true, passive: true });
+  window.addEventListener('keydown', latchInput, { capture: true, passive: true });
 
   const openIdleResumeWindow = (hiddenDurationMs: number) => {
     clearIdleResumeWindow();
@@ -301,15 +336,6 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     };
   };
 
-  const flushBeforeReload = async () => {
-    if (!flushHook) return;
-    try {
-      await Promise.race([flushHook(), new Promise<void>((resolve) => window.setTimeout(resolve, 1500))]);
-    } catch {
-      // Non-fatal: still complete deferred reload
-    }
-  };
-
   const settleStroke = () => {
     window.setTimeout(() => {
       if (!machine.hasPendingActivationReload() || isStrokeActive()) return;
@@ -326,11 +352,7 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     if (applying || !machine.hasWaitingWorker() || isStrokeActive()) return false;
     applying = true;
     try {
-      try {
-        await flushHook?.();
-      } catch {
-        // Non-fatal: still evaluate waiting SW update
-      }
+      await flushBeforeReload();
       if (mode === 'idle-resume') {
         if (
           !machine.canAutoReloadOnIdleResume(idleDurationMs ?? 0) ||
@@ -382,6 +404,16 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     });
   };
 
+  const ensureRegistration = (): Promise<ServiceWorkerRegistration | null> => {
+    if (activeReg) return Promise.resolve(activeReg);
+    if (!regPromise) {
+      regPromise = registerServiceWorker().finally(() => {
+        regPromise = null;
+      });
+    }
+    return regPromise;
+  };
+
   const runThrottledCheck = async (force = false): Promise<PwaUpdateCheckStatus> => {
     if (
       typeof navigator === 'undefined' ||
@@ -390,8 +422,8 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     ) {
       return 'unsupported';
     }
-    if (!activeReg && regPromise) {
-      await regPromise;
+    if (!activeReg && (regPromise || navigator.onLine !== false)) {
+      await ensureRegistration();
     }
     if (!activeReg) {
       return navigator.onLine === false ? 'offline' : 'unsupported';
@@ -458,7 +490,7 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
       }
     });
 
-    regPromise = registerServiceWorker();
+    void ensureRegistration();
 
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') {

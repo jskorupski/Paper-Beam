@@ -16,6 +16,10 @@ export class CommandHistory {
     return this.commands.slice(0, this.cursor);
   }
 
+  getAllCommands(): readonly StudioCommand[] {
+    return this.commands;
+  }
+
   getCursor(): number {
     return this.cursor;
   }

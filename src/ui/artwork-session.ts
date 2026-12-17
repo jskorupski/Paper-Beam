@@ -20,6 +20,7 @@ import {
   collectCustomAssetIds,
   enforceStorageQuotaGuardOp,
   exportStudioBackupOp,
+  hydrateAssetsForIdsOp,
   importStudioBackupOp,
   isCustomAssetRef,
   loadReplayPayloadOp,
@@ -60,8 +61,15 @@ export class ArtworkSessionManager {
       replaceAllTiles: boolean;
       dirtyTiles: Map<string, TileCoord>;
       cursorDelta: number;
-      promise: Promise<number>;
       prefs: StudioPreferences;
+      startEpoch: number;
+      cancelled: boolean;
+      metaFields: ReturnType<ArtworkSessionManager['captureScenePersistMeta']>;
+      tilesPromise: Promise<{
+        upserts: Awaited<ReturnType<CanvasStack['captureAllPersistTiles']>>;
+        deletes: TileCoord[];
+      }>;
+      promise: Promise<number>;
     }
   >();
 
@@ -99,7 +107,23 @@ export class ArtworkSessionManager {
     return this.stateByArtwork.get(artworkId)?.commandCursor ?? 0;
   }
 
+  private clearPendingUndo(artworkId?: string, cancel = false): void {
+    if (artworkId !== undefined) {
+      const entry = this.pendingUndoQueue.get(artworkId);
+      if (entry) {
+        if (cancel) entry.cancelled = true;
+        this.pendingUndoQueue.delete(artworkId);
+      }
+      return;
+    }
+    if (cancel) {
+      for (const entry of this.pendingUndoQueue.values()) entry.cancelled = true;
+    }
+    this.pendingUndoQueue.clear();
+  }
+
   deleteArtworkState(artworkId: string): void {
+    this.clearPendingUndo(artworkId, true);
     this.warmCache.invalidate(artworkId);
     this.stateByArtwork.delete(artworkId);
   }
@@ -179,14 +203,12 @@ export class ArtworkSessionManager {
         this.db.listVisiblePatterns(),
       ]);
       for (const s of stickers) this.registerStickerOrColoring(s);
-      const prevPat = this.stack.getActivePatternId();
       for (const p of patterns) {
         this.customPatternsById.set(p.id, p);
-        this.stack.setActivePattern(p.id, p);
+        this.stack.registerCustomPattern?.(p);
       }
-      this.stack.setActivePattern(prevPat);
       this.customAssetsHydrated = true;
-      if (stickers.length > 0) this.stack.redraw();
+      if (stickers.length > 0 && this.stack.stickers.getInstances().length > 0) this.stack.redraw();
     } catch {
       this.customAssetsHydrated = false;
     }
@@ -207,41 +229,15 @@ export class ArtworkSessionManager {
     referencedAssetIds?: readonly string[],
     initialColoringSheetId?: string | null
   ): Promise<void> {
-    const { stickerIds, patternIds } = collectCustomAssetIds({
+    await hydrateAssetsForIdsOp({
+      db: this.db,
+      stack: this.stack,
+      customPatternsById: this.customPatternsById,
+      registerStickerOrColoring: (asset) => this.registerStickerOrColoring(asset),
       coloringSheetId,
-      initialColoringSheetId,
       referencedAssetIds,
+      initialColoringSheetId,
     });
-
-    const missingStickers = [...stickerIds].filter(
-      (id) => !this.stack.stickers.getCustomAsset(id) && !this.stack.coloring.getCustomAsset(id)
-    );
-    const missingPatterns = [...patternIds].filter((id) => !this.stack.customPatternTiles.has(id));
-    if (missingStickers.length === 0 && missingPatterns.length === 0) return;
-
-    await Promise.all([
-      ...missingStickers.map(async (id) => {
-        try {
-          const asset = await this.db.getStickerAsset(id);
-          if (asset) this.registerStickerOrColoring(asset);
-        } catch {
-          // Non-fatal
-        }
-      }),
-      ...missingPatterns.map(async (id) => {
-        try {
-          const pat = await this.db.getPatternAsset(id);
-          if (pat) {
-            this.customPatternsById.set(pat.id, pat);
-            const prev = this.stack.getActivePatternId();
-            this.stack.setActivePattern(pat.id, pat);
-            this.stack.setActivePattern(prev);
-          }
-        } catch {
-          // Non-fatal
-        }
-      }),
-    ]);
   }
 
   async hydrateAssetsForCommands(
@@ -277,8 +273,12 @@ export class ArtworkSessionManager {
     return Array.from(refs);
   }
 
-  private captureScenePersistMeta(prefs: StudioPreferences, cmds?: readonly StudioCommand[]) {
-    const dims = this.stack.getDimensions();
+  private captureScenePersistMeta(
+    prefs: StudioPreferences,
+    cmds?: readonly StudioCommand[],
+    src?: ReturnType<NonNullable<CanvasStack['getPersistSnapshotSource']>>
+  ) {
+    const dims = src ? { width: src.width, height: src.height } : this.stack.getDimensions();
     const initialSnap = this.getInitialSnapshotSafe();
     return {
       width: dims.width,
@@ -286,7 +286,7 @@ export class ArtworkSessionManager {
       layerCount: Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount()),
       paperId: this.stack.getActivePaper(),
       coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
-      coloringLayout: this.stack.getColoringPlacementLayout?.() ?? undefined,
+      coloringLayout: src ? src.coloringLayout : (this.stack.getColoringPlacementLayout?.() ?? undefined),
       initialWidth: initialSnap.width,
       initialHeight: initialSnap.height,
       initialPaperId: initialSnap.paperId,
@@ -295,9 +295,35 @@ export class ArtworkSessionManager {
       activeLayerIndex: this.stack.getActiveLayerIndex(),
       layers: this.stack.getLayerMetaSnapshots(),
       lineArtVisible: this.stack.isLineArtVisible(),
-      stickers: this.stack.stickers.getInstances().map((s) => ({ ...s })),
+      stickers: (src ? src.stickers : this.stack.stickers.getInstances()).map((s) => ({ ...s })),
       referencedAssetIds: this.collectReferencedAssets(cmds),
     };
+  }
+
+  private captureTilesForDelta(
+    artworkId: string,
+    dirtyCoords: readonly TileCoord[],
+    replaceAllTiles: boolean,
+    dims: { width: number; height: number },
+    src?: ReturnType<NonNullable<CanvasStack['getPersistSnapshotSource']>>
+  ): Promise<{
+    upserts: Awaited<ReturnType<CanvasStack['captureAllPersistTiles']>>;
+    deletes: TileCoord[];
+  }> {
+    if (src?.captureTiles) return src.captureTiles(artworkId, dirtyCoords, replaceAllTiles);
+    if (replaceAllTiles) {
+      return this.stack.captureAllPersistTiles(artworkId).then((upserts) => ({ upserts, deletes: [] }));
+    }
+    if (dirtyCoords.length > 0) {
+      return capturePersistTiles(
+        this.stack.getLayerCanvases(),
+        dirtyCoords,
+        artworkId,
+        dims.width,
+        dims.height
+      );
+    }
+    return Promise.resolve({ upserts: [], deletes: [] });
   }
 
   persistCommand(
@@ -305,6 +331,7 @@ export class ArtworkSessionManager {
     cmdOrCmds: StudioCommand | readonly StudioCommand[],
     prefs: StudioPreferences
   ): Promise<number> {
+    this.clearPendingUndo(artworkId, false);
     const inputCmds = Array.isArray(cmdOrCmds) ? [...cmdOrCmds] : [cmdOrCmds as StudioCommand];
     const delta = this.stack.consumeLastMutationDelta();
     const allCmds =
@@ -316,20 +343,12 @@ export class ArtworkSessionManager {
     const metaFields = this.captureScenePersistMeta(prefs, allCmds);
     const canvasEmptyAtClear = allCmds.some((c) => c.kind === 'clear_layer') && !this.stack.hasVisualMarks();
     const startEpoch = this.snapshotEpoch;
-    const tilesPromise: Promise<{
-      upserts: Awaited<ReturnType<CanvasStack['captureAllPersistTiles']>>;
-      deletes: TileCoord[];
-    }> = delta.replaceAllTiles
-      ? this.stack.captureAllPersistTiles(artworkId).then((upserts) => ({ upserts, deletes: [] }))
-      : delta.dirtyPersistTiles.length > 0
-        ? capturePersistTiles(
-            this.stack.getLayerCanvases(),
-            delta.dirtyPersistTiles,
-            artworkId,
-            metaFields.width,
-            metaFields.height
-          )
-        : Promise.resolve({ upserts: [], deletes: [] });
+    const tilesPromise = this.captureTilesForDelta(
+      artworkId,
+      delta.dirtyPersistTiles,
+      delta.replaceAllTiles,
+      metaFields
+    );
 
     return this.enqueuePersist(async () => {
       if (this.pendingAssetSaves.size > 0) {
@@ -380,51 +399,59 @@ export class ArtworkSessionManager {
   }
 
   persistUndoRedoOrReorder(artworkId: string, prefs: StudioPreferences): Promise<number> {
-    const src = this.stack.getPersistSnapshotSource?.();
+    const src = this.stack.getPersistSnapshotSource?.() ?? null;
     const delta = this.stack.consumeLastMutationDelta();
     this.warmCache.invalidate(artworkId);
     const prepend = delta.prependCommands ?? [];
+    const startEpoch = this.snapshotEpoch;
+
     if (!src?.captureTiles && prepend.length === 0) {
       const pending = this.pendingUndoQueue.get(artworkId);
       if (pending) {
         pending.replaceAllTiles = pending.replaceAllTiles || delta.replaceAllTiles;
         pending.cursorDelta += delta.commandCursorDelta;
         pending.prefs = prefs;
+        pending.startEpoch = startEpoch;
         for (const t of delta.dirtyPersistTiles) pending.dirtyTiles.set(`${t.layer}:${t.tx}:${t.ty}`, t);
+        pending.metaFields = this.captureScenePersistMeta(prefs);
+        pending.tilesPromise = this.captureTilesForDelta(
+          artworkId,
+          [...pending.dirtyTiles.values()],
+          pending.replaceAllTiles,
+          pending.metaFields
+        );
         return pending.promise;
       }
       const dirtyTiles = new Map<string, TileCoord>();
       for (const t of delta.dirtyPersistTiles) dirtyTiles.set(`${t.layer}:${t.tx}:${t.ty}`, t);
+      const metaFields = this.captureScenePersistMeta(prefs);
+      const tilesPromise = this.captureTilesForDelta(
+        artworkId,
+        [...dirtyTiles.values()],
+        delta.replaceAllTiles,
+        metaFields
+      );
       const entry = {
         replaceAllTiles: delta.replaceAllTiles,
         dirtyTiles,
         cursorDelta: delta.commandCursorDelta,
         prefs,
+        startEpoch,
+        cancelled: false,
+        metaFields,
+        tilesPromise,
         promise: Promise.resolve(0),
       };
       entry.promise = this.enqueuePersist(async () => {
-        this.pendingUndoQueue.delete(artworkId);
+        if (this.pendingUndoQueue.get(artworkId) === entry) this.pendingUndoQueue.delete(artworkId);
+        if (entry.cancelled) return this.getArtworkCommandCursor(artworkId);
         if (this.pendingAssetSaves.size > 0) await Promise.all(Array.from(this.pendingAssetSaves));
-        const d = this.stack.getDimensions();
-        const tilesPromise = entry.replaceAllTiles
-          ? this.stack
-              .captureAllPersistTiles(artworkId)
-              .then((upserts) => ({ upserts, deletes: [] as TileCoord[] }))
-          : entry.dirtyTiles.size > 0
-            ? capturePersistTiles(
-                this.stack.getLayerCanvases(),
-                [...entry.dirtyTiles.values()],
-                artworkId,
-                d.width,
-                d.height
-              )
-            : Promise.resolve({ upserts: [], deletes: [] });
-        const tileChanges = await tilesPromise;
+        const tileChanges = await entry.tilesPromise;
         const st = this.getOrInitState(artworkId);
         const nextCursor = Math.max(0, st.commandCursor + entry.cursorDelta);
         const nextRev = st.revision + 1;
         const meta = {
-          ...this.captureScenePersistMeta(entry.prefs),
+          ...entry.metaFields,
           artworkId,
           revision: nextRev,
           commandCursor: nextCursor,
@@ -440,43 +467,24 @@ export class ArtworkSessionManager {
         }
         st.commandCursor = nextCursor;
         st.revision = nextRev;
-        this.scheduleSnapshotSave(artworkId, entry.prefs);
+        if (this.flushingCount === 0 && this.snapshotEpoch === entry.startEpoch) {
+          this.scheduleSnapshotSave(artworkId, entry.prefs);
+        }
         return nextCursor;
       });
       this.pendingUndoQueue.set(artworkId, entry);
       return entry.promise;
     }
-    const dims = src ? { width: src.width, height: src.height } : this.stack.getDimensions();
-    const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
-    const paperId = this.stack.getActivePaper();
-    const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
-    const coloringLayout = src
-      ? src.coloringLayout
-      : (this.stack.getColoringPlacementLayout?.() ?? undefined);
-    const initialSnap = this.getInitialSnapshotSafe();
-    const activeLayerIndex = this.stack.getActiveLayerIndex();
-    const layers = this.stack.getLayerMetaSnapshots();
-    const lineArtVisible = this.stack.isLineArtVisible();
-    const stickers = (src ? src.stickers : this.stack.stickers.getInstances()).map((s) => ({ ...s }));
-    const referencedAssetIds = this.collectReferencedAssets();
-    const tilesPromise: Promise<{
-      upserts: Awaited<ReturnType<CanvasStack['captureAllPersistTiles']>>;
-      deletes: TileCoord[];
-    }> = src?.captureTiles
-      ? src.captureTiles(artworkId, delta.dirtyPersistTiles, delta.replaceAllTiles)
-      : delta.replaceAllTiles
-        ? this.stack
-            .captureAllPersistTiles(artworkId)
-            .then((upserts) => ({ upserts, deletes: [] as TileCoord[] }))
-        : delta.dirtyPersistTiles.length > 0
-          ? capturePersistTiles(
-              this.stack.getLayerCanvases(),
-              delta.dirtyPersistTiles,
-              artworkId,
-              dims.width,
-              dims.height
-            )
-          : Promise.resolve({ upserts: [], deletes: [] });
+
+    this.clearPendingUndo(artworkId, false);
+    const metaFields = this.captureScenePersistMeta(prefs, prepend, src);
+    const tilesPromise = this.captureTilesForDelta(
+      artworkId,
+      delta.dirtyPersistTiles,
+      delta.replaceAllTiles,
+      metaFields,
+      src
+    );
     return this.enqueuePersist(async () => {
       if (this.pendingAssetSaves.size > 0) await Promise.all(Array.from(this.pendingAssetSaves));
       const tileChanges = await tilesPromise;
@@ -485,26 +493,11 @@ export class ArtworkSessionManager {
       const nextCursor = Math.max(0, seq + delta.commandCursorDelta + prepend.length);
       const nextRev = st.revision + 1;
       const baseMeta = {
+        ...metaFields,
         artworkId,
         revision: nextRev,
         commandCursor: nextCursor,
         replayVersion: st.replayVersion,
-        width: dims.width,
-        height: dims.height,
-        layerCount,
-        paperId,
-        coloringSheetId,
-        coloringLayout,
-        initialWidth: initialSnap.width,
-        initialHeight: initialSnap.height,
-        initialPaperId: initialSnap.paperId,
-        initialColoringSheetId: initialSnap.coloringSheetId,
-        initialColoringLayout: initialSnap.coloringLayout,
-        activeLayerIndex,
-        layers,
-        lineArtVisible,
-        stickers,
-        referencedAssetIds,
         upserts: tileChanges.upserts,
         deletes: tileChanges.deletes,
         replaceAllTiles: delta.replaceAllTiles,
@@ -526,7 +519,9 @@ export class ArtworkSessionManager {
       }
       st.commandCursor = nextCursor;
       st.revision = nextRev;
-      this.scheduleSnapshotSave(artworkId, prefs);
+      if (this.flushingCount === 0 && this.snapshotEpoch === startEpoch) {
+        this.scheduleSnapshotSave(artworkId, prefs);
+      }
       return nextCursor;
     });
   }
@@ -536,69 +531,47 @@ export class ArtworkSessionManager {
     prefs: StudioPreferences,
     storedCommandCount: number
   ): Promise<void> {
-    const dims = this.stack.getDimensions();
-    const initialSnap = this.getInitialSnapshotSafe();
     const st = this.getOrInitState(artworkId);
     const tiles = await this.stack.captureAllPersistTiles(artworkId);
     const now = Date.now();
     const emptyBuf = new ArrayBuffer(0);
-    const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
-    const paperId = this.stack.getActivePaper();
-    const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
-    const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
-    const referencedAssetIds = this.collectReferencedAssets();
+    const sceneMeta = this.captureScenePersistMeta(prefs);
     const meta: StoredArtworkMeta = {
       id: artworkId,
       createdAt: now,
       updatedAt: now,
-      width: dims.width,
-      height: dims.height,
-      layerCount,
-      paperId,
-      coloringSheetId,
-      coloringLayout,
-      initialWidth: initialSnap.width,
-      initialHeight: initialSnap.height,
-      initialPaperId: initialSnap.paperId,
-      initialColoringSheetId: initialSnap.coloringSheetId,
-      initialColoringLayout: initialSnap.coloringLayout,
-      referencedAssetIds,
+      ...sceneMeta,
       thumbnailBytes: emptyBuf,
       compositeBytes: emptyBuf,
-      activeLayerIndex: this.stack.getActiveLayerIndex(),
-      layers: this.stack.getLayerMetaSnapshots(),
-      lineArtVisible: this.stack.isLineArtVisible(),
-      stickers: [...this.stack.stickers.getInstances()],
       commandCursor: storedCommandCount,
       replayVersion: st.replayVersion,
       revision: st.revision,
       thumbnailRevision: st.thumbnailRevision,
     };
-    this.warmCache.put({
-      artworkId,
-      meta,
-      tiles,
-      storedCommandCount,
-      revision: st.revision,
-    });
+    this.warmCache.put({ artworkId, meta, tiles, storedCommandCount, revision: st.revision });
     if (st.revision !== st.thumbnailRevision || st.thumbnailRevision === 0) {
       this.cancelPendingSnapshot();
       const snaps = await this.stack.captureSnapshotBuffers();
       if (snaps) {
-        void this.enqueuePersist(() =>
-          saveThumbnailOrSnapshotOp({
+        void this.enqueuePersist(async () => {
+          await saveThumbnailOrSnapshotOp({
             db: this.db,
             artworkId,
             snaps,
             getState: () => this.getOrInitState(artworkId),
-            paperId,
-            dims,
-            layerCount,
-            coloringSheetId,
-            coloringLayout,
-            referencedAssetIds,
-          })
-        ).catch(() => undefined);
+            paperId: sceneMeta.paperId,
+            dims: { width: sceneMeta.width, height: sceneMeta.height },
+            layerCount: sceneMeta.layerCount,
+            coloringSheetId: sceneMeta.coloringSheetId,
+            coloringLayout: sceneMeta.coloringLayout,
+            referencedAssetIds: sceneMeta.referencedAssetIds,
+          });
+          const cur = this.stateByArtwork.get(artworkId);
+          const cached = this.warmCache.get(artworkId);
+          if (cur && cached && cached.revision === cur.revision) {
+            cached.meta.thumbnailRevision = cur.thumbnailRevision;
+          }
+        }).catch(() => undefined);
       }
     }
   }
@@ -629,6 +602,7 @@ export class ArtworkSessionManager {
   }
 
   persistSceneMetaOnly(artworkId: string, prefs: StudioPreferences): Promise<void> {
+    this.clearPendingUndo(artworkId, false);
     this.warmCache.invalidate(artworkId);
     const metaFields = this.captureScenePersistMeta(prefs);
     return this.enqueuePersist(async () => {
@@ -707,9 +681,15 @@ export class ArtworkSessionManager {
   }
 
   async enforceStorageQuotaGuard(): Promise<void> {
+    const historyCmds =
+      this.stack.history?.getAllCommands?.() ?? this.stack.history?.getActiveCommands?.() ?? [];
+    const protectedSet = new Set<string>(this.collectReferencedAssets(historyCmds));
+    for (const ref of this.stack.tileUndo?.collectSceneAssetRefs?.() ?? []) {
+      if (isCustomAssetRef(ref)) protectedSet.add(ref);
+    }
     await enforceStorageQuotaGuardOp({
       db: this.db,
-      referencedAssets: this.collectReferencedAssets(),
+      referencedAssets: Array.from(protectedSet),
       initialColoringSheetId: this.getInitialSnapshotSafe().coloringSheetId ?? undefined,
     });
   }
@@ -766,6 +746,7 @@ export class ArtworkSessionManager {
       jsonText,
       db: this.db,
       resetSessionState: () => {
+        this.clearPendingUndo(undefined, true);
         this.cancelPendingSnapshot();
         this.warmCache.clear();
         this.stateByArtwork.clear();

@@ -69,6 +69,7 @@ export class CanvasStack {
   readonly coloring = new ColoringLayerController();
   readonly stickers = new StickerLayerManager();
   readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
+  readonly customPatternAssets = new Map<string, T.PatternAsset>();
   readonly tileUndo = new TileUndoManager();
   private symmetryMode: T.SymmetryMode = 'none';
   private symmetryGuideFade = new SymmetryGuideFadeController();
@@ -211,9 +212,12 @@ export class CanvasStack {
     this.redraw();
   }
 
+  registerCustomPattern = (asset: T.PatternAsset) => this.customPatternAssets.set(asset.id, asset);
+
   setActivePattern(patternId: string | null, customAsset?: T.PatternAsset): void {
     this.activePatternId = patternId;
     if (patternId && customAsset) {
+      this.customPatternAssets.set(patternId, customAsset);
       HostBuild.registerCustomPatternTileOp(this.customPatternTiles, patternId, customAsset);
     }
     this.redraw();
@@ -305,6 +309,7 @@ export class CanvasStack {
       coloring: this.coloring,
       stickers: this.stickers,
       customPatternTiles: this.customPatternTiles,
+      customPatternAssets: this.customPatternAssets,
       layers: this.layers,
       layerCtxs: this.layerCtxs,
       layerVisible: this.layerVisible,
@@ -335,12 +340,8 @@ export class CanvasStack {
       activePatternId: this.activePatternId,
       cachedCanvasRect: measureRect ? this.getOrMeasureCanvasRect() : this.cachedCanvasRect,
       transientShapePreview: this.transientShapePreview,
-      setActivePaper: (p) => {
-        this.activePaper = p;
-      },
-      clearSelectedSticker: () => {
-        this.selectedStickerId = null;
-      },
+      setActivePaper: (p) => (this.activePaper = p),
+      clearSelectedSticker: () => (this.selectedStickerId = null),
       executeCommand: (cmd) => this.executeCommand(cmd),
       remapArtboard: (cmd) => this.resizeArtboard(cmd.width, cmd.height, this.currentTier, true, cmd),
     };
@@ -637,9 +638,7 @@ export class CanvasStack {
 
   placeShape = (...args: StackUndo.PlaceShapeArgs): T.ShapeCommand =>
     StackUndo.stackPlaceShapeWithUndo(this.getMutationCtx(), args);
-  beginShapeTrail = () => {
-    this.shapeTrailSession = CraftUndo.stackBeginShapeTrail(this.getMutationCtx());
-  };
+  beginShapeTrail = () => (this.shapeTrailSession = CraftUndo.stackBeginShapeTrail(this.getMutationCtx()));
   stampShapeTrailItem = (...args: StackUndo.PlaceShapeArgs): T.ShapeCommand | null => {
     if (!this.shapeTrailSession) this.beginShapeTrail();
     return this.shapeTrailSession
@@ -708,27 +707,36 @@ export class CanvasStack {
     StackUndo.stackPerformResetBlankWithCtx(this.getMutationCtx(false), this.getInternalState(), tier);
   }
 
-  restoreFromTileBundle(
+  async restoreFromTileBundle(
     meta: T.StoredArtworkMeta,
     tiles: readonly T.StoredTileRecord[],
-    tier: T.StudioTier
-  ): Promise<void> {
+    tier: T.StudioTier,
+    isCancelled?: () => boolean
+  ): Promise<boolean> {
+    if (isCancelled?.()) return false;
     this.clearRotationOriginState();
     this.initialWidth = meta.initialWidth ?? meta.width;
     this.initialHeight = meta.initialHeight ?? meta.height;
     this.initialColoringLayout = meta.initialColoringLayout ?? meta.coloringLayout ?? null;
     this.symmetryGuideFade.reset();
     this.restoredFromTileBundle = true;
-    return StackUndo.stackRestoreTileBundleWithCtx(this.getMutationCtx(false), meta, tiles, tier);
+    return StackUndo.stackRestoreTileBundleWithCtx(
+      this.getMutationCtx(false),
+      meta,
+      tiles,
+      tier,
+      isCancelled
+    );
   }
 
   async replayFromCommands(
     commands: readonly T.StudioCommand[],
     tier: T.StudioTier,
     initialColoringPageId: string | null = null,
-    initialColoringLayout?: T.ColoringPlacementLayout
-  ): Promise<void> {
-    await stackReplaySequenceOp(
+    initialColoringLayout?: T.ColoringPlacementLayout,
+    isCancelled?: () => boolean
+  ): Promise<boolean> {
+    const ok = await stackReplaySequenceOp(
       this.getRunnerHost(),
       this.history,
       commands,
@@ -737,15 +745,16 @@ export class CanvasStack {
       (t) => this.resetBlankArtboard(t),
       (p, t) => this.setInitialColoringPage(p, t, initialColoringLayout),
       (c) => this.ensureLayerCount(c),
-      (p, t, rec) => this.loadColoringPage(p, t, rec)
+      (p, t, rec) => this.loadColoringPage(p, t, rec),
+      isCancelled
     );
+    if (!ok || isCancelled?.()) return false;
     for (const cmd of commands) StackUndo.markCommandLayerHasPixels(this.layerHasPixels, cmd);
     this.renderImmediate();
+    return true;
   }
 
-  executeCommand = (cmd: T.StudioCommand) => {
-    CmdRun.executeStudioCommand(this.getRunnerHost(), cmd);
-  };
+  executeCommand = (cmd: T.StudioCommand) => CmdRun.executeStudioCommand(this.getRunnerHost(), cmd);
 
   markDirty = () => {
     this.dirty = true;

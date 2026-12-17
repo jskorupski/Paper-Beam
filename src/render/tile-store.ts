@@ -276,27 +276,34 @@ export async function restorePersistTilesToLayers(
   tiles: readonly StoredTileRecord[],
   layerCtxs: readonly CanvasRenderingContext2D[],
   logicalWidth: number,
-  logicalHeight: number
+  logicalHeight: number,
+  isCancelled?: () => boolean
 ): Promise<boolean[]> {
+  const hasPixels = layerCtxs.map(() => false);
+  if (isCancelled?.()) return hasPixels;
+
+  let decodedBuffers: Uint32Array[] = [];
+  if (tiles.length > 0) {
+    decodedBuffers = await Promise.all(
+      tiles.map(async (tile) => {
+        const out = new Uint32Array(tile.w * tile.h);
+        await decodeTileRgbaInto(tile.codec, tile.bytes, out);
+        return out;
+      })
+    );
+    if (isCancelled?.()) return hasPixels;
+  }
+
   for (const ctx of layerCtxs) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, logicalWidth, logicalHeight);
     ctx.restore();
   }
-  const hasPixels = layerCtxs.map(() => false);
   if (tiles.length === 0) return hasPixels;
 
   const staging = getTileStaging();
   if (!staging) return hasPixels;
-
-  const decodedBuffers = await Promise.all(
-    tiles.map(async (tile) => {
-      const out = new Uint32Array(tile.w * tile.h);
-      await decodeTileRgbaInto(tile.codec, tile.bytes, out);
-      return out;
-    })
-  );
 
   for (let i = 0; i < tiles.length; i++) {
     const tile = tiles[i];

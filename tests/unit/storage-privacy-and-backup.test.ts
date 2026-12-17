@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { getSwatchesForTier } from '../../src/core/color-palettes';
+import type { CanvasStack } from '../../src/render/canvas-stack';
+import { runPurgeExpiredDeletedArtworksOp } from '../../src/storage/db-bulk-ops';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
+import type { StudioDatabase } from '../../src/storage/studio-db';
+import { ArtworkSessionManager } from '../../src/ui/artwork-session';
 import {
   detectInstalledState,
   detectInstallPlatform,
@@ -330,5 +334,171 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
     expect(shouldShowDeskInstallMenuOption('installed')).toBe(false);
     expect(shouldShowDeskInstallMenuOption('macos-safari')).toBe(false);
     expect(shouldShowDeskInstallMenuOption('browser-manual')).toBe(false);
+  });
+
+  it('rejects Object.prototype keys in sanitizePreferences activeTool and toolOpacities', () => {
+    const sanitized = sanitizePreferences({
+      activeTool: 'toString',
+      toolOpacities: {
+        constructor: 0.5,
+        toString: 0.4,
+        valueOf: 0.3,
+        watercolor: 0.65,
+      },
+    });
+    expect(sanitized.activeTool).toBe('crayon');
+    expect(sanitized.toolOpacities).toEqual({ watercolor: 0.65 });
+    expect(sanitizePreferences({ activeTool: 'constructor' }).activeTool).toBe('crayon');
+  });
+
+  it('unconditionally cleans orphaned trayVisible: false assets while shielding active Undo/Redo refs', async () => {
+    const deletedStickers: string[] = [];
+    const deletedPatterns: string[] = [];
+    const now = Date.now();
+    const oldTs = now - 120_000;
+    const freshTs = now - 5_000;
+
+    const fakeDb = {
+      transaction: () => {
+        const tx = {
+          oncomplete: null as (() => void) | null,
+          onerror: null as (() => void) | null,
+          onabort: null as (() => void) | null,
+          abort: () => undefined,
+          objectStore: (name: string) => ({
+            getAll: () => {
+              const req = { result: [] as unknown[], onsuccess: null as ((ev: unknown) => void) | null };
+              if (name === 'artworks') {
+                req.result = [
+                  {
+                    id: 'art-active',
+                    referencedAssetIds: ['stk-custom-referenced'],
+                    coloringSheetId: undefined,
+                    initialColoringSheetId: undefined,
+                  },
+                ];
+              } else if (name === 'stickers') {
+                req.result = [
+                  { id: 'stk-custom-orphan', trayVisible: false, createdAt: oldTs },
+                  { id: 'stk-custom-undo-redo', trayVisible: false, createdAt: oldTs },
+                  { id: 'stk-custom-referenced', trayVisible: false, createdAt: oldTs },
+                  { id: 'stk-custom-fresh', trayVisible: false, createdAt: freshTs },
+                  { id: 'stk-custom-visible', trayVisible: true, createdAt: oldTs },
+                ];
+              } else if (name === 'patterns') {
+                req.result = [
+                  { id: 'pat-custom-orphan', trayVisible: false, createdAt: oldTs },
+                  { id: 'pat-custom-redo', trayVisible: false, createdAt: oldTs },
+                ];
+              }
+              queueMicrotask(() => req.onsuccess?.({ target: req }));
+              return req;
+            },
+            delete: (id: string) => {
+              if (name === 'stickers') deletedStickers.push(id);
+              if (name === 'patterns') deletedPatterns.push(id);
+            },
+          }),
+        };
+        setTimeout(() => tx.oncomplete?.(), 5);
+        return tx;
+      },
+    } as unknown as IDBDatabase;
+
+    const purged = await runPurgeExpiredDeletedArtworksOp(
+      fakeDb,
+      7 * 24 * 3600 * 1000,
+      new Map(),
+      new Set(['stk-custom-undo-redo', 'pat-custom-redo'])
+    );
+    expect(purged).toBe(0);
+    expect(deletedStickers).toEqual(['stk-custom-orphan']);
+    expect(deletedPatterns).toEqual(['pat-custom-orphan']);
+
+    // Verify ArtworkSessionManager.enforceStorageQuotaGuard shields history + tileUndo refs
+    let capturedProtected: ReadonlySet<string> | undefined;
+    const spyDb = {
+      purgeExpiredDeletedArtworks: async (_ms: number, protectedIds?: ReadonlySet<string>) => {
+        capturedProtected = protectedIds;
+        return 0;
+      },
+      getStorageEstimate: async () => ({ usageBytes: 100, quotaBytes: 10_000, ratio: 0.01 }),
+    } as unknown as StudioDatabase;
+    const spyStack = {
+      getDimensions: () => ({ width: 1600, height: 1200 }),
+      getActivePaper: () => 'warm_ivory' as const,
+      getActiveColoringPageId: () => null,
+      getActivePatternId: () => null,
+      stickers: { getInstances: () => [] },
+      history: {
+        getAllCommands: () => [
+          { kind: 'pattern_fill', id: 1, layerIndex: 0, patternId: 'pat-custom-redo-tail', x: 10, y: 10 },
+        ],
+        getActiveCommands: () => [],
+      },
+      tileUndo: {
+        collectSceneAssetRefs: () => ['cutout-redo-1', 'custom-coloring-redo-2', 'stk-cat'],
+      },
+    } as unknown as CanvasStack;
+
+    const session = new ArtworkSessionManager(spyDb, spyStack);
+    await session.enforceStorageQuotaGuard();
+    expect(capturedProtected?.has('pat-custom-redo-tail')).toBe(true);
+    expect(capturedProtected?.has('cutout-redo-1')).toBe(true);
+    expect(capturedProtected?.has('custom-coloring-redo-2')).toBe(true);
+    expect(capturedProtected?.has('stk-cat')).toBe(false);
+  });
+
+  it('aborts non-explicit PWA auto-reload if user interacts or opens a modal mid-activation and caches /early-install.js no-store', () => {
+    let modalOpen = false;
+    const reloadFn = vi.fn();
+    const sm = new PwaUpdateStateMachine({
+      hadControllerAtBoot: true,
+      isStrokeActive: () => false,
+      isModalOpen: () => modalOpen,
+      reloadPage: reloadFn,
+    });
+    const listeners = new Set<() => void>();
+    const worker = {
+      state: 'installed',
+      postMessage: vi.fn(),
+      addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+      removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
+    };
+    const origWindow = globalThis.window;
+    (globalThis as unknown as { window: { setTimeout: typeof setTimeout } }).window = {
+      setTimeout: (() => 1) as unknown as typeof setTimeout,
+    };
+    try {
+      sm.setWaitingWorker(worker as unknown as ServiceWorker);
+      expect(sm.applyPendingUpdate(4000, false)).toBe(true);
+      // User taps during SW activation before `activated` fires -> auto-reload MUST abort
+      sm.markUserInteracted();
+      worker.state = 'activated';
+      for (const fn of listeners) fn();
+      expect(reloadFn).not.toHaveBeenCalled();
+
+      // Modal opens during idle-resume activation -> auto-reload MUST abort
+      const worker2 = {
+        state: 'installed',
+        postMessage: vi.fn(),
+        addEventListener: (_type: string, fn: () => void) => listeners.add(fn),
+        removeEventListener: (_type: string, fn: () => void) => listeners.delete(fn),
+      };
+      listeners.clear();
+      sm.setWaitingWorker(worker2 as unknown as ServiceWorker);
+      expect(sm.applyPendingUpdate(4000, false)).toBe(true);
+      modalOpen = true;
+      worker2.state = 'activated';
+      for (const fn of listeners) fn();
+      expect(reloadFn).not.toHaveBeenCalled();
+    } finally {
+      (globalThis as unknown as { window: typeof window }).window = origWindow;
+    }
+
+    const headers = readFileSync(resolve(process.cwd(), 'public/_headers'), 'utf8');
+    expect(headers).toContain('/early-install.js\n  Cache-Control: no-cache, no-store, must-revalidate');
+    const sw = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
+    expect(sw).toContain('await caches.delete(SHELL_CACHE)');
   });
 });

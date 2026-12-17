@@ -193,8 +193,8 @@ export class StudioApp {
         this.notebooks.handleArtworkDeleted(id);
         this.refreshSheetsCount();
       },
-      onArtworkRestored: (id) => {
-        this.notebooks.handleArtworkRestored(id);
+      onArtworkRestored: async (id) => {
+        await this.notebooks.handleArtworkRestored(id);
         this.refreshSheetsCount();
       },
       persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
@@ -669,7 +669,7 @@ export class StudioApp {
       persistCommand: (cmd) => this.persistCommand(cmd),
       persistUndoRedo: () => this.persistUndoRedo(),
       persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
-      hasSheetContent: () => hasUserSheetMarks(this.stack) || this.storedCommandCount > 0,
+      hasSheetContent: () => hasUserSheetMarks(this.stack) || this.stack.history.getCursor() > 0,
     });
     bindDeskToolbarEvents(
       this.shell,

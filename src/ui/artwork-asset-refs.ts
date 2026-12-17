@@ -1,4 +1,4 @@
-import { isReplayVersionSupported } from '../core/constants';
+import { isReplayVersionSupported, REPLAY_MAX_OPS } from '../core/constants';
 import { trimReplayAfterFullClear } from '../core/replay-trim';
 import type {
   BackupRestoreResult,
@@ -192,54 +192,81 @@ export async function buildReplayForOpenOp(params: {
 } | null> {
   const { artworkId, liveCommands, restoredFromTiles, db, stack, customPatternsById, sessionState } = params;
   if (sessionState && !isReplayVersionSupported(sessionState.replayVersion)) return null;
-  const payload = await loadReplayPayloadOp({ artworkId, db, stack, customPatternsById });
+  const [rawReplay, artMeta] = await Promise.all([db.getReplay(artworkId), db.getArtworkMeta(artworkId)]);
+  if (artMeta && !isReplayVersionSupported(artMeta.replayVersion)) return null;
   const live = liveCommands ?? [];
   let cmds: StudioCommand[] | null = null;
+  let useLiveMeta = false;
   if (!restoredFromTiles && live.length > 0) {
     cmds = [...live];
+    useLiveMeta = true;
   } else if (restoredFromTiles && live.length > 0) {
-    if (!payload) {
+    if (!rawReplay) {
       cmds = [...live];
+      useLiveMeta = true;
     } else {
       const expected = sessionState?.commandCursor ?? (sessionState?.baseRestoredCursor ?? 0) + live.length;
-      if (payload.replay.commands.length < expected) {
-        const prefixLen = Math.max(0, expected - live.length);
-        cmds = [...payload.replay.commands.slice(0, prefixLen), ...live];
+      const expectedStored = Math.min(expected, REPLAY_MAX_OPS);
+      if (rawReplay.commands.length < expectedStored) {
+        const prefixLen = Math.max(0, Math.min(rawReplay.commands.length, expected - live.length));
+        cmds = [...rawReplay.commands.slice(0, prefixLen), ...live];
+        useLiveMeta = true;
+      } else {
+        cmds = rawReplay.commands;
       }
     }
+  } else if (rawReplay) {
+    cmds = rawReplay.commands;
   }
-  if (!cmds) return payload;
+  if (!cmds || cmds.length === 0) return null;
 
   const dims = stack.getDimensions();
   const initialSnap = stack.getInitialSnapshot();
   const coloringId = stack.getActiveColoringPageId() ?? undefined;
-  const trimmed = trimReplayAfterFullClear(cmds, {
-    width: dims.width,
-    height: dims.height,
-    paperId: stack.getActivePaper(),
-    coloringSheetId: coloringId,
-    coloringLayout: stack.getColoringPlacementLayout() ?? undefined,
-    initialWidth: payload?.meta.initialWidth ?? initialSnap.width,
-    initialHeight: payload?.meta.initialHeight ?? initialSnap.height,
-    initialPaperId: payload?.meta.initialPaperId ?? initialSnap.paperId,
-    initialColoringSheetId:
-      payload?.meta.initialColoringSheetId !== undefined
-        ? payload.meta.initialColoringSheetId
-        : initialSnap.coloringSheetId,
-    initialColoringLayout: payload?.meta.initialColoringLayout ?? initialSnap.coloringLayout,
-    layerCount: stack.getLayerCount(),
-  });
+  const trimmed = trimReplayAfterFullClear(
+    cmds,
+    useLiveMeta
+      ? {
+          width: dims.width,
+          height: dims.height,
+          paperId: stack.getActivePaper(),
+          coloringSheetId: coloringId,
+          coloringLayout: stack.getColoringPlacementLayout() ?? undefined,
+          initialWidth: artMeta?.initialWidth ?? initialSnap.width,
+          initialHeight: artMeta?.initialHeight ?? initialSnap.height,
+          initialPaperId: artMeta?.initialPaperId ?? initialSnap.paperId,
+          initialColoringSheetId:
+            artMeta?.initialColoringSheetId !== undefined
+              ? artMeta.initialColoringSheetId
+              : initialSnap.coloringSheetId,
+          initialColoringLayout: artMeta?.initialColoringLayout ?? initialSnap.coloringLayout,
+          layerCount: stack.getLayerCount(),
+        }
+      : {
+          width: artMeta?.width,
+          height: artMeta?.height,
+          paperId: artMeta?.paperId,
+          coloringSheetId: artMeta?.coloringSheetId,
+          coloringLayout: artMeta?.coloringLayout,
+          initialWidth: artMeta?.initialWidth,
+          initialHeight: artMeta?.initialHeight,
+          initialPaperId: artMeta?.initialPaperId,
+          initialColoringSheetId: artMeta?.initialColoringSheetId,
+          initialColoringLayout: artMeta?.initialColoringLayout,
+          layerCount: artMeta?.layerCount,
+        }
+  );
   if (trimmed.commands.length === 0) return null;
 
   const { stickerIds, patternIds } = collectCustomAssetIds({
     commands: trimmed.commands,
     coloringSheetId: trimmed.meta.coloringSheetId,
     initialColoringSheetId: trimmed.meta.initialColoringSheetId,
-    referencedAssetIds: params.referencedAssetIds,
+    referencedAssetIds: useLiveMeta ? params.referencedAssetIds : artMeta?.referencedAssetIds,
   });
   const assets = await resolveReplayAssets({ db, stack, customPatternsById, stickerIds, patternIds });
   return {
-    replay: { artworkId, seed: payload?.replay.seed ?? 1337, commands: trimmed.commands },
+    replay: { artworkId, seed: rawReplay?.seed ?? 1337, commands: trimmed.commands },
     meta: {
       ...trimmed.meta,
       ...assets,
@@ -276,6 +303,7 @@ export async function exportStudioBackupOp(params: {
   flushActive: (artworkId: string, prefs: StudioPreferences) => Promise<void>;
   flushPending: () => Promise<void>;
 }): Promise<string> {
+  await params.flushPending();
   if (params.activeArtworkId) {
     await params.flushActive(params.activeArtworkId, params.prefs);
   }
@@ -361,6 +389,52 @@ export async function saveThumbnailOrSnapshotOp(params: {
   }
 }
 
+/** Hydrates missing custom sticker, outline, and pattern assets referenced by an artwork into RAM. */
+export async function hydrateAssetsForIdsOp(params: {
+  db: StudioDatabase;
+  stack: CanvasStack;
+  customPatternsById: Map<string, PatternAsset>;
+  registerStickerOrColoring: (asset: StickerAsset) => void;
+  coloringSheetId?: string | null;
+  referencedAssetIds?: readonly string[];
+  initialColoringSheetId?: string | null;
+}): Promise<void> {
+  const { stickerIds, patternIds } = collectCustomAssetIds({
+    coloringSheetId: params.coloringSheetId,
+    initialColoringSheetId: params.initialColoringSheetId,
+    referencedAssetIds: params.referencedAssetIds,
+  });
+  const missingStickers = [...stickerIds].filter(
+    (id) => !params.stack.stickers.getCustomAsset(id) && !params.stack.coloring.getCustomAsset(id)
+  );
+  const missingPatterns = [...patternIds].filter(
+    (id) => !params.stack.customPatternAssets?.has(id) && !params.stack.customPatternTiles.has(id)
+  );
+  if (missingStickers.length === 0 && missingPatterns.length === 0) return;
+
+  await Promise.all([
+    ...missingStickers.map(async (id) => {
+      try {
+        const asset = await params.db.getStickerAsset(id);
+        if (asset) params.registerStickerOrColoring(asset);
+      } catch {
+        // Non-fatal
+      }
+    }),
+    ...missingPatterns.map(async (id) => {
+      try {
+        const pat = await params.db.getPatternAsset(id);
+        if (pat) {
+          params.customPatternsById.set(pat.id, pat);
+          params.stack.registerCustomPattern?.(pat);
+        }
+      } catch {
+        // Non-fatal
+      }
+    }),
+  ]);
+}
+
 /** Captures current tile buffers and commits revision 1 to IDB when first materializing a sheet. */
 export async function materializeTilesOp(params: {
   db: StudioDatabase;
@@ -395,7 +469,6 @@ export async function materializeTilesOp(params: {
     const latest = params.getState();
     if (latest && latest.revision > 0) return;
     const replayVersion = latest?.replayVersion ?? 1;
-    params.setState(1, commandCount, latest?.thumbnailRevision ?? 0, replayVersion);
     await db.commitUndoDelta({
       artworkId,
       revision: 1,
@@ -417,5 +490,6 @@ export async function materializeTilesOp(params: {
       deletes: [],
       replaceAllTiles: true,
     });
+    params.setState(1, commandCount, latest?.thumbnailRevision ?? 0, replayVersion);
   });
 }
