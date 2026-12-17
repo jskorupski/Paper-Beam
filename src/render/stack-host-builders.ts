@@ -167,6 +167,7 @@ export function buildOpsHostFromState(s: StackInternalState): StackCommandOpsHos
     logicalHeight: s.logicalHeight,
     symmetryMode: s.symmetryMode,
     currentTier: s.currentTier,
+    layerVisible: s.layerVisible,
     layerHasPixels: s.layerHasPixels,
     executeCommand: s.executeCommand,
   };
@@ -202,13 +203,11 @@ export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHo
         s.layerBlendMode,
         s.registry
       );
-      const tmp = s.layerHasPixels[fromIndex] ?? false;
-      s.layerHasPixels[fromIndex] = s.layerHasPixels[toIndex] ?? false;
-      s.layerHasPixels[toIndex] = tmp;
     },
     remapArtboard: s.remapArtboard,
     clearSelectedSticker: s.clearSelectedSticker,
-    isLayerBlank: (idx) => !s.layerHasPixels[idx],
+    layerHasPixels: s.layerHasPixels,
+    getLayerVisibility: () => s.layerVisible,
   };
 }
 
@@ -438,6 +437,8 @@ export const renderStackCleanExportOp = (s: StackInternalState): HTMLCanvasEleme
   return scratch ? renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), scratch) : s.displayCanvas;
 };
 
+export type SetPaperOutcome = 'none' | 'initial' | 'pushed' | 'coalesced' | 'popped';
+
 /** Updates paper stock cleanly, skipping no-ops and coalescing consecutive `set_paper` undo entries. */
 export function stackSetPaperOp(opts: {
   paperId: PaperId;
@@ -452,19 +453,24 @@ export function stackSetPaperOp(opts: {
   captureScene: () => UndoSceneSnapshot;
   recordSceneUndo: (b: UndoSceneSnapshot) => void;
   redraw: () => void;
-}): void {
-  if (opts.recordCommand && opts.paperId === opts.activePaper) return;
+}): SetPaperOutcome {
+  if (opts.recordCommand && opts.paperId === opts.activePaper) return 'none';
   if (opts.recordCommand) opts.commitRotation();
-  if (
-    opts.recordCommand &&
-    opts.tileUndo.canCoalesceTopSetPaper() &&
-    opts.history.replaceLastPaper(opts.paperId)
-  ) {
-    opts.setActivePaper(opts.paperId);
-    opts.tileUndo.updateTopAfterPaper(opts.paperId);
-    opts.setCoalesceDelta();
-    opts.redraw();
-    return;
+  if (opts.recordCommand && opts.tileUndo.canCoalesceTopSetPaper()) {
+    if (opts.tileUndo.getTopBeforePaper() === opts.paperId && opts.history.popLastPaper()) {
+      opts.tileUndo.popTopSetPaper();
+      opts.setActivePaper(opts.paperId);
+      opts.setCoalesceDelta();
+      opts.redraw();
+      return 'popped';
+    }
+    if (opts.history.replaceLastPaper(opts.paperId)) {
+      opts.setActivePaper(opts.paperId);
+      opts.tileUndo.updateTopAfterPaper(opts.paperId);
+      opts.setCoalesceDelta();
+      opts.redraw();
+      return 'coalesced';
+    }
   }
   const beforeScene = opts.recordCommand ? opts.captureScene() : null;
   opts.setActivePaper(opts.paperId);
@@ -474,8 +480,12 @@ export function stackSetPaperOp(opts: {
       'play'
     );
     if (beforeScene) opts.recordSceneUndo(beforeScene);
-  } else opts.setInitialPaper(opts.paperId);
+    opts.redraw();
+    return 'pushed';
+  }
+  opts.setInitialPaper(opts.paperId);
   opts.redraw();
+  return 'initial';
 }
 
 /** Marks the canvas full-dirty, composites synchronously, and queues deferred checkpointing. */

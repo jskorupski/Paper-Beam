@@ -1,7 +1,15 @@
-import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
-import { buildRegionIdMap, keyOutWhiteOcclusionFills, type RegionIdMap } from '../core/region-mask';
+import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT, COLORING_WALL_DILATE_PX } from '../core/constants';
+import { freehandFloodFill } from '../core/flood-fill';
+import { hexToRgba } from '../core/prng';
+import {
+  buildRegionIdMap,
+  fillRegionWithWallDilation,
+  keyOutWhiteOcclusionFills,
+  type RegionIdMap,
+  snapToNearestRegion,
+} from '../core/region-mask';
 import { decompressRgba32Into } from '../core/rle-codec';
-import type { ColoringPageDef, ColoringPlacementLayout, StickerAsset } from '../core/types';
+import type { ColoringPageDef, ColoringPlacementLayout, FillCommand, StickerAsset } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 
 export interface RasterizedColoringSheet {
@@ -85,15 +93,84 @@ export function sanitizeColoringPlacement(
   };
 }
 
-/** Rasterizes a user-extracted custom outline asset onto L2 and returns its pixel buffer. */
-export function loadCustomColoringAssetToLayer(
-  asset: StickerAsset,
-  registry: CanvasSurfaceRegistry
-): { lineArtCanvas: HTMLCanvasElement; regionMap: RegionIdMap; rgbaBytes: Uint8ClampedArray } {
-  const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', asset.width, asset.height);
-  const ctx = lineArtCanvas.getContext('2d');
-  if (!ctx) throw new Error('Failed to acquire L2 context for custom coloring asset');
-  const imgData = ctx.createImageData(asset.width, asset.height);
+/** Formats a placement layout into a deterministic cache key segment. */
+export function formatColoringPlacementKey(placement: ColoringPlacementLayout): string {
+  return `${placement.orientation}:${placement.dx},${placement.dy},${placement.drawW}x${placement.drawH}`;
+}
+
+/** Compares two optional placement layouts for exact coordinate equality. */
+export function coloringPlacementsEqual(
+  a?: ColoringPlacementLayout | null,
+  b?: ColoringPlacementLayout | null
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    a.orientation === b.orientation &&
+    a.dx === b.dx &&
+    a.dy === b.dy &&
+    a.drawW === b.drawW &&
+    a.drawH === b.drawH
+  );
+}
+
+/** Computes aspect-fitted centered placement for a custom raster outline inside `(targetWidth, targetHeight)`. */
+export function computeDefaultCustomColoringPlacement(
+  assetWidth: number,
+  assetHeight: number,
+  targetWidth: number,
+  targetHeight: number
+): ColoringPlacementLayout {
+  const width = Math.max(1, Math.round(targetWidth));
+  const height = Math.max(1, Math.round(targetHeight));
+  const srcW = Math.max(1, assetWidth);
+  const srcH = Math.max(1, assetHeight);
+  const orientation = srcH > srcW ? 'portrait' : 'landscape';
+  const scale = Math.min(width / srcW, height / srcH);
+  const drawW = Math.max(1, Math.round(srcW * scale));
+  const drawH = Math.max(1, Math.round(srcH * scale));
+  return {
+    orientation,
+    dx: Math.round((width - drawW) / 2),
+    dy: Math.round((height - drawH) / 2),
+    drawW,
+    drawH,
+  };
+}
+
+/** Validates a restored placement for a custom raster outline (<= 3% aspect drift). */
+export function sanitizeCustomColoringPlacement(
+  assetWidth: number,
+  assetHeight: number,
+  targetWidth: number,
+  targetHeight: number,
+  placement?: ColoringPlacementLayout | null
+): ColoringPlacementLayout {
+  if (!placement || placement.drawW <= 0 || placement.drawH <= 0) {
+    return computeDefaultCustomColoringPlacement(assetWidth, assetHeight, targetWidth, targetHeight);
+  }
+  const width = Math.max(1, Math.round(targetWidth));
+  const height = Math.max(1, Math.round(targetHeight));
+  const sAr = Math.max(1, assetWidth) / Math.max(1, assetHeight);
+  const pAr = placement.drawW / placement.drawH;
+  const intersects =
+    placement.dx < width &&
+    placement.dy < height &&
+    placement.dx + placement.drawW > 0 &&
+    placement.dy + placement.drawH > 0;
+  if (!intersects || Math.max(pAr / sAr, sAr / pAr) > 1.03) {
+    return computeDefaultCustomColoringPlacement(assetWidth, assetHeight, width, height);
+  }
+  return {
+    orientation: placement.orientation,
+    dx: Math.round(placement.dx),
+    dy: Math.round(placement.dy),
+    drawW: Math.round(placement.drawW),
+    drawH: Math.round(placement.drawH),
+  };
+}
+
+function decodeCustomAssetRgbaInto(asset: StickerAsset, out: Uint8ClampedArray): void {
   const rawBytes = new Uint8Array(asset.rgbaBytes);
   const isPbr =
     rawBytes.byteLength >= 4 &&
@@ -102,21 +179,106 @@ export function loadCustomColoringAssetToLayer(
     rawBytes[2] === 0x52 &&
     (rawBytes[3] === 0x31 || rawBytes[3] === 0x32);
   if (isPbr) {
-    decompressRgba32Into(rawBytes, new Uint32Array(imgData.data.buffer));
+    decompressRgba32Into(rawBytes, new Uint32Array(out.buffer, out.byteOffset, asset.width * asset.height));
   } else {
     const rgba32 = new Uint32Array(
       asset.rgbaBytes,
       0,
       Math.min(asset.width * asset.height, Math.floor(asset.rgbaBytes.byteLength / 4))
     );
-    imgData.data.set(new Uint8ClampedArray(rgba32.buffer, rgba32.byteOffset, rgba32.byteLength));
+    out.set(new Uint8ClampedArray(rgba32.buffer, rgba32.byteOffset, rgba32.byteLength));
   }
-  ctx.putImageData(imgData, 0, 0);
-  return {
-    lineArtCanvas,
-    regionMap: buildRegionIdMap(imgData.data, asset.width, asset.height),
-    rgbaBytes: imgData.data,
-  };
+}
+
+/** Rasterizes a user-extracted custom outline asset onto L2 at `(targetWidth, targetHeight)` and returns its buffer. */
+export function loadCustomColoringAssetToLayer(
+  asset: StickerAsset,
+  registry: CanvasSurfaceRegistry,
+  targetWidth?: number,
+  targetHeight?: number,
+  placement?: ColoringPlacementLayout
+): {
+  lineArtCanvas: HTMLCanvasElement;
+  regionMap: RegionIdMap;
+  rgbaBytes: Uint8ClampedArray;
+  placement: ColoringPlacementLayout;
+} {
+  const width = targetWidth !== undefined ? Math.max(1, Math.round(targetWidth)) : asset.width;
+  const height = targetHeight !== undefined ? Math.max(1, Math.round(targetHeight)) : asset.height;
+  const resolvedPlacement = sanitizeCustomColoringPlacement(
+    asset.width,
+    asset.height,
+    width,
+    height,
+    placement
+  );
+  const isIdentity =
+    width === asset.width &&
+    height === asset.height &&
+    resolvedPlacement.dx === 0 &&
+    resolvedPlacement.dy === 0 &&
+    resolvedPlacement.drawW === asset.width &&
+    resolvedPlacement.drawH === asset.height;
+
+  const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', width, height);
+  const ctx = lineArtCanvas.getContext('2d');
+  if (!ctx) throw new Error('Failed to acquire L2 context for custom coloring asset');
+
+  if (isIdentity) {
+    const imgData = ctx.createImageData(asset.width, asset.height);
+    decodeCustomAssetRgbaInto(asset, imgData.data);
+    ctx.putImageData(imgData, 0, 0);
+    return {
+      lineArtCanvas,
+      regionMap: buildRegionIdMap(imgData.data, asset.width, asset.height),
+      rgbaBytes: imgData.data,
+      placement: resolvedPlacement,
+    };
+  }
+
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = asset.width;
+  srcCanvas.height = asset.height;
+  const staging = document.createElement('canvas');
+  staging.width = width;
+  staging.height = height;
+  try {
+    const srcCtx = srcCanvas.getContext('2d');
+    const sCtx = staging.getContext('2d', { willReadFrequently: true });
+    if (!srcCtx || !sCtx) {
+      throw new Error('Failed to acquire staging context for resized custom coloring asset');
+    }
+    const srcImg = srcCtx.createImageData(asset.width, asset.height);
+    decodeCustomAssetRgbaInto(asset, srcImg.data);
+    srcCtx.putImageData(srcImg, 0, 0);
+
+    sCtx.clearRect(0, 0, width, height);
+    sCtx.drawImage(
+      srcCanvas,
+      0,
+      0,
+      asset.width,
+      asset.height,
+      resolvedPlacement.dx,
+      resolvedPlacement.dy,
+      resolvedPlacement.drawW,
+      resolvedPlacement.drawH
+    );
+    const outImg = sCtx.getImageData(0, 0, width, height);
+    ctx.clearRect(0, 0, width, height);
+    ctx.putImageData(outImg, 0, 0);
+    return {
+      lineArtCanvas,
+      regionMap: buildRegionIdMap(outImg.data, width, height),
+      rgbaBytes: outImg.data,
+      placement: resolvedPlacement,
+    };
+  } finally {
+    srcCanvas.width = 0;
+    srcCanvas.height = 0;
+    staging.width = 0;
+    staging.height = 0;
+  }
 }
 
 /**
@@ -187,6 +349,172 @@ export async function rasterizeColoringPage(
       rgbaBytes: new Uint32Array(imgData.data.buffer),
       placement: resolvedPlacement,
     };
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
+  }
+}
+
+/** Populates a tight 1-bit alpha clip mask (with 2px wall-only dilation) for `regionId`. */
+export function populateTightRegionClipAlpha(
+  out: Uint8ClampedArray,
+  map: RegionIdMap,
+  regionId: number,
+  offsetX: number,
+  offsetY: number,
+  width: number,
+  height: number
+): void {
+  const { width: mapW, height: mapH, ids } = map;
+  const dilate = COLORING_WALL_DILATE_PX;
+  const out32 = new Uint32Array(out.buffer, out.byteOffset, width * height);
+  for (let ly = 0; ly < height; ly++) {
+    const y = offsetY + ly;
+    const mapRow = y * mapW;
+    const outRow = ly * width;
+    for (let lx = 0; lx < width; lx++) {
+      const x = offsetX + lx;
+      const idx = mapRow + x;
+      let inside = ids[idx] === regionId;
+      if (!inside && ids[idx] === 0) {
+        const ny0 = Math.max(0, y - dilate);
+        const ny1 = Math.min(mapH - 1, y + dilate);
+        const nx0 = Math.max(0, x - dilate);
+        const nx1 = Math.min(mapW - 1, x + dilate);
+        for (let ny = ny0; ny <= ny1 && !inside; ny++) {
+          const nRow = ny * mapW;
+          for (let nx = nx0; nx <= nx1; nx++) {
+            if (ids[nRow + nx] === regionId) {
+              inside = true;
+              break;
+            }
+          }
+        }
+      }
+      if (inside) {
+        out32[outRow + lx] = 0xffffffff;
+      }
+    }
+  }
+}
+
+/** Executes a solid, glitter, or freehand flood fill obeying active `regionMap` coloring walls. */
+export function executeColoringFillOp(
+  regionMap: RegionIdMap | null,
+  layerCtx: CanvasRenderingContext2D | undefined,
+  logicalWidth: number,
+  logicalHeight: number,
+  cmd: FillCommand
+): boolean {
+  if (!layerCtx) return false;
+  const fillRgba = hexToRgba(cmd.color);
+  const staging = document.createElement('canvas');
+  staging.width = 1;
+  staging.height = 1;
+  const sCtx = staging.getContext('2d', { willReadFrequently: true });
+  if (!sCtx) {
+    staging.width = 0;
+    staging.height = 0;
+    return false;
+  }
+
+  try {
+    // Paint Bucket always obeys active coloring template outlines even when brush No Spill is OFF
+    if (regionMap) {
+      const rid = snapToNearestRegion(regionMap, cmd.x, cmd.y);
+      if (rid <= 0) return false;
+      const bounds = regionMap.regions[rid - 1];
+      if (!bounds) return false;
+      const bleed = COLORING_WALL_DILATE_PX + 1;
+      const ox = Math.max(0, bounds.minX - bleed);
+      const oy = Math.max(0, bounds.minY - bleed);
+      const rw = Math.min(logicalWidth, bounds.maxX + 1 + bleed) - ox;
+      const rh = Math.min(logicalHeight, bounds.maxY + 1 + bleed) - oy;
+      if (rw <= 0 || rh <= 0) return false;
+
+      staging.width = rw;
+      staging.height = rh;
+      sCtx.clearRect(0, 0, rw, rh);
+      sCtx.drawImage(layerCtx.canvas, ox, oy, rw, rh, 0, 0, rw, rh);
+      const fullImg = layerCtx.canvas ? sCtx.getImageData(0, 0, rw, rh) : null;
+      if (!fullImg) return false;
+
+      // Operate on region sub-buffer directly with global offset mapping or tight GPU mask for solid fill
+      if (!cmd.glitter && fillRgba[3] === 255) {
+        const clipImg = sCtx.createImageData(rw, rh);
+        populateTightRegionClipAlpha(clipImg.data, regionMap, rid, ox, oy, rw, rh);
+        const curData = fullImg.data;
+        const clipData = clipImg.data;
+        const [fr, fg, fb] = fillRgba;
+        let changed = false;
+        for (let p = 0; p < clipData.length; p += 4) {
+          if (clipData[p + 3] === 0) continue;
+          if (curData[p] !== fr || curData[p + 1] !== fg || curData[p + 2] !== fb || curData[p + 3] !== 255) {
+            changed = true;
+            break;
+          }
+        }
+        if (!changed) return false;
+        sCtx.putImageData(clipImg, 0, 0);
+        sCtx.save();
+        sCtx.globalCompositeOperation = 'source-in';
+        sCtx.fillStyle = cmd.color;
+        sCtx.fillRect(0, 0, rw, rh);
+        sCtx.restore();
+        layerCtx.save();
+        layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+        layerCtx.globalCompositeOperation = 'source-over';
+        layerCtx.globalAlpha = 1;
+        layerCtx.drawImage(staging, 0, 0, rw, rh, ox, oy, rw, rh);
+        layerCtx.restore();
+        return true;
+      }
+      // Glitter fill preserves exact deterministic pixel seeding over full-canvas ID map via staging buffer
+      staging.width = logicalWidth;
+      staging.height = logicalHeight;
+      sCtx.clearRect(0, 0, logicalWidth, logicalHeight);
+      sCtx.drawImage(layerCtx.canvas, 0, 0);
+      const img = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);
+      const changed = fillRegionWithWallDilation(img.data, regionMap, rid, fillRgba, cmd.seed);
+      if (changed) {
+        sCtx.putImageData(img, 0, 0, ox, oy, rw, rh);
+        layerCtx.save();
+        layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+        layerCtx.clearRect(ox, oy, rw, rh);
+        layerCtx.drawImage(staging, ox, oy, rw, rh, ox, oy, rw, rh);
+        layerCtx.restore();
+      }
+      return changed;
+    }
+
+    staging.width = logicalWidth;
+    staging.height = logicalHeight;
+    sCtx.clearRect(0, 0, logicalWidth, logicalHeight);
+    sCtx.drawImage(layerCtx.canvas, 0, 0);
+    const img = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);
+    const dirty = { minX: 0, minY: 0, maxX: logicalWidth - 1, maxY: logicalHeight - 1 };
+    const changed = freehandFloodFill(
+      img.data,
+      logicalWidth,
+      logicalHeight,
+      cmd.x,
+      cmd.y,
+      fillRgba,
+      42,
+      cmd.glitter ? cmd.seed : undefined,
+      dirty
+    );
+    if (changed) {
+      const dw = dirty.maxX - dirty.minX + 1;
+      const dh = dirty.maxY - dirty.minY + 1;
+      sCtx.putImageData(img, 0, 0, dirty.minX, dirty.minY, dw, dh);
+      layerCtx.save();
+      layerCtx.setTransform(1, 0, 0, 1, 0, 0);
+      layerCtx.clearRect(dirty.minX, dirty.minY, dw, dh);
+      layerCtx.drawImage(staging, dirty.minX, dirty.minY, dw, dh, dirty.minX, dirty.minY, dw, dh);
+      layerCtx.restore();
+    }
+    return changed;
   } finally {
     staging.width = 0;
     staging.height = 0;

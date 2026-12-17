@@ -146,6 +146,17 @@ export class CommandHistory {
     return updated;
   }
 
+  /** Removes a top-of-stack `set_paper` command when coalescing returns to the original paper. */
+  popLastPaper(): boolean {
+    if (this.cursor <= 0 || this.cursor !== this.commands.length) return false;
+    const last = this.commands[this.cursor - 1];
+    if (last?.kind !== 'set_paper') return false;
+    this.commands.pop();
+    this.cursor = this.commands.length;
+    this.checkpoints = this.checkpoints.filter((cp) => cp.commandCursor <= this.cursor);
+    return true;
+  }
+
   loadPersistedCommands(commands: readonly StudioCommand[]): void {
     this.commands = [...commands];
     this.cursor = this.commands.length;

@@ -544,6 +544,7 @@ export class ReplayPlayer {
           ),
         remapArtboard: (remap) => this.applyReplayResize(remap.width, remap.height, remap, true),
         clearSelectedSticker: () => undefined,
+        getLayerVisibility: () => this.layerVisible,
       },
       cmd
     );
@@ -668,6 +669,7 @@ export class ReplayPlayer {
             customPatternAssets: this.customPatternAssets,
             activeStrokes: this.liveActiveStrokes,
             layerCtxs: this.layerCtxs,
+            layerVisible: this.layerVisible,
             logicalWidth: this.logicalWidth,
             logicalHeight: this.logicalHeight,
           },

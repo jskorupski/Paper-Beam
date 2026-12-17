@@ -4,6 +4,7 @@ import {
   getCuratedStickerById,
   getStickersByTheme,
 } from '../../src/content/starter-stickers';
+import { CommandHistory } from '../../src/core/command-log';
 import {
   applyDieCutBorderToRgba,
   computeExactSquaredDistanceField,
@@ -14,6 +15,7 @@ import {
   STICKER_MAX_DIM,
 } from '../../src/core/die-cut';
 import type { StickerAsset, ThemeId } from '../../src/core/types';
+import { placeStickerOp } from '../../src/render/command-runner';
 import { STICKER_CACHE_MAX_LRU, StickerLayerManager } from '../../src/render/sticker-layer';
 
 const ALL_THEMES: readonly ThemeId[] = ['animals', 'fantasy', 'nature', 'space', 'dinos_ocean', 'everyday'];
@@ -277,5 +279,59 @@ describe('L3 Sticker Scene Graph (`src/render/sticker-layer.ts`)', () => {
 
     mgr.dispose();
     expect(mgr.getInstances()).toHaveLength(0);
+  });
+
+  it('advances nextInstanceSeq across setInstances/addInstance and clones PlaceStickerCommand.instance', () => {
+    const mgr = new StickerLayerManager();
+    mgr.setInstances([
+      {
+        instanceId: 'stk-inst-1',
+        assetId: 'stk-cat',
+        cx: 200,
+        cy: 200,
+        scale: 1,
+        rotationRad: 0,
+        finish: 'matte',
+      },
+      {
+        instanceId: 'stk-inst-7',
+        assetId: 'stk-star',
+        cx: 500,
+        cy: 300,
+        scale: 1,
+        rotationRad: 0,
+        finish: 'matte',
+      },
+    ]);
+    const added = mgr.addInstance({ assetId: 'stk-puppy', cx: 900, cy: 400 });
+    expect(added.instanceId).toBe('stk-inst-8');
+
+    // Explicit higher ID also advances sequence past it
+    mgr.addInstance({ instanceId: 'stk-inst-20', assetId: 'stk-cat', cx: 600, cy: 500 });
+    const nextAdded = mgr.addInstance({ assetId: 'stk-cat', cx: 700, cy: 500 });
+    expect(nextAdded.instanceId).toBe('stk-inst-21');
+
+    // Removing the newly added sticker leaves earlier reloaded stickers untouched
+    expect(mgr.removeInstance(added.instanceId)).toBe(true);
+    expect(mgr.getInstanceById('stk-inst-1')?.assetId).toBe('stk-cat');
+    expect(mgr.getInstanceById('stk-inst-7')?.assetId).toBe('stk-star');
+
+    // placeStickerOp stores an immutable clone so subsequent drags do not mutate history
+    const history = new CommandHistory();
+    const cmd = placeStickerOp({
+      stickers: mgr,
+      history,
+      assetId: 'stk-puppy',
+      tier: 'play',
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+      cx: 400,
+      cy: 300,
+    });
+    mgr.transformInstance(cmd.instance.instanceId, 1100, 800, 1.8, 0.5);
+    expect(cmd.instance.cx).toBe(400);
+    expect(cmd.instance.cy).toBe(300);
+    expect(cmd.instance.scale).toBe(1);
+    expect(mgr.getInstanceById(cmd.instance.instanceId)?.cx).toBe(1100);
   });
 });

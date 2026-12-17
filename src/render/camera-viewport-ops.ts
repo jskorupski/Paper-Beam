@@ -355,19 +355,24 @@ export function sampleDisplayColorOp(
   try {
     const pCtx = probe.getContext('2d', { willReadFrequently: true });
     if (!pCtx) return null;
-    pCtx.save();
-    pCtx.translate(-px, -py);
     compositeDisplayFrame({
       ...baseInput,
       ctx: pCtx,
+      displayWidth: undefined,
+      displayHeight: undefined,
+      outputWidth: undefined,
+      outputHeight: undefined,
       zoom: 1,
       panX: 0,
       panY: 0,
-      showLineArt: true,
+      showLineArt: baseInput.showLineArt ?? true,
       includeTransientOverlays: false,
-      dirtyLogicalRect: { minX: px, minY: py, maxX: px, maxY: py },
+      ripples: [],
+      transientShapePreview: null,
+      dirtyLogicalRect: null,
+      dirtyLogicalRects: null,
+      samplePoint: { x: px, y: py },
     });
-    pCtx.restore();
     return sampleCanvasHexColor(pCtx, 0, 0, 1, 1);
   } finally {
     probe.width = 0;

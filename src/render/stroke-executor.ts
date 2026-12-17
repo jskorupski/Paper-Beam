@@ -266,7 +266,11 @@ function commitWetToolStroke(params: {
     return;
   }
   const compositeOp = getWetCompositeOp(tool, color);
-  const targets = tool === 'eraser' && allLayerCtxs && allLayerCtxs.length > 0 ? allLayerCtxs : [targetCtx];
+  const targets = tool === 'eraser' && allLayerCtxs !== undefined ? allLayerCtxs : [targetCtx];
+  if (targets.length === 0) {
+    wetPool.rollbackStroke(pointerId);
+    return;
+  }
   const alpha = getWetCommitAlpha(tool, opacity);
   for (let i = 0; i < targets.length; i++) {
     wetPool.commitStroke(pointerId, targets[i], compositeOp, alpha, clipMask, i < targets.length - 1);
@@ -281,12 +285,16 @@ export function commitActiveStrokeWetTiles(params: {
   stroke: ActiveStrokeState;
   pointerId: number;
   layerCtxs: readonly CanvasRenderingContext2D[];
+  layerVisible?: readonly boolean[];
   wetPool: WetTilePool;
 }): void {
-  const { stroke, pointerId, layerCtxs, wetPool } = params;
+  const { stroke, pointerId, layerCtxs, layerVisible, wetPool } = params;
   if (!stroke.isWet) return;
   const layerCtx = layerCtxs[stroke.layerIndex];
   if (!layerCtx) return;
+  const visibleEraseCtxs = stroke.eraseAllLayers
+    ? layerCtxs.filter((_, idx) => layerVisible?.[idx] !== false)
+    : undefined;
   commitWetToolStroke({
     wetPool,
     pointerId,
@@ -295,7 +303,7 @@ export function commitActiveStrokeWetTiles(params: {
     opacity: stroke.opacity,
     brushEdge: stroke.brushEdge,
     targetCtx: layerCtx,
-    allLayerCtxs: stroke.eraseAllLayers ? layerCtxs : undefined,
+    allLayerCtxs: visibleEraseCtxs,
     clipMask: stroke.clipMask,
     patternTile: stroke.patternTile,
   });
@@ -471,36 +479,12 @@ function stampDabBatch(params: {
   const { dabs, isWet, symmetry, symmetryCenter } = params;
   if (dabs.length === 0) return;
 
-  if (!isWet || (dabs.length === 1 && symmetry === 'none')) {
+  if (!isWet || params.tool === 'smudge' || (dabs.length === 1 && symmetry === 'none')) {
     let prevX = params.initialPrevX;
     let prevY = params.initialPrevY;
     for (let i = 0; i < dabs.length; i++) {
       const dab = dabs[i];
-      stampStrokeDab({
-        layerCtx: params.layerCtx,
-        wetPool: params.wetPool,
-        poolStrokeId: params.poolStrokeId,
-        tool: params.tool,
-        subMode: params.subMode,
-        color: params.color,
-        patternTile: params.patternTile,
-        sizePx: params.sizePx,
-        opacity: params.opacity,
-        brushEdge: params.brushEdge,
-        slotIndex: params.slotIndex,
-        seed: params.seed,
-        dabIndex: params.startDabIndex + i,
-        dab,
-        prevX,
-        prevY,
-        prevCopies: params.prevCopies,
-        isWet,
-        hasClipMask: params.hasClipMask,
-        logicalWidth: params.logicalWidth,
-        logicalHeight: params.logicalHeight,
-        symmetry,
-        symmetryCenter,
-      });
+      stampStrokeDab({ ...params, dabIndex: params.startDabIndex + i, dab, prevX, prevY });
       prevX = dab.x;
       prevY = dab.y;
     }
@@ -590,7 +574,6 @@ function stampDabBatch(params: {
           prevY: item.prevY,
           patternTile: params.patternTile,
           eraseAsMask: params.tool === 'eraser',
-          sourceLayerCtx: params.tool === 'smudge' ? params.layerCtx : undefined,
         },
         originX,
         originY

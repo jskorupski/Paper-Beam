@@ -2,7 +2,7 @@ import { BUCKET_FILL_COOLDOWN_MS } from '../core/constants';
 import type * as T from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import type { CommandRunnerHost } from './command-runner';
+import { type CommandRunnerHost, markCommandLayerHasPixels } from './command-runner';
 import type { RippleEffect } from './display-compositor';
 import { reorderLayerOp } from './layer-ops';
 import * as RotExp from './rotation-expansion';
@@ -183,7 +183,9 @@ export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStro
   const { width, height } = c.getLogicalSize();
   const eraseAllLayers = tool === 'eraser' && c.getCurrentTier() === 'play';
   const likelyWet = isStrokeLikelyWet(tool, c.coloring, pt, opacity);
-  const targetLayers = eraseAllLayers ? c.layers.map((_, idx) => idx) : [c.getActiveLayerIndex()];
+  const targetLayers = eraseAllLayers
+    ? c.layers.map((_, idx) => idx).filter((idx) => c.layerVisible[idx] !== false)
+    : [c.getActiveLayerIndex()];
   const undoSess = allocateDryStrokeUndoSession({
     beforeScene: c.captureSceneSnapshot(),
     eraseAllLayers,
@@ -206,6 +208,7 @@ export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStro
       symmetry: c.getSymmetryMode(),
       layers: c.layers,
       layerHasPixels: c.layerHasPixels,
+      layerVisible: c.layerVisible,
       logicalWidth: width,
       logicalHeight: height,
     });
@@ -247,6 +250,8 @@ export function stackExtendStrokeWithUndo(
   const { width, height } = c.getLogicalSize();
   const stroke = c.activeStrokes.get(pointerId);
   const prevLast = stroke && stroke.points.length > 0 ? stroke.points[stroke.points.length - 1] : null;
+  const prevArcDist = stroke?.arcDist ?? 0;
+  const prevCommittedSegIdx = stroke?.committedSegIdx;
   const undoSess = c.activeStrokeUndo.get(pointerId);
   if (stroke && !stroke.isWet && undoSess && newPoints.length > 0) {
     snapshotDryStrokeUndoArea({
@@ -258,9 +263,10 @@ export function stackExtendStrokeWithUndo(
       symmetry: stroke.symmetry,
       layers: c.layers,
       layerHasPixels: c.layerHasPixels,
+      layerVisible: c.layerVisible,
       logicalWidth: width,
       logicalHeight: height,
-      startArcDist: stroke.arcDist,
+      startArcDist: prevArcDist,
     });
   }
   if (!stackExtendStrokeOp(c.getOpsHost(), pointerId, newPoints)) return;
@@ -272,7 +278,9 @@ export function stackExtendStrokeWithUndo(
     c.getSymmetryMode(),
     c.ripples.length,
     width,
-    height
+    height,
+    prevArcDist,
+    prevCommittedSegIdx
   );
   c.markDirty();
 }
@@ -294,6 +302,7 @@ export function stackEndStrokeWithUndo(
         wetPool: c.wetPool,
         layers: c.layers,
         layerHasPixels: c.layerHasPixels,
+        layerVisible: c.layerVisible,
         logicalWidth: width,
         logicalHeight: height,
       });
@@ -302,6 +311,7 @@ export function stackEndStrokeWithUndo(
   c.dirtyTracker.clearTailAndMarkFull();
   if (cmd) {
     const layerIdx = cmd.kind === 'stroke' ? cmd.layerIndex : c.getActiveLayerIndex();
+    if (layerIdx >= 0 && layerIdx < c.layerHasPixels.length) c.layerHasPixels[layerIdx] = true;
     for (const peer of c.activeStrokeUndo.values()) {
       if (peer.eraseAllLayers || (peer.layerWasBlankAtStart && layerIdx in peer.layerWasBlankAtStart)) {
         peer.peerCommittedOnLayer = true;
@@ -506,6 +516,7 @@ export function stackRunTileUndoOrRedoWithCtx(c: StackMutationCtx, dir: 'undo' |
     setLineArtVisible: c.setLineArtVisible,
     setActiveLayerIndex: c.setActiveLayerIndex,
     shiftHistoryCursor: c.shiftHistoryCursor,
+    onColoringAsyncLoaded: c.renderFull,
   });
   if (!delta) return false;
   c.ripples.length = 0;
@@ -715,40 +726,13 @@ export function stackPerformResetBlankWithCtx(
   c.renderFull();
 }
 
-export function markCommandLayerHasPixels(layerHasPixels: boolean[], cmd: T.StudioCommand): void {
-  if (cmd.kind === 'reorder_layer') {
-    const { fromIndex, toIndex } = cmd;
-    if (
-      fromIndex >= 0 &&
-      fromIndex < layerHasPixels.length &&
-      toIndex >= 0 &&
-      toIndex < layerHasPixels.length &&
-      fromIndex !== toIndex
-    ) {
-      const tmp = layerHasPixels[fromIndex] ?? false;
-      layerHasPixels[fromIndex] = layerHasPixels[toIndex] ?? false;
-      layerHasPixels[toIndex] = tmp;
-    }
-    return;
-  }
-  if (cmd.kind === 'set_layer_style') return;
-  if (!('layerIndex' in cmd) || typeof cmd.layerIndex !== 'number') return;
-  if (cmd.layerIndex < 0 || cmd.layerIndex >= layerHasPixels.length) return;
-  if (cmd.kind === 'clear_layer') {
-    if (cmd.allLayers) {
-      for (let i = 0; i < layerHasPixels.length; i++) layerHasPixels[i] = false;
-    } else {
-      layerHasPixels[cmd.layerIndex] = false;
-    }
-    return;
-  }
-  layerHasPixels[cmd.layerIndex] = true;
-}
+export { markCommandLayerHasPixels };
 
 export function recordSceneOnlyUndoWithCtx(
   c: StackMutationCtx,
   beforeScene: UndoSceneSnapshot,
-  commandCursorDelta = 1
+  commandCursorDelta = 1,
+  isSetPaper = false
 ): void {
   c.tileUndo.push(
     {
@@ -757,6 +741,7 @@ export function recordSceneOnlyUndoWithCtx(
       afterScene: c.captureSceneSnapshot(),
       beforeTiles: [],
       afterTiles: [],
+      isSetPaper,
     },
     c.getCurrentTier()
   );

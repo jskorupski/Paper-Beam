@@ -201,7 +201,7 @@ export function renderLiveStrokePreview(params: {
 
     // Fast watercolor path composites transient tail tiles directly with committed neighbors for edge blooms.
     const wetOp = getWetCompositeOp(stroke.tool, stroke.color);
-    if (stroke.tool === 'watercolor' && stroke.symmetry === 'none') {
+    if (stroke.tool === 'watercolor') {
       const clonedTailTiles = new Map<number, HTMLCanvasElement>();
       const allEntries: StrokeTileEntry[] = [];
       if (committedByKey) {
@@ -240,7 +240,7 @@ export function renderLiveStrokePreview(params: {
         opacity: stroke.opacity,
         softEdge: stroke.brushEdge === 'soft',
         clipMask: stroke.clipMask,
-        strokeCacheId: stroke.pointerId,
+        strokeCacheId: stroke.pointerId >= 0 ? stroke.pointerId : undefined,
         isTransientTile: (tx, ty) => clonedTailTiles.has(packTileKey(tx, ty)),
         getNeighborVersion: (tx, ty) => {
           const k = packTileKey(tx, ty);
@@ -252,25 +252,9 @@ export function renderLiveStrokePreview(params: {
     }
 
     const passes =
-      stroke.tool === 'watercolor'
-        ? (() => {
-            const useHybrid = wetOp === 'multiply';
-            const topScale = stroke.brushEdge === 'soft' ? (useHybrid ? 0.36 : 0.48) : useHybrid ? 0.3 : 0.42;
-            const washTopAlpha = Math.max(0.06, Math.min(0.95, topScale * stroke.opacity));
-            if (useHybrid) {
-              return [
-                {
-                  op: 'multiply' as GlobalCompositeOperation,
-                  alpha: Math.max(0.04, Math.min(0.95, 0.18 * stroke.opacity)),
-                },
-                { op: 'source-over' as GlobalCompositeOperation, alpha: washTopAlpha },
-              ];
-            }
-            return [{ op: wetOp, alpha: washTopAlpha }];
-          })()
-        : stroke.tool === 'marker'
-          ? getMarkerGlazePasses(stroke.color, stroke.opacity)
-          : [{ op: wetOp, alpha: getWetCommitAlpha(stroke.tool, stroke.opacity) }];
+      stroke.tool === 'marker'
+        ? getMarkerGlazePasses(stroke.color, stroke.opacity)
+        : [{ op: wetOp, alpha: getWetCommitAlpha(stroke.tool, stroke.opacity) }];
     const patAlpha = passes[0]?.alpha ?? stroke.opacity;
     const drawWithPasses = (srcCanvas: HTMLCanvasElement, dx: number, dy: number) => {
       if (stroke.tool === 'pattern_brush') {

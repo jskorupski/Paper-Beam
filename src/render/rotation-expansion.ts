@@ -300,6 +300,8 @@ function restoreHostOrigin(host: RotationSyncHost, origin: RotationOriginSnapsho
     registry: s.registry,
     resizeArtboardNoPreserve: (w, h, t) => host.resizeArtboardWithRemap(w, h, t, false, undefined, true),
   });
+  s.logicalWidth = origin.width;
+  s.logicalHeight = origin.height;
   host.setRotationOrigin(null, false);
 }
 
@@ -313,10 +315,12 @@ export function syncRotatedArtboardOp(
   stageW: number,
   stageH: number,
   tier: StudioTier,
-  preserveMutationDelta = false
+  preserveMutationDelta = false,
+  ignoreZoom = false
 ): boolean {
   const s = host.state;
-  if (s.activeStrokes.size > 0 || s.zoom > 1.01 || stageW <= 20 || stageH <= 20) return false;
+  if (s.activeStrokes.size > 0 || (!ignoreZoom && s.zoom > 1.01) || stageW <= 20 || stageH <= 20)
+    return false;
   const dispAr = Math.max(0.42, Math.min(2.75, stageW / stageH));
   const origin = host.getRotationOrigin();
 
@@ -362,7 +366,9 @@ export function syncRotatedArtboardOp(
   capturedOrigin.appliedLayout = { ...layout };
   host.setRotationOrigin(capturedOrigin, true);
   host.resizeArtboardWithRemap(layout.width, layout.height, tier, true, layout);
-  host.setZoomOne();
+  s.logicalWidth = layout.width;
+  s.logicalHeight = layout.height;
+  if (!ignoreZoom) host.setZoomOne();
   if (!preserveMutationDelta) host.markReplaceAllTilesDelta();
   return true;
 }
@@ -420,7 +426,7 @@ export function restoreAndRunHistoryOp(
   restoreHostOrigin(host, origin, tier);
   const changed = op();
   if (dispW > 20 && dispH > 20) {
-    syncRotatedArtboardOp(host, dispW, dispH, tier, true);
+    syncRotatedArtboardOp(host, dispW, dispH, tier, true, true);
   }
   return changed;
 }

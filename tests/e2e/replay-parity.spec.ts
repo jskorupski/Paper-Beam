@@ -219,4 +219,154 @@ test.describe('Movie Replay & Persistence Parity', () => {
 
     await page.locator('#btn-close-replay').click();
   });
+
+  test('eyedropper samples painted center color rather than logical (0, 0) paper ivory', async ({ page }) => {
+    await waitForStudioReady(page);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await waitForLayoutSettle(page);
+
+    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(sheetRect).not.toBeNull();
+    if (!sheetRect) return;
+
+    const cx = sheetRect.left + sheetRect.width * 0.5;
+    const cy = sheetRect.top + sheetRect.height * 0.5;
+
+    // Paint thick cobalt cross at dead center while leaving (0, 0) untouched ivory
+    await selectToolIfInactive(page, 'marker');
+    await selectSwatch(page, 'cobalt');
+    await dragStroke(page, cx - 50, cy, cx + 50, cy, 8);
+    await dragStroke(page, cx, cy - 50, cx, cy + 50, 8);
+
+    // Switch away to red, then use Eyedropper at dead center
+    await selectSwatch(page, 'vermilion');
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColor())).toBe('#EE3233');
+
+    await selectToolIfInactive(page, 'eyedropper');
+    await page.mouse.click(cx, cy);
+    await waitForLayoutSettle(page);
+
+    const sampledHex = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColor() ?? '');
+    expect(sampledHex).toMatch(/^#[0-9A-F]{6}$/i);
+    const r = Number.parseInt(sampledHex.slice(1, 3), 16);
+    const b = Number.parseInt(sampledHex.slice(5, 7), 16);
+    // Sampled cobalt must be strongly blue-dominant (not #FCF9F2/#FFFDF6 ivory or #EE3233 red)
+    expect(b).toBeGreaterThan(r + 40);
+  });
+
+  test('first wet Marker stroke -> Undo -> Redo -> Stroke 2 -> Undo preserves Stroke 1 tiles intact', async ({
+    page,
+  }) => {
+    await waitForStudioReady(page);
+    await waitForLayoutSettle(page);
+
+    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    const dims = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 1600, height: 1200 }
+    );
+    expect(sheetRect).not.toBeNull();
+    if (!sheetRect) return;
+
+    const cx = sheetRect.left + sheetRect.width * 0.5;
+    const cy = sheetRect.top + sheetRect.height * 0.5;
+
+    await selectToolIfInactive(page, 'marker');
+    await selectSwatch(page, 'cobalt');
+    await dragStroke(page, cx - sheetRect.width * 0.25, cy, cx + sheetRect.width * 0.25, cy, 10);
+    await waitForLayoutSettle(page);
+
+    const afterStroke1Hash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const afterStroke1Px = await page.evaluate(
+      ({ w, h }) =>
+        window.__STUDIO_DEBUG__?.readCanvasPixel(Math.round(w * 0.5), Math.round(h * 0.5)) ?? [0, 0, 0, 0],
+      { w: dims.width, h: dims.height }
+    );
+    expect(afterStroke1Px[2]).toBeGreaterThan(afterStroke1Px[0] + 40);
+
+    // Undo then Redo the very first wet stroke
+    await page.locator('#btn-undo').click();
+    await page.locator('#btn-redo').click();
+    await waitForLayoutSettle(page);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash())).toBe(afterStroke1Hash);
+
+    // Draw Stroke 2 across the middle in red, then Undo Stroke 2
+    await selectSwatch(page, 'vermilion');
+    await dragStroke(page, cx, cy - sheetRect.height * 0.25, cx, cy + sheetRect.height * 0.25, 10);
+    await page.locator('#btn-undo').click();
+    await waitForLayoutSettle(page);
+
+    // Stroke 1 must remain completely intact across the center intersection
+    const finalHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const finalPx = await page.evaluate(
+      ({ w, h }) =>
+        window.__STUDIO_DEBUG__?.readCanvasPixel(Math.round(w * 0.5), Math.round(h * 0.5)) ?? [0, 0, 0, 0],
+      { w: dims.width, h: dims.height }
+    );
+    expect(finalPx[2]).toBeGreaterThan(finalPx[0] + 40);
+    expect(finalHash).toBe(afterStroke1Hash);
+  });
+
+  test('placing a sticker after reload allocates a unique instanceId so deleting Sticker 2 leaves Sticker 1 intact', async ({
+    page,
+  }) => {
+    await waitForStudioReady(page);
+    await waitForLayoutSettle(page);
+
+    const dims = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 1600, height: 1200 }
+    );
+    const leftX = Math.round(dims.width * 0.25);
+    const rightX = Math.round(dims.width * 0.75);
+    const midY = Math.round(dims.height * 0.5);
+
+    const blankLeft = await page.evaluate(
+      ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
+      { x: leftX, y: midY }
+    );
+
+    // 1. Place Sticker 1 on the left and wait for IDB persistence
+    await page.evaluate(({ x, y }) => window.__STUDIO_DEBUG__?.placeStickerAsset('stk-cat', x, y), {
+      x: leftX,
+      y: midY,
+    });
+    await page.waitForFunction(async () => {
+      const count = (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0;
+      return count >= 1;
+    });
+
+    // 2. Reload page so Sticker 1 restores via setInstances()
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getStickerCount() ?? 0) === 1);
+    await waitForLayoutSettle(page);
+
+    // 3. Place Sticker 2 on the right (selected automatically) and delete it via toolbar
+    await page.evaluate(({ x, y }) => window.__STUDIO_DEBUG__?.placeStickerAsset('stk-puppy', x, y), {
+      x: rightX,
+      y: midY,
+    });
+    await expect(page.locator('#btn-sticker-delete')).toBeVisible();
+    await page.locator('#btn-sticker-delete').click();
+    await waitForLayoutSettle(page);
+
+    // 4. Exactly 1 sticker remains, right spot is blank paper, and left spot still has Sticker 1 pixels
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount())).toBe(1);
+    const afterDelete = await page.evaluate(
+      ({ lx, rx, y }) => ({
+        leftPx: window.__STUDIO_DEBUG__?.readCanvasPixel(lx, y) ?? [0, 0, 0, 0],
+        rightPx: window.__STUDIO_DEBUG__?.readCanvasPixel(rx, y) ?? [0, 0, 0, 0],
+      }),
+      { lx: leftX, rx: rightX, y: midY }
+    );
+    const leftDiff =
+      Math.abs(afterDelete.leftPx[0] - blankLeft[0]) +
+      Math.abs(afterDelete.leftPx[1] - blankLeft[1]) +
+      Math.abs(afterDelete.leftPx[2] - blankLeft[2]);
+    const rightDiff =
+      Math.abs(afterDelete.rightPx[0] - blankLeft[0]) +
+      Math.abs(afterDelete.rightPx[1] - blankLeft[1]) +
+      Math.abs(afterDelete.rightPx[2] - blankLeft[2]);
+    expect(leftDiff).toBeGreaterThan(25);
+    expect(rightDiff).toBeLessThan(20);
+  });
 });

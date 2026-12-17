@@ -131,9 +131,26 @@ export class StickerLayerManager {
     this.customAssets.set(assetId, { ...existing, trayVisible: false });
   }
 
+  private advanceInstanceSeqFromId(instanceId: string): void {
+    const match = /^stk-inst-(\d+)$/.exec(instanceId);
+    if (!match) return;
+    const seq = Number.parseInt(match[1], 10);
+    if (Number.isFinite(seq) && seq >= this.nextInstanceSeq) {
+      this.nextInstanceSeq = seq + 1;
+    }
+  }
+
   addInstance(input: StickerInstance | AddStickerInstanceInput): StickerInstance {
     const custom = this.customAssets.get(input.assetId);
-    const instanceId = input.instanceId ?? `stk-inst-${this.nextInstanceSeq++}`;
+    let instanceId = input.instanceId;
+    if (instanceId) {
+      this.advanceInstanceSeqFromId(instanceId);
+    } else {
+      while (this.instances.some((item) => item.instanceId === `stk-inst-${this.nextInstanceSeq}`)) {
+        this.nextInstanceSeq += 1;
+      }
+      instanceId = `stk-inst-${this.nextInstanceSeq++}`;
+    }
     const scale = Math.max(0.25, Math.min(3.0, input.scale ?? 1));
     const rotationRad = Number.isFinite(input.rotationRad) ? (input.rotationRad ?? 0) : 0;
     const finish: StickerFinish = input.finish ?? custom?.finish ?? 'matte';
@@ -205,6 +222,7 @@ export class StickerLayerManager {
   setInstances(next: readonly StickerInstance[]): void {
     this.instances.length = 0;
     for (const item of next) {
+      this.advanceInstanceSeqFromId(item.instanceId);
       this.instances.push({ ...item });
     }
   }

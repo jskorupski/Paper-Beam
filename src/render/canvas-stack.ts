@@ -186,8 +186,8 @@ export class CanvasStack {
   captureAllPersistTiles = (id: string) =>
     captureAllPersistTiles(this.layers, id, this.logicalWidth, this.logicalHeight, this.layerHasPixels);
   captureSceneSnapshot = (): UndoSceneSnapshot => this.getMutationCtx(false).captureSceneSnapshot();
-  private recordSceneOnlyUndo = (before: UndoSceneSnapshot, delta = 1) =>
-    StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), before, delta);
+  private recordSceneOnlyUndo = (before: UndoSceneSnapshot, delta = 1, isSetPaper = false) =>
+    StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), before, delta, isSetPaper);
   getTotalBackingStoreBytes = () =>
     this.registry.getTotalBytes() +
     this.wetPool.getBackingStoreBytes() +
@@ -271,7 +271,7 @@ export class CanvasStack {
       setCoalesceDelta: () =>
         (this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: -1 }),
       captureScene: this.captureSceneSnapshot,
-      recordSceneUndo: (b) => this.recordSceneOnlyUndo(b, 1),
+      recordSceneUndo: (b) => this.recordSceneOnlyUndo(b, 1, true),
       redraw: this.redraw,
     });
 
@@ -745,7 +745,6 @@ export class CanvasStack {
 
   executeCommand = (cmd: T.StudioCommand) => {
     CmdRun.executeStudioCommand(this.getRunnerHost(), cmd);
-    StackUndo.markCommandLayerHasPixels(this.layerHasPixels, cmd);
   };
 
   markDirty = () => {

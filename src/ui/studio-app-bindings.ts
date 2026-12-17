@@ -362,10 +362,14 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       savePreferences(prefs);
       const recordCmd = h.hasSheetContent();
       if (paperId !== h.stack.getActivePaper()) {
-        h.stack.setPaper(paperId, recordCmd);
+        const outcome = h.stack.setPaper(paperId, recordCmd);
         if (recordCmd) {
-          const lastCmd = h.stack.history.getActiveCommands().at(-1);
-          if (lastCmd?.kind === 'set_paper') void h.persistCommand(lastCmd);
+          if (outcome === 'popped') {
+            void h.persistCommand([]);
+          } else if (outcome === 'pushed' || outcome === 'coalesced') {
+            const lastCmd = h.stack.history.getActiveCommands().at(-1);
+            if (lastCmd?.kind === 'set_paper') void h.persistCommand(lastCmd);
+          }
         }
       }
       h.syncPopoverUi();

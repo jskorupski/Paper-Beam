@@ -314,6 +314,7 @@ export interface ReplayStrokeAnimatorDeps {
   customPatternAssets?: Map<string, PatternAsset>;
   activeStrokes: Map<number, ActiveStrokeState>;
   layerCtxs: readonly CanvasRenderingContext2D[];
+  layerVisible?: readonly boolean[];
   logicalWidth: number;
   logicalHeight: number;
 }
@@ -515,6 +516,7 @@ export class ReplayStrokeAnimator {
         stroke: this.stroke,
         pointerId: REPLAY_ANIM_POINTER_ID,
         layerCtxs: this.deps.layerCtxs,
+        layerVisible: this.deps.layerVisible,
         wetPool: this.deps.wetPool,
       });
     }

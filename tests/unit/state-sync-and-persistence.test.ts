@@ -9,6 +9,7 @@ import type {
   StrokeCommand,
   StudioCommand,
 } from '../../src/core/types';
+import type { CanvasStack } from '../../src/render/canvas-stack';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { ensureResizedPaintLayers } from '../../src/render/command-runner';
 import { reorderLayerOp } from '../../src/render/layer-ops';
@@ -20,13 +21,14 @@ import {
   savePreferences,
   savePreferencesDebounced,
 } from '../../src/storage/prefs-store';
-import { selectEvictedColoringCacheKeys } from '../../src/storage/studio-db';
+import { type StudioDatabase, selectEvictedColoringCacheKeys } from '../../src/storage/studio-db';
 import {
   buildReplayForOpenOp,
   collectCustomAssetIds,
   isCustomAssetRef,
   isCustomPatternRef,
 } from '../../src/ui/artwork-asset-refs';
+import { ArtworkSessionManager } from '../../src/ui/artwork-session';
 import { PwaUpdateStateMachine } from '../../src/ui/pwa-update-lifecycle';
 
 function makeCanvas(w: number, h: number, fillTag?: string) {
@@ -447,5 +449,94 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
     if (!parsed.ok) return;
     expect(parsed.artworks.find((a) => a.id === 'legacy-1')?.replayVersion).toBeUndefined();
     expect(parsed.artworks.find((a) => a.id === 'v2-1')?.replayVersion).toBe(CURRENT_REPLAY_VERSION);
+  });
+
+  it('keeps IDB commandCursor and truncateFromSeq bit-exact when set_paper round-trip pops', async () => {
+    const commits: Array<{
+      commandCursor: number;
+      truncateFromSeq?: number;
+      appendLen: number;
+      paperId: string;
+    }> = [];
+    let livePaper: 'warm_ivory' | 'kraft_tan' | 'starry_midnight' = 'warm_ivory';
+    let nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 1 };
+    const fakeDb = {
+      commitArtworkDelta: async (p: {
+        commandCursor: number;
+        truncateFromSeq?: number;
+        appendCmds?: unknown[];
+        paperId: string;
+      }) => {
+        commits.push({
+          commandCursor: p.commandCursor,
+          truncateFromSeq: p.truncateFromSeq,
+          appendLen: p.appendCmds?.length ?? 0,
+          paperId: p.paperId,
+        });
+      },
+    } as unknown as StudioDatabase;
+    const fakeStack = {
+      consumeLastMutationDelta: () => nextDelta,
+      getDimensions: () => ({ width: 1600, height: 1200 }),
+      getInitialSnapshot: () => ({
+        width: 1600,
+        height: 1200,
+        paperId: 'warm_ivory' as const,
+        coloringSheetId: null,
+      }),
+      getLayerCount: () => 1,
+      getActivePaper: () => livePaper,
+      getActiveColoringPageId: () => null,
+      getColoringPlacementLayout: () => null,
+      getActiveLayerIndex: () => 0,
+      getLayerMetaSnapshots: () => [{ visible: true, opacity: 1, blendMode: 'normal' as const }],
+      isLineArtVisible: () => true,
+      stickers: { getInstances: () => [] },
+      getActivePatternId: () => null,
+      hasVisualMarks: () => true,
+      getLayerCanvases: () => [],
+      captureAllPersistTiles: async () => [],
+    } as unknown as CanvasStack;
+
+    const prevWin = globalThis.window;
+    globalThis.window = { setTimeout: () => 0, clearTimeout: () => undefined } as unknown as Window &
+      typeof globalThis;
+    try {
+      const session = new ArtworkSessionManager(fakeDb, fakeStack);
+      const prefs = createDefaultPreferences();
+      session.setArtworkState('art-paper', 1, 1, 0);
+
+      // Push A -> B (seq 1 -> cursor 2)
+      livePaper = 'kraft_tan';
+      nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 1 };
+      expect(
+        await session.persistCommand('art-paper', { kind: 'set_paper', id: 2, paperId: 'kraft_tan' }, prefs)
+      ).toBe(2);
+
+      // Coalesce B -> C (truncate seq 1, write seq 1 -> cursor 2)
+      livePaper = 'starry_midnight';
+      nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: -1 };
+      expect(
+        await session.persistCommand(
+          'art-paper',
+          { kind: 'set_paper', id: 2, paperId: 'starry_midnight' },
+          prefs
+        )
+      ).toBe(2);
+
+      // Pop C -> A (truncate seq 1, append [] -> cursor 1)
+      livePaper = 'warm_ivory';
+      nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: -1 };
+      expect(await session.persistCommand('art-paper', [], prefs)).toBe(1);
+
+      expect(commits).toEqual([
+        { commandCursor: 2, truncateFromSeq: 1, appendLen: 1, paperId: 'kraft_tan' },
+        { commandCursor: 2, truncateFromSeq: 1, appendLen: 1, paperId: 'starry_midnight' },
+        { commandCursor: 1, truncateFromSeq: 1, appendLen: 0, paperId: 'warm_ivory' },
+      ]);
+      expect(session.getArtworkCommandCursor('art-paper')).toBe(1);
+    } finally {
+      globalThis.window = prevWin;
+    }
   });
 });

@@ -17,9 +17,11 @@ import { type CommandRunnerHost, executeStudioCommand } from '../../src/render/c
 import { ReplayStrokeAnimator } from '../../src/render/replay-stroke-animator';
 import {
   type RotationSyncHost,
+  restoreAndRunHistoryOp,
   revertPendingRotationOriginOp,
   syncRotatedArtboardOp,
 } from '../../src/render/rotation-expansion';
+import { buildRunnerHostFromState } from '../../src/render/stack-host-builders';
 import type { ActiveStrokeState } from '../../src/render/stroke-executor';
 import { WetTilePool } from '../../src/render/wet-tile-pool';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
@@ -511,6 +513,250 @@ describe('Synchronous RLE Codec, Bounded Undo Checkpoints & Replay History', () 
       expect(resizedTo).toEqual({ w: 1008, h: 1920 });
       expect(origin).toBeNull();
       expect(zoomOneCalls).toBe(1);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('omits stale isLayerBlank in buildRunnerHostFromState and updates layerHasPixels per replayed command', () => {
+    const layerHasPixels = [false, false];
+    const host = buildRunnerHostFromState({
+      registry: new CanvasSurfaceRegistry(),
+      wetPool: new WetTilePool(),
+      coloring: new ColoringLayerController(),
+      stickers: { clearInstances: () => undefined } as never,
+      customPatternTiles: new Map(),
+      layers: [{} as HTMLCanvasElement, {} as HTMLCanvasElement],
+      layerCtxs: [undefined as never, undefined as never],
+      layerVisible: [true, true],
+      layerOpacity: [1, 1],
+      layerBlendMode: ['normal', 'normal'],
+      layerHasPixels,
+      activeLayerIndex: 0,
+      initialPaper: 'warm_ivory',
+      activePaper: 'warm_ivory',
+      initialColoringPageId: null,
+      lineArtVisible: true,
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+      displayViewport: { width: 0, height: 0 },
+      activeStrokes: new Map(),
+      previewClipTileCtx: null,
+      previewClipTileCanvas: null,
+      getPreviewScratch: () => null,
+      ripples: [],
+      baseSeed: 1,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      symmetryMode: 'none',
+      currentTier: 'play',
+      selectedStickerId: null,
+      activePatternId: null,
+      cachedCanvasRect: null,
+      displayCanvas: {} as HTMLCanvasElement,
+      displayCtx: {} as CanvasRenderingContext2D,
+      history: new CommandHistory(),
+      setActivePaper: () => undefined,
+      clearSelectedSticker: () => undefined,
+      executeCommand: () => undefined,
+    });
+    // Must omit isLayerBlank so replay/fallback undo never falsely triggers blank-layer pattern fast path
+    expect(host.isLayerBlank).toBeUndefined();
+    executeStudioCommand(host, {
+      kind: 'shape',
+      id: 1,
+      layerIndex: 0,
+      shapeKind: 'circle',
+      cx: 400,
+      cy: 400,
+      rx: 100,
+      ry: 100,
+      rotationRad: 0,
+      color: '#EE3233',
+      styleMode: 'outline',
+      strokeWidth: 8,
+    });
+    expect(layerHasPixels[0]).toBe(true);
+    executeStudioCommand(host, { kind: 'clear_layer', id: 2, layerIndex: 0, allLayers: false });
+    expect(layerHasPixels[0]).toBe(false);
+  });
+
+  it('remaps custom-coloring-* assets into rotated dimensions and preserves placementLayout', async () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => {
+        let cw = 1;
+        let ch = 1;
+        let buf = new Uint8ClampedArray(4);
+        const ctx = {
+          clearRect: () => buf.fill(0),
+          createImageData: (w: number, h: number) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(w * h * 4),
+          }),
+          putImageData: (img: { data: Uint8ClampedArray }) => buf.set(img.data.subarray(0, buf.length)),
+          getImageData: () => ({ width: cw, height: ch, data: new Uint8ClampedArray(buf) }),
+          drawImage: (
+            src: { width: number; height: number; _buf?: Uint8ClampedArray },
+            sx: number,
+            sy: number,
+            sw: number,
+            sh: number,
+            dx: number,
+            dy: number,
+            dw: number,
+            dh: number
+          ) => {
+            if (!src._buf) return;
+            // Nearest-neighbor blit for deterministic Node verification of rotated outline placement
+            for (let y = 0; y < dh; y++) {
+              const outY = dy + y;
+              if (outY < 0 || outY >= ch) continue;
+              const srcY = sy + Math.min(sh - 1, Math.floor((y * sh) / Math.max(1, dh)));
+              for (let x = 0; x < dw; x++) {
+                const outX = dx + x;
+                if (outX < 0 || outX >= cw) continue;
+                const srcX = sx + Math.min(sw - 1, Math.floor((x * sw) / Math.max(1, dw)));
+                const si = (srcY * src.width + srcX) * 4;
+                const di = (outY * cw + outX) * 4;
+                buf.set(src._buf.subarray(si, si + 4), di);
+              }
+            }
+          },
+        };
+        return {
+          get _buf() {
+            return buf;
+          },
+          get width() {
+            return cw;
+          },
+          set width(v: number) {
+            cw = v;
+            buf = new Uint8ClampedArray(Math.max(1, cw * ch * 4));
+          },
+          get height() {
+            return ch;
+          },
+          set height(v: number) {
+            ch = v;
+            buf = new Uint8ClampedArray(Math.max(1, cw * ch * 4));
+          },
+          getContext: () => ctx,
+        };
+      },
+    } as unknown as Document;
+
+    try {
+      const reg = new CanvasSurfaceRegistry();
+      const ctrl = new ColoringLayerController();
+      // Portrait 12x16 custom outline with a vertical center divider at x=6
+      const srcW = 12;
+      const srcH = 16;
+      const ink = new Uint8ClampedArray(srcW * srcH * 4);
+      for (let y = 0; y < srcH; y++) {
+        ink.set([43, 36, 29, 255], (y * srcW + 6) * 4);
+      }
+      ctrl.registerCustomAsset({
+        id: 'custom-coloring-rot',
+        createdAt: 1,
+        trayVisible: false,
+        width: srcW,
+        height: srcH,
+        finish: 'matte',
+        rgbaBytes: ink.buffer,
+      });
+      const placement = { orientation: 'portrait' as const, dx: 4, dy: 0, drawW: 8, drawH: 10 };
+      await ctrl.loadPage('custom-coloring-rot', reg, 16, 10, placement);
+
+      expect(ctrl.getLineArtCanvas()?.width).toBe(16);
+      expect(ctrl.getLineArtCanvas()?.height).toBe(10);
+      expect(ctrl.getRegionMap()?.width).toBe(16);
+      expect(ctrl.getRegionMap()?.height).toBe(10);
+      expect(ctrl.getPlacementLayout()).toEqual(placement);
+      // Divider lands at x = 4 + floor(0.5 * 8) = 8, splitting left and right halves cleanly
+      expect(ctrl.getRegionMap()?.ids[5 * 16 + 8]).toBe(0);
+      expect(ctrl.getRegionAt(2, 5)).toBeGreaterThan(0);
+      expect(ctrl.getRegionAt(13, 5)).toBeGreaterThan(0);
+      expect(ctrl.getRegionAt(2, 5)).not.toBe(ctrl.getRegionAt(13, 5));
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('re-expands and preserves rotState.origin during restoreAndRunHistoryOp even while zoomed > 1.01', () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 1,
+        height: 1,
+        getContext: () => ({
+          clearRect: () => undefined,
+          drawImage: () => undefined,
+          putImageData: () => undefined,
+          createImageData: (w: number, h: number) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(w * h * 4),
+          }),
+          getImageData: (x: number, y: number, w: number, h: number) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(Math.max(1, (w + x - x) * (h + y - y) * 4)),
+          }),
+        }),
+      }),
+    } as unknown as Document;
+
+    try {
+      let origin: ReturnType<RotationSyncHost['getRotationOrigin']> = {
+        width: 1200,
+        height: 1600,
+        layersRle: [null],
+        layerHasPixels: [false],
+        lineArtAlphaRle: null,
+        regionMap: null,
+        coloringPageId: null,
+        coloringLayout: null,
+        stickers: [],
+      };
+      let zoomOneCalls = 0;
+      const dims = { w: 1600, h: 1000 };
+      const host: RotationSyncHost = {
+        state: {
+          logicalWidth: dims.w,
+          logicalHeight: dims.h,
+          zoom: 2,
+          activeStrokes: new Map(),
+          layers: [{} as HTMLCanvasElement],
+          layerCtxs: [undefined as unknown as CanvasRenderingContext2D],
+          layerHasPixels: [false],
+          coloring: new ColoringLayerController(),
+          stickers: { getInstances: () => [], setInstances: () => undefined } as never,
+          registry: new CanvasSurfaceRegistry(),
+        } as never,
+        getRotationOrigin: () => origin,
+        setRotationOrigin: (snap) => {
+          origin = snap;
+        },
+        resizeArtboardWithRemap: (w, h) => {
+          dims.w = w;
+          dims.h = h;
+        },
+        setZoomOne: () => {
+          zoomOneCalls += 1;
+        },
+        markReplaceAllTilesDelta: () => undefined,
+      };
+      const changed = restoreAndRunHistoryOp(host, 1133, 630, 'studio', () => true);
+      expect(changed).toBe(true);
+      expect(dims.w).toBeGreaterThan(dims.h);
+      expect(origin).not.toBeNull();
+      expect(origin?.width).toBe(1200);
+      expect(origin?.height).toBe(1600);
+      expect(zoomOneCalls).toBe(0);
     } finally {
       globalThis.document = prevDoc;
     }

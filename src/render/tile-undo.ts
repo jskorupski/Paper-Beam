@@ -5,7 +5,14 @@ import {
   encodeBlankRle,
   isAllTransparentRgba,
 } from '../core/rle-codec';
-import type { LayerMetaSnapshot, PaperId, StickerInstance, StudioTier } from '../core/types';
+import type {
+  ColoringPlacementLayout,
+  LayerMetaSnapshot,
+  PaperId,
+  StickerInstance,
+  StudioTier,
+} from '../core/types';
+import { coloringPlacementsEqual } from './coloring-rasterizer';
 import type { TileBounds, TileCoord } from './tile-store';
 
 export const UNDO_TILE_SIZE = WET_TILE_SIZE;
@@ -23,6 +30,7 @@ export interface CompressedUndoTile {
 export interface UndoSceneSnapshot {
   paperId: PaperId;
   coloringPageId: string | null;
+  coloringPlacement?: ColoringPlacementLayout | null;
   lineArtVisible: boolean;
   activeLayerIndex: number;
   layers: LayerMetaSnapshot[];
@@ -38,6 +46,7 @@ export interface TileUndoEntry {
   beforeTiles: CompressedUndoTile[];
   afterTiles: CompressedUndoTile[];
   swapLayers?: { from: number; to: number };
+  isSetPaper?: boolean;
 }
 
 export interface TileUndoResult {
@@ -79,6 +88,7 @@ export function cloneUndoScene(scene: UndoSceneSnapshot): UndoSceneSnapshot {
   return {
     paperId: scene.paperId,
     coloringPageId: scene.coloringPageId,
+    coloringPlacement: scene.coloringPlacement ? { ...scene.coloringPlacement } : null,
     lineArtVisible: scene.lineArtVisible,
     activeLayerIndex: scene.activeLayerIndex,
     layers: scene.layers.map((l) => ({ ...l })),
@@ -380,8 +390,23 @@ export class TileUndoManager {
         top.commandCursorDelta === 1 &&
         top.beforeTiles.length === 0 &&
         top.afterTiles.length === 0 &&
-        top.beforeScene.paperId !== top.afterScene.paperId
+        (top.isSetPaper === true ||
+          (top.isSetPaper !== false && top.beforeScene.paperId !== top.afterScene.paperId))
     );
+  }
+
+  getTopBeforePaper(): PaperId | null {
+    if (!this.canCoalesceTopSetPaper()) return null;
+    return this.entries[this.cursor - 1]?.beforeScene.paperId ?? null;
+  }
+
+  popTopSetPaper(): boolean {
+    if (!this.canCoalesceTopSetPaper()) return false;
+    const popped = this.entries.pop();
+    if (!popped) return false;
+    this.cursor = this.entries.length;
+    this.totalBytes = Math.max(0, this.totalBytes - popped.bytes);
+    return true;
   }
 
   updateTopAfterPaper(paperId: PaperId): void {
@@ -448,7 +473,9 @@ export class TileUndoManager {
       scene: cloneUndoScene(entry.beforeScene),
       dirtyUndoTiles,
       commandCursorDelta: entry.commandCursorDelta === 0 ? 0 : -entry.commandCursorDelta,
-      coloringChanged: entry.beforeScene.coloringPageId !== entry.afterScene.coloringPageId,
+      coloringChanged:
+        entry.beforeScene.coloringPageId !== entry.afterScene.coloringPageId ||
+        !coloringPlacementsEqual(entry.beforeScene.coloringPlacement, entry.afterScene.coloringPlacement),
       swapLayers: entry.swapLayers ? { from: entry.swapLayers.to, to: entry.swapLayers.from } : undefined,
     };
   }
@@ -472,7 +499,9 @@ export class TileUndoManager {
       scene: cloneUndoScene(entry.afterScene),
       dirtyUndoTiles,
       commandCursorDelta: entry.commandCursorDelta,
-      coloringChanged: entry.beforeScene.coloringPageId !== entry.afterScene.coloringPageId,
+      coloringChanged:
+        entry.beforeScene.coloringPageId !== entry.afterScene.coloringPageId ||
+        !coloringPlacementsEqual(entry.beforeScene.coloringPlacement, entry.afterScene.coloringPlacement),
       swapLayers: entry.swapLayers,
     };
   }

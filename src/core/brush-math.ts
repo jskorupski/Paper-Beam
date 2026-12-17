@@ -217,7 +217,7 @@ export function getDabStepPx(tool: BrushToolId, sizePx: number): number {
  * dirty-rect bounds, and CoW undo snapshots across tilt/spray/chalk extents.
  */
 export function getBrushDabMarginPx(tool: BrushToolId, sizePx: number): number {
-  if (tool === 'chalk') return Math.ceil(sizePx * 2.6) + 12;
+  if (tool === 'chalk') return Math.ceil(sizePx * 3.4) + 12;
   if (tool === 'crayon') return Math.ceil(sizePx * 1.9) + 10;
   if (tool === 'spray') return Math.ceil(sizePx * 1.5) + 10;
   return Math.ceil(sizePx * 1.25) + 10;

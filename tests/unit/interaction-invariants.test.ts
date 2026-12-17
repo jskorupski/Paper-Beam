@@ -20,6 +20,7 @@ import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
 import { computeShapeTrailStep, shiftHexColorHsl } from '../../src/core/shape-trail-math';
 import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand } from '../../src/core/types';
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
+import { stackSetPaperOp } from '../../src/render/stack-host-builders';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { TileUndoManager } from '../../src/render/tile-undo';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
@@ -643,5 +644,58 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
       expect(replaced.paperId).toBe('starry_midnight');
     }
     expect(undo.getUndoDepth()).toBe(1);
+
+    // Round-trip A -> B -> A pops the top set_paper cleanly with 0 dead no-op Undo step and preserves A -> C -> D coalescing
+    const h2 = new CommandHistory();
+    const u2 = new TileUndoManager();
+    let activePaper: 'warm_ivory' | 'cold_press' | 'kraft_tan' | 'starry_midnight' = 'warm_ivory';
+    let coalesceDeltas = 0;
+    const snap = () => ({ ...baseScene, paperId: activePaper });
+    const switchPaper = (next: typeof activePaper) =>
+      stackSetPaperOp({
+        paperId: next,
+        activePaper,
+        recordCommand: true,
+        tileUndo: u2,
+        history: h2,
+        commitRotation: () => undefined,
+        setActivePaper: (p) => {
+          activePaper = p;
+        },
+        setInitialPaper: () => undefined,
+        setCoalesceDelta: () => {
+          coalesceDeltas += 1;
+        },
+        captureScene: snap,
+        recordSceneUndo: (before) =>
+          u2.push(
+            {
+              commandCursorDelta: 1,
+              beforeScene: before,
+              afterScene: snap(),
+              beforeTiles: [],
+              afterTiles: [],
+              isSetPaper: true,
+            },
+            'play'
+          ),
+        redraw: () => undefined,
+      });
+
+    expect(switchPaper('kraft_tan')).toBe('pushed');
+    expect(u2.getUndoDepth()).toBe(1);
+    expect(h2.getCursor()).toBe(1);
+
+    expect(switchPaper('warm_ivory')).toBe('popped');
+    expect(u2.getUndoDepth()).toBe(0);
+    expect(h2.getCursor()).toBe(0);
+    expect(h2.getActiveCommands()).toHaveLength(0);
+    expect(coalesceDeltas).toBe(1);
+
+    expect(switchPaper('cold_press')).toBe('pushed');
+    expect(switchPaper('starry_midnight')).toBe('coalesced');
+    expect(u2.getUndoDepth()).toBe(1);
+    expect(h2.getCursor()).toBe(1);
+    expect(h2.getActiveCommands()[0]).toMatchObject({ kind: 'set_paper', paperId: 'starry_midnight' });
   });
 });

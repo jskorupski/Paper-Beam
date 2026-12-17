@@ -47,6 +47,8 @@ export interface CommandRunnerHost {
   remapArtboard?: (cmd: RemapArtboardCommand) => void;
   clearSelectedSticker(): void;
   isLayerBlank?: (layerIndex: number) => boolean;
+  layerHasPixels?: boolean[];
+  getLayerVisibility?: () => readonly boolean[];
 }
 
 const PATTERN_TILE_CACHE_CAP = 16;
@@ -100,8 +102,46 @@ export function resolvePatternTileCanvas(
   return null;
 }
 
+/** Updates per-layer non-empty flags centrally when a `StudioCommand` mutates L1 paint layers. */
+export function markCommandLayerHasPixels(layerHasPixels: boolean[], cmd: StudioCommand): void {
+  if (cmd.kind === 'reorder_layer') {
+    const { fromIndex, toIndex } = cmd;
+    if (
+      fromIndex >= 0 &&
+      fromIndex < layerHasPixels.length &&
+      toIndex >= 0 &&
+      toIndex < layerHasPixels.length &&
+      fromIndex !== toIndex
+    ) {
+      const tmp = layerHasPixels[fromIndex] ?? false;
+      layerHasPixels[fromIndex] = layerHasPixels[toIndex] ?? false;
+      layerHasPixels[toIndex] = tmp;
+    }
+    return;
+  }
+  if (cmd.kind === 'set_layer_style') return;
+  if (!('layerIndex' in cmd) || typeof cmd.layerIndex !== 'number') return;
+  if (cmd.layerIndex < 0 || cmd.layerIndex >= layerHasPixels.length) return;
+  if (cmd.kind === 'clear_layer') {
+    if (cmd.allLayers) {
+      for (let i = 0; i < layerHasPixels.length; i++) layerHasPixels[i] = false;
+    } else {
+      layerHasPixels[cmd.layerIndex] = false;
+    }
+    return;
+  }
+  layerHasPixels[cmd.layerIndex] = true;
+}
+
 /** Applies a discrete `StudioCommand` (`stroke`, `fill`, `shape`, `sticker`, or paper/layer change). */
 export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand): void {
+  executeStudioCommandInner(host, cmd);
+  if (host.layerHasPixels) {
+    markCommandLayerHasPixels(host.layerHasPixels, cmd);
+  }
+}
+
+function executeStudioCommandInner(host: CommandRunnerHost, cmd: StudioCommand): void {
   const { width, height } = host.getLogicalSize();
 
   if (cmd.kind === 'set_paper') {
@@ -209,10 +249,14 @@ export function executeStudioCommand(host: CommandRunnerHost, cmd: StudioCommand
             host.customPatternAssets
           )
         : null;
+    const vis = host.getLayerVisibility?.();
+    const eraseCtxs = cmd.eraseAllLayers
+      ? host.getAllLayerCtxs().filter((_, idx) => vis?.[idx] !== false)
+      : undefined;
     replayStrokeCommand({
       cmd,
       targetCtx,
-      allLayerCtxs: cmd.eraseAllLayers ? host.getAllLayerCtxs() : undefined,
+      allLayerCtxs: eraseCtxs,
       wetPool: host.wetPool,
       registry: host.registry,
       coloring: host.coloring,
@@ -442,7 +486,7 @@ export function placeStickerOp(params: {
   const cmd: import('../core/types').PlaceStickerCommand = {
     kind: 'place_sticker',
     id: params.history.allocateCommandId(),
-    instance: created,
+    instance: { ...created },
   };
   params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
   return cmd;

@@ -134,7 +134,9 @@ export class DirtyRectTracker {
     symmetryMode: SymmetryMode,
     rippleCount: number,
     logicalWidth: number,
-    logicalHeight: number
+    logicalHeight: number,
+    startArcDist?: number,
+    prevCommittedSegIdx?: number
   ): void {
     const next = trackStrokeExtendDirty({
       dirtyRects: this.dirtyRects,
@@ -148,6 +150,8 @@ export class DirtyRectTracker {
       rippleCount,
       logicalWidth,
       logicalHeight,
+      startArcDist,
+      prevCommittedSegIdx,
     });
     this.dirtyRects = next.dirtyRects;
     this.prevTailRects = next.prevTailRects;
@@ -289,12 +293,8 @@ function computeSymmetryArmRects(
   if (points.length === 0) return [];
   let arcDist = startArcDist;
   const copyBoxes: Array<LogicalDirtyBounds | null> = [];
-  for (let i = 0; i < points.length; i++) {
-    const pt = points[i];
-    if (i > 0) {
-      arcDist += Math.hypot(pt.x - points[i - 1].x, pt.y - points[i - 1].y);
-    }
-    const copyCount = expandSymmetryPointInto(pt.x, pt.y, cx, cy, symmetry, arcDist, dirtySymScratch);
+  const recordPoint = (px: number, py: number, dist: number) => {
+    const copyCount = expandSymmetryPointInto(px, py, cx, cy, symmetry, dist, dirtySymScratch);
     for (let c = 0; c < copyCount; c++) {
       const cp = dirtySymScratch[c];
       copyBoxes[c] = expandDirtyBounds(
@@ -307,6 +307,22 @@ function computeSymmetryArmRects(
         logicalHeight
       );
     }
+  };
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    if (i > 0) {
+      const prev = points[i - 1];
+      const segLen = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+      if (symmetry === 'spiral' && segLen > 24) {
+        const steps = Math.ceil(segLen / 24);
+        for (let s = 1; s < steps; s++) {
+          const t = s / steps;
+          recordPoint(prev.x + (pt.x - prev.x) * t, prev.y + (pt.y - prev.y) * t, arcDist + segLen * t);
+        }
+      }
+      arcDist += segLen;
+    }
+    recordPoint(pt.x, pt.y, arcDist);
   }
   return mergeDisjointDirtyRects(copyBoxes.filter((b): b is LogicalDirtyBounds => b !== null));
 }
@@ -332,7 +348,7 @@ export function computeActiveStrokeTailRects(
   logicalWidth: number,
   logicalHeight: number
 ): LogicalDirtyBounds[] {
-  const start = Math.max(0, stroke.committedSegIdx - 1);
+  const start = Math.min(Math.max(0, stroke.points.length - 1), stroke.committedSegIdx);
   const tail = stroke.points.slice(start);
   const pad = resolveStrokeDirtyPad(stroke);
   return computeSymmetryArmRects(
@@ -410,6 +426,8 @@ export function trackStrokeExtendDirty(state: {
   rippleCount: number;
   logicalWidth: number;
   logicalHeight: number;
+  startArcDist?: number;
+  prevCommittedSegIdx?: number;
 }): {
   dirtyRects: LogicalDirtyBounds[];
   prevTailRects: LogicalDirtyBounds[];
@@ -426,7 +444,12 @@ export function trackStrokeExtendDirty(state: {
     };
   }
   const pad = resolveStrokeDirtyPad(state.stroke);
-  const spanPts = state.prevLast ? [state.prevLast, ...state.newPoints] : state.newPoints;
+  const spanPts =
+    state.prevCommittedSegIdx !== undefined && state.stroke.points.length > state.prevCommittedSegIdx
+      ? state.stroke.points.slice(state.prevCommittedSegIdx)
+      : state.prevLast
+        ? [state.prevLast, ...state.newPoints]
+        : state.newPoints;
   const nextSpan = computeSymmetryArmRects(
     spanPts,
     pad,
@@ -435,7 +458,7 @@ export function trackStrokeExtendDirty(state: {
     state.stroke.symmetryCenter.y,
     state.logicalWidth,
     state.logicalHeight,
-    state.stroke.arcDist
+    state.startArcDist ?? state.stroke.arcDist
   );
   const nextTail = computeActiveStrokeTailRects(state.stroke, state.logicalWidth, state.logicalHeight);
   const merged = mergeDisjointDirtyRects([

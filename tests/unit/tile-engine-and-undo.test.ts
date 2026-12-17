@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { CommandHistory } from '../../src/core/command-log';
 import { UNDO_DEPTH_BY_TIER } from '../../src/core/constants';
 import {
   buildRegionIdMap,
@@ -16,11 +17,21 @@ import {
   isAllTransparentRgba,
 } from '../../src/core/rle-codec';
 import { decodeTileRgbaInto, encodeTileRgbaAsync, encodeTileRgbaSync } from '../../src/core/tile-codec';
-import type { StoredArtworkMeta } from '../../src/core/types';
+import type { StoredArtworkMeta, StrokeCommand } from '../../src/core/types';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
-import { isStrokeLikelyWet } from '../../src/render/stack-tile-ops';
+import { DirtyRectTracker } from '../../src/render/stack-dirty-rect';
+import {
+  isStrokeLikelyWet,
+  performTileUndoOrRedoOnStack,
+  prepareWetStrokeBeforeTiles,
+} from '../../src/render/stack-tile-ops';
+import { type StackMutationCtx, stackEndStrokeWithUndo } from '../../src/render/stack-undo-wrappers';
+import { StickerLayerManager } from '../../src/render/sticker-layer';
+import { type ActiveStrokeState, commitActiveStrokeWetTiles } from '../../src/render/stroke-executor';
 import { WarmNotebookCache } from '../../src/render/tile-store';
 import { TileUndoManager, type UndoSceneSnapshot } from '../../src/render/tile-undo';
+import type { WetTilePool } from '../../src/render/wet-tile-pool';
 
 function makeDummyScene(paperId: UndoSceneSnapshot['paperId'] = 'warm_ivory'): UndoSceneSnapshot {
   return {
@@ -294,5 +305,329 @@ describe('Tile Codec, Binary RLE, Region Mask Caching & CoW Tile Undo', () => {
     expect(isStrokeLikelyWet('crayon', coloring, { x: 3, y: 8 })).toBe(true);
     coloring.setStayInsideLines(false);
     expect(isStrokeLikelyWet('crayon', coloring, { x: 3, y: 8 })).toBe(false);
+  });
+
+  it('sets afterScene.layerHasPixels=true on first wet stroke endStroke so Undo->Redo->Stroke 2->Undo keeps Stroke 1', () => {
+    const prevDoc = globalThis.document;
+    const W = 128;
+    const H = 128;
+    const layerPixels = new Uint8ClampedArray(W * H * 4);
+    const makeCanvas = (pixels?: Uint8ClampedArray) => {
+      let cw = W;
+      let ch = H;
+      const buf = pixels ?? new Uint8ClampedArray(W * H * 4);
+      const ctx = {
+        canvas: null as unknown as HTMLCanvasElement,
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        save: () => undefined,
+        restore: () => undefined,
+        setTransform: () => undefined,
+        clearRect: () => buf.fill(0),
+        createImageData: (w: number, h: number) => ({
+          width: w,
+          height: h,
+          data: new Uint8ClampedArray(w * h * 4),
+        }),
+        putImageData: (img: { data: Uint8ClampedArray }) => buf.set(img.data.subarray(0, buf.length)),
+        getImageData: () => ({ width: cw, height: ch, data: new Uint8ClampedArray(buf) }),
+        drawImage: (src: { _pixels?: Uint8ClampedArray }) => {
+          if (!src?._pixels) return;
+          for (let i = 0; i < buf.length; i += 4) {
+            if (src._pixels[i + 3] > 0) buf.set(src._pixels.subarray(i, i + 4), i);
+          }
+        },
+      };
+      const canvas = {
+        _pixels: buf,
+        get width() {
+          return cw;
+        },
+        set width(v: number) {
+          cw = v;
+        },
+        get height() {
+          return ch;
+        },
+        set height(v: number) {
+          ch = v;
+        },
+        getContext: () => ctx,
+      };
+      ctx.canvas = canvas as unknown as HTMLCanvasElement;
+      return {
+        canvas: canvas as unknown as HTMLCanvasElement,
+        ctx: ctx as unknown as CanvasRenderingContext2D,
+      };
+    };
+    globalThis.document = { createElement: () => makeCanvas().canvas } as unknown as Document;
+
+    try {
+      const layer = makeCanvas(layerPixels);
+      const wetTilePixels = new Uint8ClampedArray(W * H * 4);
+      wetTilePixels.set([238, 50, 51, 255], (10 * W + 10) * 4);
+      const wetCanvas = makeCanvas(wetTilePixels);
+      const wetPool = {
+        getStrokeTiles: () => [
+          { tx: 0, ty: 0, tile: { canvas: wetCanvas.canvas, ctx: wetCanvas.ctx }, version: 1 },
+        ],
+        commitStroke: (_pid: number, targetCtx: CanvasRenderingContext2D) => {
+          targetCtx.drawImage(wetCanvas.canvas, 0, 0);
+        },
+        rollbackStroke: () => undefined,
+      } as unknown as WetTilePool;
+
+      const history = new CommandHistory();
+      const tileUndo = new TileUndoManager();
+      const layerHasPixels = [false];
+      const activeStrokes = new Map<number, ActiveStrokeState>();
+      const stroke1: ActiveStrokeState = {
+        pointerId: 1,
+        slotIndex: 0,
+        layerIndex: 0,
+        tool: 'marker',
+        subMode: 'rainbow',
+        color: '#EE3233',
+        sizePx: 20,
+        opacity: 1,
+        seed: 1,
+        symmetry: 'none',
+        symmetryCenter: { x: 64, y: 64 },
+        points: [{ x: 10, y: 10, p: 0.5, t: 0, a: 0, dt: 0 }],
+        committedSegIdx: 0,
+        carry: 0,
+        arcDist: 0,
+        dabIndex: 1,
+        isWet: true,
+        lockedRegionId: 0,
+        clipMask: null,
+      };
+      activeStrokes.set(1, stroke1);
+      const activeStrokeUndo = new Map([
+        [
+          1,
+          {
+            beforeScene: { ...makeDummyScene(), layerHasPixels: [false] },
+            beforeTilesByKey: new Map(),
+            eraseAllLayers: false,
+            layerWasBlankAtStart: [true],
+          },
+        ],
+      ]);
+      const ctx: StackMutationCtx = {
+        getOpsHost: () =>
+          ({
+            registry: new CanvasSurfaceRegistry(),
+            wetPool,
+            history,
+            coloring: new ColoringLayerController(),
+            stickers: new StickerLayerManager(),
+            customPatternTiles: new Map(),
+            layers: [layer.canvas],
+            layerCtxs: [layer.ctx],
+            activeStrokes,
+            ripples: [],
+            activeLayerIndex: 0,
+            activePatternId: null,
+            baseSeed: 1,
+            logicalWidth: W,
+            logicalHeight: H,
+            symmetryMode: 'none',
+            currentTier: 'play',
+            layerVisible: [true],
+            layerHasPixels,
+            executeCommand: () => undefined,
+          }) as never,
+        captureSceneSnapshot: () => ({ ...makeDummyScene(), layerHasPixels: [...layerHasPixels] }),
+        tileUndo,
+        activeStrokeUndo,
+        dirtyTracker: new DirtyRectTracker(),
+        coloring: new ColoringLayerController(),
+        stickers: new StickerLayerManager(),
+        registry: new CanvasSurfaceRegistry(),
+        layers: [layer.canvas],
+        layerCtxs: [layer.ctx],
+        layerVisible: [true],
+        layerOpacity: [1],
+        layerBlendMode: ['normal'],
+        layerHasPixels,
+        activeStrokes,
+        wetPool,
+        ripples: [],
+        getActiveLayerIndex: () => 0,
+        setActiveLayerIndex: () => undefined,
+        getHistory: () => history,
+        setActivePaper: () => undefined,
+        setInitialPaper: () => undefined,
+        setInitialColoringPageId: () => undefined,
+        setLineArtVisible: () => undefined,
+        resizeArtboard: () => undefined,
+        ensureLayerCount: () => undefined,
+        syncTier: () => undefined,
+        shiftHistoryCursor: (d) => history.shiftCursor(d),
+        resetHistory: () => history.reset(),
+        getCurrentTier: () => 'play',
+        getSymmetryMode: () => 'none',
+        getLogicalSize: () => ({ width: W, height: H }),
+        setSelectedStickerId: () => undefined,
+        setDelta: () => undefined,
+        finishPixelMutation: (idx) => {
+          layerHasPixels[idx] = true;
+        },
+        markDirty: () => undefined,
+        renderFull: () => undefined,
+      };
+
+      const cmd = stackEndStrokeWithUndo(ctx, 1, 'play') as StrokeCommand | null;
+      expect(cmd?.kind).toBe('stroke');
+      expect(layerHasPixels[0]).toBe(true);
+      // Undo restores blank layerHasPixels=false, Redo MUST restore layerHasPixels=true!
+      const undoRes = tileUndo.undo([layer.ctx], W, H);
+      expect(undoRes?.scene.layerHasPixels).toEqual([false]);
+      const redoRes = tileUndo.redo([layer.ctx], W, H);
+      expect(redoRes?.scene.layerHasPixels).toEqual([true]);
+      // Redo also restored Stroke 1 pixels on layer 0
+      expect(layerPixels[(10 * W + 10) * 4 + 3]).toBe(255);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('skips hidden layers during Play eraseAllLayers commit and undo capture', () => {
+    const erasedLayers: number[] = [];
+    const layerCtxs = [0, 1, 2].map((idx) => ({ _idx: idx }) as unknown as CanvasRenderingContext2D);
+    const wetPool = {
+      getStrokeTiles: () => [
+        {
+          tx: 0,
+          ty: 0,
+          tile: { canvas: {} as HTMLCanvasElement, ctx: {} as CanvasRenderingContext2D },
+          version: 1,
+        },
+      ],
+      commitStroke: (_pid: number, targetCtx: { _idx: number }) => erasedLayers.push(targetCtx._idx),
+      rollbackStroke: () => undefined,
+    } as unknown as WetTilePool;
+    const eraserStroke: ActiveStrokeState = {
+      pointerId: 7,
+      slotIndex: 0,
+      layerIndex: 2,
+      tool: 'eraser',
+      subMode: 'rainbow',
+      color: '#000000',
+      sizePx: 24,
+      opacity: 1,
+      seed: 1,
+      symmetry: 'none',
+      symmetryCenter: { x: 64, y: 64 },
+      points: [{ x: 20, y: 20, p: 0.5, t: 0, a: 0, dt: 0 }],
+      committedSegIdx: 0,
+      carry: 0,
+      arcDist: 0,
+      dabIndex: 1,
+      isWet: true,
+      eraseAllLayers: true,
+      lockedRegionId: 0,
+      clipMask: null,
+    };
+
+    const layerVisible = [true, false, true];
+    commitActiveStrokeWetTiles({
+      stroke: eraserStroke,
+      pointerId: 7,
+      layerCtxs,
+      layerVisible,
+      wetPool,
+    });
+    expect(erasedLayers).toEqual([0, 2]);
+
+    const coords = prepareWetStrokeBeforeTiles({
+      session: { beforeScene: makeDummyScene(), beforeTilesByKey: new Map(), eraseAllLayers: true },
+      stroke: eraserStroke,
+      pointerId: 7,
+      wetPool,
+      layers: [{} as HTMLCanvasElement, {} as HTMLCanvasElement, {} as HTMLCanvasElement],
+      layerHasPixels: [false, false, false],
+      layerVisible,
+      logicalWidth: 128,
+      logicalHeight: 128,
+    });
+    expect(coords.map((c) => c.layer)).toEqual([0, 2]);
+  });
+
+  it('restores evicted or placement-specific coloring pages asynchronously on tile Undo/Redo', async () => {
+    const tileUndo = new TileUndoManager();
+    const placementA = { orientation: 'portrait' as const, dx: 425, dy: 0, drawW: 750, drawH: 1000 };
+    const beforeScene: UndoSceneSnapshot = {
+      ...makeDummyScene(),
+      coloringPageId: 'animals-puppy',
+      coloringPlacement: placementA,
+    };
+    const afterScene: UndoSceneSnapshot = {
+      ...makeDummyScene(),
+      coloringPageId: 'space-rocket',
+      coloringPlacement: { orientation: 'landscape', dx: 0, dy: 0, drawW: 1600, drawH: 1000 },
+    };
+    tileUndo.push(
+      { commandCursorDelta: 1, beforeScene, afterScene, beforeTiles: [], afterTiles: [] },
+      'play'
+    );
+
+    const syncCalls: Array<string | undefined> = [];
+    const loadCalls: Array<{ id: string | null; placement?: UndoSceneSnapshot['coloringPlacement'] }> = [];
+    let activePage: string | null = 'space-rocket';
+    let asyncRedraws = 0;
+    const fakeColoring = {
+      applyCachedPageSync: (
+        _id: string | null,
+        _reg: CanvasSurfaceRegistry,
+        _w?: number,
+        _h?: number,
+        placementKey?: string
+      ) => {
+        syncCalls.push(placementKey);
+        return false; // simulate 4-entry pageCache eviction
+      },
+      loadPage: async (
+        id: string | null,
+        _reg: CanvasSurfaceRegistry,
+        _w?: number,
+        _h?: number,
+        placement?: UndoSceneSnapshot['coloringPlacement']
+      ) => {
+        activePage = id;
+        loadCalls.push({ id, placement });
+        return { loadedPageId: id };
+      },
+      getActivePageId: () => activePage,
+    } as unknown as ColoringLayerController;
+
+    const delta = performTileUndoOrRedoOnStack({
+      dir: 'undo',
+      tileUndo,
+      layers: [],
+      layerCtxs: [],
+      layerVisible: [],
+      layerOpacity: [],
+      layerBlendMode: [],
+      layerHasPixels: [],
+      stickers: new StickerLayerManager(),
+      coloring: fakeColoring,
+      registry: new CanvasSurfaceRegistry(),
+      logicalWidth: 1600,
+      logicalHeight: 1000,
+      setActivePaper: () => undefined,
+      setLineArtVisible: () => undefined,
+      setActiveLayerIndex: () => undefined,
+      shiftHistoryCursor: () => undefined,
+      onColoringAsyncLoaded: () => {
+        asyncRedraws += 1;
+      },
+    });
+    expect(delta).not.toBeNull();
+    expect(syncCalls).toEqual(['portrait:425,0,750x1000']);
+    await Promise.resolve();
+    expect(loadCalls).toEqual([{ id: 'animals-puppy', placement: placementA }]);
+    expect(asyncRedraws).toBe(1);
   });
 });

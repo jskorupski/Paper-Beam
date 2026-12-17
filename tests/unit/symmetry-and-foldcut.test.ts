@@ -28,7 +28,11 @@ import { getShapeSymmetryBoundsList, renderShapeCommand } from '../../src/core/s
 import type { SymmetryMode } from '../../src/core/types';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { encodeFoldPaperStyle, parseFoldPaperStyle } from '../../src/render/fold-renderer';
-import { trackStrokeBeginDirty, trackStrokeExtendDirty } from '../../src/render/stack-dirty-rect';
+import {
+  DirtyRectTracker,
+  trackStrokeBeginDirty,
+  trackStrokeExtendDirty,
+} from '../../src/render/stack-dirty-rect';
 import {
   type ActiveStrokeUndoSession,
   allocateDryStrokeUndoSession,
@@ -499,5 +503,46 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     expect([...EDGE_SOFTNESS_TOOLS]).toEqual(['marker', 'watercolor', 'spray', 'eraser']);
     expect([...OPACITY_HIDDEN_TOOLS]).toEqual(['bucket', 'eyedropper', 'eraser']);
     expect(BRUSH_SPECS.eraser.isWetComposite).toBe(true);
+  });
+
+  it('tracks live spiral symmetry dirty rects using pre-advance prevArcDist without clipping arms', () => {
+    const tracker = new DirtyRectTracker();
+    const p0 = { x: 1100, y: 600, p: 0.5, t: 0, a: 0, dt: 0 };
+    const p1 = { x: 1100, y: 780, p: 0.5, t: 0, a: 0, dt: 16 };
+    const p2 = { x: 1100, y: 960, p: 0.5, t: 0, a: 0, dt: 32 };
+    const stroke = {
+      pointerId: 1,
+      slotIndex: 0,
+      layerIndex: 0,
+      tool: 'crayon' as const,
+      subMode: 'rainbow' as const,
+      color: '#EE3233',
+      sizePx: 20,
+      opacity: 1,
+      seed: 1,
+      symmetry: 'spiral' as const,
+      symmetryCenter: { x: 800, y: 600 },
+      points: [p0, p1, p2],
+      committedSegIdx: 1,
+      carry: 0,
+      arcDist: 180, // already advanced to p1 after stackExtendStrokeOp
+      dabIndex: 10,
+      isWet: false,
+      lockedRegionId: 0,
+      clipMask: null,
+    };
+    tracker.fullFrameDirty = false;
+    tracker.onStrokeExtend(stroke, p1, [p2], 1, 'spiral', 0, 1600, 1200, 0, 0);
+    const rects = tracker.consumeCompositeRects(true, 1, 'spiral', 0);
+    // Every spiral copy at the midpoint of segment p0->p1 (arcDist=90) must be inside dirty rects (or full-frame)
+    if (rects !== null) {
+      const midCopies = expandSymmetryPoint(1100, 690, 800, 600, 'spiral', 90);
+      for (const cp of midCopies) {
+        const covered = rects.some(
+          (r) => cp.x >= r.minX && cp.x <= r.maxX && cp.y >= r.minY && cp.y <= r.maxY
+        );
+        expect(covered).toBe(true);
+      }
+    }
   });
 });

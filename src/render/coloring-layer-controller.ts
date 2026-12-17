@@ -1,15 +1,12 @@
 import { getColoringPageById } from '../content/coloring';
 import { isProceduralColoringId } from '../content/procedural-coloring';
-import { ARTBOARD_LANDSCAPE, COLORING_WALL_DILATE_PX } from '../core/constants';
-import { freehandFloodFill } from '../core/flood-fill';
-import { hexToRgba } from '../core/prng';
+import { ARTBOARD_LANDSCAPE } from '../core/constants';
 import {
   buildRegionIdMap,
   decodeColoringInkAlpha,
   decodeRegionIdsRle,
   encodeColoringInkAlpha,
   encodeRegionIdsRle,
-  fillRegionWithWallDilation,
   type RegionIdMap,
   snapToNearestRegion,
 } from '../core/region-mask';
@@ -21,10 +18,13 @@ import type {
 } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import {
-  computeDefaultColoringPlacement,
+  executeColoringFillOp,
+  formatColoringPlacementKey,
   loadCustomColoringAssetToLayer,
+  populateTightRegionClipAlpha,
   rasterizeColoringPage,
   sanitizeColoringPlacement,
+  sanitizeCustomColoringPlacement,
   selectColoringSvgForDimensions,
 } from './coloring-rasterizer';
 
@@ -61,48 +61,6 @@ function hashSvgBody(svgBody: string): string {
     h = Math.imul(h, 0x01000193);
   }
   return (h >>> 0).toString(16);
-}
-
-function populateTightRegionClipAlpha(
-  out: Uint8ClampedArray,
-  map: RegionIdMap,
-  regionId: number,
-  offsetX: number,
-  offsetY: number,
-  width: number,
-  height: number
-): void {
-  const { width: mapW, height: mapH, ids } = map;
-  const dilate = COLORING_WALL_DILATE_PX;
-  const out32 = new Uint32Array(out.buffer, out.byteOffset, width * height);
-  for (let ly = 0; ly < height; ly++) {
-    const y = offsetY + ly;
-    const mapRow = y * mapW;
-    const outRow = ly * width;
-    for (let lx = 0; lx < width; lx++) {
-      const x = offsetX + lx;
-      const idx = mapRow + x;
-      let inside = ids[idx] === regionId;
-      if (!inside && ids[idx] === 0) {
-        const ny0 = Math.max(0, y - dilate);
-        const ny1 = Math.min(mapH - 1, y + dilate);
-        const nx0 = Math.max(0, x - dilate);
-        const nx1 = Math.min(mapW - 1, x + dilate);
-        for (let ny = ny0; ny <= ny1 && !inside; ny++) {
-          const nRow = ny * mapW;
-          for (let nx = nx0; nx <= nx1; nx++) {
-            if (ids[nRow + nx] === regionId) {
-              inside = true;
-              break;
-            }
-          }
-        }
-      }
-      if (inside) {
-        out32[outRow + lx] = 0xffffffff;
-      }
-    }
-  }
 }
 
 /**
@@ -197,8 +155,8 @@ export class ColoringLayerController {
   async loadPage(
     pageId: string | null,
     registry: CanvasSurfaceRegistry,
-    targetWidth: number = ARTBOARD_LANDSCAPE.width,
-    targetHeight: number = ARTBOARD_LANDSCAPE.height,
+    targetWidth?: number,
+    targetHeight?: number,
     placement?: ColoringPlacementLayout
   ): Promise<{ loadedPageId: string | null }> {
     const epoch = ++this.loadEpoch;
@@ -206,20 +164,39 @@ export class ColoringLayerController {
       this.clear(registry);
       return { loadedPageId: null };
     }
-    const w = Math.max(1, Math.round(targetWidth));
-    const h = Math.max(1, Math.round(targetHeight));
     const customAsset = this.customAssets.get(pageId);
     if (customAsset) {
-      if (this.applyCachedPageSync(pageId, registry, w, h)) return { loadedPageId: this.activePageId };
+      const cw = targetWidth !== undefined ? Math.max(1, Math.round(targetWidth)) : customAsset.width;
+      const ch = targetHeight !== undefined ? Math.max(1, Math.round(targetHeight)) : customAsset.height;
+      const effPlace = sanitizeCustomColoringPlacement(
+        customAsset.width,
+        customAsset.height,
+        cw,
+        ch,
+        placement
+      );
+      const placementKey = formatColoringPlacementKey(effPlace);
+      if (this.applyCachedPageSync(pageId, registry, cw, ch, placementKey)) {
+        return { loadedPageId: this.activePageId };
+      }
       this.clearRegionMaskCache(registry);
       this.activePageId = pageId;
-      const loaded = loadCustomColoringAssetToLayer(customAsset, registry);
+      const loaded = loadCustomColoringAssetToLayer(customAsset, registry, cw, ch, effPlace);
       this.lineArtCanvas = loaded.lineArtCanvas;
       this.regionMap = loaded.regionMap;
-      this.cachePageSnapshot(pageId, loaded.lineArtCanvas, loaded.regionMap, loaded.rgbaBytes);
+      this.placementLayout = loaded.placement;
+      this.cachePageSnapshot(
+        `${pageId}:${cw}x${ch}:${formatColoringPlacementKey(loaded.placement)}`,
+        loaded.lineArtCanvas,
+        loaded.regionMap,
+        loaded.rgbaBytes,
+        loaded.placement
+      );
       return { loadedPageId: this.activePageId };
     }
 
+    const w = Math.max(1, Math.round(targetWidth ?? ARTBOARD_LANDSCAPE.width));
+    const h = Math.max(1, Math.round(targetHeight ?? ARTBOARD_LANDSCAPE.height));
     this.clearRegionMaskCache(registry);
     registry.releaseCanvas('l2-coloring-lines');
     this.lineArtCanvas = null;
@@ -228,18 +205,16 @@ export class ColoringLayerController {
     const page = getColoringPageById(pageId);
     if (!page) throw new Error(`Unknown coloring page "${pageId}"`);
 
-    const effPlace = placement ? sanitizeColoringPlacement(page, w, h, placement) : undefined;
-    const placementKey = effPlace
-      ? `${effPlace.orientation}:${effPlace.dx},${effPlace.dy},${effPlace.drawW}x${effPlace.drawH}`
-      : undefined;
+    const resolvedPlace = sanitizeColoringPlacement(page, w, h, placement);
+    const placementKey = formatColoringPlacementKey(resolvedPlace);
     if (this.applyCachedPageSync(pageId, registry, w, h, placementKey)) {
       return { loadedPageId: this.activePageId };
     }
 
-    const selected = selectColoringSvgForDimensions(page, w, h, effPlace?.orientation);
-    const placementSuffix = placementKey ? `:${placementKey}` : '';
-    const pageKey = `${page.id}:${w}x${h}${placementSuffix}:${hashSvgBody(selected.svgBody)}`;
-    const memCacheKey = `${pageId}:${w}x${h}${placementSuffix}`;
+    const selected = selectColoringSvgForDimensions(page, w, h, resolvedPlace.orientation);
+    const idbSuffix = placement ? `:${placementKey}` : '';
+    const pageKey = `${page.id}:${w}x${h}${idbSuffix}:${hashSvgBody(selected.svgBody)}`;
+    const memCacheKey = `${pageId}:${w}x${h}:${placementKey}`;
     if (this.cacheStore) {
       try {
         const stored = await this.cacheStore.getCompiledColoringPage(pageKey);
@@ -247,7 +222,7 @@ export class ColoringLayerController {
         if (stored && stored.width === w && stored.height === h) {
           const restPlace = stored.placement
             ? sanitizeColoringPlacement(page, w, h, stored.placement)
-            : (effPlace ?? computeDefaultColoringPlacement(page, w, h));
+            : resolvedPlace;
           this.restoreFromCompiledRow(pageId, stored, registry, memCacheKey, restPlace);
           return { loadedPageId: this.activePageId };
         }
@@ -257,7 +232,7 @@ export class ColoringLayerController {
     }
 
     if (epoch !== this.loadEpoch) return { loadedPageId: this.activePageId };
-    const rasterized = await rasterizeColoringPage(page, registry, w, h, effPlace);
+    const rasterized = await rasterizeColoringPage(page, registry, w, h, resolvedPlace);
     if (epoch !== this.loadEpoch) {
       return { loadedPageId: this.activePageId };
     }
@@ -412,14 +387,39 @@ export class ColoringLayerController {
       this.clear(registry);
       return true;
     }
+    const hasDims = targetWidth !== undefined && targetHeight !== undefined;
+    const rw = hasDims ? Math.round(targetWidth) : 0;
+    const rh = hasDims ? Math.round(targetHeight) : 0;
     const suffix = placementKey ? `:${placementKey}` : '';
-    const key =
-      targetWidth !== undefined && targetHeight !== undefined
-        ? `${pageId}:${Math.round(targetWidth)}x${Math.round(targetHeight)}${suffix}`
-        : pageId;
-    const cached = this.pageCache.get(key) ?? (!placementKey ? this.pageCache.get(pageId) : undefined);
-    if (!cached) return false;
-    const resolvedKey = this.pageCache.has(key) ? key : pageId;
+    const exactKey = hasDims ? `${pageId}:${rw}x${rh}${suffix}` : pageId;
+    let resolvedKey: string | null = null;
+    let cached = this.pageCache.get(exactKey);
+    if (cached) {
+      resolvedKey = exactKey;
+    } else if (hasDims && placementKey) {
+      const baseKey = `${pageId}:${rw}x${rh}`;
+      const baseCached = this.pageCache.get(baseKey);
+      if (baseCached?.placement && formatColoringPlacementKey(baseCached.placement) === placementKey) {
+        cached = baseCached;
+        resolvedKey = baseKey;
+      }
+    } else if (!placementKey) {
+      const direct = this.pageCache.get(pageId);
+      if (direct && (!hasDims || (direct.width === rw && direct.height === rh))) {
+        cached = direct;
+        resolvedKey = pageId;
+      } else {
+        const prefix = hasDims ? `${pageId}:${rw}x${rh}:` : `${pageId}:`;
+        for (const [k, v] of this.pageCache) {
+          if (k.startsWith(prefix) && (!hasDims || (v.width === rw && v.height === rh))) {
+            cached = v;
+            resolvedKey = k;
+            break;
+          }
+        }
+      }
+    }
+    if (!cached || !resolvedKey) return false;
     this.pageCache.delete(resolvedKey);
     this.pageCache.set(resolvedKey, cached);
 
@@ -520,6 +520,10 @@ export class ColoringLayerController {
           drawH: Math.round(prev.drawH * layout.scale),
         };
       }
+      const cacheKey = this.placementLayout
+        ? `${this.activePageId}:${newW}x${newH}:${formatColoringPlacementKey(this.placementLayout)}`
+        : `${this.activePageId}:${newW}x${newH}`;
+      this.cachePageSnapshot(cacheKey, nextCanvas, this.regionMap, imgData.data, this.placementLayout);
     } finally {
       staging.width = 0;
       staging.height = 0;
@@ -536,7 +540,15 @@ export class ColoringLayerController {
     this.activePageId = pageId;
     this.lineArtCanvas = lineArtCanvas;
     this.regionMap = regionMap;
-    this.cachePageSnapshot(pageId, lineArtCanvas, regionMap);
+    this.placementLayout = {
+      orientation: regionMap.height > regionMap.width ? 'portrait' : 'landscape',
+      dx: 0,
+      dy: 0,
+      drawW: regionMap.width,
+      drawH: regionMap.height,
+    };
+    const cacheKey = `${pageId}:${regionMap.width}x${regionMap.height}:${formatColoringPlacementKey(this.placementLayout)}`;
+    this.cachePageSnapshot(cacheKey, lineArtCanvas, regionMap, undefined, this.placementLayout);
   }
 
   willLockRegionAt(x: number, y: number): boolean {
@@ -666,123 +678,6 @@ export class ColoringLayerController {
     logicalHeight: number,
     cmd: FillCommand
   ): boolean {
-    if (!layerCtx) return false;
-    const fillRgba = hexToRgba(cmd.color);
-    const staging = document.createElement('canvas');
-    staging.width = 1;
-    staging.height = 1;
-    const sCtx = staging.getContext('2d', { willReadFrequently: true });
-    if (!sCtx) {
-      staging.width = 0;
-      staging.height = 0;
-      return false;
-    }
-
-    try {
-      // Paint Bucket always obeys active coloring template outlines even when brush No Spill is OFF
-      if (this.regionMap) {
-        const rid = snapToNearestRegion(this.regionMap, cmd.x, cmd.y);
-        if (rid <= 0) return false;
-        const bounds = this.regionMap.regions[rid - 1];
-        if (!bounds) return false;
-        const bleed = COLORING_WALL_DILATE_PX + 1;
-        const ox = Math.max(0, bounds.minX - bleed);
-        const oy = Math.max(0, bounds.minY - bleed);
-        const rw = Math.min(logicalWidth, bounds.maxX + 1 + bleed) - ox;
-        const rh = Math.min(logicalHeight, bounds.maxY + 1 + bleed) - oy;
-        if (rw <= 0 || rh <= 0) return false;
-
-        staging.width = rw;
-        staging.height = rh;
-        sCtx.clearRect(0, 0, rw, rh);
-        sCtx.drawImage(layerCtx.canvas, ox, oy, rw, rh, 0, 0, rw, rh);
-        const fullImg = layerCtx.canvas ? sCtx.getImageData(0, 0, rw, rh) : null;
-        if (!fullImg) return false;
-
-        // Operate on region sub-buffer directly with global offset mapping or tight GPU mask for solid fill
-        if (!cmd.glitter && fillRgba[3] === 255) {
-          const clipImg = sCtx.createImageData(rw, rh);
-          populateTightRegionClipAlpha(clipImg.data, this.regionMap, rid, ox, oy, rw, rh);
-          const curData = fullImg.data;
-          const clipData = clipImg.data;
-          const [fr, fg, fb] = fillRgba;
-          let changed = false;
-          for (let p = 0; p < clipData.length; p += 4) {
-            if (clipData[p + 3] === 0) continue;
-            if (
-              curData[p] !== fr ||
-              curData[p + 1] !== fg ||
-              curData[p + 2] !== fb ||
-              curData[p + 3] !== 255
-            ) {
-              changed = true;
-              break;
-            }
-          }
-          if (!changed) return false;
-          sCtx.putImageData(clipImg, 0, 0);
-          sCtx.save();
-          sCtx.globalCompositeOperation = 'source-in';
-          sCtx.fillStyle = cmd.color;
-          sCtx.fillRect(0, 0, rw, rh);
-          sCtx.restore();
-          layerCtx.save();
-          layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-          layerCtx.globalCompositeOperation = 'source-over';
-          layerCtx.globalAlpha = 1;
-          layerCtx.drawImage(staging, 0, 0, rw, rh, ox, oy, rw, rh);
-          layerCtx.restore();
-          return true;
-        }
-        // Glitter fill preserves exact deterministic pixel seeding over full-canvas ID map via staging buffer
-        staging.width = logicalWidth;
-        staging.height = logicalHeight;
-        sCtx.clearRect(0, 0, logicalWidth, logicalHeight);
-        sCtx.drawImage(layerCtx.canvas, 0, 0);
-        const img = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);
-        const changed = fillRegionWithWallDilation(img.data, this.regionMap, rid, fillRgba, cmd.seed);
-        if (changed) {
-          sCtx.putImageData(img, 0, 0, ox, oy, rw, rh);
-          layerCtx.save();
-          layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-          layerCtx.clearRect(ox, oy, rw, rh);
-          layerCtx.drawImage(staging, ox, oy, rw, rh, ox, oy, rw, rh);
-          layerCtx.restore();
-        }
-        return changed;
-      }
-
-      staging.width = logicalWidth;
-      staging.height = logicalHeight;
-      sCtx.clearRect(0, 0, logicalWidth, logicalHeight);
-      sCtx.drawImage(layerCtx.canvas, 0, 0);
-      const img = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);
-      const dirty = { minX: 0, minY: 0, maxX: logicalWidth - 1, maxY: logicalHeight - 1 };
-      const changed = freehandFloodFill(
-        img.data,
-        logicalWidth,
-        logicalHeight,
-        cmd.x,
-        cmd.y,
-        fillRgba,
-        42,
-        cmd.glitter ? cmd.seed : undefined,
-        dirty
-      );
-      if (changed) {
-        const dw = dirty.maxX - dirty.minX + 1;
-        const dh = dirty.maxY - dirty.minY + 1;
-        sCtx.putImageData(img, 0, 0, dirty.minX, dirty.minY, dw, dh);
-        layerCtx.save();
-        layerCtx.setTransform(1, 0, 0, 1, 0, 0);
-        layerCtx.clearRect(dirty.minX, dirty.minY, dw, dh);
-        layerCtx.drawImage(staging, dirty.minX, dirty.minY, dw, dh, dirty.minX, dirty.minY, dw, dh);
-        layerCtx.restore();
-      }
-      return changed;
-    } finally {
-      staging.width = 0;
-      staging.height = 0;
-    }
+    return executeColoringFillOp(this.regionMap, layerCtx, logicalWidth, logicalHeight, cmd);
   }
 }

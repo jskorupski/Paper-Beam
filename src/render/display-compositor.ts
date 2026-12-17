@@ -61,6 +61,7 @@ export interface DisplayCompositeInput {
   includeTransientOverlays?: boolean;
   dirtyLogicalRect?: LogicalDirtyBounds | null;
   dirtyLogicalRects?: readonly LogicalDirtyBounds[] | null;
+  samplePoint?: { x: number; y: number } | null;
   transientShapePreview?: ShapeCommand | null;
   fastPreview?: boolean;
 }
@@ -231,7 +232,9 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   isInset: boolean;
 } {
   const { ctx, logicalWidth, logicalHeight } = input;
+  const samplePt = input.samplePoint ?? null;
   const hasViewport =
+    !samplePt &&
     typeof input.displayWidth === 'number' &&
     typeof input.displayHeight === 'number' &&
     input.displayWidth > 0 &&
@@ -249,10 +252,10 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
         input.panY
       )
     : null;
-  const scaleX = cam ? cam.scale : targetW / logicalWidth;
-  const scaleY = cam ? cam.scale : targetH / logicalHeight;
-  const tx = cam ? cam.sheetLeft : 0;
-  const ty = cam ? cam.sheetTop : 0;
+  const scaleX = samplePt ? 1 : cam ? cam.scale : targetW / logicalWidth;
+  const scaleY = samplePt ? 1 : cam ? cam.scale : targetH / logicalHeight;
+  const tx = samplePt ? -samplePt.x : cam ? cam.sheetLeft : 0;
+  const ty = samplePt ? -samplePt.y : cam ? cam.sheetTop : 0;
   const displayScale = Math.max(1, Math.min(2, input.displayScale ?? 1));
   const insetRadius = Math.round(10 * displayScale);
   const isDarkTheme = Boolean(input.isDarkTheme);
@@ -272,8 +275,9 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
         ? [input.dirtyLogicalRect]
         : null;
 
-  // Skip partial dirty clipping during multi-finger draws, ripples, or shape rubber-banding.
+  // Skip partial dirty clipping during multi-finger draws, ripples, 1x1 sampling, or shape rubber-banding.
   const canPartialClip =
+    !samplePt &&
     Boolean(rawRectList && rawRectList.length > 0) &&
     input.ripples.length === 0 &&
     !input.transientShapePreview &&
@@ -307,9 +311,18 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
       )
     : null;
 
-  const drawRegions: LogicalDirtyBounds[] = dirtyClips ?? [
-    { minX: 0, minY: 0, maxX: logicalWidth, maxY: logicalHeight },
-  ];
+  const sampleRegion: LogicalDirtyBounds | null = samplePt
+    ? {
+        minX: samplePt.x,
+        minY: samplePt.y,
+        maxX: Math.min(logicalWidth, samplePt.x + 1),
+        maxY: Math.min(logicalHeight, samplePt.y + 1),
+      }
+    : null;
+  const drawRegions: LogicalDirtyBounds[] = sampleRegion
+    ? [sampleRegion]
+    : (dirtyClips ?? [{ minX: 0, minY: 0, maxX: logicalWidth, maxY: logicalHeight }]);
+  const strokeClipRects = sampleRegion ? [sampleRegion] : dirtyClips;
 
   const pat = getCachedPaperPattern(ctx, input.activePaper);
 
@@ -360,11 +373,18 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     ctx.fillRect(rc.minX, rc.minY, Math.max(1, rc.maxX - rc.minX), Math.max(1, rc.maxY - rc.minY));
   }
 
-  if (!hasViewport && (input.zoom !== 1 || input.panX !== 0 || input.panY !== 0)) {
+  if (!hasViewport && !samplePt && (input.zoom !== 1 || input.panX !== 0 || input.panY !== 0)) {
     ctx.translate(logicalWidth * 0.5 + input.panX, logicalHeight * 0.5 + input.panY);
     ctx.scale(input.zoom, input.zoom);
     ctx.translate(-logicalWidth * 0.5, -logicalHeight * 0.5);
   }
+
+  const showOverlays = input.includeTransientOverlays !== false;
+  const shapePreview = showOverlays ? (input.transientShapePreview ?? null) : null;
+  const shapePreviewLayer =
+    shapePreview && input.layers.length > 0
+      ? Math.max(0, Math.min(input.layers.length - 1, shapePreview.layerIndex))
+      : -1;
 
   for (let i = 0; i < input.layers.length; i++) {
     if (!input.layerVisible[i]) continue;
@@ -378,12 +398,13 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
         layerStrokes.push(stroke);
       }
     }
+    const hasShapeOnLayer = shapePreview !== null && i === shapePreviewLayer;
 
     // Route through scratch buffer whenever live wet blending, erasing, or zoomed fractional scaling could alias against L0 paper.
     const scaledCanvas = Math.abs(scaleX - 1) > 0.001 || input.zoom !== 1;
     const hasLayerStyle = layerAlpha < 0.999 || layerBlendOp !== 'source-over';
     const needsScratch =
-      (hasLayerStyle && layerStrokes.length > 0) ||
+      (hasLayerStyle && (layerStrokes.length > 0 || hasShapeOnLayer)) ||
       layerStrokes.some(
         (s) =>
           s.tool === 'eraser' ||
@@ -416,8 +437,11 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
           previewClipTileCanvas: input.previewClipTileCanvas,
           logicalWidth,
           logicalHeight,
-          clipRects: dirtyClips,
+          clipRects: strokeClipRects,
         });
+      }
+      if (hasShapeOnLayer && shapePreview) {
+        renderShapeCommand(scratch.ctx, shapePreview);
       }
       scratch.ctx.restore();
       ctx.save();
@@ -448,8 +472,15 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
           previewClipTileCanvas: input.previewClipTileCanvas,
           logicalWidth,
           logicalHeight,
-          clipRects: dirtyClips,
+          clipRects: strokeClipRects,
         });
+      }
+      if (hasShapeOnLayer && shapePreview) {
+        ctx.save();
+        ctx.globalCompositeOperation = layerBlendOp;
+        ctx.globalAlpha = layerAlpha;
+        renderShapeCommand(ctx, shapePreview);
+        ctx.restore();
       }
     }
   }
@@ -466,11 +497,8 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     ctx.restore();
   }
 
-  const showOverlays = input.includeTransientOverlays !== false;
-
-  if (showOverlays && input.transientShapePreview) {
-    const prev = input.transientShapePreview;
-    renderShapeCommand(ctx, prev);
+  if (shapePreview) {
+    const prev = shapePreview;
     ctx.save();
     ctx.strokeStyle = 'rgba(45, 35, 27, 0.35)';
     ctx.lineWidth = 3;

@@ -647,7 +647,9 @@ describe('Brush Math, Deterministic PRNG & Centripetal Catmull-Rom Spline', () =
   });
 
   it('provides adequate tile checkout margins for tilted chalk, crayon, and spray dabs', () => {
-    expect(getBrushDabMarginPx('chalk', 40)).toBeGreaterThanOrEqual(Math.ceil(40 * 2.6) + 12);
+    // Full stylus tilt (tiltMag=1, pressure=1): chalk dust reaches 0.5*1.28*2.6*1.4*1.45*sizePx ≈ 3.38*sizePx
+    expect(getBrushDabMarginPx('chalk', 40)).toBeGreaterThanOrEqual(Math.ceil(40 * 3.38) + 4);
+    expect(getBrushDabMarginPx('chalk', 96)).toBeGreaterThanOrEqual(Math.ceil(96 * 3.38) + 4);
     expect(getBrushDabMarginPx('crayon', 40)).toBeGreaterThanOrEqual(Math.ceil(40 * 1.9) + 10);
     expect(getBrushDabMarginPx('spray', 96)).toBeGreaterThanOrEqual(Math.ceil(96 * 1.5) + 10);
   });

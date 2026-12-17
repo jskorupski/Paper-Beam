@@ -15,6 +15,7 @@ import type {
 } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
+import { formatColoringPlacementKey } from './coloring-rasterizer';
 import { resolveActiveLayerForTier } from './command-runner';
 import { applyLayerStyleToArrays, reorderLayerOp, resetLayerStylesOp } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
@@ -176,9 +177,11 @@ export function captureSceneSnapshotFromFields(params: {
       blendMode: params.layerBlendMode[i] ?? 'normal',
     });
   }
+  const pl = params.coloring.getPlacementLayout();
   return {
     paperId: params.activePaper,
     coloringPageId: params.coloring.getActivePageId(),
+    coloringPlacement: pl ? { ...pl } : null,
     lineArtVisible: params.lineArtVisible,
     activeLayerIndex: params.activeLayerIndex,
     layers,
@@ -200,6 +203,7 @@ export function snapshotDryStrokeUndoArea(params: {
   symmetry: SymmetryMode;
   layers: readonly HTMLCanvasElement[];
   layerHasPixels: readonly boolean[];
+  layerVisible?: readonly boolean[];
   logicalWidth: number;
   logicalHeight: number;
   startArcDist?: number;
@@ -211,7 +215,9 @@ export function snapshotDryStrokeUndoArea(params: {
   const margin = symmetry === 'spiral' ? baseMargin + 12 : baseMargin;
   const cx = Math.round(logicalWidth * 0.5);
   const cy = Math.round(logicalHeight * 0.5);
-  const targetLayers = session.eraseAllLayers ? layers.map((_, idx) => idx) : [layerIndex];
+  const targetLayers = session.eraseAllLayers
+    ? layers.map((_, idx) => idx).filter((idx) => params.layerVisible?.[idx] !== false)
+    : [layerIndex];
   const missingByKey = session.dryTouchedCoordsByKey ?? new Map<string, TileCoord>();
 
   const collectBox = (minX: number, minY: number, maxX: number, maxY: number) => {
@@ -317,12 +323,15 @@ export function prepareWetStrokeBeforeTiles(params: {
   wetPool: WetTilePool;
   layers: readonly HTMLCanvasElement[];
   layerHasPixels: readonly boolean[];
+  layerVisible?: readonly boolean[];
   logicalWidth: number;
   logicalHeight: number;
 }): TileCoord[] {
   const { session, stroke, pointerId, wetPool, layers, logicalWidth, logicalHeight } = params;
   const wetTiles = wetPool.getStrokeTiles(pointerId);
-  const targetLayers = stroke.eraseAllLayers ? layers.map((_, idx) => idx) : [stroke.layerIndex];
+  const targetLayers = stroke.eraseAllLayers
+    ? layers.map((_, idx) => idx).filter((idx) => params.layerVisible?.[idx] !== false)
+    : [stroke.layerIndex];
   const coords: TileCoord[] = [];
   const maxTx = Math.floor(Math.max(0, logicalWidth - 1) / UNDO_TILE_SIZE);
   const maxTy = Math.floor(Math.max(0, logicalHeight - 1) / UNDO_TILE_SIZE);
@@ -681,6 +690,7 @@ export function performTileUndoOrRedoOnStack(params: {
   setLineArtVisible: (v: boolean) => void;
   setActiveLayerIndex: (idx: number) => void;
   shiftHistoryCursor: (delta: number) => void;
+  onColoringAsyncLoaded?: () => void;
 }): StackTileMutationDelta | null {
   const res =
     params.dir === 'undo'
@@ -710,12 +720,26 @@ export function performTileUndoOrRedoOnStack(params: {
   });
 
   if (res.coloringChanged) {
-    params.coloring.applyCachedPageSync(
+    const placement = res.scene.coloringPlacement ?? undefined;
+    const placementKey = placement ? formatColoringPlacementKey(placement) : undefined;
+    const hit = params.coloring.applyCachedPageSync(
       res.scene.coloringPageId,
       params.registry,
       params.logicalWidth,
-      params.logicalHeight
+      params.logicalHeight,
+      placementKey
     );
+    if (!hit && res.scene.coloringPageId) {
+      const expectedPageId = res.scene.coloringPageId;
+      void params.coloring
+        .loadPage(expectedPageId, params.registry, params.logicalWidth, params.logicalHeight, placement)
+        .then(() => {
+          if (params.coloring.getActivePageId() === expectedPageId) {
+            params.onColoringAsyncLoaded?.();
+          }
+        })
+        .catch(() => undefined);
+    }
   }
   params.shiftHistoryCursor(res.commandCursorDelta);
   return {
