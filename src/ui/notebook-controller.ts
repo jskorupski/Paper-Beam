@@ -707,11 +707,12 @@ export class NotebookController {
       return 0;
     }
     const epoch = ++this.switchEpoch;
+    this.host.closeStickerDrawer();
     this.outlineInFlight = true;
     this.loadingSheetCount += 1;
     try {
       await this.stashActiveForSwitch();
-      if (epoch !== this.switchEpoch) return 0;
+      if (epoch !== this.switchEpoch) return -1;
       const asset: StickerAsset = {
         id: `custom-coloring-${Date.now()}`,
         createdAt: Date.now(),

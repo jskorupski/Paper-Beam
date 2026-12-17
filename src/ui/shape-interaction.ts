@@ -1,7 +1,8 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
+import { SCENE_STAMPS } from '../content/scene-stamps';
 import { computeShapeTrailStep } from '../core/shape-trail-math';
-import { PLAY_SHAPES } from '../core/shapes';
+import { getShapesForTier, PLAY_SHAPES } from '../core/shapes';
 import type {
   ShapeCommand,
   ShapeKind,
@@ -41,6 +42,14 @@ export function getAllowedShapeModesForTier(tier: StudioTier): readonly ShapeDra
 
 export function getDefaultShapeModeForTier(tier: StudioTier): ShapeDragMode {
   return tier === 'play' ? 'trail' : 'grow';
+}
+
+export function isShapeAllowedForTier(spec: ArmedShapeSpec, tier: StudioTier): boolean {
+  if (spec.stampPath) {
+    const stampLimit = tier === 'play' ? 0 : tier === 'studio' ? 12 : 6;
+    return SCENE_STAMPS.slice(0, stampLimit).some((st) => st.pathData === spec.stampPath);
+  }
+  return getShapesForTier(tier).includes(spec.kind);
 }
 
 export function shouldShowShapeSizePresets(tier: StudioTier): boolean {
@@ -118,7 +127,19 @@ export class ShapeInteractionController {
 
   syncTier(tier: StudioTier): void {
     this.dragMode = getDefaultShapeModeForTier(tier);
-    this.syncActivePill();
+    if (!isShapeAllowedForTier(this.lastSelectedShape, tier)) {
+      this.lastSelectedShape = {
+        kind: PLAY_SHAPES[0],
+        label: SHAPE_META[PLAY_SHAPES[0]].label,
+      };
+    }
+    if (this.armedShape && !isShapeAllowedForTier(this.armedShape, tier)) {
+      this.armedShape = null;
+      this.cancelDrag();
+      this.syncTriggerAttrs();
+    } else {
+      this.syncActivePill();
+    }
   }
 
   bindPillControls(shell: HTMLElement, onOpenPopover: () => void, onDisarm: () => void): void {
@@ -165,6 +186,13 @@ export class ShapeInteractionController {
   /** Arms the remembered (or first) shape immediately if Shapes is not currently armed. */
   ensureArmedDefault(): boolean {
     if (this.armedShape) return false;
+    const tier = this.getPrefs().tier;
+    if (!isShapeAllowedForTier(this.lastSelectedShape, tier)) {
+      this.lastSelectedShape = {
+        kind: PLAY_SHAPES[0],
+        label: SHAPE_META[PLAY_SHAPES[0]].label,
+      };
+    }
     this.armedShape = this.lastSelectedShape;
     this.syncTriggerAttrs();
     return true;

@@ -79,6 +79,11 @@ export class ColoringPickerModal {
         this.close();
       });
     }
+    this.dialog.addEventListener('cancel', (e) => {
+      e.preventDefault();
+      this.onTapFeedback();
+      this.close();
+    });
   }
 
   open(): void {

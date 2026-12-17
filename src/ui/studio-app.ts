@@ -2,7 +2,6 @@ import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
 import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity } from '../core/brush-math';
 import { getSymmetryModesForTier } from '../core/fold-math';
-import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type {
   BrushToolId,
   StudioCommand,
@@ -25,11 +24,9 @@ import {
   isPhoneViewport,
   type PaletteTabId,
   renderDeskSwatches,
-  setElementHidden,
   syncActiveColorVar,
   syncContainerScrollCue,
   syncDeskPopoverTriggers,
-  syncFolioHeaderUi,
   syncMuteButtonUi,
   syncPopoverUiState,
   syncToolButtonsUi,
@@ -41,7 +38,7 @@ import { PanRailController } from './pan-rail-controller';
 import { bindDeskInstallUi } from './pwa-install-controller';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
 import { ShapeInteractionController } from './shape-interaction';
-import { createStudioToolbarActions } from './studio-app-bindings';
+import { createStudioToolbarActions, openStudioReplayOp } from './studio-app-bindings';
 import {
   bindAppDebugApi,
   createStickerInteractionController,
@@ -86,6 +83,7 @@ export class StudioApp {
   private syncSurpriseRoller?: (hasMarks: boolean) => void;
   private cachedMetrics: VpSync.CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
   private cameraUiRaf = 0;
+  private replayOpening = false;
 
   constructor() {
     const shell = document.getElementById('app-shell');
@@ -265,22 +263,19 @@ export class StudioApp {
       onFirstPointerDown: () => {
         this.sound.unlockSync();
         this.closePopovers();
-        const activeLayerIdx = this.stack.getActiveLayerIndex();
-        if (this.stack.getLayerVisibility()[activeLayerIdx] === false) {
-          const visCmd = this.stack.toggleLayerVisibility(activeLayerIdx);
-          if (visCmd) void this.persistCommand(visCmd);
-          this.syncUndoRedoUi();
-          this.modals.tierController.renderLayersPopover();
-          this.syncColoringUi();
-        }
       },
+      onBeforeMarkStart: () => this.ensureActiveLayerVisibleForMark(),
       onTrySelectOrDragStickerDown: (pt, displayScale) =>
         this.stickerInteraction.onPointerDown(pt, displayScale),
       onCommitStickerCandidate: (stickerId, pt, beginDrag) =>
         this.stickerInteraction.commitCandidateSelect(stickerId, pt, beginDrag),
       onStickerDragMove: (pt) => this.stickerInteraction.onDragMove(pt),
       onStickerDragEnd: () => this.stickerInteraction.onDragEnd(),
-      onShapePointerDown: (pt) => this.shapeInteraction.onPointerDown(pt),
+      onShapePointerDown: (pt) => {
+        if (!this.shapeInteraction.isArmed()) return false;
+        this.ensureActiveLayerVisibleForMark();
+        return this.shapeInteraction.onPointerDown(pt);
+      },
       onShapePointerMove: (pt) => this.shapeInteraction.onPointerMove(pt),
       onShapePointerUp: (pt) => this.shapeInteraction.onPointerUp(pt),
       onShapePointerCancel: () => this.shapeInteraction.cancelDrag(),
@@ -288,6 +283,7 @@ export class StudioApp {
         this.sound.playBrushFoley(tool, velocity);
       },
       onBucketFill: (x, y) => {
+        this.ensureActiveLayerVisibleForMark();
         const cmd = this.stack.applyBucketFill(x, y, this.prefs.activeColor, this.prefs.tier, false);
         if (cmd) {
           this.sound.playBucketPop();
@@ -300,8 +296,7 @@ export class StudioApp {
       onEyedropperSample: (x, y) => {
         const hex = this.stack.sampleDisplayColorAt(x, y);
         if (!hex) return;
-        this.prefs.activeTool =
-          this.previousDrawingTool === 'eyedropper' ? 'crayon' : this.previousDrawingTool;
+        this.prefs.activeTool = VpSync.resolveToolAfterEyedropper(this.prefs.tier, this.previousDrawingTool);
         this.selectActiveColor(hex);
         this.syncToolUi();
         this.modals.tierController.sync(this.activePaletteTab);
@@ -352,6 +347,7 @@ export class StudioApp {
     this.syncColoringUi();
 
     const onViewportChange = () => {
+      VpSync.syncSheetContextMounts(this.stack.getActiveColoringPageId() !== null);
       const nextClass = isPhoneViewport() ? 'phone' : isCompactTabletViewport() ? 'compact' : 'tablet';
       if (nextClass !== this.lastViewportClass) {
         this.lastViewportClass = nextClass;
@@ -439,11 +435,12 @@ export class StudioApp {
       savePreferencesDebounced(this.prefs);
       return;
     }
-    if (this.prefs.activeTool === 'rainbow_glitter' && this.prefs.rainbowSubMode === 'rainbow') {
-      const prev = this.previousDrawingTool;
-      this.prefs.activeTool =
-        prev === 'eraser' || prev === 'eyedropper' || prev === 'rainbow_glitter' ? 'crayon' : prev;
-    }
+    this.prefs.activeTool = VpSync.resolveToolOnColorSelect(
+      this.prefs.tier,
+      this.prefs.activeTool,
+      this.prefs.rainbowSubMode,
+      this.previousDrawingTool
+    );
     this.recentColors = [
       hex,
       ...this.recentColors.filter((c) => c.toUpperCase() !== hex.toUpperCase()),
@@ -458,17 +455,7 @@ export class StudioApp {
   }
 
   private syncPaletteTabsUi(): void {
-    if (this.prefs.tier !== 'studio' && this.activePaletteTab === 'mix') {
-      this.activePaletteTab = 'brights';
-    }
-    const isMix = this.prefs.tier === 'studio' && this.activePaletteTab === 'mix';
-    for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('[data-palette-tab]')) {
-      const active = tabBtn.dataset.paletteTab === this.activePaletteTab;
-      tabBtn.classList.toggle('active', active);
-      tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
-    }
-    VpSync.syncPaletteCycleButton(this.activePaletteTab);
-    setElementHidden(this.rack, isMix);
+    this.activePaletteTab = VpSync.syncPaletteTabsDom(this.prefs.tier, this.activePaletteTab, this.rack);
     this.modals.tierController.renderColorControls(this.prefs, this.activePaletteTab);
   }
 
@@ -547,16 +534,22 @@ export class StudioApp {
   private openCurrentReplay = () => this.openReplayById(null, 1);
   private launchReplayForArtwork = (id: string, speed?: 1 | 2 | 4) => this.openReplayById(id, speed);
   private async openReplayById(artworkId: string | null, speed: 1 | 2 | 4 = 1): Promise<void> {
-    await this.notebooks.flushIfDirty();
-    this.stack.releaseTransientCaches();
-    const payload = artworkId
-      ? await this.session.loadReplayPayload(artworkId)
-      : await this.session.buildReplayForOpen(
-          this.activeArtworkId,
-          this.stack.history.getActiveCommands(),
-          this.stack.isRestoredFromTileBundle()
-        );
-    if (payload) await this.modals.replayPlayer.open(payload.replay, payload.meta, { speed, autoPlay: true });
+    if (this.replayOpening) return;
+    this.replayOpening = true;
+    try {
+      await openStudioReplayOp({
+        artworkId,
+        activeArtworkId: this.activeArtworkId,
+        speed,
+        shell: this.shell,
+        stack: this.stack,
+        session: this.session,
+        replayPlayer: this.modals.replayPlayer,
+        flushIfDirty: () => this.notebooks.flushIfDirty(),
+      });
+    } finally {
+      this.replayOpening = false;
+    }
   }
 
   private async restoreLatestArtwork(onRestored?: () => void, force = false): Promise<void> {
@@ -581,7 +574,18 @@ export class StudioApp {
       sound: this.sound,
       haptics: this.haptics,
       parentGate: this.modals.parentGate,
+      stack: this.stack,
     });
+
+  private ensureActiveLayerVisibleForMark(): void {
+    const activeLayerIdx = this.stack.getActiveLayerIndex();
+    if (this.stack.getLayerVisibility()[activeLayerIdx] !== false) return;
+    const visCmd = this.stack.toggleLayerVisibility(activeLayerIdx);
+    if (visCmd) void this.persistCommand(visCmd);
+    this.syncUndoRedoUi();
+    this.modals.tierController.renderLayersPopover();
+    this.syncColoringUi();
+  }
 
   private renderSwatches(): void {
     const finishTap = () => {
@@ -597,6 +601,9 @@ export class StudioApp {
         finishTap();
       },
       onSelectRainbowSwirl: () => {
+        if (this.stack.getActivePatternId() !== null) {
+          this.stack.setActivePattern(null);
+        }
         this.prefs.activeTool = 'rainbow_glitter';
         this.prefs.rainbowSubMode = 'rainbow';
         savePreferences(this.prefs);
@@ -682,29 +689,16 @@ export class StudioApp {
   }
 
   private syncColoringUi(): void {
-    const coloringPageId = this.stack.getActiveColoringPageId();
-    VpSync.syncSheetContextMounts(coloringPageId !== null);
-    const dims = this.stack.getDimensions();
-    const hasMarks = hasUserSheetMarks(this.stack);
-    const liveCmds = this.stack.history.getActiveCommands();
-    const canReplay =
-      this.session.isArtworkReplaySupported(this.activeArtworkId) &&
-      (hasMarks || (liveCmds.length > 0 && hasReplayableCommandsAfterClear(liveCmds)));
-    syncFolioHeaderUi({
+    VpSync.syncStudioColoringHeaderOp({
+      stack: this.stack,
+      session: this.session,
       prefs: this.prefs,
-      coloringPageId,
-      symmetryMode: this.stack.getSymmetryMode(),
-      layerIndex: this.stack.getActiveLayerIndex(),
-      layerCount: this.stack.getLayerCount(),
-      zoom: this.stack.getZoom(),
+      activeArtworkId: this.activeArtworkId,
+      storedCommandCount: this.storedCommandCount,
       coverRatio: this.cachedMetrics.coverRatio,
-      canReplay,
-      canClear: hasMarks,
-      lineArtVisible: this.stack.isLineArtVisible(),
-      isPortraitSheet: dims.height >= dims.width,
       hasSelectedSticker: this.stickerInteraction.getSelectedStickerId() !== null,
+      syncSurpriseRoller: this.syncSurpriseRoller,
     });
-    this.syncSurpriseRoller?.(hasMarks || this.storedCommandCount > 0);
   }
 
   private syncToolUi(): void {
@@ -723,6 +717,8 @@ export class StudioApp {
   private syncMuteUi = () => syncMuteButtonUi(this.prefs.sfxEnabled);
 
   private openPopover(id: string): void {
+    if (id !== 'color-tray-popover') this.closeDesktopMixIfOpen();
+    this.modals.stickerStudio.close();
     closeDeskPopovers(id);
     const el = document.getElementById(id);
     if (el) el.hidden = false;
@@ -743,13 +739,17 @@ export class StudioApp {
 
   private refreshSheetsCount = (): void => refreshTopBarSheetsCount(this.db);
 
-  private closePopovers = () => {
-    closeDeskPopovers();
+  private closeDesktopMixIfOpen(): void {
     if (this.activePaletteTab === 'mix' && !isPhoneViewport()) {
       this.activePaletteTab = 'brights';
       this.syncPaletteTabsUi();
       this.renderSwatches();
     }
+  }
+
+  private closePopovers = () => {
+    closeDeskPopovers();
+    this.closeDesktopMixIfOpen();
   };
   private prepareToolForFreshSheet(): void {
     this.disarmShapes();
@@ -777,9 +777,10 @@ export class StudioApp {
     this.refreshSheetsCount();
   }
   private setTier(tier: StudioTier): void {
-    this.prefs.tier = tier;
-    this.prefs.activeTool = VpSync.resolveToolForTier(tier, this.prefs.activeTool);
+    this.previousDrawingTool = VpSync.clampTierDowngradePrefs(tier, this.prefs, this.previousDrawingTool);
     savePreferences(this.prefs);
+    if (tier === 'play' && this.stack.getActivePatternId() !== null) this.stack.setActivePattern(null);
+    if (tier !== 'studio' && !this.stack.isLineArtVisible()) this.stack.setLineArtVisible(true);
     this.stack.syncTier(tier);
     this.modals.stickerStudio.setTier(tier);
     this.shapeInteraction.syncTier(tier);

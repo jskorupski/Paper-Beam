@@ -311,8 +311,24 @@ export class PatternStudioModal {
   }
 
   private bindDrawCanvasPointers(): void {
+    const endStroke = (e: PointerEvent, commit: boolean) => {
+      if (this.activePointerId !== e.pointerId) return;
+      this.activePointerId = null;
+      if (commit && this.activeStroke) {
+        this.strokes.push(this.activeStroke);
+      }
+      this.activeStroke = null;
+      this.redrawBoth();
+    };
+
     this.drawCanvas.addEventListener('pointerdown', (e) => {
       if (this.drawCanvas.width <= 0) return;
+      if (e.button > 0) return;
+      try {
+        this.drawCanvas.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore synthetic test pointers
+      }
       if (this.selectedStarterId !== null) {
         this.selectedStarterId = null;
         this.strokes = [];
@@ -336,6 +352,10 @@ export class PatternStudioModal {
 
     this.drawCanvas.addEventListener('pointermove', (e) => {
       if (this.activePointerId !== e.pointerId || !this.activeStroke) return;
+      if (e.pointerType === 'mouse' && e.buttons === 0) {
+        endStroke(e, true);
+        return;
+      }
       const pt = this.clientToTile(e.clientX, e.clientY);
       const prev = this.activeStroke.points[this.activeStroke.points.length - 1];
       const dist = prev ? Math.hypot(pt.x - prev.x, pt.y - prev.y) : 0;
@@ -353,18 +373,9 @@ export class PatternStudioModal {
       this.updateLiveTiledPreview();
     });
 
-    const endStroke = (e: PointerEvent, commit: boolean) => {
-      if (this.activePointerId !== e.pointerId) return;
-      this.activePointerId = null;
-      if (commit && this.activeStroke) {
-        this.strokes.push(this.activeStroke);
-      }
-      this.activeStroke = null;
-      this.redrawBoth();
-    };
-
-    this.drawCanvas.addEventListener('pointerup', (e) => endStroke(e, true));
-    this.drawCanvas.addEventListener('pointercancel', (e) => endStroke(e, false));
+    window.addEventListener('pointerup', (e) => endStroke(e, true));
+    window.addEventListener('pointercancel', (e) => endStroke(e, false));
+    this.drawCanvas.addEventListener('lostpointercapture', (e) => endStroke(e, true));
   }
 
   private stampLiveDab(x: number, y: number): void {
@@ -409,6 +420,11 @@ export class PatternStudioModal {
   }
 
   private commitCurrentPattern(): void {
+    if (this.activeStroke) {
+      this.strokes.push(this.activeStroke);
+      this.activeStroke = null;
+      this.activePointerId = null;
+    }
     const starter =
       this.selectedStarterId && this.strokes.length === 0
         ? getStarterPatternById(this.selectedStarterId)

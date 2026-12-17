@@ -693,4 +693,68 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     const secondFingerMove = sm.handleMove(mkPt(8, 455, 300, 160), cfg);
     expect(secondFingerMove.some((a) => a.type === 'cancel_stroke')).toBe(false);
   });
+
+  it('re-anchors 3->2 gesture lifts, unlocks palm-during-GESTURE, tracks hasActiveTouchOrGesture, and allows rapid 2nd touch taps', () => {
+    const sm = new TouchStateMachine();
+    const cfg = { pinchZoomEnabled: true };
+    const pt = (id: number, x: number, y: number, ts: number, w = 16, h = 16) => ({
+      pointerId: id,
+      pointerType: 'touch' as const,
+      clientX: x,
+      clientY: y,
+      width: w,
+      height: h,
+      timestampMs: ts,
+      viewportWidth: 1024,
+      viewportHeight: 768,
+    });
+
+    expect(sm.hasActiveTouchOrGesture()).toBe(false);
+    sm.handleDown(pt(1, 200, 300, 0), cfg);
+    expect(sm.hasActiveTouchOrGesture()).toBe(true); // CANDIDATE
+    sm.handleDown(pt(2, 400, 300, 15), cfg);
+    sm.handleDown(pt(3, 600, 300, 25), cfg);
+    expect(sm.hasActiveTouchOrGesture()).toBe(true); // GESTURE
+
+    // Lifting 3rd finger re-anchors 3->2 via gesture_start with zero jump
+    const lift3 = sm.handleUp(pt(3, 600, 300, 45));
+    expect(lift3).toEqual([{ type: 'gesture_start', span: 200, midX: 300, midY: 300 }]);
+
+    // Palm widening on remaining gesture fingers releases gesture lock cleanly with gesture_end
+    const palm1 = sm.handleMove(pt(1, 200, 300, 60, 120, 100), cfg);
+    expect(palm1).toEqual([{ type: 'none' }]);
+    const palm2 = sm.handleMove(pt(2, 400, 300, 75, 120, 100), cfg);
+    expect(palm2).toEqual([{ type: 'gesture_end' }]);
+    expect(sm.hasActiveTouchOrGesture()).toBe(false);
+
+    // Rapid 2nd touch tap within 40px/450ms is never swallowed after first ghost click is intercepted
+    const shell = Object.assign(new EventTarget(), { dataset: {} as Record<string, string> });
+    const btn = Object.assign(new EventTarget(), {
+      getBoundingClientRect: () => ({ left: 0, right: 120, top: 0, bottom: 120 }),
+    }) as unknown as HTMLButtonElement;
+    let taps = 0;
+    bindTactileButtonTap(btn, shell as unknown as HTMLElement, () => {
+      taps += 1;
+    });
+    const mk = (type: string, extra: Record<string, unknown>) =>
+      Object.assign(new Event(type, { bubbles: true, cancelable: true }), extra);
+    btn.dispatchEvent(mk('pointerdown', { pointerId: 11, pointerType: 'touch', clientX: 50, clientY: 50 }));
+    btn.dispatchEvent(mk('pointerup', { pointerId: 11, pointerType: 'touch', clientX: 50, clientY: 50 }));
+    expect(taps).toBe(1);
+    const ghost1 = mk('click', { detail: 1, clientX: 50, clientY: 50 });
+    shell.dispatchEvent(ghost1);
+    expect(ghost1.defaultPrevented).toBe(true);
+    // Second rapid click (e.g. native control) right after ghost1 was consumed must NOT be blocked
+    const realClick2 = mk('click', { detail: 1, clientX: 52, clientY: 50 });
+    shell.dispatchEvent(realClick2);
+    expect(realClick2.defaultPrevented).toBe(false);
+    // And a rapid 2nd touch pointerdown also clears any unconsumed guard
+    btn.dispatchEvent(mk('pointerdown', { pointerId: 12, pointerType: 'touch', clientX: 50, clientY: 50 }));
+    btn.dispatchEvent(mk('pointerup', { pointerId: 12, pointerType: 'touch', clientX: 50, clientY: 50 }));
+    expect(taps).toBe(2);
+    shell.dispatchEvent(mk('pointerdown', { pointerId: 13, pointerType: 'touch', clientX: 50, clientY: 50 }));
+    const afterDownClick = mk('click', { detail: 1, clientX: 50, clientY: 50 });
+    shell.dispatchEvent(afterDownClick);
+    expect(afterDownClick.defaultPrevented).toBe(false);
+  });
 });

@@ -173,6 +173,7 @@ export class CanvasStack {
   getRedoDepth = () =>
     this.tileUndo.getRedoDepth() || (!this.restoredFromTileBundle ? this.history.getRedoDepth() : 0);
   hasVisualMarks = () => HostBuild.stackHasVisualMarksOp(this.getInternalState());
+  hasActiveLayerPixels = () => Boolean(this.layerHasPixels[this.activeLayerIndex]);
   getLayerMetaSnapshots = (): T.LayerMetaSnapshot[] =>
     this.layers.map((_, i) => ({
       visible: this.layerVisible[i] ?? true,
@@ -470,6 +471,8 @@ export class CanvasStack {
 
   syncTier(tier: T.StudioTier): void {
     this.currentTier = tier;
+    if (tier === 'play') this.activePatternId = null;
+    if (tier !== 'studio') this.lineArtVisible = true;
     this.activeLayerIndex = HostBuild.performStackSyncTier(
       this.getInternalState(),
       tier,

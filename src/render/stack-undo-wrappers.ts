@@ -7,6 +7,7 @@ import type { RippleEffect } from './display-compositor';
 import { reorderLayerOp } from './layer-ops';
 import * as RotExp from './rotation-expansion';
 import {
+  promoteConcurrentDryPeersOp,
   type StackCommandOpsHost,
   stackBeginStrokeOp,
   stackBucketFillOp,
@@ -181,11 +182,23 @@ export type BeginStrokeArgs = [
 export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStrokeArgs): void {
   const [pointerId, slotIndex, tool, subMode, color, sizePx, opacity, pt, brushEdge] = args;
   const { width, height } = c.getLogicalSize();
+  const activeLayerIdx = c.getActiveLayerIndex();
   const eraseAllLayers = tool === 'eraser' && c.getCurrentTier() === 'play';
-  const likelyWet = isStrokeLikelyWet(tool, c.coloring, pt, opacity);
+  const hasConcurrentOnLayer = promoteConcurrentDryPeersOp({
+    activeStrokes: c.activeStrokes,
+    activeStrokeUndo: c.activeStrokeUndo,
+    layerCtxs: c.layerCtxs,
+    layerHasPixels: c.layerHasPixels,
+    registry: c.registry,
+    wetPool: c.wetPool,
+    layerIndex: activeLayerIdx,
+    width,
+    height,
+  });
+  const likelyWet = hasConcurrentOnLayer || isStrokeLikelyWet(tool, c.coloring, pt, opacity);
   const targetLayers = eraseAllLayers
     ? c.layers.map((_, idx) => idx).filter((idx) => c.layerVisible[idx] !== false)
-    : [c.getActiveLayerIndex()];
+    : [activeLayerIdx];
   const undoSess = allocateDryStrokeUndoSession({
     beforeScene: c.captureSceneSnapshot(),
     eraseAllLayers,
@@ -203,7 +216,7 @@ export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStro
       session: undoSess,
       pts: [pt],
       tool,
-      layerIndex: c.getActiveLayerIndex(),
+      layerIndex: activeLayerIdx,
       sizePx,
       symmetry: c.getSymmetryMode(),
       layers: c.layers,
@@ -223,7 +236,8 @@ export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStro
     sizePx,
     opacity,
     pt,
-    brushEdge
+    brushEdge,
+    hasConcurrentOnLayer
   );
   const startedStroke = c.activeStrokes.get(pointerId);
   if (startedStroke && !startedStroke.isWet) {
@@ -295,6 +309,7 @@ export function stackEndStrokeWithUndo(
   c.activeStrokeUndo.delete(pointerId);
   const cmd = stackEndStrokeOp(c.getOpsHost(), pointerId, tier, (finishedStroke) => {
     if (finishedStroke.isWet && undoSess) {
+      undoSess.beforeScene = c.captureSceneSnapshot();
       prepareWetStrokeBeforeTiles({
         session: undoSess,
         stroke: finishedStroke,

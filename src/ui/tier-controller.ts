@@ -51,6 +51,7 @@ export interface TierControllerCallbacks {
   onToggleLineArtVisibility?: () => void;
   onReorderLayer(from: number, to: number): void;
   closePopovers(): void;
+  closeFloatingDrawers?: () => void;
   onLayersChanged?: () => void;
   onTapFeedback(): void;
   onLockedTierBump(): void;
@@ -329,6 +330,7 @@ export class TierController {
     bindTactileButtonTap(this.layersBtn, this.shell, () => {
       if (!this.layersPopoverEl) return;
       const wasHidden = this.layersPopoverEl.hidden;
+      this.callbacks.closeFloatingDrawers?.();
       this.callbacks.closePopovers();
       if (wasHidden) {
         setElementHidden(this.layersPopoverEl, false);
@@ -346,6 +348,7 @@ export class TierController {
       this.callbacks.onLockedTierBump();
       return;
     }
+    this.callbacks.closeFloatingDrawers?.();
     this.callbacks.closePopovers();
     this.renderDialogCards(prefs.tier);
     if (this.dialog && !this.dialog.open) {

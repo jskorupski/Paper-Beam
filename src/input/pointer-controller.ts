@@ -1,4 +1,3 @@
-import { SAFARI_EDGE_GUARD_PX } from '../core/constants';
 import {
   finiteOr,
   normalizeCoalescedTime,
@@ -18,6 +17,7 @@ import type {
 import type { CanvasStack } from '../render/canvas-stack';
 import { PinchGestureController } from './pinch-gesture-controller';
 import { type MachineAction, type PointerSampleInput, TouchStateMachine } from './touch-state-machine';
+import { attachCanvasEdgeDefense } from './viewport-guard';
 
 export interface ActiveBrushParams {
   tier: StudioTier;
@@ -35,6 +35,7 @@ export interface ActiveBrushParams {
 export interface PointerControllerCallbacks {
   getParams: () => ActiveBrushParams;
   onFirstPointerDown: () => void;
+  onBeforeMarkStart?: () => void;
   shouldSuppressCanvasTap?: () => boolean;
   onTrySelectOrDragStickerDown?: (
     pt: { x: number; y: number },
@@ -252,6 +253,20 @@ export class PointerController {
     this.shell.dataset.strokeActive = next ? 'true' : 'false';
   }
 
+  private isInsidePaperBounds(pt: { x: number; y: number }): boolean {
+    const dims = this.stack.getDimensions();
+    return pt.x >= 0 && pt.x <= dims.width && pt.y >= 0 && pt.y <= dims.height;
+  }
+
+  private fireTapOnlyTool(tool: BrushToolId, clientX: number, clientY: number): void {
+    const pt = this.stack.clientToLogical(clientX, clientY);
+    if (tool === 'bucket') {
+      if (this.isInsidePaperBounds(pt)) this.callbacks.onBucketFill(pt.x, pt.y);
+    } else {
+      this.callbacks.onEyedropperSample?.(pt.x, pt.y);
+    }
+  }
+
   private ownsPointer(pointerId: number): boolean {
     return (
       this.machine.hasPointer(pointerId) ||
@@ -289,6 +304,7 @@ export class PointerController {
           first.timestampMs,
           meta
         );
+        this.callbacks.onBeforeMarkStart?.();
         this.stack.beginStroke(
           act.pointerId,
           act.slotIndex,
@@ -325,9 +341,7 @@ export class PointerController {
           const upY = act.sample?.clientY ?? e?.clientY ?? down?.y ?? 0;
           const moved = down ? Math.hypot(upX - down.x, upY - down.y) : 0;
           if (act.commitQuickDot || moved < 20) {
-            const pt = this.stack.clientToLogical(upX, upY);
-            if (params.tool === 'bucket') this.callbacks.onBucketFill(pt.x, pt.y);
-            else this.callbacks.onEyedropperSample?.(pt.x, pt.y);
+            this.fireTapOnlyTool(params.tool, upX, upY);
           }
           continue;
         }
@@ -335,6 +349,7 @@ export class PointerController {
         if (act.commitQuickDot && act.sample) {
           const raw0 = this.stack.clientToLogical(act.sample.clientX, act.sample.clientY);
           const q0 = quantizePointerSample(raw0.x, raw0.y, meta.pressure, meta.tiltX, meta.tiltY, 0);
+          this.callbacks.onBeforeMarkStart?.();
           this.stack.beginStroke(
             act.pointerId,
             act.slotIndex ?? 0,
@@ -425,33 +440,7 @@ export class PointerController {
       this.dispatchActions(actions, e, this.callbacks.getParams(), nowMs);
     };
 
-    // Scope Safari edge-swipe/Scribble prevention strictly to #canvas-stage (`P1-3`)
-    this.stage.addEventListener(
-      'touchstart',
-      (e) => {
-        const touches = e.changedTouches;
-        for (let i = 0; i < touches.length; i++) {
-          const touch = touches[i];
-          const isEdge =
-            touch.clientX < SAFARI_EDGE_GUARD_PX || touch.clientX > window.innerWidth - SAFARI_EDGE_GUARD_PX;
-          const touchType = (touch as Touch & { touchType?: string }).touchType;
-          if (isEdge || touchType === 'stylus') {
-            e.preventDefault();
-            return;
-          }
-        }
-      },
-      { passive: false, signal }
-    );
-    // Keep iOS Safari from rubber-banding or cancelling touchmove strokes when moving quickly on canvas
-    this.canvas.addEventListener(
-      'touchmove',
-      (e) => {
-        if (e.cancelable) e.preventDefault();
-      },
-      { passive: false, signal }
-    );
-    this.stage.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
+    attachCanvasEdgeDefense(this.stage, this.canvas, signal);
 
     this.canvas.addEventListener(
       'pointerdown',
@@ -478,6 +467,7 @@ export class PointerController {
           nowMs
         );
 
+        let promotedPendingCandidate = false;
         if (
           this.pendingStickerCandidate &&
           e.pointerId !== this.pendingStickerCandidate.pointerId &&
@@ -485,11 +475,9 @@ export class PointerController {
         ) {
           const pending = this.clearPendingStickerCandidate();
           if (pending) {
+            promotedPendingCandidate = true;
             if (params.tool === 'bucket' || params.tool === 'eyedropper') {
-              this.downClientPos.set(pending.pointerId, {
-                x: pending.downClientX,
-                y: pending.downClientY,
-              });
+              this.downClientPos.set(pending.pointerId, { x: pending.downClientX, y: pending.downClientY });
             }
             const prevActs = this.machine.handleDown(pending.downSample, {
               pinchZoomEnabled: params.pinchZoomEnabled,
@@ -500,8 +488,9 @@ export class PointerController {
         }
 
         if (
+          !promotedPendingCandidate &&
           !this.machine.isPalmInput(sampleInput) &&
-          !this.machine.hasActiveDrawings() &&
+          !this.machine.hasActiveTouchOrGesture() &&
           this.activeShapePointerId === null
         ) {
           const pt = this.stack.clientToLogical(e.clientX, e.clientY);
@@ -514,17 +503,16 @@ export class PointerController {
         }
 
         if (
+          !promotedPendingCandidate &&
           this.stack.stickers.getInstances().length > 0 &&
           !this.machine.isPalmInput(sampleInput) &&
-          !this.machine.hasActiveDrawings() &&
+          !this.machine.hasActiveTouchOrGesture() &&
           this.activeStickerDragPointerId === null &&
           this.pendingStickerCandidate === null
         ) {
           const pt = this.stack.clientToLogical(e.clientX, e.clientY);
           const stickerResult = this.callbacks.onTrySelectOrDragStickerDown?.(pt, this.getDisplayCssScale());
-          if (stickerResult === 'deselected') {
-            return;
-          }
+          if (stickerResult === 'deselected') return;
           if (stickerResult && typeof stickerResult === 'object' && stickerResult.kind === 'candidate') {
             const timerId = window.setTimeout(() => {
               const current = this.pendingStickerCandidate;
@@ -558,14 +546,21 @@ export class PointerController {
         }
 
         if (params.tool === 'bucket' || params.tool === 'eyedropper') {
-          if (this.machine.isPalmInput(sampleInput) || this.machine.hasActiveDrawings()) return;
-          if (pType !== 'touch') {
-            const pt = this.stack.clientToLogical(e.clientX, e.clientY);
-            if (params.tool === 'bucket') this.callbacks.onBucketFill(pt.x, pt.y);
-            else this.callbacks.onEyedropperSample?.(pt.x, pt.y);
+          if (pType === 'pen') {
+            const penActs = this.machine.recordPenActivity(nowMs);
+            if (penActs.length > 0) this.dispatchActions(penActs, e, params, nowMs);
+            this.fireTapOnlyTool(params.tool, e.clientX, e.clientY);
             return;
           }
-          this.downClientPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          if (this.machine.isPalmInput(sampleInput)) return;
+          if (pType === 'mouse') {
+            if (this.machine.hasActiveTouchOrGesture()) return;
+            this.fireTapOnlyTool(params.tool, e.clientX, e.clientY);
+            return;
+          }
+          if (!promotedPendingCandidate && !this.machine.hasActiveTouchOrGesture()) {
+            this.downClientPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          }
         }
 
         this.capturePointer(e.pointerId);
@@ -690,19 +685,21 @@ export class PointerController {
     );
 
     const cancelPointer = (pointerId: number, e?: PointerEvent) => {
-      this.downClientPos.delete(pointerId);
       this.lastClientPos.delete(pointerId);
       if (this.pendingStickerCandidate && this.pendingStickerCandidate.pointerId === pointerId) {
+        this.downClientPos.delete(pointerId);
         this.clearPendingStickerCandidate();
         return;
       }
       if (this.activeStickerDragPointerId === pointerId) {
+        this.downClientPos.delete(pointerId);
         this.activeStickerDragPointerId = null;
         this.callbacks.onStickerDragEnd?.();
         this.syncToolbarLock();
         return;
       }
       if (this.activeShapePointerId === pointerId) {
+        this.downClientPos.delete(pointerId);
         this.activeShapePointerId = null;
         this.callbacks.onShapePointerCancel?.();
         this.syncToolbarLock();
@@ -710,11 +707,14 @@ export class PointerController {
       }
       this.flushPendingExtends(pointerId);
       const nowMs = performance.now();
+      const params = this.callbacks.getParams();
+      const isTapOnlyTool = params.tool === 'bucket' || params.tool === 'eyedropper';
       const actions = this.machine.handleCancel(pointerId, {
-        commitIfEstablished: true,
+        commitIfEstablished: !isTapOnlyTool,
         nowMs,
       });
-      this.dispatchActions(actions, e, this.callbacks.getParams(), nowMs);
+      this.dispatchActions(actions, e, params, nowMs);
+      this.downClientPos.delete(pointerId);
       this.syncToolbarLock();
     };
 

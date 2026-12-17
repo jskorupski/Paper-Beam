@@ -5,7 +5,7 @@ import {
   MAX_TRAY_CUSTOM_PATTERNS,
   MAX_TRAY_CUSTOM_STICKERS,
 } from '../core/constants';
-import type { StudioCommand, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
+import type { BrushToolId, StudioCommand, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
 import { buildCutoutStickerAsset } from '../render/cutout-craft';
@@ -89,6 +89,11 @@ export interface StudioModalsContext {
   rerollProceduralPage?: (pageId: string) => Promise<void>;
 }
 
+/** Preserves `pattern_brush` on Pattern Studio commit; defaults all other tools to `bucket` (Fill). */
+export function resolveToolAfterPatternCommit(activeTool: BrushToolId): BrushToolId {
+  return activeTool === 'pattern_brush' ? 'pattern_brush' : 'bucket';
+}
+
 export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle {
   const tap = () => {
     ctx.sound.playButtonTap();
@@ -98,6 +103,8 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     ctx.sound.playBucketPop();
     ctx.haptics.trigger('bucket');
   };
+  let stickerStudioRef: StickerStudioModal | null = null;
+  const closeFloatingDrawers = () => stickerStudioRef?.close();
 
   const replayPlayer = new ReplayPlayer(ctx.shell, { onTapFeedback: tap });
   replayPlayer.setColoringCacheStore(ctx.db);
@@ -188,6 +195,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       }
     },
     closePopovers: ctx.closePopovers,
+    closeFloatingDrawers,
     onLayersChanged: ctx.syncFolioHeader,
     onTapFeedback: tap,
     onLockedTierBump: () => {
@@ -218,7 +226,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.session.importBackupJson(json, async (restored, artworksCount) => {
         await applyRestoredBackupState(ctx, bundle, restored, artworksCount);
       }),
-    onBeforeOpen: () => ctx.closePopovers(),
+    onBeforeOpen: () => {
+      ctx.closePopovers();
+      closeFloatingDrawers();
+    },
     onTapFeedback: tap,
   });
 
@@ -318,8 +329,8 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     },
     getCustomStickers: () => ctx.stack.stickers.getTrayCustomAssets(),
     onTapFeedback: tap,
-    onPlaceFeedback: bucketPop,
   });
+  stickerStudioRef = stickerStudio;
 
   const patternStudio = new PatternStudioModal(ctx.shell, {
     onCommit: (result) => {
@@ -329,7 +340,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
         ctx.session.pruneOverflowCustomPatterns(MAX_TRAY_CUSTOM_PATTERNS - 1);
         ctx.session.trackAssetSave(ctx.db.savePatternAsset(result.asset), result.asset);
       }
-      p.activeTool = 'bucket';
+      p.activeTool = resolveToolAfterPatternCommit(p.activeTool);
       savePreferences(p);
       ctx.syncToolUi();
       bucketPop();
@@ -359,6 +370,7 @@ export { bindAppDebugApi, closeAllStudioDialogs };
 
 export function dismissOpenDeskPopoverIfAny(): boolean {
   for (const id of [
+    'brush-popover',
     'addons-popover',
     'paper-popover',
     'shapes-popover',
@@ -527,6 +539,25 @@ export function renderStudioColorMixer(
     'studio-range studio-hue-range',
     'Color Hue'
   );
+  const savedRow = document.createElement('div');
+  savedRow.className = 'studio-saved-swatches';
+  const syncSavedRowSelection = (hex: string) => {
+    const upper = hex.toUpperCase();
+    for (const btn of savedRow.querySelectorAll<HTMLButtonElement>(
+      '.studio-saved-swatch[data-saved-swatch]'
+    )) {
+      const active = btn.dataset.savedSwatch?.toUpperCase() === upper;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    const white = savedRow.querySelector<HTMLButtonElement>('[data-swatch-id="white"]');
+    if (white) {
+      const isWhite = upper === '#FFFFFF';
+      white.classList.toggle('active', isWhite);
+      white.setAttribute('aria-pressed', isWhite ? 'true' : 'false');
+    }
+  };
+
   const sbGrid = document.createElement('div');
   sbGrid.className = 'studio-sb-grid';
   const sbCells: HTMLButtonElement[] = [];
@@ -542,6 +573,7 @@ export function renderStudioColorMixer(
     bindTactileButtonTap(cell, shell, () => {
       const picked = cell.dataset.hex ?? hex;
       centerDot.setAttribute('fill', picked);
+      syncSavedRowSelection(picked);
       hooks.onSelectColorHex(picked);
       hooks.onTapFeedback();
     });
@@ -566,11 +598,13 @@ export function renderStudioColorMixer(
     const nextHex = hsvToHex(nextHue, 0.88, 0.94);
     centerDot.setAttribute('fill', nextHex);
     updateSbCellsInPlace(nextHue);
+    syncSavedRowSelection(nextHex);
     hooks.onSelectColorHex(nextHex, true);
   });
   hueInput.addEventListener('change', () => {
     const nextHue = Number(hueInput.value);
     const nextHex = hsvToHex(nextHue, 0.88, 0.94);
+    syncSavedRowSelection(nextHex);
     hooks.onSelectColorHex(nextHex, false);
     flushPendingPreferences();
   });
@@ -586,9 +620,6 @@ export function renderStudioColorMixer(
     });
   }
   colorMixer.append(hueRow, sbGrid);
-
-  const savedRow = document.createElement('div');
-  savedRow.className = 'studio-saved-swatches';
   if (!isPhoneViewport()) setCssProps(savedRow, { 'grid-column': '1 / -1', 'justify-content': 'center' });
   const saveBtn = document.createElement('button');
   saveBtn.type = 'button';

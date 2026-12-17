@@ -36,6 +36,7 @@ export interface CommitArtworkDeltaParams {
   lineArtVisible: boolean;
   stickers: StickerInstance[];
   referencedAssetIds: string[];
+  hasReplayableMarks?: boolean;
   replayVersion?: number;
   upserts: StoredTileRecord[];
   deletes: TileCoord[];
@@ -65,6 +66,7 @@ export interface CommitUndoDeltaParams {
   lineArtVisible: boolean;
   stickers: StickerInstance[];
   referencedAssetIds: string[];
+  hasReplayableMarks?: boolean;
   replayVersion?: number;
   upserts: StoredTileRecord[];
   deletes: TileCoord[];
@@ -205,6 +207,7 @@ function applyDeltaMetaOnStore(
       lineArtVisible: p.lineArtVisible,
       stickers: p.stickers.map((s) => ({ ...s })),
       commandCursor: p.commandCursor,
+      hasReplayableMarks: p.hasReplayableMarks ?? existing?.hasReplayableMarks,
       replayVersion: p.replayVersion ?? (existing ? existing.replayVersion : CURRENT_REPLAY_VERSION),
       revision: p.revision,
       thumbnailRevision: existing?.thumbnailRevision ?? 0,

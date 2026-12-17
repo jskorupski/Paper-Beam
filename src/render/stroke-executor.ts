@@ -91,6 +91,7 @@ export function createActiveStrokeState(params: {
   logicalHeight: number;
   pt: QuantizedPoint;
   eraseAllLayers?: boolean;
+  forceWet?: boolean;
   activeStrokes: Map<number, ActiveStrokeState>;
   coloring: ColoringLayerController;
   registry: CanvasSurfaceRegistry;
@@ -115,7 +116,8 @@ export function createActiveStrokeState(params: {
     lockedRegionId = locked.lockedRegionId;
     clipMask = locked.clipMask;
   }
-  const useWet = shouldUseWetTileComposite(params.tool, params.opacity, lockedRegionId > 0);
+  const useWet =
+    Boolean(params.forceWet) || shouldUseWetTileComposite(params.tool, params.opacity, lockedRegionId > 0);
   if (useWet) params.wetPool.beginStroke(params.pointerId);
 
   const stroke: ActiveStrokeState = {

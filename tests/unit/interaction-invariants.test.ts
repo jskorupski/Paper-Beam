@@ -20,7 +20,7 @@ import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
 import { computeShapeTrailStep, shiftHexColorHsl } from '../../src/core/shape-trail-math';
 import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand } from '../../src/core/types';
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
-import { stackSetPaperOp } from '../../src/render/stack-host-builders';
+import { stackHasVisualMarksOp, stackSetPaperOp } from '../../src/render/stack-host-builders';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
 import { TileUndoManager } from '../../src/render/tile-undo';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
@@ -40,6 +40,7 @@ import {
   shouldShowShapeSizePresets,
 } from '../../src/ui/shape-interaction';
 import { getDefaultActiveBrushForPicker } from '../../src/ui/studio-app-bindings';
+import { resolveToolAfterPatternCommit } from '../../src/ui/studio-modals';
 import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
 import { SYMMETRY_BADGE_LABELS, syncSymmetryModifierButtons } from '../../src/ui/symmetry-popover';
 
@@ -697,5 +698,44 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     expect(u2.getUndoDepth()).toBe(1);
     expect(h2.getCursor()).toBe(1);
     expect(h2.getActiveCommands()[0]).toMatchObject({ kind: 'set_paper', paperId: 'starry_midnight' });
+  });
+
+  it('derives stackHasVisualMarksOp strictly from remaining pixels or stickers, ignoring deleted sticker history', () => {
+    const history = new CommandHistory();
+    const stickers = new StickerLayerManager();
+    const inst = stickers.addInstance({
+      assetId: 'stk-cat',
+      cx: 400,
+      cy: 300,
+      scale: 1,
+      rotationRad: 0,
+      finish: 'matte',
+    });
+    history.pushCommand({ kind: 'place_sticker', id: 1, instance: inst }, 'play');
+    const state = {
+      layerHasPixels: [false, false, false],
+      stickers,
+      history,
+    } as unknown as Parameters<typeof stackHasVisualMarksOp>[0];
+
+    expect(stackHasVisualMarksOp(state)).toBe(true);
+
+    // Deleting the only sticker leaves 0 visual marks even though place+remove remain in history
+    stickers.removeInstance(inst.instanceId);
+    history.pushCommand({ kind: 'remove_sticker', id: 2, instanceId: inst.instanceId }, 'play');
+    expect(stackHasVisualMarksOp(state)).toBe(false);
+
+    // Toggling layer style on a blank sheet also never creates visual marks
+    history.pushCommand({ kind: 'set_layer_style', id: 3, layerIndex: 0, opacity: 0.7 }, 'studio');
+    expect(stackHasVisualMarksOp(state)).toBe(false);
+
+    // Painted pixels mark the sheet non-empty
+    state.layerHasPixels[0] = true;
+    expect(stackHasVisualMarksOp(state)).toBe(true);
+
+    // Pattern Studio commit preserves pattern_brush when active and defaults other tools to bucket
+    expect(resolveToolAfterPatternCommit('pattern_brush')).toBe('pattern_brush');
+    expect(resolveToolAfterPatternCommit('crayon')).toBe('bucket');
+    expect(resolveToolAfterPatternCommit('bucket')).toBe('bucket');
   });
 });

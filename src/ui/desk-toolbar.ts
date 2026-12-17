@@ -52,6 +52,7 @@ export interface DeskToolbarActions {
   onSelectPaperStock: (paperId: PaperId) => void;
   onNewSheet: () => void;
   onConvertDrawingToColoring: () => void;
+  onBeforeOpenClear?: () => void;
   onConfirmClear: () => void;
   onTogglePhoneZoom: () => void;
   onOpenGallery: () => void;
@@ -293,6 +294,15 @@ let lastExtraTabletBrush: BrushToolId = 'chalk';
 
 export function getPickerRememberedBrushes(): { compact: BrushToolId; extra: BrushToolId } {
   return { compact: lastCompactTabletBrush, extra: lastExtraTabletBrush };
+}
+
+/** Clamps remembered dock/extra picker brushes when downgrading tiers (`TIER-ISOLATION-01`). */
+export function clampPickerRememberedBrushes(resolveTool: (tool: BrushToolId) => BrushToolId): void {
+  const nextCompact = resolveTool(lastCompactTabletBrush);
+  lastCompactTabletBrush = NON_BRUSH_TOOLS.has(nextCompact) ? 'crayon' : nextCompact;
+  const nextExtra = resolveTool(lastExtraTabletBrush);
+  lastExtraTabletBrush =
+    nextExtra !== lastExtraTabletBrush || CORE_TABLET_TOOLS.has(nextExtra) ? 'chalk' : nextExtra;
 }
 
 /** Syncs active brush highlights, phone/compact dock brush icon/label, and Pattern Fill badges. */
@@ -725,7 +735,8 @@ export function bindDeskToolbarEvents(
   if (clearTriggerBtn instanceof HTMLButtonElement && clearDialog instanceof HTMLDialogElement) {
     bindTactileButtonTap(clearTriggerBtn, shell, () => {
       closePopovers();
-      clearDialog.showModal();
+      actions.onBeforeOpenClear?.();
+      if (!clearDialog.open) clearDialog.showModal();
       actions.onTapFeedback();
     });
   }

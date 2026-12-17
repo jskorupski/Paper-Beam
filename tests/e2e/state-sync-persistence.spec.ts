@@ -508,4 +508,156 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
     await expect(page.locator('#replay-dialog[open]')).toBeVisible();
   });
+
+  test('enforces Studio->Play tier downgrade isolation across tools, size, patterns, lines, and Create layer badges', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await waitForReady(page);
+
+    // Enter Studio, load coloring page, hide Lines, pick fineliner + 96px size + Rainbow Swirl + Pattern Fill
+    await page.evaluate(async () => {
+      window.__STUDIO_DEBUG__?.setTier('studio');
+      await window.__STUDIO_DEBUG__?.loadColoringPage('animals-puppy');
+    });
+    await page.locator('#btn-tablet-ink-lines').click();
+    await expect(page.locator('#btn-tablet-ink-lines')).toHaveAttribute('aria-pressed', 'false');
+
+    await page.locator('#tool-rail .tool-btn[data-tool="fineliner"]').click();
+    await page.locator('#btn-rail-brush-size').click();
+    await page.locator('#tier-brush-controls input[aria-label="Brush Size"]').fill('96');
+    await page.locator('#tier-brush-controls input[aria-label="Brush Size"]').dispatchEvent('input');
+    await page.locator('#btn-close-brush-popover').click();
+    await page.locator('#crayon-rack [data-swatch-id="rainbow-swirl"]').click();
+
+    // Downgrade to Play directly from Rainbow Swirl (previousDrawingTool was fineliner): red swatch must activate crayon, not fineliner
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
+    await expect(page.locator('#rail-size-label')).not.toHaveText(/XL/i);
+    await page.locator('#crayon-rack .swatch-btn[data-swatch-id="vermilion"]').click();
+    const afterPlayState = await page.evaluate(() => ({
+      activeTool: document.querySelector('#tool-rail .tool-btn.active')?.getAttribute('data-tool') ?? '',
+      finelinerActive: document
+        .querySelector('#tool-rail .tool-btn[data-tool="fineliner"]')
+        ?.classList.contains('active'),
+      linesPressed: document.getElementById('btn-tablet-ink-lines')?.getAttribute('aria-pressed'),
+    }));
+    expect(afterPlayState.activeTool).toBe('crayon');
+    expect(afterPlayState.finelinerActive).toBe(false);
+    expect(afterPlayState.linesPressed).toBe('true');
+
+    // Studio -> Create clamps layer badge to /2 (never /3), and Create Pattern Fill clears on downgrade to Play
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await expect(page.locator('#layers-label')).toHaveText(/^L[12]\/2$/);
+
+    await page.locator('#btn-tablet-pattern').click();
+    await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
+    await page.locator('.pattern-starter-btn').first().click();
+    await page.locator('#btn-pattern-commit').click();
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).toHaveClass(/pattern-active/);
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).not.toHaveClass(/pattern-active/);
+  });
+
+  test('dismissing Layers or Brush popover on canvas preserves hidden layers and paints zero stray marks', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await waitForReady(page);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+
+    // Hide Layer 1 in #layers-popover -> tap canvas to dismiss -> Layer 1 stays hidden & Undo depth unchanged
+    await page.locator('#btn-layers').click();
+    await expect(page.locator('#layers-popover')).toBeVisible();
+    const eyeBtn = page.locator('#layers-popover .layer-eye-btn').first();
+    await eyeBtn.click();
+    await expect(eyeBtn).toHaveAttribute('aria-pressed', 'false');
+    const undoBeforeDismiss = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? -1);
+
+    const box = await page.locator('#studio-canvas').boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await expect(page.locator('#layers-popover')).toBeHidden();
+    const undoAfterDismiss = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? -1);
+    expect(undoAfterDismiss).toBe(undoBeforeDismiss);
+
+    await page.locator('#btn-layers').click();
+    await expect(page.locator('#layers-popover .layer-eye-btn').first()).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+    await page.locator('#layers-popover .layer-eye-btn').first().click();
+    await page.locator('#btn-layers').click();
+
+    // Open #brush-popover -> tap canvas to dismiss -> zero stray mark painted
+    const hashBeforeBrushDismiss = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash());
+    await page.locator('#btn-rail-brush-size').click();
+    await expect(page.locator('#brush-popover')).toBeVisible();
+    await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await expect(page.locator('#brush-popover')).toBeHidden();
+    const hashAfterBrushDismiss = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash());
+    expect(hashAfterBrushDismiss).toBe(hashBeforeBrushDismiss);
+  });
+
+  test('Pattern Maker handles drag-out release without phantom hover and preserves Pattern Brush on commit', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await waitForReady(page);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+
+    // Activate Pattern Brush first, then open Pattern Maker
+    await page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]').click();
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]')).toHaveClass(/active/);
+
+    await page.locator('#btn-tablet-pattern').click();
+    await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
+
+    const drawBox = await page.locator('#pattern-draw-canvas').boundingBox();
+    expect(drawBox).not.toBeNull();
+    if (!drawBox) return;
+
+    // Draw inside tile, release outside tile border, then hover back over tile with buttons=0
+    await page.mouse.move(drawBox.x + 40, drawBox.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(drawBox.x + 140, drawBox.y + 120, { steps: 4 });
+    await page.mouse.move(drawBox.x + drawBox.width + 40, drawBox.y + drawBox.height + 40);
+    await page.mouse.up();
+
+    const dataAfterRelease = await page.evaluate(() => {
+      const c = document.getElementById('pattern-draw-canvas') as HTMLCanvasElement | null;
+      return c ? c.toDataURL() : '';
+    });
+    await page.mouse.move(drawBox.x + 200, drawBox.y + 50, { steps: 4 });
+    const dataAfterHover = await page.evaluate(() => {
+      const c = document.getElementById('pattern-draw-canvas') as HTMLCanvasElement | null;
+      return c ? c.toDataURL() : '';
+    });
+    expect(dataAfterHover).toBe(dataAfterRelease);
+
+    // Committing while pattern_brush is active MUST keep pattern_brush active!
+    await page.locator('#btn-pattern-commit').click();
+    await expect(page.locator('#pattern-studio-dialog')).not.toHaveAttribute('open');
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    );
+
+    // Committing while Crayon is active MUST still default to bucket (Fill)
+    await page.locator('#tool-rail .tool-btn[data-tool="crayon"]').click();
+    await page.locator('#btn-tablet-pattern').click();
+    await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
+    await page.locator('.pattern-starter-btn').first().click();
+    await page.locator('#btn-pattern-commit').click();
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+  });
 });

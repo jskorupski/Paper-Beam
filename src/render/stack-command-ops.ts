@@ -40,6 +40,11 @@ import {
   executeShapeOp,
   loadColoringPageOp,
 } from './layer-ops';
+import {
+  type ActiveStrokeUndoSession,
+  releaseDryBackupSurfaces,
+  restoreDryStrokeFromBackupTiles,
+} from './stack-tile-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import {
   type ActiveStrokeState,
@@ -47,7 +52,9 @@ import {
   buildStrokeCommandFromActive,
   commitActiveStrokeWetTiles,
   createActiveStrokeState,
+  stampActiveStrokeDab,
 } from './stroke-executor';
+import { restoreCompressedUndoTiles } from './tile-undo';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface StackCommandOpsHost {
@@ -181,6 +188,76 @@ export function stackStampCutoutOp(
   });
 }
 
+/**
+ * Promotes any concurrent in-flight dry stroke on `layerIndex` into `WetTilePool` so multi-finger
+ * strokes remain fully isolated for independent cancel/undo without ghost ink or peer wipeout.
+ */
+export function promoteConcurrentDryPeersOp(params: {
+  activeStrokes: Map<number, ActiveStrokeState>;
+  activeStrokeUndo: Map<number, ActiveStrokeUndoSession>;
+  layerCtxs: readonly CanvasRenderingContext2D[];
+  layerHasPixels: boolean[];
+  registry: CanvasSurfaceRegistry;
+  wetPool: WetTilePool;
+  layerIndex: number;
+  width: number;
+  height: number;
+}): boolean {
+  let hasConcurrent = false;
+  const { activeStrokes, activeStrokeUndo, layerCtxs, layerHasPixels, registry, wetPool, width, height } =
+    params;
+  for (const [peerId, peer] of activeStrokes.entries()) {
+    if (peer.layerIndex !== params.layerIndex && !peer.eraseAllLayers) continue;
+    hasConcurrent = true;
+    if (peer.isWet) continue;
+    const peerUndo = activeStrokeUndo.get(peerId);
+    if (peerUndo?.dryTouchedCoordsByKey) {
+      restoreDryStrokeFromBackupTiles({
+        session: peerUndo,
+        layerCtxs,
+        logicalWidth: width,
+        logicalHeight: height,
+      });
+    } else if (peerUndo && peerUndo.beforeTilesByKey.size > 0) {
+      restoreCompressedUndoTiles(Array.from(peerUndo.beforeTilesByKey.values()), layerCtxs, width, height);
+    }
+    if (peerUndo?.layerWasBlankAtStart?.[peer.layerIndex]) {
+      layerHasPixels[peer.layerIndex] = false;
+    }
+    releaseDryBackupSurfaces(peerUndo, registry);
+    if (peerUndo) {
+      peerUndo.dryTouchedCoordsByKey = undefined;
+      peerUndo.dryBackupLayers = undefined;
+      peerUndo.beforeTilesByKey.clear();
+    }
+    peer.isWet = true;
+    wetPool.beginStroke(peerId);
+    const pt0 = peer.points[0];
+    peer.committedSegIdx = 0;
+    peer.carry = 0;
+    peer.arcDist = 0;
+    peer.dabIndex = 0;
+    peer.prevCopies?.clear();
+    if (pt0) {
+      peer.prevX = pt0.x;
+      peer.prevY = pt0.y;
+      const layerCtx = layerCtxs[peer.layerIndex];
+      stampActiveStrokeDab(
+        peer,
+        { x: pt0.x, y: pt0.y, p: pt0.p, t: pt0.t, a: pt0.a, arcDist: 0, velocityPxPerMs: 0 },
+        layerCtx,
+        wetPool,
+        width,
+        height
+      );
+      if (peer.points.length > 1) {
+        advanceActiveStrokeSegments(peer, false, layerCtx, wetPool, width, height);
+      }
+    }
+  }
+  return hasConcurrent;
+}
+
 /** Starts a multi-finger-safe stroke (`pointerId`) with deterministic per-slot PRNG seeding. */
 export function stackBeginStrokeOp(
   h: StackCommandOpsHost,
@@ -192,7 +269,8 @@ export function stackBeginStrokeOp(
   sizePx: number,
   opacity: number,
   pt: QuantizedPoint,
-  brushEdge?: BrushEdgeMode
+  brushEdge?: BrushEdgeMode,
+  forceWet = false
 ): void {
   const seed = (h.baseSeed ^ ((h.history.getCursor() + 1) * 7919) ^ (slotIndex * 104729)) >>> 0;
   const patId = tool === 'pattern_brush' ? (h.activePatternId ?? 'pat-polka') : undefined;
@@ -215,6 +293,7 @@ export function stackBeginStrokeOp(
     logicalHeight: h.logicalHeight,
     pt,
     eraseAllLayers: tool === 'eraser' && h.currentTier === 'play',
+    forceWet,
     activeStrokes: h.activeStrokes,
     coloring: h.coloring,
     registry: h.registry,

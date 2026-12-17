@@ -3,6 +3,7 @@ import {
   isReplayVersionSupported,
   MAX_PAINT_LAYERS_BY_TIER,
 } from '../core/constants';
+import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type {
   BackupRestoreResult,
   PatternAsset,
@@ -280,6 +281,11 @@ export class ArtworkSessionManager {
   ) {
     const dims = src ? { width: src.width, height: src.height } : this.stack.getDimensions();
     const initialSnap = this.getInitialSnapshotSafe();
+    const liveCmds = this.stack.history?.getActiveCommands?.() ?? [];
+    const hasReplayableMarks =
+      typeof this.stack.hasVisualMarks === 'function'
+        ? this.stack.hasVisualMarks() || (liveCmds.length > 0 && hasReplayableCommandsAfterClear(liveCmds))
+        : undefined;
     return {
       width: dims.width,
       height: dims.height,
@@ -297,6 +303,7 @@ export class ArtworkSessionManager {
       lineArtVisible: this.stack.isLineArtVisible(),
       stickers: (src ? src.stickers : this.stack.stickers.getInstances()).map((s) => ({ ...s })),
       referencedAssetIds: this.collectReferencedAssets(cmds),
+      hasReplayableMarks,
     };
   }
 

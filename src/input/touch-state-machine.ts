@@ -154,6 +154,46 @@ export class TouchStateMachine {
     return [...this.slots.values()].filter((s) => s.pointerType === 'touch' && s.state === 'GESTURE');
   }
 
+  private reconcileGestureState(actions: MachineAction[], removedGestureSlot: boolean): void {
+    if (!this.gestureLockActive) return;
+    if (this.countActiveNonPalmTouches() === 0) {
+      this.gestureLockActive = false;
+      this.prevGestureSpan = 0;
+      actions.push({ type: 'gesture_end' });
+      return;
+    }
+    if (!removedGestureSlot) return;
+    const gestureSlots = this.getGestureTouches();
+    if (gestureSlots.length === 2) {
+      const [a, b] = gestureSlots;
+      const span = Math.max(24, Math.hypot(b.lastX - a.lastX, b.lastY - a.lastY));
+      const mid = { x: (a.lastX + b.lastX) * 0.5, y: (a.lastY + b.lastY) * 0.5 };
+      this.prevGestureSpan = span;
+      this.prevGestureMid = mid;
+      actions.push({ type: 'gesture_start', span, midX: mid.x, midY: mid.y });
+    }
+  }
+
+  /** Records hardware stylus activity for tap-only tools (`bucket`/`eyedropper`) and suppresses touches. */
+  recordPenActivity(timestampMs: number): MachineAction[] {
+    const actions: MachineAction[] = [];
+    this.lastPenActivityMs = timestampMs;
+    for (const slot of this.slots.values()) {
+      if (slot.pointerType === 'touch' && slot.state !== 'PALM_REJECTED') {
+        const wasDrawing = slot.state === 'DRAWING';
+        slot.state = 'PALM_REJECTED';
+        this.releaseSlotIndex(slot.slotIndex);
+        if (wasDrawing) actions.push({ type: 'cancel_stroke', pointerId: slot.pointerId });
+      }
+    }
+    if (this.gestureLockActive) {
+      this.gestureLockActive = false;
+      this.prevGestureSpan = 0;
+      actions.push({ type: 'gesture_end' });
+    }
+    return actions;
+  }
+
   handleDown(input: PointerSampleInput, config: TouchMachineConfig): MachineAction[] {
     const actions: MachineAction[] = [];
     const existing = this.slots.get(input.pointerId);
@@ -163,24 +203,11 @@ export class TouchStateMachine {
         this.releaseSlotIndex(existing.slotIndex);
         actions.push({ type: 'end_stroke', pointerId: existing.pointerId, commitQuickDot: false });
       }
+      this.reconcileGestureState(actions, existing.state === 'GESTURE');
     }
 
     if (input.pointerType === 'pen') {
-      this.lastPenActivityMs = input.timestampMs;
-      // Suppress all active touch contacts immediately when hardware stylus lands
-      for (const slot of this.slots.values()) {
-        if (slot.pointerType === 'touch' && slot.state !== 'PALM_REJECTED') {
-          const wasDrawing = slot.state === 'DRAWING';
-          slot.state = 'PALM_REJECTED';
-          this.releaseSlotIndex(slot.slotIndex);
-          if (wasDrawing) actions.push({ type: 'cancel_stroke', pointerId: slot.pointerId });
-        }
-      }
-      if (this.gestureLockActive) {
-        this.gestureLockActive = false;
-        this.prevGestureSpan = 0;
-        actions.push({ type: 'gesture_end' });
-      }
+      actions.push(...this.recordPenActivity(input.timestampMs));
     }
 
     if (this.isPalmInput(input)) {
@@ -368,16 +395,21 @@ export class TouchStateMachine {
 
     if (this.isPalmGeometry(input)) {
       const wasDrawing = slot.state === 'DRAWING';
+      const wasGesture = slot.state === 'GESTURE';
       const elapsedMs = input.timestampMs - slot.downMs;
       const withinPalmGrace = elapsedMs <= 140 && slot.arcTravel < 28;
       slot.state = 'PALM_REJECTED';
       this.releaseSlotIndex(slot.slotIndex);
-      if (!wasDrawing) return [{ type: 'none' }];
-      return [
-        withinPalmGrace
-          ? { type: 'cancel_stroke', pointerId: slot.pointerId }
-          : { type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false },
-      ];
+      const actions: MachineAction[] = [];
+      if (wasDrawing) {
+        actions.push(
+          withinPalmGrace
+            ? { type: 'cancel_stroke', pointerId: slot.pointerId }
+            : { type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false }
+        );
+      }
+      this.reconcileGestureState(actions, wasGesture);
+      return actions.length > 0 ? actions : [{ type: 'none' }];
     }
 
     const sample: BufferedSample = {
@@ -434,11 +466,8 @@ export class TouchStateMachine {
     const slot = this.slots.get(input.pointerId);
     if (!slot) return [{ type: 'none' }];
     this.slots.delete(input.pointerId);
-    const unlockedGesture = this.gestureLockActive && this.countActiveNonPalmTouches() === 0;
-    if (unlockedGesture) {
-      this.gestureLockActive = false;
-      this.prevGestureSpan = 0;
-    }
+    const gestureActions: MachineAction[] = [];
+    this.reconcileGestureState(gestureActions, slot.state === 'GESTURE');
 
     if (input.pointerType === 'pen') {
       this.lastPenActivityMs = input.timestampMs;
@@ -456,6 +485,7 @@ export class TouchStateMachine {
         return [
           { type: 'start_stroke', pointerId: slot.pointerId, slotIndex, samples },
           { type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false },
+          ...gestureActions,
         ];
       }
       // Quick < 32ms tap immediately commits a single dot/stamp with allocated slotIndex (`P1-3`)
@@ -467,6 +497,7 @@ export class TouchStateMachine {
           slotIndex,
           sample: { clientX: slot.downX, clientY: slot.downY, timestampMs: input.timestampMs },
         },
+        ...gestureActions,
       ];
     }
 
@@ -481,12 +512,13 @@ export class TouchStateMachine {
             samples: [{ clientX: input.clientX, clientY: input.clientY, timestampMs: input.timestampMs }],
           },
           { type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false },
+          ...gestureActions,
         ];
       }
-      return [{ type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false }];
+      return [{ type: 'end_stroke', pointerId: slot.pointerId, commitQuickDot: false }, ...gestureActions];
     }
 
-    return unlockedGesture ? [{ type: 'gesture_end' }] : [{ type: 'none' }];
+    return gestureActions.length > 0 ? gestureActions : [{ type: 'none' }];
   }
 
   handleCancel(
@@ -496,11 +528,8 @@ export class TouchStateMachine {
     const slot = this.slots.get(pointerId);
     if (!slot) return [{ type: 'none' }];
     this.slots.delete(pointerId);
-    const unlockedGesture = this.gestureLockActive && this.countActiveNonPalmTouches() === 0;
-    if (unlockedGesture) {
-      this.gestureLockActive = false;
-      this.prevGestureSpan = 0;
-    }
+    const gestureActions: MachineAction[] = [];
+    this.reconcileGestureState(gestureActions, slot.state === 'GESTURE');
     if (slot.state === 'DRAWING') {
       this.releaseSlotIndex(slot.slotIndex);
       const established =
@@ -510,13 +539,23 @@ export class TouchStateMachine {
         established
           ? { type: 'end_stroke', pointerId, commitQuickDot: false }
           : { type: 'cancel_stroke', pointerId },
+        ...gestureActions,
       ];
     }
-    return unlockedGesture ? [{ type: 'gesture_end' }] : [{ type: 'none' }];
+    return gestureActions.length > 0 ? gestureActions : [{ type: 'none' }];
   }
 
   hasActiveDrawings(): boolean {
     return this.countDrawing() > 0;
+  }
+
+  /** Returns true when any pinch gesture lock or active CANDIDATE/DRAWING/GESTURE pointer exists. */
+  hasActiveTouchOrGesture(): boolean {
+    if (this.gestureLockActive) return true;
+    for (const s of this.slots.values()) {
+      if (s.state === 'CANDIDATE' || s.state === 'DRAWING' || s.state === 'GESTURE') return true;
+    }
+    return false;
   }
 
   reset(): void {

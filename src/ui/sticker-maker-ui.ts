@@ -32,7 +32,7 @@ export interface StickerStudioCallbacks {
   onSelectCustomSticker?: (asset: StickerAsset, finish: StickerFinish) => void;
   getCustomStickers?: () => readonly StickerAsset[];
   onTapFeedback: () => void;
-  onPlaceFeedback: () => void;
+  onPlaceFeedback?: () => void;
 }
 
 /**
@@ -347,7 +347,7 @@ export class StickerStudioModal {
       btn.appendChild(thumb);
 
       bindTactileButtonTap(btn, this.shell, () => {
-        this.callbacks.onPlaceFeedback();
+        this.callbacks.onPlaceFeedback?.();
         const chosenFinish = this.activeFinish;
         if (this.callbacks.onSelectCustomSticker) {
           this.callbacks.onSelectCustomSticker(asset, chosenFinish);
@@ -394,7 +394,7 @@ export class StickerStudioModal {
 
       bindTactileButtonTap(btn, this.shell, () => {
         const chosenFinish = this.activeFinish;
-        this.callbacks.onPlaceFeedback();
+        this.callbacks.onPlaceFeedback?.();
         this.callbacks.onSelectCuratedSticker(sticker, chosenFinish);
       });
       this.gridEl.appendChild(btn);
@@ -568,7 +568,7 @@ export class StickerStudioModal {
       rgbaBytes,
     };
 
-    this.callbacks.onPlaceFeedback();
+    this.callbacks.onPlaceFeedback?.();
     this.callbacks.onCreateCustomSticker(asset);
     this.clearDrawCanvas();
     this.renderGalleryGrid();

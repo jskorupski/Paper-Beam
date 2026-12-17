@@ -1,16 +1,24 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
+import { SIZE_PEBBLE_PX } from '../core/brush-math';
+import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
+import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
+import type { ArtworkSessionManager } from './artwork-session';
 import {
+  clampPickerRememberedBrushes,
   isCompactTabletViewport,
   isPhoneViewport,
   isPortraitPhoneViewport,
   type PaletteTabId,
+  setElementHidden,
   syncActiveColorVar,
   syncDeskPopoverTriggers,
+  syncFolioHeaderUi,
 } from './desk-toolbar';
+import { hasUserSheetMarks } from './notebook-controller';
 import type { ParentGateModal } from './parent-gate-modal';
 import { applyThemePreference } from './theme-controller';
 
@@ -33,6 +41,64 @@ export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushTo
   if (tier === 'play' && !PLAY_TOOLS.has(tool)) return 'crayon';
   if (tier === 'create' && !CREATE_TOOLS.has(tool)) return 'crayon';
   return tool;
+}
+
+/** Resolves the active tool after picking a solid swatch (exiting Rainbow Swirl safely per tier). */
+export function resolveToolOnColorSelect(
+  tier: StudioTier,
+  activeTool: BrushToolId,
+  rainbowSubMode: StudioPreferences['rainbowSubMode'],
+  previousDrawingTool: BrushToolId
+): BrushToolId {
+  if (activeTool !== 'rainbow_glitter' || rainbowSubMode !== 'rainbow') return activeTool;
+  const candidate =
+    previousDrawingTool === 'eraser' ||
+    previousDrawingTool === 'eyedropper' ||
+    previousDrawingTool === 'rainbow_glitter'
+      ? 'crayon'
+      : previousDrawingTool;
+  return resolveToolForTier(tier, candidate);
+}
+
+/** Resolves the active tool after an Eyedropper sample, clamped to the current tier. */
+export function resolveToolAfterEyedropper(tier: StudioTier, previousDrawingTool: BrushToolId): BrushToolId {
+  return resolveToolForTier(tier, previousDrawingTool === 'eyedropper' ? 'crayon' : previousDrawingTool);
+}
+
+/** Syncs Brights / Softs / Mix palette tab buttons and returns the tier-clamped active tab. */
+export function syncPaletteTabsDom(
+  tier: StudioTier,
+  activeTab: PaletteTabId,
+  rack: HTMLElement
+): PaletteTabId {
+  const nextTab: PaletteTabId = tier !== 'studio' && activeTab === 'mix' ? 'brights' : activeTab;
+  const isMix = tier === 'studio' && nextTab === 'mix';
+  for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('[data-palette-tab]')) {
+    const active = tabBtn.dataset.paletteTab === nextTab;
+    tabBtn.classList.toggle('active', active);
+    tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
+  }
+  syncPaletteCycleButton(nextTab);
+  setElementHidden(rack, isMix);
+  return nextTab;
+}
+
+/** Clamps brush diameter when downgrading to Play (`<= L = 48px`, `TIER-ISOLATION-01`). */
+export function clampBrushSizeForTier(tier: StudioTier, brushSizePx: number): number {
+  return tier === 'play' ? Math.min(brushSizePx, SIZE_PEBBLE_PX.l) : brushSizePx;
+}
+
+/** Applies centralized tier-downgrade isolation to preferences and remembered picker brushes. */
+export function clampTierDowngradePrefs(
+  tier: StudioTier,
+  prefs: StudioPreferences,
+  previousDrawingTool: BrushToolId
+): BrushToolId {
+  prefs.tier = tier;
+  prefs.activeTool = resolveToolForTier(tier, prefs.activeTool);
+  prefs.brushSizePx = clampBrushSizeForTier(tier, prefs.brushSizePx);
+  clampPickerRememberedBrushes((tool) => resolveToolForTier(tier, tool));
+  return resolveToolForTier(tier, previousDrawingTool);
 }
 
 /** Resets Eraser/Eyedropper/Smudge back to the child's prior marking brush on fresh sheets. */
@@ -72,8 +138,9 @@ export function applyStudioBodyPrefs(params: {
   sound: SoundEngine;
   haptics: HapticsController;
   parentGate: ParentGateModal;
+  stack?: CanvasStack;
 }): void {
-  const { shell, prefs, mode, sound, haptics, parentGate } = params;
+  const { shell, prefs, mode, sound, haptics, parentGate, stack } = params;
   shell.dataset.tier = prefs.tier;
   shell.dataset.mode = mode;
   syncActiveColorVar(shell, prefs.activeColor);
@@ -86,6 +153,7 @@ export function applyStudioBodyPrefs(params: {
   haptics.setEnabled(prefs.hapticsEnabled);
   parentGate.syncFromPrefs();
   syncPaintDishHeightVar(shell);
+  stack?.invalidateCachedRect();
 }
 
 /** Publishes the live docked Paint Dish height onto `#app-shell` so bottom popovers clear 1- or 2-row dishes. */
@@ -422,6 +490,43 @@ export function syncPaletteCycleButton(activeTab: PaletteTabId): void {
   }
   btn.classList.toggle('active', activeTab !== 'mix');
   btn.setAttribute('aria-pressed', activeTab !== 'mix' ? 'true' : 'false');
+}
+
+/** Syncs folio header, compact context mounts, replay/clear state, and surprise roller visibility. */
+export function syncStudioColoringHeaderOp(opts: {
+  stack: CanvasStack;
+  session: ArtworkSessionManager;
+  prefs: StudioPreferences;
+  activeArtworkId: string;
+  storedCommandCount: number;
+  coverRatio: number;
+  hasSelectedSticker: boolean;
+  syncSurpriseRoller?: (hasMarks: boolean) => void;
+}): void {
+  const coloringPageId = opts.stack.getActiveColoringPageId();
+  syncSheetContextMounts(coloringPageId !== null);
+  const dims = opts.stack.getDimensions();
+  const hasMarks = hasUserSheetMarks(opts.stack);
+  const liveCmds = opts.stack.history.getActiveCommands();
+  const canReplay =
+    opts.session.isArtworkReplaySupported(opts.activeArtworkId) &&
+    (hasMarks || (liveCmds.length > 0 && hasReplayableCommandsAfterClear(liveCmds)));
+  const canClear = opts.prefs.tier === 'play' ? hasMarks : opts.stack.hasActiveLayerPixels();
+  syncFolioHeaderUi({
+    prefs: opts.prefs,
+    coloringPageId,
+    symmetryMode: opts.stack.getSymmetryMode(),
+    layerIndex: opts.stack.getActiveLayerIndex(),
+    layerCount: Math.min(opts.stack.getLayerCount(), MAX_PAINT_LAYERS_BY_TIER[opts.prefs.tier]),
+    zoom: opts.stack.getZoom(),
+    coverRatio: opts.coverRatio,
+    canReplay,
+    canClear,
+    lineArtVisible: opts.stack.isLineArtVisible(),
+    isPortraitSheet: dims.height >= dims.width,
+    hasSelectedSticker: opts.hasSelectedSticker,
+  });
+  opts.syncSurpriseRoller?.(hasMarks || opts.storedCommandCount > 0);
 }
 
 /** Shows docked color tray / desk menu on tablets+desktop and hides on phone reset. */

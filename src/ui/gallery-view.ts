@@ -493,6 +493,7 @@ export class GalleryView {
 
     if (
       isReplayVersionSupported(art.replayVersion) &&
+      art.hasReplayableMarks !== false &&
       (art.commandCursor === undefined || art.commandCursor > 0)
     ) {
       const playBtn = document.createElement('button');
@@ -648,8 +649,17 @@ export class GalleryView {
 
   private async handleDuplicate(artworkId: string): Promise<void> {
     const newId = await this.callbacks.db.duplicateArtwork(artworkId);
-    if (newId && this.dialog.open) {
+    if (!newId) return;
+    if (this.dialog.open) {
       await this.refresh();
+      return;
+    }
+    try {
+      const artworks = await this.callbacks.db.listArtworks(false);
+      syncTopBarSheetsCountBadge(artworks.length);
+      this.callbacks.onCountChanged?.(artworks.length);
+    } catch {
+      // Non-fatal
     }
   }
 

@@ -152,11 +152,21 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     },
     { x: axClient, y: ayClient }
   );
+  const beforeMagicHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  let dismissClean = true;
   if (!isPointOnCanvas) {
     await tapControl(page.locator('[data-rainbow-sub="glitter"]'));
     await page.waitForTimeout(30);
+  } else {
+    // Tapping canvas while #brush-popover is open must dismiss cleanly without painting a stray mark
+    await page.mouse.click(axClient, ayClient);
+    await page.waitForTimeout(30);
+    const afterDismiss = await page.evaluate(() => ({
+      hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
+      popHidden: document.getElementById('brush-popover')?.hidden ?? true,
+    }));
+    dismissClean = afterDismiss.popHidden && afterDismiss.hash === beforeMagicHash;
   }
-  const beforeMagicHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   await dragStroke(page, axClient, ayClient, bxClient, byClient, 8);
   await page.waitForTimeout(40);
   const afterMagic = await page.evaluate(
@@ -171,6 +181,7 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     magicUiOk.activeTool === 'rainbow_glitter' &&
     magicUiOk.subVisible &&
     magicUiOk.glitterVisible &&
+    dismissClean &&
     afterMagic.hash !== beforeMagicHash &&
     afterMagic.popHidden &&
     afterMagic.b[0] === beforeB[0] &&

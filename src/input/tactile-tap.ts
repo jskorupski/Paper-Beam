@@ -21,6 +21,7 @@ function ensureShellGhostClickGuard(shell: HTMLElement): void {
         return;
       }
       if (Math.hypot(e.clientX - guard.x, e.clientY - guard.y) <= 40) {
+        shellGhostClickGuards.delete(shell);
         e.preventDefault();
         e.stopPropagation();
       }
@@ -29,10 +30,8 @@ function ensureShellGhostClickGuard(shell: HTMLElement): void {
   );
   shell.addEventListener(
     'pointerdown',
-    (e) => {
-      if (e.pointerType === 'mouse') {
-        shellGhostClickGuards.delete(shell);
-      }
+    () => {
+      shellGhostClickGuards.delete(shell);
     },
     true
   );

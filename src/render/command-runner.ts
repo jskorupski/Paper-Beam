@@ -602,6 +602,7 @@ export function resolveActiveLayerForTier(
   layerVisible: boolean[],
   activeLayerIndex: number
 ): number {
+  if (layerCount <= 0) return 0;
   const needed = MAX_PAINT_LAYERS_BY_TIER[tier];
   if (tier === 'play') {
     let topVisible = 0;
@@ -614,7 +615,14 @@ export function resolveActiveLayerForTier(
     layerVisible[topVisible] = true;
     return topVisible;
   }
-  return activeLayerIndex >= needed ? needed - 1 : activeLayerIndex;
+  const maxAllowed = Math.min(layerCount, needed);
+  if (activeLayerIndex >= maxAllowed) {
+    for (let i = maxAllowed - 1; i >= 0; i--) {
+      if (layerVisible[i]) return i;
+    }
+    return 0;
+  }
+  return Math.max(0, activeLayerIndex);
 }
 
 /** Returns the highest L1 layer index referenced across a persisted command stream. */

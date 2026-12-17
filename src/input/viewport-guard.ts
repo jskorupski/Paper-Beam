@@ -1,3 +1,5 @@
+import { SAFARI_EDGE_GUARD_PX } from '../core/constants';
+
 /**
  * Viewport geometry synchronization & native app zoom-lock (`VIEWPORT-ZOOM-LOCK-01`).
  * Freezes `--app-height` when a `<dialog>` modal is open so virtual keyboards never shrink the canvas.
@@ -61,4 +63,37 @@ export function installViewportGuard(onResizeCallback: () => void): void {
       { passive: false }
     );
   }
+}
+
+/** Attaches `#canvas-stage`-scoped Safari edge-swipe/Scribble prevention and canvas touchmove lock. */
+export function attachCanvasEdgeDefense(
+  stage: HTMLElement,
+  canvas: HTMLCanvasElement,
+  signal: AbortSignal
+): void {
+  stage.addEventListener(
+    'touchstart',
+    (e) => {
+      const touches = e.changedTouches;
+      for (let i = 0; i < touches.length; i++) {
+        const touch = touches[i];
+        const isEdge =
+          touch.clientX < SAFARI_EDGE_GUARD_PX || touch.clientX > window.innerWidth - SAFARI_EDGE_GUARD_PX;
+        const touchType = (touch as Touch & { touchType?: string }).touchType;
+        if (isEdge || touchType === 'stylus') {
+          e.preventDefault();
+          return;
+        }
+      }
+    },
+    { passive: false, signal }
+  );
+  canvas.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.cancelable) e.preventDefault();
+    },
+    { passive: false, signal }
+  );
+  stage.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SCENE_STAMPS } from '../../src/content/scene-stamps';
 import { getSwatchesForTier } from '../../src/core/color-palettes';
 import { MAX_PAINT_LAYERS_BY_TIER } from '../../src/core/constants';
 import { buildRegionIdMap } from '../../src/core/region-mask';
@@ -10,8 +11,22 @@ import {
   sampleCanvasHexColor,
 } from '../../src/render/advanced-brushes';
 import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
-import { isCompactTabletViewport, isPhoneViewport, isPortraitPhoneViewport } from '../../src/ui/desk-toolbar';
-import { resolveToolForTier } from '../../src/ui/studio-viewport-sync';
+import { resolveActiveLayerForTier } from '../../src/render/command-runner';
+import { createDefaultPreferences } from '../../src/storage/prefs-store';
+import {
+  getPickerRememberedBrushes,
+  isCompactTabletViewport,
+  isPhoneViewport,
+  isPortraitPhoneViewport,
+} from '../../src/ui/desk-toolbar';
+import { isShapeAllowedForTier } from '../../src/ui/shape-interaction';
+import {
+  clampBrushSizeForTier,
+  clampTierDowngradePrefs,
+  resolveToolAfterEyedropper,
+  resolveToolForTier,
+  resolveToolOnColorSelect,
+} from '../../src/ui/studio-viewport-sync';
 import { applyThemePreference, resolveTheme, resolveThemeChromeColor } from '../../src/ui/theme-controller';
 import { getSafeDowngradedLayerIndex, TIER_HOLD_MS } from '../../src/ui/tier-controller';
 
@@ -339,5 +354,59 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     } finally {
       globalThis.window = prevWin;
     }
+  });
+
+  it('clamps previousDrawingTool, brushSizePx, shapes/stamps, and Create layer bounds on tier downgrade', () => {
+    const prefs = {
+      ...createDefaultPreferences(),
+      tier: 'studio' as const,
+      activeTool: 'fineliner' as const,
+      brushSizePx: 96,
+    };
+    const nextPrev = clampTierDowngradePrefs('play', prefs, 'pattern_brush');
+    expect(prefs.tier).toBe('play');
+    expect(prefs.activeTool).toBe('crayon');
+    expect(prefs.brushSizePx).toBe(48);
+    expect(nextPrev).toBe('crayon');
+    expect(clampBrushSizeForTier('play', 72)).toBe(48);
+    expect(clampBrushSizeForTier('create', 72)).toBe(72);
+
+    const remembered = getPickerRememberedBrushes();
+    expect(resolveToolForTier('play', remembered.compact)).toBe(remembered.compact);
+    expect(resolveToolForTier('play', remembered.extra)).toBe(remembered.extra);
+
+    expect(resolveToolAfterEyedropper('create', 'fineliner')).toBe('crayon');
+    expect(resolveToolAfterEyedropper('create', 'pattern_brush')).toBe('pattern_brush');
+    expect(resolveToolOnColorSelect('play', 'rainbow_glitter', 'rainbow', 'fineliner')).toBe('crayon');
+    expect(resolveToolOnColorSelect('play', 'rainbow_glitter', 'rainbow', 'pattern_brush')).toBe('crayon');
+
+    const rocket = SCENE_STAMPS[0];
+    const studioOnlyStamp = SCENE_STAMPS[8];
+    expect(isShapeAllowedForTier({ kind: 'polygon', label: 'Hexagon' }, 'studio')).toBe(true);
+    expect(isShapeAllowedForTier({ kind: 'polygon', label: 'Hexagon' }, 'create')).toBe(false);
+    expect(isShapeAllowedForTier({ kind: 'diamond', label: 'Diamond' }, 'play')).toBe(false);
+    expect(
+      isShapeAllowedForTier({ kind: 'circle', stampPath: rocket.pathData, label: rocket.label }, 'play')
+    ).toBe(false);
+    expect(
+      isShapeAllowedForTier({ kind: 'circle', stampPath: rocket.pathData, label: rocket.label }, 'create')
+    ).toBe(true);
+    expect(
+      isShapeAllowedForTier(
+        { kind: 'circle', stampPath: studioOnlyStamp.pathData, label: studioOnlyStamp.label },
+        'create'
+      )
+    ).toBe(false);
+    expect(
+      isShapeAllowedForTier(
+        { kind: 'circle', stampPath: studioOnlyStamp.pathData, label: studioOnlyStamp.label },
+        'studio'
+      )
+    ).toBe(true);
+
+    // Downgrading Studio Layer 3 -> Create picks topmost visible layer inside Create's 2-layer cap
+    expect(resolveActiveLayerForTier('create', 3, [true, false, true], 2)).toBe(0);
+    expect(resolveActiveLayerForTier('create', 3, [true, true, true], 2)).toBe(1);
+    expect(Math.min(3, MAX_PAINT_LAYERS_BY_TIER.create)).toBe(2);
   });
 });

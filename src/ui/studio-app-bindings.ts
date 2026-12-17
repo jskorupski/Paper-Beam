@@ -3,11 +3,17 @@ import type { SoundEngine } from '../audio/sound-engine';
 import { SIZE_HIDDEN_TOOLS, SIZE_PEBBLE_PX } from '../core/brush-math';
 import type { BrushToolId, StudioCommand, StudioMode, StudioPreferences } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
+import type { ReplayPlayer } from '../render/replay-player';
 import { savePreferences } from '../storage/prefs-store';
 import type { ArtworkSessionManager } from './artwork-session';
 import type { ColoringPickerModal } from './coloring-picker';
 import type { DeskToolbarActions, PaletteTabId } from './desk-toolbar';
-import { getPickerRememberedBrushes, isCompactTabletViewport, isPhoneViewport } from './desk-toolbar';
+import {
+  closeDeskPopovers,
+  getPickerRememberedBrushes,
+  isCompactTabletViewport,
+  isPhoneViewport,
+} from './desk-toolbar';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { PatternStudioModal } from './pattern-maker-ui';
@@ -87,6 +93,35 @@ export function showInfoToast(shell: HTMLElement, message: string): void {
   }, 3500);
 }
 
+/** Opens Movie Replay with post-await stroke/dialog guards and friendly empty-replay feedback. */
+export async function openStudioReplayOp(opts: {
+  artworkId: string | null;
+  activeArtworkId: string;
+  speed: 1 | 2 | 4;
+  shell: HTMLElement;
+  stack: CanvasStack;
+  session: ArtworkSessionManager;
+  replayPlayer: ReplayPlayer;
+  flushIfDirty: () => Promise<void>;
+}): Promise<void> {
+  await opts.flushIfDirty();
+  if (opts.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+  opts.stack.releaseTransientCaches();
+  const payload = opts.artworkId
+    ? await opts.session.loadReplayPayload(opts.artworkId)
+    : await opts.session.buildReplayForOpen(
+        opts.activeArtworkId,
+        opts.stack.history.getActiveCommands(),
+        opts.stack.isRestoredFromTileBundle()
+      );
+  if (opts.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+  if (!payload) {
+    showInfoToast(opts.shell, 'Draw something first to watch a movie!');
+    return;
+  }
+  await opts.replayPlayer.open(payload.replay, payload.meta, { speed: opts.speed, autoPlay: true });
+}
+
 const COMPACT_DOCK_NON_BRUSH_TOOLS = new Set<BrushToolId>(['bucket', 'eraser']);
 const CORE_TABLET_TOOLS = new Set<BrushToolId>([
   'crayon',
@@ -126,7 +161,6 @@ export function getDefaultActiveBrushForPicker(
  */
 export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarActions {
   let galleryOpening = false;
-  let replayOpening = false;
   const tapFeedback = () => {
     h.sound.playButtonTap();
     h.haptics.trigger('tap');
@@ -136,12 +170,19 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onSelectColor: (hex) => h.selectActiveColor(hex),
     onSelectRainbowSwirl: () => {
       const prefs = h.getPrefs();
+      if (h.stack.getActivePatternId() !== null) {
+        h.stack.setActivePattern(null);
+      }
       prefs.activeTool = 'rainbow_glitter';
       prefs.rainbowSubMode = 'rainbow';
       savePreferences(prefs);
       h.syncToolUi();
     },
     onSelectPaletteTab: (tab) => {
+      if (tab === 'mix') {
+        h.stickerStudio.close();
+        closeDeskPopovers('color-tray-popover');
+      }
       h.setPaletteTab(tab);
       h.syncPaletteTabsUi();
       h.renderSwatches();
@@ -384,6 +425,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       void h.startFreshSheet();
     },
     onConvertDrawingToColoring: () => {
+      h.stickerStudio.close();
       void h.convertDrawingToColoring().then((count) => {
         if (count < 0) return;
         h.closePopovers();
@@ -398,6 +440,9 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
           showInfoToast(h.shell, 'Draw something first to make an Outline Page!');
         }
       });
+    },
+    onBeforeOpenClear: () => {
+      h.stickerStudio.close();
     },
     onConfirmClear: () => {
       const prefs = h.getPrefs();
@@ -446,19 +491,18 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         });
     },
     onOpenCurrentReplay: () => {
-      if (replayOpening) return;
-      replayOpening = true;
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();
-      void h.openCurrentReplay().finally(() => {
-        replayOpening = false;
-      });
+      void h.openCurrentReplay();
     },
     onToggleLineArt: () => {
       h.stack.setLineArtVisible(!h.stack.isLineArtVisible());
       void h.persistSceneMetaOnly();
       h.syncColoringUi();
+      if (!document.getElementById('layers-popover')?.hidden) {
+        h.tierController.renderLayersPopover();
+      }
       tapFeedback();
     },
     onDeleteSelectedSticker: () => h.stickerInteraction.deleteSelected(),

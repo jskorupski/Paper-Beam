@@ -236,7 +236,6 @@ export class FoldStudioModal {
       const committedMode = this.foldMode;
       const committedColor = this.getEffectivePaperStyle();
       const committedOps = [...this.ops];
-      this.onCutFeedback();
       this.close();
       this.onCommit(committedMode, committedColor, committedOps);
     });
