@@ -699,6 +699,7 @@ export class StudioApp {
       zoom: this.stack.getZoom(),
       coverRatio: this.cachedMetrics.coverRatio,
       canReplay,
+      canClear: hasMarks,
       lineArtVisible: this.stack.isLineArtVisible(),
       isPortraitSheet: dims.height >= dims.width,
       hasSelectedSticker: this.stickerInteraction.getSelectedStickerId() !== null,

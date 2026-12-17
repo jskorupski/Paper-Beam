@@ -21,7 +21,7 @@ Authoritative interaction contract for **PaperBeam**. For breakpoint geometry an
 4. **Desk Utilities (`#desk-menu-popover`):** Tier switcher (`0.8s` hold / modal), Zoom (`1× / 1.35× / 2×`), Layers (`Create+`), Sound toggle, Parent Lock (`2.0s` hold), Replay (`#btn-desk-replay` on narrow phones `<= 430px`), and Gallery fallback (`#btn-desk-gallery`).
 
 ### `UI-ICON-STD-01`: Standard Action Semantics
-- Non-blocking popovers and live drawers use `#icon-check` (`✓`, `.done-pill-btn`) to accept/dismiss; blocking modal dialogs and cancel buttons use `#icon-close` (`×`, `.modal-close-btn`); zoom toggles `#icon-zoom` ↔ `#icon-zoom-out`; layer visibility uses `#icon-eye-open` / `#icon-eye-off` and reordering `#icon-chevron-up` / `#icon-chevron-down`; Clear uses Trash `#icon-clear-sheet`; Add-Ons uses `#icon-addons-menu`; Parent Settings uses `#icon-upload` (Restore) and `#icon-refresh` (Update).
+- Non-blocking popovers and live drawers pin `#icon-check` (`✓`, `.done-pill-btn`) strictly to the **top-right corner** (`margin-left: auto`) on the single header row—including `#btn-close-sticker-studio` in Play tier—for consistent dismissal muscle memory; blocking modal dialogs and cancel buttons use `#icon-close` (`×`, `.modal-close-btn`); zoom toggles `#icon-zoom` ↔ `#icon-zoom-out`; layer visibility uses `#icon-eye-open` / `#icon-eye-off` and reordering `#icon-chevron-up` / `#icon-chevron-down`; Clear uses Trash `#icon-clear-sheet`; Add-Ons uses `#icon-addons-menu`; Parent Settings uses `#icon-upload` (Restore) and `#icon-refresh` (Update). All anchored popovers (`src/styles/popover-anchoring.css`) open directly beside their triggering rail/bar button across desktop, compact tablet landscape/portrait, phones, and Left-Handed mode.
 
 ---
 
@@ -50,7 +50,7 @@ Authoritative interaction contract for **PaperBeam**. For breakpoint geometry an
 | **`INTERACT-11`** | **Single-Popover Exclusivity** | Opening any anchored popover closes sibling popovers immediately; canvas taps, Done (`✓`), and `Escape` dismiss cleanly. |
 | **`INTERACT-12`** | **Active-Stroke Toolbar Lock** | While painting pointers are down (`data-stroke-active="true"`), toolbar and orientation controls lock against accidental wrist/palm taps. |
 | **`INTERACT-13`** | **Tier Non-Destructive Downgrade** | Downgrading preserves every pixel, cutout, and sticker; clamps unsupported symmetry (`'none'`); and binds `activeLayerIndex` to the topmost visible layer. |
-| **`INTERACT-14`** | **Undoable Craft Actions** | Shapes, Scene Stamps, Cutouts, Stickers (`place`/`transform`/`delete`), Pattern Fills, Coloring Page changes, Paper Stock changes, and `Clear` all push discrete `StudioCommand`s onto the Undo/Redo timeline. |
+| **`INTERACT-14`** | **Undoable Craft Actions & Coalescing** | Shapes, Scene Stamps, Cutouts, Stickers (`place`/`transform`/`delete`), Pattern Fills, Coloring Page changes, Paper Stock changes (consecutive `set_paper` switches coalesce into `1` Undo slot; blank-sheet `Clear` stays disabled), and `Clear` push discrete `StudioCommand`s onto the Undo/Redo timeline. |
 
 ---
 

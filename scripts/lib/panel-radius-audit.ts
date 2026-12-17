@@ -252,3 +252,57 @@ export async function auditPanelsScrollAndRadii(page: Page, isPhone: boolean): P
     return violations;
   }, isPhone);
 }
+
+/** Verifies compact landscape `#brush-popover` opens top-left beside the `Crayon ▾` trigger. */
+export async function auditCompactLandscapeBrushPin(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const pop = document.getElementById('brush-popover');
+    const ws = document.getElementById('desk-workspace');
+    if (!pop || pop.hidden || !ws) return 'missing visible #brush-popover or #desk-workspace';
+    const r = pop.getBoundingClientRect();
+    const wr = ws.getBoundingClientRect();
+    if (r.top - wr.top > 24 || r.left - wr.left > 96) {
+      return `compact landscape #brush-popover expected near top-left trigger, got left=${Math.round(r.left - wr.left)} top=${Math.round(r.top - wr.top)}`;
+    }
+    return null;
+  });
+}
+
+/** Verifies compact portrait `#paper-popover` opens on the right side near `#btn-paper-sheet`. */
+export async function auditCompactPortraitPaperPin(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const pop = document.getElementById('paper-popover');
+    const btn = document.getElementById('btn-paper-sheet');
+    const ws = document.getElementById('desk-workspace');
+    if (!pop || pop.hidden || !btn || !ws) return 'missing paper popover or trigger';
+    const pr = pop.getBoundingClientRect();
+    const br = btn.getBoundingClientRect();
+    const wr = ws.getBoundingClientRect();
+    if (pr.right < br.left || pr.left < wr.left + wr.width * 0.35) {
+      return `compact portrait #paper-popover not pinned near right #btn-paper-sheet (pop=${Math.round(pr.left)}..${Math.round(pr.right)}, btn=${Math.round(br.left)}..${Math.round(br.right)})`;
+    }
+    return null;
+  });
+}
+
+/** Verifies Left-Handed `#layers-popover` has zero 2D overlap with `#tool-rail`. */
+export async function auditLeftHandedLayersClearance(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const pop = document.getElementById('layers-popover');
+    const rail = document.getElementById('tool-rail');
+    if (!pop || pop.hidden || !rail) return null;
+    const lr = pop.getBoundingClientRect();
+    const rr = rail.getBoundingClientRect();
+    if (
+      rr.width > 0 &&
+      rr.height > 0 &&
+      lr.right > rr.left + 2 &&
+      lr.left < rr.right - 2 &&
+      lr.bottom > rr.top + 2 &&
+      lr.top < rr.bottom - 2
+    ) {
+      return `left-handed #layers-popover (${Math.round(lr.left)}..${Math.round(lr.right)}, ${Math.round(lr.top)}..${Math.round(lr.bottom)}) overlaps #tool-rail (${Math.round(rr.left)}..${Math.round(rr.right)}, ${Math.round(rr.top)}..${Math.round(rr.bottom)})`;
+    }
+    return null;
+  });
+}

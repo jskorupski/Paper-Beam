@@ -83,6 +83,7 @@ export class CanvasStack {
   private previewScratchCanvas: HTMLCanvasElement | null = null;
   private previewScratchCtx: CanvasRenderingContext2D | null = null;
   private ripples: RippleEffect[] = [];
+  private lastFreehandFillAt = 0;
   private cachedCanvasRect: CamOps.CachedCanvasRect | null = null;
   private readonly dirtyTracker = new DirtyRectTracker();
   private readonly activeStrokeUndo = new Map<number, ActiveStrokeUndoSession>();
@@ -257,16 +258,22 @@ export class CanvasStack {
   placeSticker = (...args: [string, T.StudioTier, number?, number?, T.StickerFinish?, number?]) =>
     CraftUndo.stackPlaceStickerWithUndo(this.getMutationCtx(), ...args);
 
-  setPaper(paperId: T.PaperId, recordCommand = true): void {
-    if (recordCommand) this.commitRotationOriginIfNeeded();
-    const beforeScene = recordCommand ? this.captureSceneSnapshot() : null;
-    this.activePaper = paperId;
-    if (recordCommand) {
-      this.history.pushCommand({ kind: 'set_paper', id: this.history.allocateCommandId(), paperId }, 'play');
-      if (beforeScene) this.recordSceneOnlyUndo(beforeScene, 1);
-    } else this.initialPaper = paperId;
-    this.redraw();
-  }
+  setPaper = (paperId: T.PaperId, recordCommand = true) =>
+    HostBuild.stackSetPaperOp({
+      paperId,
+      activePaper: this.activePaper,
+      recordCommand,
+      tileUndo: this.tileUndo,
+      history: this.history,
+      commitRotation: this.commitRotationOriginIfNeeded,
+      setActivePaper: (p) => (this.activePaper = p),
+      setInitialPaper: (p) => (this.initialPaper = p),
+      setCoalesceDelta: () =>
+        (this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: -1 }),
+      captureScene: this.captureSceneSnapshot,
+      recordSceneUndo: (b) => this.recordSceneOnlyUndo(b, 1),
+      redraw: this.redraw,
+    });
 
   private getOrMeasureCanvasRect(): CamOps.CachedCanvasRect {
     const res = HostBuild.measureStackCanvasRectOp(this.displayCanvas, this.cachedCanvasRect);
@@ -617,23 +624,16 @@ export class CanvasStack {
   };
 
   applyBucketFill = (
-    x: number,
-    y: number,
-    color: string,
-    tier: T.StudioTier,
-    glitter = false,
-    forcedPatternId?: string | null
+    ...args: [number, number, string, T.StudioTier, boolean?, (string | null)?]
   ): T.FillCommand | T.PatternFillCommand | null =>
-    StackUndo.stackBucketFillWithUndo(
-      this.getMutationCtx(false),
-      x,
-      y,
-      color,
-      tier,
-      glitter,
-      forcedPatternId,
-      () => this.commitRotationOriginIfNeeded()
-    );
+    StackUndo.stackBucketFillWithCooldown({
+      getCtx: () => this.getMutationCtx(false),
+      activePageId: this.coloring.getActivePageId(),
+      lastFreehandFillAt: this.lastFreehandFillAt,
+      setLastFreehandFillAt: (ts) => (this.lastFreehandFillAt = ts),
+      commitRotation: () => this.commitRotationOriginIfNeeded(),
+      args,
+    });
 
   placeShape = (...args: StackUndo.PlaceShapeArgs): T.ShapeCommand =>
     StackUndo.stackPlaceShapeWithUndo(this.getMutationCtx(), args);
@@ -763,27 +763,20 @@ export class CanvasStack {
   renderImmediate(includeTransientOverlays = true): void {
     this.ensureDisplayBackingSynced();
     this.dirty = false;
-    const symShape =
-      this.shapeTrailSession !== null ||
-      (this.transientShapePreview?.symmetry !== undefined && this.transientShapePreview.symmetry !== 'none');
-    const keepAnimating = CamOps.renderStackFrameOp({
-      camHost: this.getCamHost(),
-      buildBase: (opacity) => this.buildCompositeBase(opacity),
-      includeTransientOverlays,
-      dirtyTracker: this.dirtyTracker,
-      activeStrokes: this.activeStrokes,
-      symmetryMode: this.symmetryMode,
-      rippleCount: this.ripples.length,
-      symmetryGuideFade: this.symmetryGuideFade,
-      symmetryActiveShape: symShape,
-    });
-    if (keepAnimating) this.markDirty();
+    const anim = HostBuild.stackRenderImmediateOp(
+      this.getInternalState(),
+      this.getCamHost(),
+      this.dirtyTracker,
+      this.symmetryGuideFade,
+      this.shapeTrailSession !== null,
+      includeTransientOverlays
+    );
+    if (anim) this.markDirty();
   }
   getPixelHash = (): string => {
     if (this.dirty) this.renderImmediate();
     return CamOps.computeDisplayPixelHashOp(this.getCamHost(), this.buildCompositeBase());
   };
-
   readPixel = (x: number, y: number): [number, number, number, number] => {
     if (this.dirty) this.renderImmediate();
     return CamOps.readPixelWithCameraOp(this.getCamHost(), x, y);

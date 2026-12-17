@@ -1,4 +1,4 @@
-import { FOLD_MIN_AREA_RATIO } from '../core/constants';
+import { FOLD_MIN_AREA_RATIO, MAX_FOLD_CUT_OPS } from '../core/constants';
 import {
   canvasToWedgePoint,
   getFoldModesForTier,
@@ -471,6 +471,9 @@ export class FoldStudioModal {
       } else if (this.lastKeptRatio < FOLD_MIN_AREA_RATIO) {
         this.statusHintEl.textContent = 'Too much cut away — tap Undo!';
         this.statusHintEl.hidden = false;
+      } else if (this.ops.length >= MAX_FOLD_CUT_OPS) {
+        this.statusHintEl.textContent = 'Lots of cuts! Ready to Unfold!';
+        this.statusHintEl.hidden = false;
       } else {
         this.statusHintEl.textContent = '';
         this.statusHintEl.hidden = true;
@@ -493,9 +496,24 @@ export class FoldStudioModal {
     this.previewCanvas.addEventListener('pointerdown', (e) => {
       const rawPt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
       if (!this.useScissors) {
+        if (this.ops.length >= MAX_FOLD_CUT_OPS) {
+          this.onTapFeedback();
+          this.syncControls();
+          return;
+        }
         const pt = resolveFoldTapPoint(rawPt, this.foldMode, 48);
         if (!pt) {
           this.onTapFeedback();
+          return;
+        }
+        const punchR = this.getPunchRadius();
+        const prevOp = this.ops[this.ops.length - 1];
+        if (
+          prevOp?.kind === 'punch' &&
+          prevOp.punch === this.activePunch &&
+          prevOp.radius === punchR &&
+          Math.hypot(pt.x - prevOp.x, pt.y - prevOp.y) < 6
+        ) {
           return;
         }
         this.ops.push({
@@ -503,7 +521,7 @@ export class FoldStudioModal {
           punch: this.activePunch,
           x: pt.x,
           y: pt.y,
-          radius: this.getPunchRadius(),
+          radius: punchR,
         });
         this.onCutFeedback();
         this.redrawPreview();
@@ -539,7 +557,8 @@ export class FoldStudioModal {
       if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
       this.touchScissorReticlePt = null;
-      const normalized = normalizeScissorSnip(this.activeSnip, this.foldMode);
+      const normalized =
+        this.ops.length >= MAX_FOLD_CUT_OPS ? null : normalizeScissorSnip(this.activeSnip, this.foldMode);
       this.activeSnip = [];
       if (normalized) {
         this.ops.push(normalized);

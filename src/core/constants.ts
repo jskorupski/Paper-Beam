@@ -88,3 +88,13 @@ export const PARENT_GATE_HOLD_MS = 2000;
 export const AUDIO_LIMITER_DBFS = -6;
 export const AUDIO_FOLEY_CHANNELS = 2;
 export const AUDIO_CHIME_POLYPHONY = 6;
+export const BUTTON_TAP_AUDIO_COOLDOWN_MS = 45;
+
+/** Kid-Spam & Interactive Resource Caps */
+export const MAX_STICKERS_PER_SHEET = 40;
+export const MAX_TRAY_CUSTOM_STICKERS = 32;
+export const MAX_TRAY_CUSTOM_PATTERNS = 24;
+export const MAX_FOLD_CUT_OPS = 24;
+export const MAX_ACTIVE_RIPPLES = 4;
+export const BUCKET_FILL_COOLDOWN_MS = 120;
+export const OUTLINE_EXTRACT_COOLDOWN_MS = 600;

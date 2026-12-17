@@ -415,6 +415,7 @@ export interface FolioHeaderState {
   zoom: number;
   coverRatio?: number;
   canReplay?: boolean;
+  canClear?: boolean;
   lineArtVisible?: boolean;
   isPortraitSheet?: boolean;
   hasSelectedSticker?: boolean;
@@ -483,6 +484,13 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     if (btn.disabled !== !canReplay) btn.disabled = !canReplay;
     toggleClassIfChanged(btn, 'is-disabled', !canReplay);
     setAttrIfChanged(btn, 'aria-disabled', canReplay ? 'false' : 'true');
+  }
+  const clearBtn = document.getElementById('btn-clear-trigger');
+  if (clearBtn instanceof HTMLButtonElement) {
+    const canClear = state.canClear ?? true;
+    if (clearBtn.disabled !== !canClear) clearBtn.disabled = !canClear;
+    toggleClassIfChanged(clearBtn, 'is-disabled', !canClear);
+    setAttrIfChanged(clearBtn, 'aria-disabled', canClear ? 'false' : 'true');
   }
 
   const statusLabel = document.getElementById('folio-status-label');

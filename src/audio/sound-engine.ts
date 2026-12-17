@@ -1,4 +1,9 @@
-import { AUDIO_CHIME_POLYPHONY, AUDIO_FOLEY_CHANNELS, AUDIO_LIMITER_DBFS } from '../core/constants';
+import {
+  AUDIO_CHIME_POLYPHONY,
+  AUDIO_FOLEY_CHANNELS,
+  AUDIO_LIMITER_DBFS,
+  BUTTON_TAP_AUDIO_COOLDOWN_MS,
+} from '../core/constants';
 import type { BrushToolId } from '../core/types';
 
 export const MOVE_RECOVERY_EVENTS = ['touchstart', 'pointermove', 'touchmove'] as const;
@@ -22,6 +27,7 @@ export class SoundEngine {
   private windowBlurred = false;
   private activeChimes = 0;
   private lastFoleyAt = 0;
+  private lastButtonTapAt = 0;
   private chimeIdx = 0;
 
   private readonly pentatonicHz = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
@@ -114,6 +120,9 @@ export class SoundEngine {
   }
 
   playButtonTap(): void {
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowMs - this.lastButtonTapAt < BUTTON_TAP_AUDIO_COOLDOWN_MS) return;
+    this.lastButtonTapAt = nowMs;
     this.unlockSync();
     if (!this.canPlay() || !this.ctx || !this.masterGain) return;
     this.playTone(440, 0.045, 'triangle', 0.14);

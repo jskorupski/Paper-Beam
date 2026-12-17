@@ -69,7 +69,7 @@ export interface StudioAppActionHost {
 
 let infoToastTimerId = 0;
 
-function showInfoToast(shell: HTMLElement, message: string): void {
+export function showInfoToast(shell: HTMLElement, message: string): void {
   let toast = document.getElementById('studio-info-toast');
   if (!toast) {
     toast = document.createElement('div');
@@ -125,6 +125,8 @@ export function getDefaultActiveBrushForPicker(
  * Builds toolbar action handlers cleanly outside `StudioApp` (`ARCH-ERGONOMICS-01`).
  */
 export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarActions {
+  let galleryOpening = false;
+  let replayOpening = false;
   const tapFeedback = () => {
     h.sound.playButtonTap();
     h.haptics.trigger('tap');
@@ -359,10 +361,12 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       prefs.activePaper = paperId;
       savePreferences(prefs);
       const recordCmd = h.hasSheetContent();
-      h.stack.setPaper(paperId, recordCmd);
-      if (recordCmd) {
-        const lastCmd = h.stack.history.getActiveCommands().at(-1);
-        if (lastCmd?.kind === 'set_paper') void h.persistCommand(lastCmd);
+      if (paperId !== h.stack.getActivePaper()) {
+        h.stack.setPaper(paperId, recordCmd);
+        if (recordCmd) {
+          const lastCmd = h.stack.history.getActiveCommands().at(-1);
+          if (lastCmd?.kind === 'set_paper') void h.persistCommand(lastCmd);
+        }
       }
       h.syncPopoverUi();
       h.syncUndoRedoUi();
@@ -377,6 +381,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onConvertDrawingToColoring: () => {
       void h.convertDrawingToColoring().then((count) => {
+        if (count < 0) return;
         h.closePopovers();
         h.syncColoringUi();
         h.syncUndoRedoUi();
@@ -421,19 +426,30 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
     },
     onOpenGallery: () => {
+      if (galleryOpening) return;
+      galleryOpening = true;
       h.closePopovers();
       h.stickerStudio.close();
-      void h.flushIfDirty().then(() => {
-        if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
-        void h.galleryView.open();
-      });
       tapFeedback();
+      void h
+        .flushIfDirty()
+        .then(() => {
+          if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+          return h.galleryView.open();
+        })
+        .finally(() => {
+          galleryOpening = false;
+        });
     },
     onOpenCurrentReplay: () => {
+      if (replayOpening) return;
+      replayOpening = true;
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();
-      void h.openCurrentReplay();
+      void h.openCurrentReplay().finally(() => {
+        replayOpening = false;
+      });
     },
     onToggleLineArt: () => {
       h.stack.setLineArtVisible(!h.stack.isLineArtVisible());

@@ -52,6 +52,7 @@ export class ColoringPickerModal {
   private onSelectPage: (page: ColoringPageDef | null) => void;
   private onTapFeedback: () => void;
   private options: ColoringPickerOptions;
+  private selectionLocked = false;
 
   constructor(
     shell: HTMLElement,
@@ -81,6 +82,7 @@ export class ColoringPickerModal {
   }
 
   open(): void {
+    this.selectionLocked = false;
     this.renderGrid();
     this.gridContainer.scrollTop = 0;
     if (!this.dialog.open) {
@@ -128,6 +130,8 @@ export class ColoringPickerModal {
     card.appendChild(lbl);
 
     bindTactileButtonTap(card, this.shell, () => {
+      if (this.selectionLocked) return;
+      this.selectionLocked = true;
       this.onTapFeedback();
       this.close();
       params.onPick();
@@ -249,6 +253,8 @@ export class ColoringPickerModal {
       card.appendChild(dots);
 
       bindTactileButtonTap(card, this.shell, () => {
+        if (this.selectionLocked) return;
+        this.selectionLocked = true;
         this.onTapFeedback();
         this.close();
         this.onSelectPage(page);

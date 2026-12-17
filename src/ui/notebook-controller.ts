@@ -1,4 +1,4 @@
-import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
+import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT, OUTLINE_EXTRACT_COOLDOWN_MS } from '../core/constants';
 import type {
   StickerAsset,
   StoredArtworkMeta,
@@ -83,8 +83,20 @@ export class NotebookController {
   private lastDeletedActiveId: string | null = null;
   private switchEpoch = 0;
   private loadingSheetCount = 0;
+  private outlineInFlight = false;
+  private lastOutlineAt = 0;
 
   constructor(private host: NotebookHost) {}
+
+  private rememberDraftColorPage(artworkId: string, pageId: string): void {
+    this.colorPageByDraftId.delete(artworkId);
+    this.colorPageByDraftId.set(artworkId, pageId);
+    while (this.colorPageByDraftId.size > 4) {
+      const oldest = this.colorPageByDraftId.keys().next().value;
+      if (oldest === undefined) break;
+      this.colorPageByDraftId.delete(oldest);
+    }
+  }
 
   isLoadingSheet = (): boolean => this.loadingSheetCount > 0;
 
@@ -473,7 +485,7 @@ export class NotebookController {
       const newId = this.allocateArtworkId('art');
       this.host.prepareToolForFreshSheet();
       this.draftColorArtworkId = newId;
-      this.colorPageByDraftId.set(newId, pageId);
+      this.rememberDraftColorPage(newId, pageId);
       this.host.setActiveArtworkId(newId);
       this.host.setStoredCommandCount(0);
       this.host.session.setArtworkState(newId, 0, 0, 0);
@@ -510,7 +522,7 @@ export class NotebookController {
       const activeId = this.host.getActiveArtworkId();
       preSyncPhoneFolioHeaderForMeasurement(true, this.host.getPrefs().tier);
       const dims = resolveScreenMatchedSheetDims();
-      this.colorPageByDraftId.set(activeId, pageId);
+      this.rememberDraftColorPage(activeId, pageId);
       this.draftColorArtworkId = activeId;
       this.host.stack.resizeArtboard(dims.width, dims.height, this.host.getPrefs().tier, false);
       this.host.stack.resetBlankArtboard(this.host.getPrefs().tier);
@@ -558,6 +570,20 @@ export class NotebookController {
     playFeedback = true,
     opts?: { keepStickerDrawer?: boolean; epoch?: number; skipStash?: boolean }
   ): Promise<void> {
+    if (
+      !opts?.skipStash &&
+      this.host.getMode() === 'draw' &&
+      !this.host.stack.getActiveColoringPageId() &&
+      !hasUserSheetMarks(this.host.stack) &&
+      this.host.getStoredCommandCount() === 0
+    ) {
+      if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
+      this.host.prepareToolForFreshSheet();
+      this.host.closePopovers();
+      this.host.syncAllUi();
+      if (playFeedback) this.host.playClearFeedback();
+      return;
+    }
     const epoch = opts?.epoch ?? ++this.switchEpoch;
     if (!opts?.keepStickerDrawer) {
       this.host.closeStickerDrawer();
@@ -602,11 +628,20 @@ export class NotebookController {
   }
 
   async convertDrawingToColoringSheet(): Promise<number> {
+    const now = Date.now();
+    if (this.outlineInFlight || now - this.lastOutlineAt < OUTLINE_EXTRACT_COOLDOWN_MS) {
+      return -1;
+    }
+    const curPage = this.host.stack.getActiveColoringPageId();
+    if (curPage?.startsWith('custom-coloring-') && !hasUserSheetMarks(this.host.stack)) {
+      return 0;
+    }
     const extracted = this.host.stack.extractDrawingColoringLines();
     if (extracted.regionCount <= 0 || extracted.rgbaBytes.byteLength === 0) {
       return 0;
     }
     const epoch = ++this.switchEpoch;
+    this.outlineInFlight = true;
     this.loadingSheetCount += 1;
     try {
       await this.stashActiveForSwitch();
@@ -627,7 +662,7 @@ export class NotebookController {
       const newId = this.allocateArtworkId('art');
       this.host.prepareToolForFreshSheet();
       this.draftColorArtworkId = newId;
-      this.colorPageByDraftId.set(newId, asset.id);
+      this.rememberDraftColorPage(newId, asset.id);
       this.host.setActiveArtworkId(newId);
       this.host.setStoredCommandCount(0);
       this.host.session.setArtworkState(newId, 0, 0, 0);
@@ -646,6 +681,8 @@ export class NotebookController {
       this.host.syncAllUi();
       return extracted.regionCount;
     } finally {
+      this.outlineInFlight = false;
+      this.lastOutlineAt = Date.now();
       this.loadingSheetCount = Math.max(0, this.loadingSheetCount - 1);
     }
   }

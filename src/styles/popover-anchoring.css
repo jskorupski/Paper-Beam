@@ -1,0 +1,223 @@
+/* Unified Trigger-Zone Popover Anchoring & Top-Right Exit Muscle Memory (`CLIP-GUARD-01`) */
+
+/* 1. Universal top-right Exit (`×`) / Done (`✓`) header alignment across popovers, drawers & modals */
+.tray-head .done-pill-btn,
+.picker-header .modal-close-btn,
+.parent-gate-header .modal-close-btn,
+.sticker-drawer-head #btn-close-sticker-studio {
+  margin-left: auto;
+}
+
+/* Fix Play-tier Stickers drawer where hidden mode-switch previously stranded ✓ on row 1 left */
+#app-shell[data-tier="play"] .sticker-drawer-head {
+  flex-wrap: nowrap;
+  align-items: center;
+}
+
+#app-shell[data-tier="play"] .sticker-drawer-head .sticker-finish-strip {
+  order: 0;
+  flex-basis: auto;
+}
+
+/* 2. Wide Tablets & Desktop (>= 700px wide & >= 451px tall, excluding compact tablets overridden below) */
+@media (min-width: 700px) and (min-height: 451px) {
+  #app-shell #brush-popover,
+  #app-shell #paper-popover {
+    top: auto;
+    bottom: 108px;
+    left: 152px;
+    right: auto;
+    transform: none;
+    max-height: calc(100% - 116px);
+  }
+
+  body.left-handed #app-shell #brush-popover,
+  body.left-handed #app-shell #paper-popover {
+    left: auto;
+    right: 152px;
+  }
+
+  #app-shell #symmetry-popover,
+  #app-shell #shapes-popover {
+    top: 64px;
+    bottom: auto;
+    left: calc(50% + 72px);
+    right: auto;
+    transform: translateX(-50%);
+    max-height: calc(100% - 172px);
+  }
+
+  body.left-handed #app-shell #symmetry-popover,
+  body.left-handed #app-shell #shapes-popover {
+    left: calc(50% - 72px);
+    right: auto;
+  }
+
+  #app-shell .layers-popover {
+    top: 64px;
+    bottom: auto;
+    right: 16px;
+    left: auto;
+    max-height: calc(100% - 172px);
+  }
+
+  body.left-handed #app-shell .layers-popover {
+    left: auto;
+    right: 160px;
+  }
+}
+
+@media (min-width: 700px) and (min-height: 451px) and (max-height: 860px) {
+  #app-shell #brush-popover,
+  #app-shell #paper-popover,
+  #app-shell .sticker-drawer {
+    bottom: 80px;
+    max-height: calc(100% - 88px);
+  }
+
+  #app-shell #brush-popover,
+  #app-shell #paper-popover {
+    left: 144px;
+  }
+
+  body.left-handed #app-shell #brush-popover,
+  body.left-handed #app-shell #paper-popover {
+    left: auto;
+    right: 144px;
+  }
+
+  #app-shell #symmetry-popover,
+  #app-shell #shapes-popover {
+    left: calc(50% + 68px);
+    max-height: calc(100% - 144px);
+  }
+
+  body.left-handed #app-shell #symmetry-popover,
+  body.left-handed #app-shell #shapes-popover {
+    left: calc(50% - 68px);
+  }
+
+  #app-shell .layers-popover {
+    max-height: calc(100% - 144px);
+  }
+
+  body.left-handed #app-shell .layers-popover {
+    right: 152px;
+  }
+}
+
+/* 3. Compact Tablet Portrait (iPad mini 744x1133, iPad 768x1024): anchor above each bottom dock button */
+@media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) and (orientation: portrait) {
+  #app-shell #brush-popover,
+  body.left-handed #app-shell #brush-popover {
+    top: auto;
+    bottom: 128px;
+    left: 0;
+    right: auto;
+    transform: none;
+    max-height: calc(100% - 136px);
+  }
+
+  #app-shell #symmetry-popover,
+  body.left-handed #app-shell #symmetry-popover {
+    top: auto;
+    bottom: 128px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-height: calc(100% - 136px);
+  }
+
+  #app-shell #shapes-popover,
+  body.left-handed #app-shell #shapes-popover,
+  #app-shell #paper-popover,
+  body.left-handed #app-shell #paper-popover {
+    top: auto;
+    bottom: 128px;
+    left: auto;
+    right: 0;
+    transform: none;
+    width: fit-content;
+    max-width: min(440px, 100%);
+    max-height: calc(100% - 136px);
+  }
+
+  #app-shell .layers-popover,
+  body.left-handed #app-shell .layers-popover {
+    top: 58px;
+    right: 12px;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    max-height: calc(100% - 190px);
+  }
+}
+
+/* 4. Compact Tablet Landscape (iPad mini 1133x744): anchor beside each vertical left-rail zone & lift Stickers above Paint Dish */
+@media (min-width: 700px) and (max-width: 1180px) and (min-height: 451px) and (max-height: 760px) and (
+    orientation: landscape
+  ) {
+  #app-shell #brush-popover {
+    top: 6px;
+    bottom: auto;
+    left: 78px;
+    right: auto;
+    transform: none;
+    max-height: calc(100% - 72px);
+  }
+
+  #app-shell #symmetry-popover {
+    top: 50%;
+    bottom: auto;
+    left: 78px;
+    right: auto;
+    transform: translateY(-50%);
+    max-height: calc(100% - 74px);
+  }
+
+  #app-shell #shapes-popover,
+  #app-shell #paper-popover {
+    top: auto;
+    bottom: 66px;
+    left: 78px;
+    right: auto;
+    transform: none;
+    width: fit-content;
+    max-width: min(440px, calc(100% - 88px));
+    max-height: calc(100% - 74px);
+  }
+
+  body.left-handed #app-shell #brush-popover,
+  body.left-handed #app-shell #symmetry-popover,
+  body.left-handed #app-shell #shapes-popover,
+  body.left-handed #app-shell #paper-popover {
+    left: auto;
+    right: 78px;
+  }
+
+  #app-shell #sticker-studio-drawer {
+    bottom: 66px;
+    right: 8px;
+    left: auto;
+    max-height: calc(100% - 74px);
+  }
+
+  body.left-handed #app-shell #sticker-studio-drawer {
+    left: 8px;
+    right: auto;
+  }
+
+  #app-shell .layers-popover {
+    top: 58px;
+    right: 12px;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    max-height: calc(100% - 124px);
+  }
+
+  body.left-handed #app-shell .layers-popover {
+    left: auto;
+    right: 84px;
+  }
+}

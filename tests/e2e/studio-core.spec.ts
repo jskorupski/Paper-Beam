@@ -17,6 +17,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
   }) => {
     const externalRequests = await waitForStudioReady(page);
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    await expect(page.locator('#btn-clear-trigger')).toBeDisabled();
 
     const canvasBox = await page.locator('#studio-canvas').boundingBox();
     expect(canvasBox).not.toBeNull();
@@ -35,6 +36,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
       () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''
     );
     expect(afterFirstStrokeHash).not.toBe(blankHash);
+    await expect(page.locator('#btn-clear-trigger')).toBeEnabled();
 
     await selectToolIfInactive(page, 'watercolor');
     await selectSwatch(page, 'mint');
@@ -185,6 +187,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
   }) => {
     const externalRequests = await waitForStudioReady(page);
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    await expect(page.locator('#btn-clear-trigger')).toBeDisabled();
 
     // 1. Fold-Cut Studio: Play punch-only -> Create safety scissors snip + commit + undo
     await openCreativeMode(page, '#btn-mode-fold');
@@ -644,5 +647,97 @@ test.describe('PaperBeam Studio Core Flows', () => {
     );
     expect(afterLostCaptureHash).not.toBe(afterOutsideUpHash);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(2);
+  });
+
+  test('top-right Done button alignment in Play Stickers, portrait tablet Paper pinning, and Paper switch Undo coalescing', async ({
+    page,
+  }) => {
+    await waitForStudioReady(page);
+
+    // 1. Play-tier live sticker drawer pins close button on top-right same header row
+    await openCreativeMode(page, '#btn-mode-stickers');
+    await expect(page.locator('#sticker-studio-drawer')).toBeVisible();
+    const stickerHeader = await page.evaluate(() => {
+      const drawer = document.getElementById('sticker-studio-drawer');
+      const head = drawer?.querySelector('.sticker-drawer-head');
+      const finish = drawer?.querySelector('.sticker-finish-strip');
+      const closeBtn = document.getElementById('btn-close-sticker-studio');
+      if (!drawer || !head || !closeBtn) return null;
+      const dr = drawer.getBoundingClientRect();
+      const cr = closeBtn.getBoundingClientRect();
+      const fr = finish?.getBoundingClientRect();
+      const tops = [cr.top];
+      if (fr && fr.height > 0) tops.push(fr.top);
+      return {
+        rightSide: cr.left >= dr.left + dr.width * 0.5,
+        rowDelta: Math.max(...tops) - Math.min(...tops),
+      };
+    });
+    expect(stickerHeader?.rightSide).toBe(true);
+    expect(stickerHeader?.rowDelta ?? 99).toBeLessThanOrEqual(8);
+    await page.locator('#btn-close-sticker-studio').click();
+
+    // 2. Consecutive paper stock switches on a marked sheet coalesce to 1 Undo step
+    const canvasBox = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox).not.toBeNull();
+    if (!canvasBox) return;
+    await selectToolIfInactive(page, 'crayon');
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.35,
+      canvasBox.y + canvasBox.height * 0.4,
+      canvasBox.x + canvasBox.width * 0.65,
+      canvasBox.y + canvasBox.height * 0.45
+    );
+    const afterStrokeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth())).toBe(1);
+
+    await openBoxControl(page, '#btn-paper-sheet');
+    await expect(page.locator('#paper-popover')).toBeVisible();
+    await expect(page.locator('#paper-popover .paper-chip.active')).toHaveAttribute(
+      'data-paper-stock',
+      'warm_ivory'
+    );
+    await page.locator('#paper-popover [data-paper-stock="cold_press"]').click();
+    await page.locator('#paper-popover [data-paper-stock="kraft_tan"]').click();
+    await page.locator('#paper-popover [data-paper-stock="starry_midnight"]').click();
+    await expect(page.locator('#paper-popover .paper-chip.active')).toHaveAttribute(
+      'data-paper-stock',
+      'starry_midnight'
+    );
+    await page.locator('#btn-close-paper-popover').click();
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
+      afterStrokeHash
+    );
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth())).toBe(2);
+    await page.locator('#btn-undo').click();
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(
+      afterStrokeHash
+    );
+    await expect(page.locator('#paper-popover .paper-chip.active')).toHaveAttribute(
+      'data-paper-stock',
+      'warm_ivory'
+    );
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth())).toBe(1);
+
+    // 3. Compact portrait tablet (744x1133) pins #paper-popover on right near #btn-paper-sheet
+    await page.setViewportSize({ width: 744, height: 1133 });
+    await waitForLayoutSettle(page);
+    await page.locator('#btn-paper-sheet').click();
+    await expect(page.locator('#paper-popover')).toBeVisible();
+    const portraitPaper = await page.evaluate(() => {
+      const pop = document.getElementById('paper-popover');
+      const btn = document.getElementById('btn-paper-sheet');
+      if (!pop || !btn) return null;
+      const pr = pop.getBoundingClientRect();
+      const br = btn.getBoundingClientRect();
+      return { pr, br };
+    });
+    expect(portraitPaper).not.toBeNull();
+    if (portraitPaper) {
+      expect(portraitPaper.pr.right).toBeGreaterThanOrEqual(portraitPaper.br.left);
+      expect(portraitPaper.pr.left).toBeGreaterThan(744 * 0.35);
+    }
+    await page.locator('#btn-close-paper-popover').click();
   });
 });

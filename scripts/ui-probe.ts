@@ -20,6 +20,11 @@ import {
   type ViewportPreset,
   withHarnessSession,
 } from './lib/agent-harness';
+import {
+  auditCompactLandscapeBrushPin,
+  auditCompactPortraitPaperPin,
+  auditLeftHandedLayersClearance,
+} from './lib/panel-radius-audit';
 
 interface ProbeOptions {
   viewports: ViewportPreset[];
@@ -222,6 +227,16 @@ async function runAllStatesForViewport(
     }
   }
   await record('4b-brush-popover', { stateKind: 'popover' });
+  const compactLandscape =
+    preset.width >= 700 &&
+    preset.width <= 1180 &&
+    preset.width > preset.height &&
+    preset.height >= 451 &&
+    preset.height <= 760;
+  if (compactLandscape) {
+    const brushPinIssue = await auditCompactLandscapeBrushPin(page);
+    if (brushPinIssue) extraFailures.push(`[${preset.name}] POPOVER-ANCHOR-01: ${brushPinIssue}`);
+  }
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());
 
   if (isPhone && (await page.locator('#btn-desk-menu').isVisible())) {
@@ -238,8 +253,9 @@ async function runAllStatesForViewport(
   await drawQuickStroke(page);
   await page.locator('#btn-quick-new-sheet').click();
   await page.locator('[data-sheet-choice="blank"]').click();
-  await page.waitForTimeout(100);
+  await page.waitForFunction(() => document.getElementById('app-shell')?.dataset.mode === 'draw');
   await drawQuickStroke(page);
+  await page.locator('#btn-clear-trigger:not([disabled])').waitFor({ state: 'visible' });
   await page.locator('#btn-sheets-ribbon').click();
   await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('.gallery-card').first().waitFor({ state: 'visible' });
@@ -252,6 +268,11 @@ async function runAllStatesForViewport(
   // 5. Paper Selector + Add-ons Menu + Top Bar Confirm Clear
   await page.locator('#btn-paper-sheet').click();
   await record('5a-paper-box', { stateKind: 'popover', capture: true });
+  const compactPortrait = preset.width >= 700 && preset.width <= 920 && preset.height > preset.width;
+  if (compactPortrait) {
+    const paperPinIssue = await auditCompactPortraitPaperPin(page);
+    if (paperPinIssue) extraFailures.push(`[${preset.name}] POPOVER-ANCHOR-01: ${paperPinIssue}`);
+  }
   await page.locator('#btn-close-paper-popover').click();
   if (isPhone && (await page.locator('#btn-dock-addons').isVisible())) {
     await page.locator('#btn-dock-addons').click();
@@ -423,6 +444,30 @@ async function runAllStatesForViewport(
         return `sticker category tabs wrapped onto multiple rows (top delta ${Math.round(Math.max(...tops) - Math.min(...tops))}px)`;
       }
     }
+    const closeBtn = document.getElementById('btn-close-sticker-studio');
+    if (closeBtn) {
+      const dr = drawer.getBoundingClientRect();
+      const cr = closeBtn.getBoundingClientRect();
+      if (cr.width > 0 && cr.left < dr.left + dr.width * 0.5) {
+        return `#btn-close-sticker-studio left=${Math.round(cr.left)} is not pinned to right half of drawer (${Math.round(dr.left)}..${Math.round(dr.right)})`;
+      }
+    }
+    const isCompactLand =
+      window.innerWidth >= 700 &&
+      window.innerWidth <= 1180 &&
+      window.innerWidth > window.innerHeight &&
+      window.innerHeight >= 451 &&
+      window.innerHeight <= 760;
+    if (isCompactLand) {
+      const tray = document.getElementById('color-tray-popover');
+      if (tray) {
+        const dr = drawer.getBoundingClientRect();
+        const tr = tray.getBoundingClientRect();
+        if (tr.height > 0 && dr.bottom > tr.top + 2) {
+          return `compact landscape #sticker-studio-drawer bottom=${Math.round(dr.bottom)} overlaps #color-tray-popover top=${Math.round(tr.top)}`;
+        }
+      }
+    }
     return null;
   });
   if (stickerDrawerIssue) {
@@ -532,6 +577,12 @@ async function runAllStatesForViewport(
   await record('10a-a11y-play', { stateKind: 'clean', checkReachability: true });
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
   await record('10b-a11y-studio', { stateKind: 'clean', checkReachability: true, capture: true });
+  if (!isPhone && (await page.locator('#btn-layers').isVisible())) {
+    await page.locator('#btn-layers').click();
+    const layersIssue = await auditLeftHandedLayersClearance(page);
+    if (layersIssue) extraFailures.push(`[${preset.name}] POPOVER-ANCHOR-01: ${layersIssue}`);
+    await page.locator('#btn-close-layers-popover').click();
+  }
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.evaluate(() => {
     const dbg = window.__STUDIO_DEBUG__;

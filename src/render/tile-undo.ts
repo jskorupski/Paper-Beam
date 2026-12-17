@@ -372,6 +372,24 @@ export class TileUndoManager {
     return this.entries.length - this.cursor;
   }
 
+  canCoalesceTopSetPaper(): boolean {
+    if (this.cursor <= 0 || this.cursor !== this.entries.length) return false;
+    const top = this.entries[this.cursor - 1];
+    return Boolean(
+      top &&
+        top.commandCursorDelta === 1 &&
+        top.beforeTiles.length === 0 &&
+        top.afterTiles.length === 0 &&
+        top.beforeScene.paperId !== top.afterScene.paperId
+    );
+  }
+
+  updateTopAfterPaper(paperId: PaperId): void {
+    if (this.cursor <= 0 || this.cursor !== this.entries.length) return;
+    const top = this.entries[this.cursor - 1];
+    if (top) top.afterScene = { ...top.afterScene, paperId };
+  }
+
   getTotalBytes(): number {
     return this.totalBytes;
   }

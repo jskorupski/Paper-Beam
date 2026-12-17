@@ -62,6 +62,8 @@ export class PatternStudioModal {
   private activePointerId: number | null = null;
   private strokeSeq = 0;
   private commitSeq = 0;
+  private lastCustomSig: string | null = null;
+  private lastCustomAsset: PatternAsset | null = null;
 
   private onCommit: (result: PatternCommitResult) => void;
   private onTapFeedback: () => void;
@@ -426,6 +428,17 @@ export class PatternStudioModal {
     tile.width = 0;
     tile.height = 0;
 
+    const customSig = starter ? null : `${effectiveTiling}|${this.bgHex}|${JSON.stringify(this.strokes)}`;
+    if (customSig && customSig === this.lastCustomSig && this.lastCustomAsset) {
+      const cached = this.lastCustomAsset;
+      tile.width = 0;
+      tile.height = 0;
+      this.onTapFeedback();
+      this.close();
+      this.onCommit({ patternId: cached.id, starterId: null, tiling: cached.tiling, asset: cached });
+      return;
+    }
+
     const patternId = starter ? starter.id : `pat-custom-${Date.now()}-${++this.commitSeq}`;
     const asset: PatternAsset = {
       id: patternId,
@@ -436,6 +449,10 @@ export class PatternStudioModal {
       tiling: effectiveTiling,
       rgbaBytes: bytes.buffer,
     };
+    if (customSig) {
+      this.lastCustomSig = customSig;
+      this.lastCustomAsset = asset;
+    }
 
     this.onTapFeedback();
     this.close();

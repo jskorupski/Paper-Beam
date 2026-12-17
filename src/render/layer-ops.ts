@@ -1,4 +1,5 @@
 import type { CommandHistory } from '../core/command-log';
+import { MAX_ACTIVE_RIPPLES } from '../core/constants';
 import { releaseFloodScratch } from '../core/flood-scratch';
 import type { RegionIdMap } from '../core/region-mask';
 import { compressRgba32 } from '../core/rle-codec';
@@ -539,6 +540,7 @@ export function executeBucketFillOp(params: {
       stayInsideLines: Boolean(regionMap),
     };
     params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
+    while (params.ripples.length >= MAX_ACTIVE_RIPPLES) params.ripples.shift();
     params.ripples.push({
       x: cmd.x,
       y: cmd.y,
@@ -571,6 +573,7 @@ export function executeBucketFillOp(params: {
   params.onBeforeCommit?.();
   cmd.id = params.history.allocateCommandId();
   params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
+  while (params.ripples.length >= MAX_ACTIVE_RIPPLES) params.ripples.shift();
   params.ripples.push({
     x: cmd.x,
     y: cmd.y,

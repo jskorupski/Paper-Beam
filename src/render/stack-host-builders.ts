@@ -16,6 +16,7 @@ import {
   type DisplayViewportSize,
   ensureDisplayBackingSyncedOp,
   renderCleanExportToCanvasOp,
+  renderStackFrameOp,
   sampleDisplayColorOp,
   type ViewportCameraHost,
 } from './camera-viewport-ops';
@@ -33,6 +34,8 @@ import type { StackCommandOpsHost } from './stack-command-ops';
 import type { DirtyRectTracker } from './stack-dirty-rect';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
+import type { SymmetryGuideFadeController } from './symmetry-guide-fade';
+import type { TileUndoManager, UndoSceneSnapshot } from './tile-undo';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface StackInternalState {
@@ -435,6 +438,46 @@ export const renderStackCleanExportOp = (s: StackInternalState): HTMLCanvasEleme
   return scratch ? renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), scratch) : s.displayCanvas;
 };
 
+/** Updates paper stock cleanly, skipping no-ops and coalescing consecutive `set_paper` undo entries. */
+export function stackSetPaperOp(opts: {
+  paperId: PaperId;
+  activePaper: PaperId;
+  recordCommand: boolean;
+  tileUndo: TileUndoManager;
+  history: CommandHistory;
+  commitRotation: () => void;
+  setActivePaper: (p: PaperId) => void;
+  setInitialPaper: (p: PaperId) => void;
+  setCoalesceDelta: () => void;
+  captureScene: () => UndoSceneSnapshot;
+  recordSceneUndo: (b: UndoSceneSnapshot) => void;
+  redraw: () => void;
+}): void {
+  if (opts.recordCommand && opts.paperId === opts.activePaper) return;
+  if (opts.recordCommand) opts.commitRotation();
+  if (
+    opts.recordCommand &&
+    opts.tileUndo.canCoalesceTopSetPaper() &&
+    opts.history.replaceLastPaper(opts.paperId)
+  ) {
+    opts.setActivePaper(opts.paperId);
+    opts.tileUndo.updateTopAfterPaper(opts.paperId);
+    opts.setCoalesceDelta();
+    opts.redraw();
+    return;
+  }
+  const beforeScene = opts.recordCommand ? opts.captureScene() : null;
+  opts.setActivePaper(opts.paperId);
+  if (opts.recordCommand) {
+    opts.history.pushCommand(
+      { kind: 'set_paper', id: opts.history.allocateCommandId(), paperId: opts.paperId },
+      'play'
+    );
+    if (beforeScene) opts.recordSceneUndo(beforeScene);
+  } else opts.setInitialPaper(opts.paperId);
+  opts.redraw();
+}
+
 /** Marks the canvas full-dirty, composites synchronously, and queues deferred checkpointing. */
 export function performCommitPixelOps(
   layerIndex: number,
@@ -445,4 +488,29 @@ export function performCommitPixelOps(
   markFullDirty();
   renderNow();
   markPixelDirty(layerIndex);
+}
+
+/** Composites the active frame and returns whether transient animations require another rAF tick. */
+export function stackRenderImmediateOp(
+  s: StackInternalState,
+  camHost: ViewportCameraHost,
+  dirtyTracker: DirtyRectTracker,
+  symmetryGuideFade: SymmetryGuideFadeController,
+  shapeTrailSessionActive: boolean,
+  includeTransientOverlays: boolean
+): boolean {
+  const symmetryActiveShape =
+    shapeTrailSessionActive ||
+    (s.transientShapePreview?.symmetry !== undefined && s.transientShapePreview.symmetry !== 'none');
+  return renderStackFrameOp({
+    camHost,
+    buildBase: (symmetryGuideOpacity) => buildStackCompositeBaseOp({ ...s, symmetryGuideOpacity }),
+    includeTransientOverlays,
+    dirtyTracker,
+    activeStrokes: s.activeStrokes,
+    symmetryMode: s.symmetryMode,
+    rippleCount: s.ripples.length,
+    symmetryGuideFade,
+    symmetryActiveShape,
+  });
 }

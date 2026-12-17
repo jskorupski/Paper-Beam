@@ -1,6 +1,6 @@
 import { MAX_CHECKPOINTS, UNDO_CHECKPOINT_STRIDE, UNDO_DEPTH_BY_TIER } from './constants';
 import { compressRgba32 } from './rle-codec';
-import type { RleLayerCheckpoint, StudioCommand, StudioTier } from './types';
+import type { PaperId, RleLayerCheckpoint, StudioCommand, StudioTier } from './types';
 
 /**
  * Manages the active `StudioCommand` timeline, pruned Redo stack, and memory-bounded
@@ -134,6 +134,16 @@ export class CommandHistory {
       this.checkpoints.shift();
     }
     return true;
+  }
+
+  /** Coalesces consecutive paper stock switches at the cursor tip to avoid Undo stack spam. */
+  replaceLastPaper(paperId: PaperId): StudioCommand | null {
+    if (this.cursor <= 0 || this.cursor !== this.commands.length) return null;
+    const last = this.commands[this.cursor - 1];
+    if (last?.kind !== 'set_paper') return null;
+    const updated: StudioCommand = { ...last, paperId };
+    this.commands[this.cursor - 1] = updated;
+    return updated;
   }
 
   loadPersistedCommands(commands: readonly StudioCommand[]): void {

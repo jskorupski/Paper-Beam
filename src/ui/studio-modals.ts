@@ -1,5 +1,10 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
+import {
+  MAX_STICKERS_PER_SHEET,
+  MAX_TRAY_CUSTOM_PATTERNS,
+  MAX_TRAY_CUSTOM_STICKERS,
+} from '../core/constants';
 import type { StudioCommand, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
@@ -24,6 +29,7 @@ import { GalleryView, syncTopBarSheetsCountBadge } from './gallery-view';
 import { ParentGateModal } from './parent-gate-modal';
 import { PatternStudioModal } from './pattern-maker-ui';
 import { StickerStudioModal } from './sticker-maker-ui';
+import { showInfoToast } from './studio-app-bindings';
 import { applyRestoredBackupState, bindAppDebugApi, closeAllStudioDialogs } from './studio-modals-debug';
 import { SurpriseRollerBar } from './surprise-roller-bar';
 import { SymmetryPopover } from './symmetry-popover';
@@ -239,24 +245,32 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     }
   );
 
+  const placeStickerWithCap = (assetId: string, finish: 'matte' | 'sparkle' | 'holo', scale?: number) => {
+    if (ctx.stack.stickers.getInstances().length >= MAX_STICKERS_PER_SHEET) {
+      ctx.sound.playUndoCue(false);
+      showInfoToast(ctx.shell, 'Sticker sheet is full! Remove one to add more.');
+      return false;
+    }
+    const cmd = ctx.stack.placeSticker(assetId, ctx.getPrefs().tier, undefined, undefined, finish, scale);
+    bucketPop();
+    ctx.syncUndoRedoUi();
+    ctx.syncFolioHeader();
+    void ctx.persistCommand(cmd);
+    return true;
+  };
+
   const foldStudio = new FoldStudioModal(ctx.shell, {
     onCommit: (foldMode, paperColor, ops) => {
+      if (ctx.stack.stickers.getInstances().length >= MAX_STICKERS_PER_SHEET) {
+        ctx.sound.playUndoCue(false);
+        showInfoToast(ctx.shell, 'Sticker sheet is full! Remove one to add more.');
+        return;
+      }
       const cutoutAsset = buildCutoutStickerAsset(foldMode, paperColor, ops);
       if (cutoutAsset) {
         ctx.stack.registerCustomSticker(cutoutAsset);
         ctx.session.trackAssetSave(ctx.db.saveStickerAsset(cutoutAsset));
-        const cmd = ctx.stack.placeSticker(
-          cutoutAsset.id,
-          ctx.getPrefs().tier,
-          undefined,
-          undefined,
-          'matte',
-          1.75
-        );
-        bucketPop();
-        ctx.syncUndoRedoUi();
-        ctx.syncFolioHeader();
-        void ctx.persistCommand(cmd);
+        placeStickerWithCap(cutoutAsset.id, 'matte', 1.75);
         return;
       }
       const cmd = ctx.stack.stampFoldCutout(foldMode, paperColor, ops, ctx.getPrefs().tier);
@@ -277,28 +291,27 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
 
   const stickerStudio = new StickerStudioModal(ctx.shell, {
     onSelectCuratedSticker: (sticker, finish) => {
-      const cmd = ctx.stack.placeSticker(sticker.id, ctx.getPrefs().tier, undefined, undefined, finish);
-      bucketPop();
-      ctx.syncUndoRedoUi();
-      ctx.syncFolioHeader();
-      void ctx.persistCommand(cmd);
+      placeStickerWithCap(sticker.id, finish);
     },
     onCreateCustomSticker: (asset) => {
+      const visibleCustom = ctx.stack.stickers.getTrayCustomAssets();
+      if (visibleCustom.length >= MAX_TRAY_CUSTOM_STICKERS) {
+        const sorted = [...visibleCustom].sort((a, b) => a.createdAt - b.createdAt);
+        const overflow = visibleCustom.length - MAX_TRAY_CUSTOM_STICKERS + 1;
+        for (let i = 0; i < overflow; i++) {
+          const old = sorted[i];
+          if (!old) continue;
+          ctx.stack.stickers.hideCustomAssetFromTray(old.id);
+          ctx.session.trackAssetSave(ctx.db.saveStickerAsset({ ...old, trayVisible: false }));
+        }
+      }
       ctx.stack.registerCustomSticker(asset);
       ctx.session.trackAssetSave(ctx.db.saveStickerAsset(asset));
-      const cmd = ctx.stack.placeSticker(asset.id, ctx.getPrefs().tier, undefined, undefined, asset.finish);
-      bucketPop();
-      ctx.syncUndoRedoUi();
-      ctx.syncFolioHeader();
-      void ctx.persistCommand(cmd);
+      placeStickerWithCap(asset.id, asset.finish);
     },
     onSelectCustomSticker: (asset, finish) => {
       ctx.stack.registerCustomSticker(asset);
-      const cmd = ctx.stack.placeSticker(asset.id, ctx.getPrefs().tier, undefined, undefined, finish);
-      bucketPop();
-      ctx.syncUndoRedoUi();
-      ctx.syncFolioHeader();
-      void ctx.persistCommand(cmd);
+      placeStickerWithCap(asset.id, finish);
     },
     getCustomStickers: () => ctx.stack.stickers.getTrayCustomAssets(),
     onTapFeedback: tap,
@@ -310,6 +323,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       const p = ctx.getPrefs();
       ctx.stack.setActivePattern(result.patternId, result.starterId ? undefined : result.asset);
       if (!result.starterId) {
+        ctx.session.pruneOverflowCustomPatterns(MAX_TRAY_CUSTOM_PATTERNS - 1);
         ctx.session.trackAssetSave(ctx.db.savePatternAsset(result.asset), result.asset);
       }
       p.activeTool = 'bucket';

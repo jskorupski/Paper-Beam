@@ -1,3 +1,4 @@
+import { BUCKET_FILL_COOLDOWN_MS } from '../core/constants';
 import type * as T from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
@@ -760,4 +761,31 @@ export function recordSceneOnlyUndoWithCtx(
     c.getCurrentTier()
   );
   c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta });
+}
+
+/** Applies a bucket fill, throttling rapid freehand spam while allowing coloring fills freely. */
+export function stackBucketFillWithCooldown(opts: {
+  getCtx: () => StackMutationCtx;
+  activePageId: string | null;
+  lastFreehandFillAt: number;
+  setLastFreehandFillAt: (ts: number) => void;
+  commitRotation: () => void;
+  args: [number, number, string, T.StudioTier, boolean?, (string | null)?];
+}): T.FillCommand | T.PatternFillCommand | null {
+  if (opts.activePageId === null) {
+    const now = performance.now();
+    if (now - opts.lastFreehandFillAt < BUCKET_FILL_COOLDOWN_MS) return null;
+    opts.setLastFreehandFillAt(now);
+  }
+  const [x, y, color, tier, glitter, forcedPatternId] = opts.args;
+  return stackBucketFillWithUndo(
+    opts.getCtx(),
+    x,
+    y,
+    color,
+    tier,
+    Boolean(glitter),
+    forcedPatternId,
+    opts.commitRotation
+  );
 }

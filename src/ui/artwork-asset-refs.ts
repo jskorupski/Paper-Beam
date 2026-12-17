@@ -1,9 +1,40 @@
 import { isReplayVersionSupported } from '../core/constants';
 import { trimReplayAfterFullClear } from '../core/replay-trim';
-import type { PatternAsset, StickerAsset, StudioCommand } from '../core/types';
+import type {
+  BackupRestoreResult,
+  ColoringPlacementLayout,
+  PaperId,
+  PatternAsset,
+  StickerAsset,
+  StoredArtworkMeta,
+  StudioCommand,
+  StudioPreferences,
+} from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import type { ReplayArtworkMeta } from '../render/replay-player';
+import { parseAndValidateStudioBackup, serializeStudioBackup } from '../storage/backup-codec';
+import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
+
+/** Marks oldest custom patterns `trayVisible = false` so live tray remains bounded at `<= maxKeep`. */
+export function pruneOverflowPatternsOp(
+  db: StudioDatabase,
+  customPatternsById: Map<string, PatternAsset>,
+  maxKeep: number,
+  trackAssetSave: (p: Promise<unknown>) => void
+): void {
+  const visible = [...customPatternsById.values()].filter((p) => p.trayVisible);
+  if (visible.length <= maxKeep) return;
+  visible.sort((a, b) => a.createdAt - b.createdAt);
+  const overflowCount = visible.length - maxKeep;
+  for (let i = 0; i < overflowCount; i++) {
+    const old = visible[i];
+    if (!old) continue;
+    const hiddenCopy: PatternAsset = { ...old, trayVisible: false };
+    customPatternsById.set(old.id, hiddenCopy);
+    trackAssetSave(db.savePatternAsset(hiddenCopy));
+  }
+}
 
 /** Returns true for custom-made pattern asset IDs (`pat-custom-*` or legacy `custom-pat-*`). */
 export function isCustomPatternRef(id: string): boolean {
@@ -214,4 +245,177 @@ export async function buildReplayForOpenOp(params: {
       ...assets,
     },
   };
+}
+
+/** Runs retention + 80% quota pruning while shielding actively referenced assets. */
+export async function enforceStorageQuotaGuardOp(params: {
+  db: StudioDatabase;
+  referencedAssets: string[];
+  initialColoringSheetId?: string;
+}): Promise<void> {
+  try {
+    const protectedIds = new Set<string>(params.referencedAssets);
+    if (params.initialColoringSheetId?.startsWith('custom-coloring-')) {
+      protectedIds.add(params.initialColoringSheetId);
+    }
+    await params.db.purgeExpiredDeletedArtworks(7 * 24 * 3600 * 1000, protectedIds);
+    const est = await params.db.getStorageEstimate();
+    if (est.ratio > 0.8) {
+      await params.db.purgeExpiredDeletedArtworks(60_000, protectedIds);
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+}
+
+/** Serializes the full IDB + preference state into an offline `.paperbeam-backup.json` payload. */
+export async function exportStudioBackupOp(params: {
+  db: StudioDatabase;
+  prefs: StudioPreferences;
+  activeArtworkId?: string;
+  flushActive: (artworkId: string, prefs: StudioPreferences) => Promise<void>;
+  flushPending: () => Promise<void>;
+}): Promise<string> {
+  if (params.activeArtworkId) {
+    await params.flushActive(params.activeArtworkId, params.prefs);
+  }
+  await params.flushPending();
+  const records = await params.db.exportAllRecords();
+  return serializeStudioBackup({
+    preferences: params.prefs,
+    artworks: records.artworks,
+    replays: records.replays,
+    stickers: records.stickers,
+    patterns: records.patterns,
+  });
+}
+
+/** Atomically restores a validated studio backup archive, resetting cached session state first. */
+export async function importStudioBackupOp(params: {
+  jsonText: string;
+  db: StudioDatabase;
+  resetSessionState: () => void;
+  flushPending: () => Promise<void>;
+  hydrateCustomAssets: () => Promise<void>;
+  onApplyPreferences: (prefs: StudioPreferences, artworksCount: number) => void | Promise<void>;
+}): Promise<BackupRestoreResult> {
+  const parsed = parseAndValidateStudioBackup(params.jsonText);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error, artworks: 0, stickers: 0, patterns: 0 };
+  }
+  params.resetSessionState();
+  await params.flushPending();
+  params.resetSessionState();
+  await params.db.replaceAllRecordsAtomic({
+    artworks: parsed.artworks,
+    replays: parsed.replays,
+    stickers: parsed.stickers,
+    patterns: parsed.patterns,
+    preferences: parsed.preferences,
+  });
+  savePreferences(parsed.preferences);
+  await params.hydrateCustomAssets();
+  await params.onApplyPreferences(parsed.preferences, parsed.artworks.length);
+  return {
+    ok: true,
+    artworks: parsed.artworks.length,
+    stickers: parsed.stickers.length,
+    patterns: parsed.patterns.length,
+  };
+}
+
+/** Persists a thumbnail-only update for committed artworks (`revision > 0`) or full initial snapshot otherwise. */
+export async function saveThumbnailOrSnapshotOp(params: {
+  db: StudioDatabase;
+  artworkId: string;
+  snaps: { thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer };
+  getState: () => { revision: number; thumbnailRevision: number };
+  paperId: PaperId;
+  dims: { width: number; height: number };
+  layerCount: number;
+  coloringSheetId: string | undefined;
+  coloringLayout: ColoringPlacementLayout | undefined;
+  referencedAssetIds: string[];
+}): Promise<void> {
+  const cur = params.getState();
+  if (cur.revision > 0) {
+    if (cur.revision === cur.thumbnailRevision) return;
+    await params.db.saveArtworkThumbnail(params.artworkId, params.snaps.thumbnailBytes, cur.revision);
+    cur.thumbnailRevision = cur.revision;
+  } else {
+    await params.db.saveArtworkSnapshot(
+      params.artworkId,
+      params.snaps.thumbnailBytes,
+      params.snaps.compositeBytes,
+      params.paperId,
+      {
+        width: params.dims.width,
+        height: params.dims.height,
+        layerCount: params.layerCount,
+        coloringSheetId: params.coloringSheetId,
+        coloringLayout: params.coloringLayout,
+        referencedAssetIds: params.referencedAssetIds,
+      }
+    );
+    cur.thumbnailRevision = 0;
+  }
+}
+
+/** Captures current tile buffers and commits revision 1 to IDB when first materializing a sheet. */
+export async function materializeTilesOp(params: {
+  db: StudioDatabase;
+  stack: CanvasStack;
+  artworkId: string;
+  commandCount: number;
+  initialSnap: Pick<
+    StoredArtworkMeta,
+    'initialWidth' | 'initialHeight' | 'initialPaperId' | 'initialColoringSheetId' | 'initialColoringLayout'
+  >;
+  referencedAssetIds: string[];
+  enqueuePersist: <T>(op: () => Promise<T>) => Promise<T>;
+  getState: () => { revision: number; thumbnailRevision: number; replayVersion: number } | undefined;
+  setState: (rev: number, cursor: number, thumbRev: number, replayVersion: number) => void;
+}): Promise<void> {
+  const { db, stack, artworkId, commandCount, initialSnap } = params;
+  const dims = stack.getDimensions();
+  const layerCount = stack.getLayerCount();
+  const paperId = stack.getActivePaper();
+  const coloringSheetId = stack.getActiveColoringPageId() ?? undefined;
+  const coloringLayout = stack.getColoringPlacementLayout?.() ?? undefined;
+  const activeLayerIndex = stack.getActiveLayerIndex();
+  const layers = stack.getLayerMetaSnapshots();
+  const lineArtVisible = stack.isLineArtVisible();
+  const stickers = stack.stickers.getInstances().map((s) => ({ ...s }));
+  const tilesPromise = stack.captureAllPersistTiles(artworkId);
+
+  return params.enqueuePersist(async () => {
+    const cur = params.getState();
+    if (cur && cur.revision > 0) return;
+    const tiles = await tilesPromise;
+    const latest = params.getState();
+    if (latest && latest.revision > 0) return;
+    const replayVersion = latest?.replayVersion ?? 1;
+    params.setState(1, commandCount, latest?.thumbnailRevision ?? 0, replayVersion);
+    await db.commitUndoDelta({
+      artworkId,
+      revision: 1,
+      commandCursor: commandCount,
+      replayVersion,
+      width: dims.width,
+      height: dims.height,
+      layerCount,
+      paperId,
+      coloringSheetId,
+      coloringLayout,
+      ...initialSnap,
+      activeLayerIndex,
+      layers,
+      lineArtVisible,
+      stickers,
+      referencedAssetIds: params.referencedAssetIds,
+      upserts: tiles,
+      deletes: [],
+      replaceAllTiles: true,
+    });
+  });
 }

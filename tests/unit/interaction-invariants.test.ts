@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SoundEngine } from '../../src/audio/sound-engine';
 import {
   BRUSH_SPECS,
   resolveEffectiveToolEdge,
@@ -6,12 +7,21 @@ import {
   SIZE_HIDDEN_TOOLS,
 } from '../../src/core/brush-math';
 import { CommandHistory } from '../../src/core/command-log';
-import { UNDO_CHECKPOINT_STRIDE } from '../../src/core/constants';
+import {
+  BUTTON_TAP_AUDIO_COOLDOWN_MS,
+  MAX_ACTIVE_RIPPLES,
+  MAX_FOLD_CUT_OPS,
+  MAX_STICKERS_PER_SHEET,
+  MAX_TRAY_CUSTOM_PATTERNS,
+  MAX_TRAY_CUSTOM_STICKERS,
+  UNDO_CHECKPOINT_STRIDE,
+} from '../../src/core/constants';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
 import { computeShapeTrailStep, shiftHexColorHsl } from '../../src/core/shape-trail-math';
 import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand } from '../../src/core/types';
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
+import { TileUndoManager } from '../../src/render/tile-undo';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
 import { formatRailBrushSizeState } from '../../src/ui/desk-tool-grid';
 import { syncPopoverUiState } from '../../src/ui/desk-toolbar';
@@ -576,5 +586,62 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
 
     prefs.activeTool = 'eyedropper';
     expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: true, label: 'Size' });
+  });
+
+  it('enforces bounded kid-spam resource caps and button-tap audio cooldown', () => {
+    expect(MAX_STICKERS_PER_SHEET).toBe(40);
+    expect(MAX_FOLD_CUT_OPS).toBe(24);
+    expect(MAX_ACTIVE_RIPPLES).toBe(4);
+    expect(MAX_TRAY_CUSTOM_STICKERS).toBe(32);
+    expect(MAX_TRAY_CUSTOM_PATTERNS).toBe(24);
+    expect(BUTTON_TAP_AUDIO_COOLDOWN_MS).toBe(45);
+
+    const sound = new SoundEngine();
+    let unlocked = 0;
+    (sound as unknown as { unlockSync: () => void }).unlockSync = () => {
+      unlocked += 1;
+    };
+    sound.playButtonTap();
+    sound.playButtonTap();
+    expect(unlocked).toBe(1);
+  });
+
+  it('coalesces consecutive set_paper switches into a single Undo slot', () => {
+    const history = new CommandHistory();
+    const undo = new TileUndoManager();
+    history.pushCommand(
+      { kind: 'set_paper', id: history.allocateCommandId(), paperId: 'cold_press' },
+      'play'
+    );
+    const baseScene = {
+      paperId: 'warm_ivory' as const,
+      coloringPageId: null,
+      lineArtVisible: true,
+      activeLayerIndex: 0,
+      layers: [],
+      stickers: [],
+    };
+    undo.push(
+      {
+        beforeTiles: [],
+        afterTiles: [],
+        beforeScene: baseScene,
+        afterScene: { ...baseScene, paperId: 'cold_press' },
+        commandCursorDelta: 1,
+      },
+      'play'
+    );
+    expect(history.getCursor()).toBe(1);
+    expect(undo.canCoalesceTopSetPaper()).toBe(true);
+
+    const replaced = history.replaceLastPaper('starry_midnight');
+    undo.updateTopAfterPaper('starry_midnight');
+    expect(replaced?.kind).toBe('set_paper');
+    expect(history.getCursor()).toBe(1);
+    expect(history.getActiveCommands()).toHaveLength(1);
+    if (replaced?.kind === 'set_paper') {
+      expect(replaced.paperId).toBe('starry_midnight');
+    }
+    expect(undo.getUndoDepth()).toBe(1);
   });
 });
