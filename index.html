@@ -365,8 +365,8 @@
   <section id="color-tray-popover" class="desk-popover color-tray-popover" aria-label="Color Palette" hidden>
   <div class="color-tray-head">
   <span class="popover-title color-tray-play-title">Colors</span>
-  <div id="palette-tabs" class="palette-tabs" role="tablist" aria-label="Color Palettes">
   <button type="button" id="btn-palette-cycle" class="clay-btn palette-tab palette-cycle-btn" data-touch-role="primary" aria-label="Switch Bright and Soft Colors"><span class="palette-dots palette-dots-bright" aria-hidden="true"></span><span id="palette-cycle-label">Brights</span></button>
+  <div id="palette-tabs" class="palette-tabs" role="tablist" aria-label="Color Palettes">
   <button type="button" id="btn-palette-brights" class="clay-btn palette-tab active" data-palette-tab="brights" data-touch-role="primary" role="tab" aria-selected="true" aria-label="Bright Colors"><span class="palette-dots palette-dots-bright" aria-hidden="true"></span><span>Brights</span></button>
   <button type="button" id="btn-palette-softs" class="clay-btn palette-tab" data-palette-tab="softs" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Soft Colors"><span class="palette-dots palette-dots-soft" aria-hidden="true"></span><span>Softs</span></button>
   <button type="button" id="btn-palette-mix" class="clay-btn palette-tab studio-only-tool" data-palette-tab="mix" data-touch-role="primary" role="tab" aria-selected="false" aria-label="Color Mixer"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-color-mixer"/></svg><span class="cta-label">Mix</span></button>
@@ -510,7 +510,7 @@
   <span id="fold-wedge-badge" class="fold-step-badge">Tap paper to punch!</span>
   <canvas id="fold-preview-canvas" width="0" height="0" aria-label="Folded Paper Sheet"></canvas>
   </div>
-  <div id="fold-live-col" class="fold-canvas-mat fold-live-col">
+  <div id="fold-live-col" class="fold-canvas-mat fold-live-col" role="button" tabindex="0" aria-expanded="false">
   <span class="fold-step-badge">Your Cutout</span>
   <canvas id="fold-live-unfolded-canvas" width="0" height="0" aria-label="Live Unfolded Cutout Preview"></canvas>
   </div>

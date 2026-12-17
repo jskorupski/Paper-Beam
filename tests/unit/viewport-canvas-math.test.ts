@@ -16,12 +16,15 @@ import {
   solveAnchoredPinchPan,
 } from '../../src/core/viewport-canvas-math';
 import { ensureDisplayBackingSyncedOp } from '../../src/render/camera-viewport-ops';
+import type { CanvasStack } from '../../src/render/canvas-stack';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import type { ColoringLayerController } from '../../src/render/coloring-layer-controller';
 import { ensureResizedPaintLayers } from '../../src/render/command-runner';
 import { computeOccupiedContentRect } from '../../src/render/rotation-expansion';
 import { DirtyRectTracker } from '../../src/render/stack-dirty-rect';
 import { StickerLayerManager } from '../../src/render/sticker-layer';
+import { PanRailController } from '../../src/ui/pan-rail-controller';
+import { resolveCoverFillZoomFromMetrics } from '../../src/ui/studio-viewport-sync';
 
 describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPORT-01)', () => {
   it('computes 16px-aligned screen-matched logical artboards within ~1.92 MP across phone and tablet orientations', () => {
@@ -396,6 +399,140 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
       expect(rect).toEqual({ sx: 6, sy: 6, sw: 9, sh: 9 });
     } finally {
       globalThis.document = prevDoc;
+    }
+  });
+
+  it('uses 26px pan rail slot on compact tablets and resets PanRailController track spans on rotation while honoring OS reduced-motion', () => {
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    const prevGetComputedStyle = globalThis.getComputedStyle;
+    const setVp = (w: number, h: number, reducedMotion = false) => {
+      globalThis.window = {
+        innerWidth: w,
+        innerHeight: h,
+        matchMedia: (q: string) => ({ matches: reducedMotion && q.includes('prefers-reduced-motion') }),
+      } as unknown as Window & typeof globalThis;
+    };
+
+    try {
+      const mockStack = {
+        getDimensions: () => ({ width: 1600, height: 1200 }),
+        getFillZoom: (slot: number) => slot,
+        getZoom: () => 2,
+        getPan: () => ({ x: -300, y: -200 }),
+        setZoom: () => undefined,
+      } as unknown as CanvasStack;
+
+      for (const [w, h] of [
+        [744, 1133],
+        [1133, 744],
+        [800, 800],
+        [390, 844],
+      ] as const) {
+        setVp(w, h);
+        const z = resolveCoverFillZoomFromMetrics(
+          { innerWidth: 700, innerHeight: 500, coverRatio: 1.4 },
+          mockStack
+        );
+        expect(z).toBeCloseTo(computeCoverFillZoom(700, 500, 1600, 1200, 26), 5);
+      }
+
+      setVp(1280, 800);
+      expect(
+        resolveCoverFillZoomFromMetrics({ innerWidth: 1000, innerHeight: 600, coverRatio: 1.3 }, mockStack)
+      ).toBeCloseTo(computeCoverFillZoom(1000, 600, 1600, 1200, 32), 5);
+
+      let gridW = 1000;
+      let gridH = 580;
+      let trackW = 960;
+      let trackH = 540;
+      let animateCalls = 0;
+
+      const makeEl = (props: Record<string, unknown> = {}) => {
+        const styleVals = new Map<string, string>();
+        return {
+          hidden: true,
+          style: {
+            setProperty: (k: string, v: string) => styleVals.set(k, v),
+            getPropertyValue: (k: string) => styleVals.get(k) ?? '',
+          },
+          attrs: new Map<string, string>(),
+          setAttribute(k: string, v: string) {
+            this.attrs.set(k, v);
+          },
+          classList: { add: () => undefined, remove: () => undefined, contains: () => false },
+          addEventListener: () => undefined,
+          animate: () => {
+            animateCalls++;
+          },
+          ...props,
+        };
+      };
+
+      const thumbH = makeEl();
+      const thumbV = makeEl();
+      const trackHNode = {
+        get clientWidth() {
+          return trackW;
+        },
+        get clientHeight() {
+          return 22;
+        },
+      };
+      const trackVNode = {
+        get clientWidth() {
+          return 22;
+        },
+        get clientHeight() {
+          return trackH;
+        },
+      };
+      const railH = makeEl({ querySelector: () => trackHNode });
+      const railV = makeEl({ querySelector: () => trackVNode });
+      const byId: Record<string, unknown> = {
+        'pan-rail-h': railH,
+        'pan-rail-v': railV,
+        'pan-thumb-h': thumbH,
+        'pan-thumb-v': thumbV,
+      };
+
+      globalThis.document = {
+        body: { classList: { contains: () => false } },
+        getElementById: (id: string) => byId[id] ?? null,
+      } as unknown as Document;
+      globalThis.getComputedStyle = (() => ({
+        paddingLeft: '4px',
+        paddingRight: '4px',
+        paddingTop: '4px',
+        paddingBottom: '4px',
+      })) as unknown as typeof getComputedStyle;
+
+      const shell = { dataset: { strokeActive: 'false' } } as unknown as HTMLElement;
+      const viewportGrid = {
+        getBoundingClientRect: () => ({ width: gridW, height: gridH }),
+      } as unknown as HTMLElement;
+
+      setVp(1133, 744, true);
+      const ctrl = new PanRailController(shell, viewportGrid, viewportGrid, mockStack, {
+        onTapFeedback: () => undefined,
+      });
+      ctrl.sync();
+      expect(animateCalls).toBe(0);
+      const txBefore = Number.parseFloat(thumbH.style.getPropertyValue('--thumb-tx'));
+
+      setVp(744, 1133, true);
+      gridW = 700;
+      gridH = 920;
+      trackW = 660;
+      trackH = 880;
+      ctrl.sync();
+      const txAfter = Number.parseFloat(thumbH.style.getPropertyValue('--thumb-tx'));
+      expect(txAfter).toBeLessThan(txBefore);
+      expect(txAfter).toBeLessThanOrEqual(660);
+    } finally {
+      globalThis.window = prevWin;
+      globalThis.document = prevDoc;
+      globalThis.getComputedStyle = prevGetComputedStyle;
     }
   });
 });

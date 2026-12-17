@@ -240,11 +240,11 @@ export async function auditViewportGeometry(
 
       const stateKind = opts?.stateKind ?? (document.querySelector('dialog[open]') ? 'modal' : 'clean');
       const isPhone = width <= 699 || (appHeight <= 450 && width > appHeight);
-      const isPhoneLandscape = appHeight <= 450 && width > appHeight;
+      const isPhoneLandscape = isPhone && width > appHeight;
       const isCompactTablet =
         !isPhone &&
-        ((appHeight > width && width >= 700 && width <= 920) ||
-          (width >= appHeight && width >= 700 && width <= 1180 && appHeight <= 760));
+        ((appHeight >= width && width >= 700 && width <= 920) ||
+          (width > appHeight && width >= 700 && width <= 1180 && appHeight <= 760));
       const isTabletOrDesktop = Math.min(width, appHeight) >= 700 && !isCompactTablet;
       const minHitbox = isTabletOrDesktop ? 56 : isCompactTablet ? 46 : 44;
       const minGap = isTabletOrDesktop ? 12 : isCompactTablet ? 5 : 6;

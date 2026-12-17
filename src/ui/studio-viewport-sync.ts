@@ -6,6 +6,7 @@ import type { CanvasStack } from '../render/canvas-stack';
 import {
   isCompactTabletViewport,
   isPhoneViewport,
+  isPortraitPhoneViewport,
   type PaletteTabId,
   syncActiveColorVar,
   syncDeskPopoverTriggers,
@@ -84,6 +85,26 @@ export function applyStudioBodyPrefs(params: {
   sound.setEnabled(prefs.sfxEnabled);
   haptics.setEnabled(prefs.hapticsEnabled);
   parentGate.syncFromPrefs();
+  syncPaintDishHeightVar(shell);
+}
+
+/** Publishes the live docked Paint Dish height onto `#app-shell` so bottom popovers clear 1- or 2-row dishes. */
+export function syncPaintDishHeightVar(
+  shell: HTMLElement | null = document.getElementById('app-shell')
+): void {
+  if (!shell) return;
+  const tray = document.getElementById('color-tray-popover');
+  if (!tray || tray.hidden || isPhoneViewport()) {
+    shell.style.removeProperty('--paint-dish-height');
+    return;
+  }
+  const h = Math.ceil(tray.getBoundingClientRect().height);
+  if (h > 20) {
+    const val = `${h}px`;
+    if (shell.style.getPropertyValue('--paint-dish-height') !== val) {
+      shell.style.setProperty('--paint-dish-height', val);
+    }
+  }
 }
 
 export interface CachedGridMetrics {
@@ -117,7 +138,7 @@ export function shouldAutoCoverFillViewport(_coverRatio: number, _coloringPageId
 /** Computes Cover Fill zoom using cached stage metrics minus pan rail width. */
 export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stack: CanvasStack): number {
   const dims = stack.getDimensions();
-  const slot = isPhoneViewport() ? 26 : 32;
+  const slot = isPhoneViewport() || isCompactTabletViewport() ? 26 : 32;
   if (metrics.innerWidth <= 20 || metrics.innerHeight <= 20 || dims.width <= 0 || dims.height <= 0) {
     return stack.getFillZoom(slot);
   }
@@ -236,6 +257,7 @@ export function syncStudioViewportLayout(params: {
   params.onAfterSync(metrics.coverRatio > 1.18 !== prevCover);
   // Re-sync display backing after header/pan-rail changes inside `onAfterSync` so DOM box never stretches
   syncCanvasBackingToDom(params.paperMat, params.stack);
+  syncPaintDishHeightVar(params.shell);
   params.stack.invalidateCachedRect();
   return { metrics };
 }
@@ -309,6 +331,11 @@ export function attachStudioViewportObservers(params: {
     if (canvasEl && canvasEl !== params.paperMat) {
       matObserver.observe(canvasEl);
     }
+    const colorTrayEl = document.getElementById('color-tray-popover');
+    if (colorTrayEl) {
+      const trayObserver = new ResizeObserver(() => syncPaintDishHeightVar());
+      trayObserver.observe(colorTrayEl);
+    }
   }
   if (params.onHideFlush) {
     const flushOnHide = params.onHideFlush;
@@ -328,16 +355,15 @@ export function attachStudioViewportObservers(params: {
  * Mounts `#btn-stay-inside`, `#btn-phone-zoom`, and `#btn-layers` cleanly per viewport:
  * - Desktop / Large Tablet: `#folio-controls` (`#folio-header`)
  * - Compact Tablet & Phone Landscape: `#compact-top-context` inside `#top-calm-bar` (`0px` `#folio-header`)
- * - Phone Portrait (`>= 375px`): `#btn-stay-inside` (`>= 375px`) + icon-only `#btn-layers` (`>= 400px`) in `#compact-top-context` (unless narrow Coloring),
+ * - Phone Portrait (`>= 405px`): `#btn-stay-inside` + icon-only `#btn-layers` in `#compact-top-context` (Layers tucked during Coloring `< 510px`),
  *   and `#btn-phone-zoom` floating top-right inside `.paper-mat` only while zoomed
- * - Phone Portrait (`<= 374px`): `#btn-stay-inside` + `#btn-phone-zoom` floating in `.paper-mat`
+ * - Phone Portrait (`<= 404px`): `#btn-stay-inside` + `#btn-phone-zoom` floating in `.paper-mat`
  */
 export function syncSheetContextMounts(hasColoring: boolean): void {
   const phone = isPhoneViewport();
   const compactTablet = isCompactTabletViewport();
   const w = window.innerWidth;
-  const h = window.innerHeight;
-  const phoneLandscape = phone && h <= 450 && w > h;
+  const phoneLandscape = phone && !isPortraitPhoneViewport();
   const topContext = document.getElementById('compact-top-context');
   const folioControls = document.getElementById('folio-controls');
   const paperMat = document.querySelector<HTMLElement>('.paper-mat');
@@ -360,11 +386,10 @@ export function syncSheetContextMounts(hasColoring: boolean): void {
   }
 
   if (phone) {
-    if (w >= 375) {
+    if (w >= 405) {
       mount(stayBtn, topContext);
-      if (w >= 400) mount(layersBtn, topContext);
-      else mount(layersBtn, folioControls);
-      if (w < 480 && hasColoring) topContext.dataset.hideLayers = 'true';
+      mount(layersBtn, topContext);
+      if (w < 510 && hasColoring) topContext.dataset.hideLayers = 'true';
       else delete topContext.dataset.hideLayers;
     } else {
       mount(stayBtn, paperMat);
@@ -410,4 +435,5 @@ export function syncColorTrayForViewport(hasColoring: boolean, resetPhoneHidden:
     else if (resetPhoneHidden) el.hidden = true;
   }
   syncDeskPopoverTriggers();
+  syncPaintDishHeightVar();
 }

@@ -680,13 +680,13 @@
 }
 
 .parent-toggle-hint {
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   color: var(--espresso-muted);
 }
 
 .parent-switch-input {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   accent-color: var(--terracotta);
   flex-shrink: 0;
 }
@@ -759,7 +759,8 @@
   width: 100%;
   height: 10px;
   border-radius: 999px;
-  background: var(--walnut-outline);
+  background: var(--birch-grain);
+  border: 1px solid var(--walnut-outline);
   overflow: hidden;
 }
 

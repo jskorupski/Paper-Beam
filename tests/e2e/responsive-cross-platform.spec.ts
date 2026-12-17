@@ -227,4 +227,185 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       await page.locator('#btn-close-parent-gate').click();
     }
   });
+
+  test('verifies wide-rail size dot, HC Gallery filter contrast, compact Coloring+Zoom Clear clickability, 1024x768 popover dish clearance, and gap viewports (800x800, 640x480, 900x800)', async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== 'desktop-chrome',
+      'Runs Wave 3 layout/a11y regressions once on desktop-chrome'
+    );
+
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.evaluate(() => document.fonts.ready);
+
+    // 1. Wide-rail #rail-size-dot renders non-transparent background when #brush-popover is closed across themes/tiers,
+    //    and #tool-rail carries no stray inset tier stripe in Create/Studio
+    await page.setViewportSize({ width: 1280, height: 800 });
+    for (const [tier, theme, hc] of [
+      ['play', 'light', false],
+      ['create', 'dark', false],
+      ['studio', 'light', true],
+      ['studio', 'dark', true],
+    ] as const) {
+      await page.evaluate(
+        ({ t, th, high }) => {
+          window.__STUDIO_DEBUG__?.setTier(t);
+          window.__STUDIO_DEBUG__?.setThemePreference(th);
+          window.__STUDIO_DEBUG__?.setHighContrast(high);
+        },
+        { t: tier, th: theme, high: hc }
+      );
+      await page.waitForTimeout(30);
+      const railInfo = await page.evaluate(() => {
+        const dot = document.getElementById('rail-size-dot');
+        const rail = document.getElementById('tool-rail');
+        return {
+          dotBg: dot ? getComputedStyle(dot).backgroundColor : 'transparent',
+          railShadow: rail ? getComputedStyle(rail).boxShadow : '',
+        };
+      });
+      expect(railInfo.dotBg, `${tier}/${theme}/hc=${hc} dot bg`).not.toBe('rgba(0, 0, 0, 0)');
+      expect(railInfo.dotBg, `${tier}/${theme}/hc=${hc} dot bg`).not.toBe('transparent');
+      expect(railInfo.railShadow, `${tier} tool-rail no inset stripe`).not.toContain('inset');
+    }
+    await page.evaluate(() => {
+      window.__STUDIO_DEBUG__?.setTier('play');
+      window.__STUDIO_DEBUG__?.setThemePreference('light');
+      window.__STUDIO_DEBUG__?.setHighContrast(false);
+    });
+
+    // 2. Light+HC and Dark+HC Gallery active filter button has distinct fg/bg colors
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((t) => {
+        window.__STUDIO_DEBUG__?.setThemePreference(t);
+        window.__STUDIO_DEBUG__?.setHighContrast(true);
+        window.__STUDIO_DEBUG__?.openGallery();
+      }, theme);
+      await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+      const filterColors = await page.evaluate(() => {
+        const active = document.querySelector<HTMLElement>('.gallery-filter-btn.active');
+        if (!active) return null;
+        const cs = getComputedStyle(active);
+        return { color: cs.color, bg: cs.backgroundColor };
+      });
+      expect(filterColors, `${theme}+HC active gallery filter`).not.toBeNull();
+      expect(filterColors?.color, `${theme}+HC active filter fg != bg`).not.toBe(filterColors?.bg);
+      await page.locator('#btn-close-gallery').click();
+    }
+    await page.evaluate(() => {
+      window.__STUDIO_DEBUG__?.setThemePreference('light');
+      window.__STUDIO_DEBUG__?.setHighContrast(false);
+    });
+
+    // 3. 1024x768 Studio: closed #layers-popover stays display:none and #brush-popover clears 2-row #color-tray-popover
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await page.waitForTimeout(80);
+    await expect(page.locator('#layers-popover')).toBeHidden();
+    await page.locator('#btn-rail-brush-size').click();
+    await page.locator('#brush-popover').waitFor({ state: 'visible' });
+    const trayOverlap = await page.evaluate(() => {
+      const pop = document.getElementById('brush-popover')?.getBoundingClientRect();
+      const tray = document.getElementById('color-tray-popover')?.getBoundingClientRect();
+      if (!pop || !tray) return 999;
+      return Math.round(pop.bottom - tray.top);
+    });
+    expect(trayOverlap).toBeLessThanOrEqual(0);
+    await page.locator('#btn-close-brush-popover').click();
+
+    // 4. Compact 1133x630 & 744x1010 Studio + Coloring + Zoom 2x + Install visible: #btn-clear-trigger has 0 overlap & clicks cleanly
+    await page.evaluate(async () => {
+      await window.__STUDIO_DEBUG__?.loadColoringPage('animals-puppy');
+      window.__STUDIO_DEBUG__?.setTier('studio');
+      document.getElementById('btn-desk-zoom')?.click();
+      const installBtn = document.getElementById('btn-desk-install');
+      if (installBtn) installBtn.hidden = false;
+    });
+    const cbox = await page.locator('#studio-canvas').boundingBox();
+    expect(cbox).not.toBeNull();
+    if (cbox) {
+      await page.mouse.move(cbox.x + cbox.width * 0.4, cbox.y + cbox.height * 0.4);
+      await page.mouse.down();
+      await page.mouse.move(cbox.x + cbox.width * 0.6, cbox.y + cbox.height * 0.55, { steps: 4 });
+      await page.mouse.up();
+    }
+    for (const [w, h] of [
+      [1133, 630],
+      [744, 1010],
+    ] as const) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.waitForTimeout(80);
+      const clearOverlap = await page.evaluate(() => {
+        const clear = document.getElementById('btn-clear-trigger')?.getBoundingClientRect();
+        const right = document.querySelector<HTMLElement>('.top-group-right')?.getBoundingClientRect();
+        const bar = document.getElementById('top-calm-bar');
+        if (!clear || !right || !bar) return { overlap: 999, overflow: 999 };
+        return {
+          overlap: Math.round(clear.right - right.left),
+          overflow: Math.max(0, bar.scrollWidth - bar.clientWidth),
+        };
+      });
+      expect(clearOverlap.overlap, `${w}x${h} Clear vs right group`).toBeLessThanOrEqual(0);
+      expect(clearOverlap.overflow, `${w}x${h} top bar overflow`).toBeLessThanOrEqual(2);
+      await page.locator('#btn-clear-trigger').click();
+      await page.locator('#confirm-clear-dialog[open]').waitFor({ state: 'visible' });
+      await page.locator('#btn-confirm-clear-no').click();
+    }
+
+    // 5. Square 800x800 keeps No Spill, Fit All, and Layers visible in #compact-top-context
+    await page.setViewportSize({ width: 800, height: 800 });
+    await page.waitForTimeout(80);
+    await expect(page.locator('#compact-top-context #btn-stay-inside')).toBeVisible();
+    await expect(page.locator('#compact-top-context #btn-phone-zoom')).toBeVisible();
+    await expect(page.locator('#compact-top-context #btn-layers')).toBeVisible();
+
+    // 6. Narrow landscape 900x800 Studio Coloring keeps Pattern, Outline, and Lines reachable
+    await page.setViewportSize({ width: 900, height: 800 });
+    await page.waitForTimeout(80);
+    await expect(page.locator('#btn-tablet-pattern')).toBeVisible();
+    await expect(page.locator('#btn-tablet-outline')).toBeVisible();
+    await expect(page.locator('#btn-tablet-ink-lines')).toBeVisible();
+
+    // 7. Gap 640x480 phone landscape opens #sticker-studio-drawer without collapsing #studio-canvas height
+    await page.setViewportSize({ width: 640, height: 480 });
+    await page.waitForTimeout(80);
+    await page.locator('#btn-dock-addons').click();
+    await page.locator('#btn-mode-stickers').click();
+    await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
+    const canvasH640 = await page.evaluate(
+      () => document.getElementById('studio-canvas')?.getBoundingClientRect().height ?? 0
+    );
+    expect(canvasH640).toBeGreaterThan(200);
+    await page.locator('#btn-close-sticker-studio').click();
+
+    // 8. Left-Handed phone landscape (844x390) anchors #symmetry-popover & #color-tray-popover beside right rail
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setLeftHanded(true));
+    await page.waitForTimeout(80);
+    await page.locator('#btn-dock-mirror').click();
+    await page.locator('#symmetry-popover').waitFor({ state: 'visible' });
+    const symGap = await page.evaluate(() => {
+      const pop = document.getElementById('symmetry-popover')?.getBoundingClientRect();
+      const rail = document.getElementById('tool-rail')?.getBoundingClientRect();
+      if (!pop || !rail) return { gap: 999, overlap: 999 };
+      return { gap: Math.round(rail.left - pop.right), overlap: Math.round(pop.right - rail.left) };
+    });
+    expect(symGap.overlap, 'LH 844x390 symmetry clears right rail').toBeLessThanOrEqual(0);
+    expect(symGap.gap, 'LH 844x390 symmetry anchored near right rail').toBeLessThanOrEqual(24);
+    await page.locator('#btn-close-symmetry-popover').click();
+
+    await page.locator('#btn-color-pot').click();
+    await page.locator('#color-tray-popover').waitFor({ state: 'visible' });
+    const colorGap = await page.evaluate(() => {
+      const pop = document.getElementById('color-tray-popover')?.getBoundingClientRect();
+      const rail = document.getElementById('tool-rail')?.getBoundingClientRect();
+      if (!pop || !rail) return 999;
+      return Math.round(pop.right - rail.left);
+    });
+    expect(colorGap, 'LH 844x390 color tray clears right rail').toBeLessThanOrEqual(0);
+    await page.locator('#btn-close-color-tray').click();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setLeftHanded(false));
+  });
 });

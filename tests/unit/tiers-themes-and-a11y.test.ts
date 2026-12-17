@@ -10,6 +10,7 @@ import {
   sampleCanvasHexColor,
 } from '../../src/render/advanced-brushes';
 import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
+import { isCompactTabletViewport, isPhoneViewport, isPortraitPhoneViewport } from '../../src/ui/desk-toolbar';
 import { resolveToolForTier } from '../../src/ui/studio-viewport-sync';
 import { applyThemePreference, resolveTheme, resolveThemeChromeColor } from '../../src/ui/theme-controller';
 import { getSafeDowngradedLayerIndex, TIER_HOLD_MS } from '../../src/ui/tier-controller';
@@ -303,5 +304,40 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(getShapesForTier('play')).toHaveLength(9);
     expect(getShapesForTier('create')).toHaveLength(12);
     expect(getShapesForTier('studio')).toHaveLength(13);
+  });
+
+  it('matches CSS orientation parity for square 800x800, 700x700, 500x500, 640x480 landscape, and 900x800 narrow desktop', () => {
+    const prevWin = globalThis.window;
+    const setVp = (w: number, h: number) => {
+      globalThis.window = { innerWidth: w, innerHeight: h } as unknown as Window & typeof globalThis;
+    };
+    try {
+      // Square 761-920px (e.g. 800x800) & 700x700 match CSS (orientation: portrait) -> compact tablet
+      setVp(800, 800);
+      expect(isPhoneViewport()).toBe(false);
+      expect(isCompactTabletViewport()).toBe(true);
+
+      setVp(700, 700);
+      expect(isPhoneViewport()).toBe(false);
+      expect(isCompactTabletViewport()).toBe(true);
+
+      // Square 500x500 matches portrait phone
+      setVp(500, 500);
+      expect(isPhoneViewport()).toBe(true);
+      expect(isPortraitPhoneViewport()).toBe(true);
+
+      // 640x480 (<= 699px landscape, h >= 451px) matches phone landscape (!isPortraitPhoneViewport)
+      setVp(640, 480);
+      expect(isPhoneViewport()).toBe(true);
+      expect(isPortraitPhoneViewport()).toBe(false);
+      expect(isCompactTabletViewport()).toBe(false);
+
+      // 900x800 (narrow non-compact landscape, h > 760) stays wide non-compact tablet
+      setVp(900, 800);
+      expect(isPhoneViewport()).toBe(false);
+      expect(isCompactTabletViewport()).toBe(false);
+    } finally {
+      globalThis.window = prevWin;
+    }
   });
 });

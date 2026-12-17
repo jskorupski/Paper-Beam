@@ -255,7 +255,7 @@ html[data-theme="dark"] .sheets-new-btn {
 }
 
 /* Compact Tablet Portrait (700-920px): My Art icon+badge + crisp terracotta "+ New" pill */
-@media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) {
+@media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) and (orientation: portrait) {
   #btn-sheets-ribbon {
     width: 48px;
     min-width: 48px;
@@ -454,7 +454,7 @@ html[data-theme="dark"] .sheets-new-btn {
 }
 
 /* Phone Landscape: single compact header row preserves generous grid height */
-@media (max-height: 450px) and (orientation: landscape) {
+@media (max-width: 699px) and (orientation: landscape), (max-height: 450px) and (orientation: landscape) {
   .gallery-dialog-card {
     width: calc(100vw - 16px);
     height: min(calc(var(--app-height, 100dvh) - 12px), calc(100dvh - 12px));
@@ -497,8 +497,8 @@ html[data-theme="dark"] .sheets-new-btn {
   }
 }
 
-/* Portrait phones <= 430px: tuck Replay inside Desk Menu & keep top controls compact */
-@media (max-width: 430px) and (orientation: portrait) {
+/* Portrait phones <= 459px: tuck Replay inside Desk Menu & keep top controls compact */
+@media (max-width: 459px) and (orientation: portrait) {
   .top-replay-btn,
   #btn-layers .cta-label {
     display: none;
@@ -516,7 +516,14 @@ html[data-theme="dark"] .sheets-new-btn {
   }
 }
 
-/* Ultra-narrow phones (320px SE): icon-only +New top bar & 1-col generous browser cards */
+/* Narrow phones <= 369px: 1-col generous browser cards prevent Hold-to-Delete wrap */
+@media (max-width: 369px) and (orientation: portrait) {
+  .gallery-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Ultra-narrow phones (320px SE): icon-only +New top bar & compact title */
 @media (max-width: 359px) and (orientation: portrait) {
   #btn-quick-new-sheet {
     width: 44px;
@@ -526,10 +533,6 @@ html[data-theme="dark"] .sheets-new-btn {
 
   #btn-quick-new-sheet .cta-label {
     display: none;
-  }
-
-  .gallery-grid {
-    grid-template-columns: 1fr;
   }
 
   .gallery-title {
@@ -550,13 +553,14 @@ body.high-contrast .gallery-card.is-current {
   box-shadow: 0 4px 0 var(--terracotta-deep);
 }
 
-html[data-theme="dark"] body.high-contrast .sheets-new-btn {
+:root[data-theme="dark"] body.high-contrast .clay-btn.sheets-new-btn {
   background: #ff9c78;
   border-color: #fffdf8;
+  box-shadow: 0 3px 0 #b89635;
   color: #1c140e;
 }
 
-html[data-theme="dark"] body.high-contrast .sheets-new-btn .cta-label,
-html[data-theme="dark"] body.high-contrast .sheets-new-btn .gallery-new-label {
+:root[data-theme="dark"] body.high-contrast .clay-btn.sheets-new-btn .cta-label,
+:root[data-theme="dark"] body.high-contrast .clay-btn.sheets-new-btn .gallery-new-label {
   color: #1c140e;
 }

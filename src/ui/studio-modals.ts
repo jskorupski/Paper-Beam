@@ -406,7 +406,14 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
           ? document.getElementById('btn-dock-mirror')
           : document.getElementById('btn-tablet-mirror'),
     ],
-    ['layers-popover', () => document.getElementById('btn-layers')],
+    [
+      'layers-popover',
+      () => {
+        const btn = document.getElementById('btn-layers');
+        if (btn && btn.offsetParent !== null) return btn;
+        return phone ? document.getElementById('btn-desk-menu') : btn;
+      },
+    ],
     [
       'brush-popover',
       () =>

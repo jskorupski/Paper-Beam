@@ -96,7 +96,7 @@
 .shapes-mode-btn.active {
   background: var(--ceramic-cream);
   border-color: var(--terracotta);
-  color: var(--terracotta);
+  color: var(--terracotta-text);
 }
 
 .shapes-size-btn {
@@ -743,7 +743,7 @@ html[data-theme="dark"] .sheet-choice-label {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--terracotta);
+  background: var(--terracotta-text);
   color: #fffaf3;
   font-weight: 800;
   font-size: 0.9rem;

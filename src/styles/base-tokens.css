@@ -42,6 +42,8 @@
   --espresso-muted-dark: #e6dacb;
   --terracotta-light: #d95d39;
   --terracotta-dark: #ffb091;
+  --terracotta-text-light: #b44222;
+  --terracotta-text-dark: #ffb091;
   --terracotta-deep-light: #c54d2b;
   --terracotta-deep-dark: #b84a27;
   --terracotta-soft-light: #fce8e1;
@@ -252,6 +254,7 @@
   --espresso-ink: var(--espresso-ink-light);
   --espresso-muted: var(--espresso-muted-light);
   --terracotta: var(--terracotta-light);
+  --terracotta-text: var(--terracotta-text-light);
   --terracotta-deep: var(--terracotta-deep-light);
   --terracotta-soft: var(--terracotta-soft-light);
   --sage: var(--sage-light);
@@ -368,6 +371,7 @@
   --bezel-inline: max(20px, var(--safe-left), var(--safe-right));
   --touch-gap: 12px;
   --app-height: 100dvh;
+  --shell-pad-top: max(8px, var(--safe-top));
   --font-display: "Fraunces", Georgia, serif;
   --font-heading: var(--font-display);
   --font-ui: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -400,6 +404,7 @@
     --espresso-ink: var(--espresso-ink-dark);
     --espresso-muted: var(--espresso-muted-dark);
     --terracotta: var(--terracotta-dark);
+    --terracotta-text: var(--terracotta-text-dark);
     --terracotta-deep: var(--terracotta-deep-dark);
     --terracotta-soft: var(--terracotta-soft-dark);
     --sage: var(--sage-dark);
@@ -511,6 +516,7 @@
   --espresso-ink: var(--espresso-ink-dark);
   --espresso-muted: var(--espresso-muted-dark);
   --terracotta: var(--terracotta-dark);
+  --terracotta-text: var(--terracotta-text-dark);
   --terracotta-deep: var(--terracotta-deep-dark);
   --terracotta-soft: var(--terracotta-soft-dark);
   --sage: var(--sage-dark);
@@ -623,6 +629,7 @@
     --espresso-ink: light-dark(var(--espresso-ink-light), var(--espresso-ink-dark));
     --espresso-muted: light-dark(var(--espresso-muted-light), var(--espresso-muted-dark));
     --terracotta: light-dark(var(--terracotta-light), var(--terracotta-dark));
+    --terracotta-text: light-dark(var(--terracotta-text-light), var(--terracotta-text-dark));
     --terracotta-deep: light-dark(var(--terracotta-deep-light), var(--terracotta-deep-dark));
     --terracotta-soft: light-dark(var(--terracotta-soft-light), var(--terracotta-soft-dark));
     --sage: light-dark(var(--sage-light), var(--sage-dark));
@@ -777,7 +784,7 @@ body {
   height: var(--app-height);
   display: flex;
   flex-direction: column;
-  padding-top: max(8px, var(--safe-top));
+  padding-top: var(--shell-pad-top);
   padding-bottom: max(10px, calc(var(--safe-bottom) + 6px));
   padding-inline: var(--bezel-inline);
   gap: 8px;

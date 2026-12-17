@@ -113,18 +113,18 @@ export function isPhoneViewport(): boolean {
   return window.innerWidth <= 699 || (window.innerHeight <= 450 && window.innerWidth > window.innerHeight);
 }
 
-/** Returns true for compact 7–10" tablets (portrait 700–920px or landscape 700–1180×451–760px). */
+/** Returns true for compact 7–10" tablets (portrait/square 700–920px or landscape 700–1180×451–760px). */
 export function isCompactTabletViewport(): boolean {
   if (isPhoneViewport()) return false;
   const w = window.innerWidth;
   const h = window.innerHeight;
   if (h < 451) return false;
-  return h > w ? w >= 700 && w <= 920 : w >= 700 && w <= 1180 && h <= 760;
+  return h >= w ? w >= 700 && w <= 920 : w >= 700 && w <= 1180 && h <= 760;
 }
 
-/** Returns true only for upright portrait phone layouts. */
+/** Returns true only for upright portrait (or square) phone layouts matching CSS `(orientation: portrait)`. */
 export function isPortraitPhoneViewport(): boolean {
-  return window.innerWidth <= 699 && window.innerHeight > window.innerWidth;
+  return window.innerWidth <= 699 && window.innerHeight >= window.innerWidth;
 }
 
 /** Synchronizes both `[hidden]` and inline `display: none` without dirtying unchanged attributes. */

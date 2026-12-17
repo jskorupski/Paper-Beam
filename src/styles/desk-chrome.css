@@ -92,7 +92,7 @@
 }
 
 .clay-btn.active .cta-label {
-  color: var(--terracotta);
+  color: var(--terracotta-text);
 }
 
 /* --- Top Utility Bar & Joined Wooden Undo/Redo Rocker --- */
@@ -476,6 +476,7 @@
 }
 
 .folio-status-label {
+  min-width: 0;
   font-family: var(--font-display);
   font-size: 13px;
   font-weight: 700;
@@ -651,7 +652,7 @@ body.left-handed .sticker-floating-delete {
 .palette-tab.active {
   background: var(--ceramic-cream);
   border-color: var(--terracotta);
-  color: var(--terracotta);
+  color: var(--terracotta-text);
   box-shadow: 0 2px 4px rgba(45, 35, 27, 0.14);
   transform: none;
 }
@@ -759,6 +760,7 @@ body.left-handed .sticker-floating-delete {
   @supports (-webkit-touch-callout: none) {
     :root {
       --app-height: 100vh;
+      --shell-pad-top: max(14px, calc(var(--safe-top) + 10px));
     }
 
     html,
@@ -782,7 +784,7 @@ body.left-handed .sticker-floating-delete {
     }
 
     body #app-shell {
-      padding-top: max(14px, calc(var(--safe-top) + 10px));
+      padding-top: var(--shell-pad-top);
     }
   }
 }

@@ -151,13 +151,21 @@ export class FoldStudioModal {
     this.commitBtn = commit;
 
     if (this.liveColEl) {
-      this.liveColEl.addEventListener('click', () => {
+      const toggleLiveExpand = () => {
         if (
           window.innerWidth <= 699 ||
           (window.innerHeight <= 450 && window.innerWidth > window.innerHeight)
         ) {
-          this.liveColEl?.classList.toggle('is-expanded');
+          const expanded = this.liveColEl?.classList.toggle('is-expanded') ?? false;
+          this.liveColEl?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
           this.onTapFeedback();
+        }
+      };
+      this.liveColEl.addEventListener('click', toggleLiveExpand);
+      this.liveColEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleLiveExpand();
         }
       });
     }
@@ -273,6 +281,7 @@ export class FoldStudioModal {
       if (tier !== 'studio') this.paperFinish = 'solid';
     }
     this.liveColEl?.classList.remove('is-expanded');
+    this.liveColEl?.setAttribute('aria-expanded', 'false');
     this.ops = [];
     this.activeSnip = [];
     this.lastKeptRatio = 1;
@@ -310,6 +319,7 @@ export class FoldStudioModal {
     }
     this.cachedLiveKey = '';
     this.liveColEl?.classList.remove('is-expanded');
+    this.liveColEl?.setAttribute('aria-expanded', 'false');
     if (this.dialog.open) {
       this.dialog.close();
     }

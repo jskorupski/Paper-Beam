@@ -192,23 +192,7 @@ body.left-handed .paper-viewport-grid > #pan-rail-v:not([hidden]) {
   background: var(--terracotta);
 }
 
-/* --- Age-Tier Visual Identity & Front-and-Center Replay --- */
-#app-shell[data-tier="create"] {
-  --tier-accent: #2e7d6b;
-}
-
-#app-shell[data-tier="studio"] {
-  --tier-accent: var(--indigo-studio, #475896);
-}
-
-#app-shell[data-tier="create"] .tool-rail {
-  box-shadow: inset 3px 0 0 rgba(46, 125, 107, 0.28);
-}
-
-#app-shell[data-tier="studio"] .tool-rail {
-  box-shadow: inset 3px 0 0 rgba(71, 88, 150, 0.34);
-}
-
+/* --- Front-and-Center Replay & Phone Desk Menu Tier Pips --- */
 #btn-top-replay:not(.is-disabled),
 #btn-desk-replay:not(.is-disabled) {
   border-color: var(--terracotta);
@@ -298,10 +282,10 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     display: grid;
     grid-template-columns: repeat(2, 62px);
     gap: 12px;
-    padding: 0;
+    padding: 4px;
     justify-content: center;
     align-content: center;
-    overflow-x: hidden;
+    overflow: visible;
   }
 
   #app-shell .tool-rail > .clay-btn {
@@ -333,14 +317,14 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     align-items: center;
     justify-content: center;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--ink) 8%, transparent);
+    background: color-mix(in srgb, var(--espresso-ink) 12%, transparent);
   }
 
   .rail-size-dot {
     width: var(--rail-size-dot-px, 12px);
     height: var(--rail-size-dot-px, 12px);
     border-radius: 999px;
-    background: var(--ink);
+    background: var(--espresso-ink);
     transition:
       width 120ms ease,
       height 120ms ease,
@@ -359,7 +343,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   }
 
   #app-shell .tool-rail > #btn-rail-brush-size:disabled .rail-size-dot {
-    opacity: 0.5;
+    opacity: 0.75;
   }
 
   #app-shell .desk-popover:not(.layers-popover):not(.color-tray-popover):not(.desk-menu-popover) {
@@ -464,7 +448,12 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
   }
 
   .folio-status-label,
-  .tablet-craft-pills .craft-pills-divider,
+  .tablet-craft-pills .craft-pills-divider {
+    display: none;
+  }
+}
+
+@media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) and (orientation: portrait) {
   #app-shell:not([data-tier="play"]) .tablet-craft-pills .create-only-tool,
   #app-shell[data-tier="studio"] .tablet-craft-pills .studio-only-tool {
     display: none;
@@ -607,10 +596,6 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     width: 22px;
   }
 
-  #app-shell:not([data-tier="play"]) .tool-rail {
-    box-shadow: none;
-  }
-
   #btn-phone-zoom[hidden] {
     display: none;
   }
@@ -624,12 +609,28 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 }
 
 @media (max-width: 699px) and (orientation: portrait) {
+  .sticker-floating-delete {
+    top: auto;
+    bottom: 8px;
+    right: auto;
+    left: 8px;
+  }
+
+  body.left-handed .sticker-floating-delete {
+    top: auto;
+    bottom: 8px;
+    left: auto;
+    right: 8px;
+  }
+
   .layers-scroll-body {
-    max-height: calc(100dvh - 150px);
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
   }
 }
 
-@media (max-height: 450px) and (orientation: landscape) {
+@media (max-width: 699px) and (orientation: landscape), (max-height: 450px) and (orientation: landscape) {
   .layers-popover {
     top: 4px;
     bottom: 4px;
@@ -728,7 +729,7 @@ body.high-contrast .clay-btn.modifier-active {
 }
 
 .studio-slider-value {
-  color: var(--terracotta);
+  color: var(--terracotta-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -753,9 +754,17 @@ body.high-contrast .clay-btn.modifier-active {
 .studio-edge-group .edge-chip {
   width: auto;
   min-width: 56px;
-  min-height: 44px;
-  height: 44px;
+  min-height: 56px;
+  height: 56px;
   padding: 0 12px;
   font-size: 0.78rem;
   font-weight: 800;
+}
+
+@media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  .studio-edge-group .edge-chip {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
+  }
 }

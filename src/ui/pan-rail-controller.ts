@@ -5,7 +5,7 @@ import {
   resolvePanRailLayout,
 } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
-import { isPhoneViewport } from './desk-toolbar';
+import { isCompactTabletViewport, isPhoneViewport } from './desk-toolbar';
 
 export interface PanRailCallbacks {
   onTapFeedback: () => void;
@@ -32,6 +32,8 @@ export class PanRailController {
   private scrubThumbPx = 44;
   private trackSpanH = 0;
   private trackSpanV = 0;
+  private lastGridW = 0;
+  private lastGridH = 0;
   private lastMatW = 1;
   private lastMatH = 1;
   private lastLayout: PanRailLayoutResult | null = null;
@@ -65,7 +67,7 @@ export class PanRailController {
   }
 
   private getRailSlotPx(): number {
-    return isPhoneViewport() ? 26 : 32;
+    return isPhoneViewport() || isCompactTabletViewport() ? 26 : 32;
   }
 
   private getInnerGridSize(): { width: number; height: number } {
@@ -226,6 +228,13 @@ export class PanRailController {
 
   private pulseEntrance(rail: HTMLElement): void {
     if (typeof document !== 'undefined' && document.body.classList.contains('reduced-motion')) return;
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
+      return;
+    }
     if (typeof rail.animate === 'function') {
       rail.animate([{ opacity: 0.55 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' });
     }
@@ -332,7 +341,11 @@ export class PanRailController {
     });
     this.lastMatW = layout.showV ? Math.max(1, grid.width - slot) : grid.width;
     this.lastMatH = layout.showH ? Math.max(1, grid.height - slot) : grid.height;
-    if (this.prevVisibleH !== layout.showH || this.prevVisibleV !== layout.showV) {
+    const gridSizeChanged =
+      Math.abs(grid.width - this.lastGridW) > 0.5 || Math.abs(grid.height - this.lastGridH) > 0.5;
+    this.lastGridW = grid.width;
+    this.lastGridH = grid.height;
+    if (gridSizeChanged || this.prevVisibleH !== layout.showH || this.prevVisibleV !== layout.showV) {
       this.trackSpanH = 0;
       this.trackSpanV = 0;
     }

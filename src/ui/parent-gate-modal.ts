@@ -298,12 +298,6 @@ export class ParentGateModal {
     });
 
     header.append(titleWrap, closeBtn);
-    setCssProps(header, {
-      display: 'flex',
-      'align-items': 'center',
-      'justify-content': 'space-between',
-      gap: '12px',
-    });
 
     const toggleList = document.createElement('div');
     toggleList.className = 'parent-toggle-list';
@@ -346,13 +340,28 @@ export class ParentGateModal {
       this.themeButtons.set(opt.pref, btn);
       themeGroup.appendChild(btn);
     }
+    themeGroup.addEventListener('keydown', (e) => {
+      const delta =
+        e.key === 'ArrowRight' || e.key === 'ArrowDown'
+          ? 1
+          : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+            ? -1
+            : 0;
+      if (!delta) return;
+      e.preventDefault();
+      const curIdx = themeOptions.findIndex((o) => o.pref === this.callbacks.getPrefs().themePreference);
+      const next = themeOptions[(Math.max(0, curIdx) + delta + themeOptions.length) % themeOptions.length];
+      this.callbacks.onTapFeedback();
+      this.callbacks.onUpdatePrefs({ themePreference: next.pref });
+      this.syncToggleStates();
+      this.themeButtons.get(next.pref)?.focus();
+    });
     themeCard.append(themeTitle, themeHint, themeGroup);
     toggleList.appendChild(themeCard);
 
     for (const spec of PARENT_TOGGLE_SPECS) {
       const row = document.createElement('label');
       row.className = 'parent-toggle-row';
-      row.style.setProperty('min-height', '48px');
 
       const textCol = document.createElement('span');
       textCol.className = 'parent-toggle-text';
@@ -360,12 +369,10 @@ export class ParentGateModal {
       const labelEl = document.createElement('span');
       labelEl.className = 'parent-toggle-label';
       labelEl.textContent = spec.title;
-      labelEl.style.setProperty('font-weight', '700');
 
       const hintEl = document.createElement('span');
       hintEl.className = 'parent-toggle-hint';
       hintEl.textContent = spec.hint;
-      hintEl.style.setProperty('font-size', '0.82rem');
 
       textCol.append(labelEl, hintEl);
 
@@ -375,7 +382,6 @@ export class ParentGateModal {
       input.className = 'parent-switch-input';
       input.dataset.prefKey = spec.key;
       input.setAttribute('aria-label', spec.title);
-      setCssProps(input, { width: '26px', height: '26px', 'flex-shrink': '0' });
 
       input.addEventListener('change', () => {
         this.callbacks.onTapFeedback();
@@ -482,13 +488,6 @@ export class ParentGateModal {
     restoreInput.className = 'parent-file-input';
     restoreInput.accept = '.json,.paperbeam-backup.json';
     restoreInput.setAttribute('aria-label', 'Restore Backup File');
-    setCssProps(restoreInput, {
-      position: 'absolute',
-      width: '1px',
-      height: '1px',
-      opacity: '0',
-      overflow: 'hidden',
-    });
 
     restoreInput.addEventListener('change', async () => {
       const file = restoreInput.files?.[0];
@@ -522,26 +521,12 @@ export class ParentGateModal {
     const storageText = document.createElement('div');
     storageText.className = 'parent-storage-label';
     storageText.textContent = 'Storage: checking...';
-    storageText.style.setProperty('font-size', '0.88rem');
-    storageText.style.setProperty('font-weight', '600');
 
     const storageTrack = document.createElement('div');
     storageTrack.className = 'parent-storage-track';
-    setCssProps(storageTrack, {
-      height: '10px',
-      'border-radius': '999px',
-      background: 'var(--clay-border)',
-      overflow: 'hidden',
-    });
-
     const storageFill = document.createElement('div');
     storageFill.className = 'parent-storage-fill';
-    setCssProps(storageFill, {
-      height: '100%',
-      width: '0%',
-      background: 'var(--accent-coral)',
-      'border-radius': '999px',
-    });
+    storageFill.style.setProperty('width', '0%');
 
     storageTrack.appendChild(storageFill);
     storageCard.append(storageText, storageTrack);
@@ -556,15 +541,9 @@ export class ParentGateModal {
 
     const tipTitle = document.createElement('h3');
     tipTitle.className = 'parent-tip-title';
-    setCssProps(tipTitle, {
-      'font-family': 'var(--font-display)',
-      'font-size': '0.98rem',
-      margin: '0 0 4px',
-    });
 
     const tipBody = document.createElement('p');
     tipBody.className = 'parent-tip-body';
-    setCssProps(tipBody, { 'font-size': '0.84rem', 'line-height': '1.4', margin: '0' });
 
     const pwaInstall = getPwaInstallController();
     const installBtn = this.createActionButton(
@@ -748,6 +727,7 @@ export class ParentGateModal {
     for (const [pref, btn] of this.themeButtons) {
       const checked = prefs.themePreference === pref;
       btn.setAttribute('aria-checked', checked ? 'true' : 'false');
+      btn.tabIndex = checked ? 0 : -1;
       if (pref === 'system') {
         const lbl = btn.querySelector('.cta-label');
         if (lbl) lbl.textContent = 'Auto';

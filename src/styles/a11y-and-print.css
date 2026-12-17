@@ -2,6 +2,7 @@
 
 button:focus-visible,
 input:focus-visible,
+[role="button"]:focus-visible,
 [role="slider"]:focus-visible,
 .parent-file-label:has(:focus-visible) {
   outline: 3px solid var(--terracotta);
@@ -23,22 +24,22 @@ input:focus-visible,
   }
 }
 
-/* Phone Landscape Left-Handed Mirror */
-@media (max-height: 450px) and (orientation: landscape) {
+/* Phone Landscape Left-Handed Mirror (matches JS phone landscape including 452-699px landscape) */
+@media (max-width: 699px) and (orientation: landscape), (max-height: 450px) and (orientation: landscape) {
   body.left-handed .desk-workspace {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "stage tools";
   }
 
-  body.left-handed .desk-popover:not(.layers-popover):not(.color-tray-popover),
-  body.left-handed .color-tray-popover {
-    left: 4px;
-    right: 114px;
+  body.left-handed .desk-popover.symmetry-popover,
+  body.left-handed .desk-popover.layers-popover {
+    left: auto;
+    right: 54px;
   }
 
-  body.left-handed .layers-popover {
-    left: auto;
-    right: 114px;
+  body.left-handed .desk-popover:not(.layers-popover):not(.desk-menu-popover):not(.symmetry-popover) {
+    left: 4px;
+    right: 54px;
   }
 }
 
@@ -108,6 +109,7 @@ body.high-contrast {
   --clay-bevel: #1b365d;
   --espresso-ink: #10203a;
   --terracotta: #1b365d;
+  --terracotta-text: #10203a;
   --terracotta-deep: #10203a;
   --clay-border: #1b365d;
   --clay-lip: #1b365d;
@@ -129,6 +131,43 @@ body.high-contrast .tier-color-controls {
   border-width: 2.5px;
   border-color: #1b365d;
   color: #10203a;
+}
+
+body.high-contrast .clay-btn.gallery-filter-btn.active {
+  background: var(--espresso-ink);
+  border-color: var(--espresso-ink);
+  color: var(--ceramic-cream);
+}
+
+body.high-contrast .parent-storage-track {
+  background: var(--ceramic-cream);
+  border: 2px solid #1b365d;
+}
+
+body.high-contrast .install-step-badge {
+  background: #1b365d;
+  color: #fffdf8;
+}
+
+/* Dark Mode Badge Contrast (placed after Light+HC for ascending specificity) */
+:root[data-theme="dark"] .install-step-badge {
+  background: var(--terracotta);
+  color: #1c140e;
+}
+
+:root[data-theme="dark"] .modifier-badge {
+  color: #12182b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .install-step-badge {
+    background: var(--terracotta);
+    color: #1c140e;
+  }
+
+  :root:not([data-theme="light"]) .modifier-badge {
+    color: #12182b;
+  }
 }
 
 body.high-contrast #btn-tier,
@@ -164,7 +203,7 @@ body.high-contrast .modal-close-btn {
   color: #10203a;
 }
 
-body.high-contrast .sheet-new-btn {
+body.high-contrast .sheets-new-btn {
   border-color: #1b365d;
   box-shadow: 0 3px 0 #1b365d;
   color: #ffffff;
@@ -191,6 +230,7 @@ body.high-contrast .swatch-btn.active {
 
 body.high-contrast button:focus-visible,
 body.high-contrast input:focus-visible,
+body.high-contrast [role="button"]:focus-visible,
 body.high-contrast [role="slider"]:focus-visible,
 body.high-contrast .parent-file-label:has(:focus-visible) {
   outline: 3px solid #1b365d;
@@ -211,6 +251,7 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
   --espresso-ink: #ffffff;
   --espresso-muted: #f2e4c7;
   --terracotta: #ffe082;
+  --terracotta-text: #ffe082;
   --terracotta-deep: #b89635;
   --terracotta-soft: #3c2f14;
   --clay-border: #ffe082;
@@ -234,6 +275,22 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
   border-width: 2.5px;
   border-color: #ffe082;
   color: #ffffff;
+}
+
+:root[data-theme="dark"] body.high-contrast .clay-btn.gallery-filter-btn.active {
+  background: var(--espresso-ink);
+  border-color: var(--walnut-outline);
+  color: var(--ceramic-cream);
+}
+
+:root[data-theme="dark"] body.high-contrast .parent-storage-track {
+  background: var(--birch-oat);
+  border: 2px solid #ffe082;
+}
+
+:root[data-theme="dark"] body.high-contrast .install-step-badge {
+  background: #ffe082;
+  color: #1c140e;
 }
 
 :root[data-theme="dark"] body.high-contrast .coloring-card-btn,
@@ -262,7 +319,6 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
 }
 
 :root[data-theme="dark"] body.high-contrast #app-shell .tier-btn,
-:root[data-theme="dark"] body.high-contrast .sheet-new-btn,
 :root[data-theme="dark"] body.high-contrast .danger-chip,
 :root[data-theme="dark"] body.high-contrast .done-pill-btn,
 :root[data-theme="dark"] body.high-contrast .modal-close-btn {
@@ -287,6 +343,7 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
 
 :root[data-theme="dark"] body.high-contrast button:focus-visible,
 :root[data-theme="dark"] body.high-contrast input:focus-visible,
+:root[data-theme="dark"] body.high-contrast [role="button"]:focus-visible,
 :root[data-theme="dark"] body.high-contrast [role="slider"]:focus-visible,
 :root[data-theme="dark"] body.high-contrast .parent-file-label:has(:focus-visible) {
   outline: 3px solid #ffe082;
@@ -355,9 +412,16 @@ html body.reduced-motion #app-shell *::after {
   body #app-shell .color-tray-popover,
   body #app-shell .desk-popover,
   body #app-shell .pan-rail,
+  body #app-shell .sticker-drawer,
   body #app-shell #sticker-studio-drawer,
+  body #app-shell .shape-active-pill,
+  body #app-shell .sticker-floating-delete,
+  body #app-shell .surprise-floating-reroll,
+  body #app-shell .paper-mat > .folio-pill,
   body #app-shell #surprise-roller-bar,
+  body #app-shell .studio-info-toast,
   body #app-shell #studio-info-toast,
+  body #app-shell .ios-top-edge-guard,
   body #app-shell #ios-top-edge-guard,
   body #app-shell dialog,
   body #app-shell .undo-toast {
