@@ -16,7 +16,7 @@ import type {
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { formatColoringPlacementKey } from './coloring-rasterizer';
-import { resolveActiveLayerForTier, resolveDefaultActiveLayer } from './command-runner';
+import { resolveActiveLayerForTier, resolveRestoredActiveLayer } from './command-runner';
 import { applyLayerStyleToArrays, reorderLayerOp, resetLayerStylesOp } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
@@ -657,24 +657,15 @@ export async function restoreStackFromTileBundleOp(params: {
   for (let i = 0; i < params.layerHasPixels.length; i++) {
     params.layerHasPixels[i] = restoredHasPixels[i] ?? false;
   }
-  const targetLayer =
-    typeof meta.activeLayerIndex === 'number'
-      ? meta.activeLayerIndex
-      : resolveDefaultActiveLayer(params.layerVisible, params.layerHasPixels, params.layers.length);
   params.setActiveLayerIndex(
-    resolveActiveLayerForTier(
-      tier,
-      params.layers.length,
-      params.layerVisible,
-      targetLayer,
-      params.layerHasPixels
-    )
+    resolveRestoredActiveLayer(tier, params.layers.length, params.layerVisible, params.layerHasPixels)
   );
   return true;
 }
 
 export function performTileUndoOrRedoOnStack(params: {
   dir: 'undo' | 'redo';
+  tier: StudioTier;
   tileUndo: TileUndoManager;
   layers: HTMLCanvasElement[];
   layerCtxs: CanvasRenderingContext2D[];
@@ -719,6 +710,16 @@ export function performTileUndoOrRedoOnStack(params: {
     setLineArtVisible: params.setLineArtVisible,
     setActiveLayerIndex: params.setActiveLayerIndex,
   });
+
+  params.setActiveLayerIndex(
+    resolveActiveLayerForTier(
+      params.tier,
+      params.layers.length,
+      params.layerVisible,
+      res.scene.activeLayerIndex,
+      params.layerHasPixels
+    )
+  );
 
   if (res.coloringChanged) {
     const placement = res.scene.coloringPlacement ?? undefined;

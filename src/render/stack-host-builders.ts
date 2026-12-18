@@ -29,6 +29,8 @@ import {
   type CommandRunnerHost,
   markCommandLayerHasPixels,
   resolveActiveLayerForTier,
+  resolveDefaultActiveLayer,
+  resolveEffectiveLayerCountForTier,
   resolvePatternTileCanvas,
 } from './command-runner';
 import { disposeStarryInkTintCache, type RippleEffect } from './display-compositor';
@@ -434,7 +436,8 @@ export function performStackSetLayerStyle(
   recordCommand: boolean,
   recordSceneUndo: (before: UndoSceneSnapshot) => void,
   captureScene: () => UndoSceneSnapshot,
-  markAndRender: () => void
+  markAndRender: () => void,
+  setActiveLayerIndex?: (idx: number) => void
 ) {
   const beforeScene = recordCommand ? captureScene() : null;
   const cmd = executeSetLayerStyleOp({
@@ -448,6 +451,25 @@ export function performStackSetLayerStyle(
     history: s.history,
   });
   if (index >= 0 && index < s.layers.length) {
+    if (style.visible === false && index === s.activeLayerIndex && setActiveLayerIndex) {
+      const effectiveCount = resolveEffectiveLayerCountForTier(
+        s.currentTier,
+        s.layers.length,
+        s.layerHasPixels
+      );
+      let hasOtherVisible = false;
+      for (let i = 0; i < effectiveCount; i++) {
+        if (i !== index && s.layerVisible[i] === true) {
+          hasOtherVisible = true;
+          break;
+        }
+      }
+      if (hasOtherVisible) {
+        const nextIdx = resolveDefaultActiveLayer(s.layerVisible, s.layerHasPixels, effectiveCount);
+        s.activeLayerIndex = nextIdx;
+        setActiveLayerIndex(nextIdx);
+      }
+    }
     if (cmd && beforeScene) recordSceneUndo(beforeScene);
     markAndRender();
   }

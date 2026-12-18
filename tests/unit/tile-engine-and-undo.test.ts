@@ -604,6 +604,7 @@ describe('Tile Codec, Binary RLE, Region Mask Caching & CoW Tile Undo', () => {
 
     const delta = performTileUndoOrRedoOnStack({
       dir: 'undo',
+      tier: 'studio',
       tileUndo,
       layers: [],
       layerCtxs: [],
@@ -629,5 +630,88 @@ describe('Tile Codec, Binary RLE, Region Mask Caching & CoW Tile Undo', () => {
     await Promise.resolve();
     expect(loadCalls).toEqual([{ id: 'animals-puppy', placement: placementA }]);
     expect(asyncRedraws).toBe(1);
+  });
+
+  it('sanitizes restored activeLayerIndex on cross-tier Undo/Redo via resolveActiveLayerForTier', () => {
+    const mkScene = (
+      activeLayerIndex: number,
+      visible: boolean[],
+      hasPixels: boolean[]
+    ): UndoSceneSnapshot => ({
+      paperId: 'warm_ivory',
+      coloringPageId: null,
+      coloringPlacement: null,
+      lineArtVisible: true,
+      activeLayerIndex,
+      layers: visible.map((v) => ({ visible: v, opacity: 1, blendMode: 'normal' })),
+      layerHasPixels: [...hasPixels],
+      stickers: [],
+    });
+
+    const runCase = (
+      tier: 'play' | 'create' | 'studio',
+      beforeScene: UndoSceneSnapshot,
+      afterScene: UndoSceneSnapshot
+    ) => {
+      const tileUndo = new TileUndoManager();
+      tileUndo.push(
+        { commandCursorDelta: 1, beforeScene, afterScene, beforeTiles: [], afterTiles: [] },
+        'studio'
+      );
+      let resolved = -1;
+      const layerVisible = [true, true, true];
+      const layerHasPixels = [false, false, false];
+      const delta = performTileUndoOrRedoOnStack({
+        dir: 'undo',
+        tier,
+        tileUndo,
+        layers: [{}, {}, {}] as unknown as HTMLCanvasElement[],
+        layerCtxs: [{}, {}, {}] as unknown as CanvasRenderingContext2D[],
+        layerVisible,
+        layerOpacity: [1, 1, 1],
+        layerBlendMode: ['normal', 'normal', 'normal'],
+        layerHasPixels,
+        stickers: new StickerLayerManager(),
+        coloring: new ColoringLayerController(),
+        registry: new CanvasSurfaceRegistry(),
+        logicalWidth: 256,
+        logicalHeight: 256,
+        setActivePaper: () => undefined,
+        setLineArtVisible: () => undefined,
+        setActiveLayerIndex: (idx) => {
+          resolved = idx;
+        },
+        shiftHistoryCursor: () => undefined,
+      });
+      expect(delta).not.toBeNull();
+      return { resolved, layerVisible };
+    };
+
+    // Undo to empty L3 while currently in Create -> clamps to L1 (0)
+    expect(
+      runCase(
+        'create',
+        mkScene(2, [true, true, true], [true, false, false]),
+        mkScene(2, [true, true, true], [true, false, true])
+      ).resolved
+    ).toBe(0);
+
+    // Undo to hidden L2 while L1 is visible in Create -> shifts to L1 (0)
+    expect(
+      runCase(
+        'create',
+        mkScene(1, [true, false, true], [true, true, false]),
+        mkScene(0, [true, false, true], [true, true, false])
+      ).resolved
+    ).toBe(0);
+
+    // Undo to Create L2 (empty) while currently in Play -> stays on populated L1 (0)
+    expect(
+      runCase(
+        'play',
+        mkScene(1, [true, true, true], [true, false, false]),
+        mkScene(1, [true, true, true], [true, true, false])
+      ).resolved
+    ).toBe(0);
   });
 });

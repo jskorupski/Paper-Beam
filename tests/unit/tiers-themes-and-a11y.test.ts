@@ -1,20 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE_STAMPS } from '../../src/content/scene-stamps';
 import { getSwatchesForTier } from '../../src/core/color-palettes';
+import { CommandHistory } from '../../src/core/command-log';
 import { MAX_PAINT_LAYERS_BY_TIER } from '../../src/core/constants';
 import { buildRegionIdMap } from '../../src/core/region-mask';
 import { getShapesForTier, PLAY_SHAPES } from '../../src/core/shapes';
 import type { SampledDab } from '../../src/core/spline';
+import { encodeTileRgbaSync } from '../../src/core/tile-codec';
 import {
   MAX_SMUDGE_RADIUS_PX,
   renderAdvancedBrushDab,
   sampleCanvasHexColor,
 } from '../../src/render/advanced-brushes';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
 import {
   resolveActiveLayerForTier,
   resolveEffectiveLayerCountForTier,
 } from '../../src/render/command-runner';
+import { performStackSetLayerStyle, type StackInternalState } from '../../src/render/stack-host-builders';
+import { restoreStackFromTileBundleOp } from '../../src/render/stack-tile-ops';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
 import {
   getPickerRememberedBrushes,
@@ -84,8 +89,10 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(TIER_HOLD_MS).toBe(800);
     expect(MAX_PAINT_LAYERS_BY_TIER).toEqual({ play: 1, create: 2, studio: 3 });
 
-    expect(getSafeDowngradedLayerIndex(3, [true, false, true], 'play')).toBe(2);
-    expect(getSafeDowngradedLayerIndex(3, [true, true, false], 'play')).toBe(1);
+    expect(getSafeDowngradedLayerIndex(3, [true, false, true], 'play', [true, false, true])).toBe(2);
+    expect(getSafeDowngradedLayerIndex(3, [true, true, false], 'play', [true, true, false])).toBe(1);
+    expect(getSafeDowngradedLayerIndex(3, [true, true, false], 'play', [true, false, false])).toBe(0);
+    expect(getSafeDowngradedLayerIndex(3, [true, false, true], 'play')).toBe(0);
     expect(getSafeDowngradedLayerIndex(3, [false, false, false], 'play')).toBe(0);
     expect(getSafeDowngradedLayerIndex(0, [], 'play')).toBe(0);
 
@@ -418,5 +425,238 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(resolveActiveLayerForTier('create', 3, [true, true, true], 2, [true, true, false])).toBe(1);
     expect(getSafeDowngradedLayerIndex(3, [true, true, true], 'create', [true, false, true])).toBe(2);
     expect(Math.min(3, MAX_PAINT_LAYERS_BY_TIER.create)).toBe(2);
+
+    // Wave 6b: Play binds to topmost visible populated layer (stays on L1 when L2 is empty, keeps populated L3)
+    expect(resolveActiveLayerForTier('play', 2, [true, true], 1, [true, false])).toBe(0);
+    expect(resolveActiveLayerForTier('play', 3, [true, true, true], 0, [true, false, true])).toBe(2);
+    expect(resolveActiveLayerForTier('play', 2, [true, true], 1, [false, false])).toBe(0);
+
+    // Create/Studio never park on a hidden layer when another exposed layer is visible
+    expect(resolveActiveLayerForTier('create', 3, [true, false, true], 1, [true, true, false])).toBe(0);
+    expect(resolveActiveLayerForTier('studio', 3, [true, true, false], 2, [true, true, true])).toBe(1);
+    expect(resolveActiveLayerForTier('create', 2, [false, false], 1, [true, false])).toBe(1);
+  });
+
+  it('shifts activeLayerIndex on hiding active layer and opens bundles on topmost visible populated layer', async () => {
+    const history = new CommandHistory();
+    const state = {
+      currentTier: 'studio',
+      layers: [{}, {}, {}],
+      layerVisible: [true, true, true],
+      layerOpacity: [1, 1, 1],
+      layerBlendMode: ['normal', 'normal', 'normal'],
+      layerHasPixels: [true, true, false],
+      activeLayerIndex: 1,
+      history,
+    } as unknown as StackInternalState;
+
+    let undoRecorded = false;
+    performStackSetLayerStyle(
+      state,
+      1,
+      { visible: false },
+      true,
+      () => {
+        undoRecorded = true;
+      },
+      () => ({
+        paperId: 'warm_ivory',
+        coloringPageId: null,
+        coloringPlacement: null,
+        lineArtVisible: true,
+        activeLayerIndex: state.activeLayerIndex,
+        layers: [],
+        stickers: [],
+      }),
+      () => undefined,
+      (idx) => {
+        state.activeLayerIndex = idx;
+      }
+    );
+    expect(undoRecorded).toBe(true);
+    expect(state.layerVisible[1]).toBe(false);
+    expect(state.activeLayerIndex).toBe(0);
+
+    // Hiding the last visible layer keeps activeLayerIndex unchanged
+    performStackSetLayerStyle(
+      state,
+      0,
+      { visible: false },
+      true,
+      () => undefined,
+      () => ({
+        paperId: 'warm_ivory',
+        coloringPageId: null,
+        coloringPlacement: null,
+        lineArtVisible: true,
+        activeLayerIndex: state.activeLayerIndex,
+        layers: [],
+        stickers: [],
+      }),
+      () => undefined,
+      (idx) => {
+        state.activeLayerIndex = idx;
+      }
+    );
+    // Layer 2 (idx 2) is still visible in Studio, so active shifts to 2; hiding 2 keeps 2
+    expect(state.activeLayerIndex).toBe(2);
+    performStackSetLayerStyle(
+      state,
+      2,
+      { visible: false },
+      true,
+      () => undefined,
+      () => ({
+        paperId: 'warm_ivory',
+        coloringPageId: null,
+        coloringPlacement: null,
+        lineArtVisible: true,
+        activeLayerIndex: state.activeLayerIndex,
+        layers: [],
+        stickers: [],
+      }),
+      () => undefined,
+      (idx) => {
+        state.activeLayerIndex = idx;
+      }
+    );
+    expect(state.activeLayerIndex).toBe(2);
+
+    // Opening a tile bundle saved with activeLayerIndex=0 behind painted L2/L3 lands on topmost visible painted layer
+    const mkCanvas = () => {
+      const c = {
+        width: 256,
+        height: 256,
+        getContext: () => ({
+          canvas: c,
+          clearRect: () => undefined,
+          save: () => undefined,
+          restore: () => undefined,
+          setTransform: () => undefined,
+          drawImage: () => undefined,
+          getImageData: () => ({ data: new Uint8ClampedArray(256 * 256 * 4) }),
+          putImageData: () => undefined,
+          createImageData: (iw: number, ih: number) => ({ data: new Uint8ClampedArray(iw * ih * 4) }),
+        }),
+      } as unknown as HTMLCanvasElement;
+      return c;
+    };
+    const origDoc = globalThis.document;
+    globalThis.document = { createElement: mkCanvas } as unknown as Document;
+    const tileBytes = encodeTileRgbaSync(new Uint32Array(256 * 256).fill(0xff00ff00)).slice().buffer;
+    const noop = () => undefined;
+    try {
+      const layers = [mkCanvas(), mkCanvas(), mkCanvas()];
+      let restoredIdx = -1;
+      await restoreStackFromTileBundleOp({
+        meta: {
+          id: 'art-multi-under',
+          createdAt: 1,
+          updatedAt: 2,
+          width: 256,
+          height: 256,
+          layerCount: 3,
+          activeLayerIndex: 0,
+          paperId: 'warm_ivory',
+          referencedAssetIds: [],
+          thumbnailBytes: new ArrayBuffer(0),
+          compositeBytes: new ArrayBuffer(0),
+        },
+        tiles: [
+          {
+            artworkId: 'art-multi-under',
+            layer: 0,
+            tx: 0,
+            ty: 0,
+            w: 256,
+            h: 256,
+            codec: 1,
+            bytes: tileBytes,
+          },
+          {
+            artworkId: 'art-multi-under',
+            layer: 2,
+            tx: 0,
+            ty: 0,
+            w: 256,
+            h: 256,
+            codec: 1,
+            bytes: tileBytes,
+          },
+        ],
+        tier: 'studio',
+        layers,
+        layerCtxs: layers.map((l) => l.getContext('2d') as CanvasRenderingContext2D),
+        layerVisible: [true, true, true],
+        layerOpacity: [1, 1, 1],
+        layerBlendMode: ['normal', 'normal', 'normal'],
+        layerHasPixels: [false, false, false],
+        stickers: { setInstances: noop } as never,
+        coloring: { clear: noop, loadPage: async () => undefined } as never,
+        registry: new CanvasSurfaceRegistry(),
+        resizeArtboard: noop,
+        ensureLayerCount: noop,
+        setActivePaper: noop,
+        setInitialPaper: noop,
+        setInitialColoringPageId: noop,
+        setLineArtVisible: noop,
+        setActiveLayerIndex: (idx) => {
+          restoredIdx = idx;
+        },
+      });
+      expect(restoredIdx).toBe(2);
+
+      // Single-layer Studio sheet (only L1 painted) restores to 0
+      restoredIdx = -1;
+      await restoreStackFromTileBundleOp({
+        meta: {
+          id: 'art-single-studio',
+          createdAt: 1,
+          updatedAt: 2,
+          width: 256,
+          height: 256,
+          layerCount: 3,
+          activeLayerIndex: 2,
+          paperId: 'warm_ivory',
+          referencedAssetIds: [],
+          thumbnailBytes: new ArrayBuffer(0),
+          compositeBytes: new ArrayBuffer(0),
+        },
+        tiles: [
+          {
+            artworkId: 'art-single-studio',
+            layer: 0,
+            tx: 0,
+            ty: 0,
+            w: 256,
+            h: 256,
+            codec: 1,
+            bytes: tileBytes,
+          },
+        ],
+        tier: 'studio',
+        layers,
+        layerCtxs: layers.map((l) => l.getContext('2d') as CanvasRenderingContext2D),
+        layerVisible: [true, true, true],
+        layerOpacity: [1, 1, 1],
+        layerBlendMode: ['normal', 'normal', 'normal'],
+        layerHasPixels: [false, false, false],
+        stickers: { setInstances: noop } as never,
+        coloring: { clear: noop, loadPage: async () => undefined } as never,
+        registry: new CanvasSurfaceRegistry(),
+        resizeArtboard: noop,
+        ensureLayerCount: noop,
+        setActivePaper: noop,
+        setInitialPaper: noop,
+        setInitialColoringPageId: noop,
+        setLineArtVisible: noop,
+        setActiveLayerIndex: (idx) => {
+          restoredIdx = idx;
+        },
+      });
+      expect(restoredIdx).toBe(0);
+    } finally {
+      globalThis.document = origDoc;
+    }
   });
 });

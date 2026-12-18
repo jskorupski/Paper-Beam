@@ -650,7 +650,36 @@ export function resolveDefaultActiveLayer(
   return 0;
 }
 
-/** Binds Play tier to the top visible layer and clamps Create/Studio active layer indices. */
+/**
+ * Resolves the natural active layer when opening or reloading a saved artwork:
+ * lands on the topmost visible populated layer (or Layer 1 / 0 on blank sheets),
+ * sanitized for the active Studio Tier.
+ */
+export function resolveRestoredActiveLayer(
+  tier: StudioTier,
+  layerCount: number,
+  layerVisible: boolean[],
+  layerHasPixels?: readonly boolean[]
+): number {
+  const count = Math.max(0, Math.min(layerCount, layerVisible.length));
+  let hasVisiblePainted = false;
+  if (layerHasPixels) {
+    for (let i = 0; i < count; i++) {
+      if (layerVisible[i] && layerHasPixels[i]) {
+        hasVisiblePainted = true;
+        break;
+      }
+    }
+  }
+  const targetLayer = hasVisiblePainted
+    ? resolveDefaultActiveLayer(layerVisible, layerHasPixels, layerCount)
+    : layerVisible[0]
+      ? 0
+      : resolveDefaultActiveLayer(layerVisible, layerHasPixels, layerCount);
+  return resolveActiveLayerForTier(tier, layerCount, layerVisible, targetLayer, layerHasPixels);
+}
+
+/** Binds Play tier to the topmost visible populated layer (or Layer 1) and sanitizes Create/Studio active layer indices. */
 export function resolveActiveLayerForTier(
   tier: StudioTier,
   layerCount: number,
@@ -660,24 +689,44 @@ export function resolveActiveLayerForTier(
 ): number {
   if (layerCount <= 0) return 0;
   if (tier === 'play') {
-    let topVisible = 0;
-    for (let i = layerCount - 1; i >= 0; i--) {
-      if (layerVisible[i]) {
-        topVisible = i;
-        break;
+    let target = -1;
+    if (layerHasPixels) {
+      for (let i = layerCount - 1; i >= 0; i--) {
+        if (layerVisible[i] && layerHasPixels[i]) {
+          target = i;
+          break;
+        }
       }
     }
-    layerVisible[topVisible] = true;
-    return topVisible;
+    if (target < 0) {
+      if (layerVisible[0]) {
+        target = 0;
+      } else {
+        for (let i = layerCount - 1; i >= 0; i--) {
+          if (layerVisible[i]) {
+            target = i;
+            break;
+          }
+        }
+      }
+    }
+    if (target < 0) target = 0;
+    layerVisible[target] = true;
+    return target;
   }
   const maxAllowed = resolveEffectiveLayerCountForTier(tier, layerCount, layerHasPixels);
-  if (activeLayerIndex >= maxAllowed) {
-    for (let i = maxAllowed - 1; i >= 0; i--) {
-      if (layerVisible[i]) return i;
+  const clamped =
+    activeLayerIndex >= maxAllowed || activeLayerIndex < 0
+      ? resolveDefaultActiveLayer(layerVisible, layerHasPixels, maxAllowed)
+      : activeLayerIndex;
+  if (!layerVisible[clamped]) {
+    for (let i = 0; i < maxAllowed; i++) {
+      if (layerVisible[i]) {
+        return resolveDefaultActiveLayer(layerVisible, layerHasPixels, maxAllowed);
+      }
     }
-    return 0;
   }
-  return Math.max(0, activeLayerIndex);
+  return clamped;
 }
 
 /** Returns the highest L1 layer index referenced across a persisted command stream. */

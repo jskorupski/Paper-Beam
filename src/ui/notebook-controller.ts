@@ -242,7 +242,7 @@ export class NotebookController {
     );
     if (!applied || epoch !== this.switchEpoch) return false;
     if (meta?.lineArtVisible === false) this.host.stack.setLineArtVisible(false);
-    this.host.stack.applyRestoredActiveLayer(tier, meta?.activeLayerIndex);
+    this.host.stack.applyRestoredActiveLayer(tier);
     void this.host.session.materializeTilesForArtwork(id, prefs, replay.commands.length);
     return true;
   }

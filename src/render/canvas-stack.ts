@@ -471,12 +471,13 @@ export class CanvasStack {
     this.redraw();
   }
 
-  applyRestoredActiveLayer(tier: T.StudioTier, requestedIndex?: number): void {
-    const target =
-      typeof requestedIndex === 'number'
-        ? requestedIndex
-        : CmdRun.resolveDefaultActiveLayer(this.layerVisible, this.layerHasPixels, this.layers.length);
-    if (target >= 0 && target < this.layers.length) this.activeLayerIndex = target;
+  applyRestoredActiveLayer(tier: T.StudioTier): void {
+    this.activeLayerIndex = CmdRun.resolveRestoredActiveLayer(
+      tier,
+      this.layers.length,
+      this.layerVisible,
+      this.layerHasPixels
+    );
     this.syncTier(tier);
   }
 
@@ -493,7 +494,10 @@ export class CanvasStack {
       recordCommand,
       (before) => this.recordSceneOnlyUndo(before, 1),
       this.captureSceneSnapshot,
-      () => this.redraw(true)
+      () => this.redraw(true),
+      (idx) => {
+        this.activeLayerIndex = idx;
+      }
     );
   }
 

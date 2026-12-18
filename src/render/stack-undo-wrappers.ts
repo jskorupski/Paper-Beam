@@ -488,6 +488,7 @@ export function stackRunTileUndoOrRedoWithCtx(c: StackMutationCtx, dir: 'undo' |
   const { width, height } = c.getLogicalSize();
   const delta = performTileUndoOrRedoOnStack({
     dir,
+    tier: c.getCurrentTier(),
     tileUndo: c.tileUndo,
     layers: c.layers,
     layerCtxs: c.layerCtxs,

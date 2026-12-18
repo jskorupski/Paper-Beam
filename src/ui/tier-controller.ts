@@ -11,7 +11,7 @@ import {
 import { TIER_SWITCH_HOLD_MS } from '../core/constants';
 import type { BrushEdgeMode, LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
-import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
+import { resolveActiveLayerForTier, resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import { flushPendingPreferences } from '../storage/prefs-store';
 import {
   hexToHsv,
@@ -61,7 +61,7 @@ export interface TierControllerCallbacks {
 
 /**
  * Computes a safe, non-destructive active layer index when switching Studio Tiers.
- * In Play tier, returns the topmost visible layer within bounds so existing artwork stays visible.
+ * Matches `resolveActiveLayerForTier` across Play, Create, and Studio tiers.
  */
 export function getSafeDowngradedLayerIndex(
   layerCount: number,
@@ -74,10 +74,7 @@ export function getSafeDowngradedLayerIndex(
     targetTier === 'play'
       ? layerCount
       : resolveEffectiveLayerCountForTier(targetTier, layerCount, layerHasPixels);
-  for (let i = maxAllowed - 1; i >= 0; i--) {
-    if (visibility[i]) return i;
-  }
-  return 0;
+  return resolveActiveLayerForTier(targetTier, layerCount, [...visibility], maxAllowed - 1, layerHasPixels);
 }
 
 function createSvgUse(iconId: string, className = 'btn-svg'): SVGSVGElement {

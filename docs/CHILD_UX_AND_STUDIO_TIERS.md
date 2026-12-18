@@ -20,7 +20,7 @@ Specification for `src/ui/*`, `src/styles/*`, and `src/audio/*` across ages **5.
 
 ## 2. Age-Scaling 3 Studio Tiers (`TIER-ISOLATION-01`)
 
-Switching tiers is **100% non-destructive** (`INTERACT-13`); downgrading to `Play` auto-binds `activeLayerId` to the topmost visible layer and resets unsupported symmetry, `resolveEffectiveLayerCountForTier` keeps populated upper Studio layers (e.g., Layer 3) visible and editable when opened or switched in `Create` while keeping fresh `Create` sheets at 2 layers, and `resolveDefaultActiveLayer` picks the topmost visible populated layer when legacy saves omit `activeLayerIndex`.
+Switching tiers is **100% non-destructive** (`INTERACT-13`): `resolveActiveLayerForTier` binds `Play` to the topmost visible populated layer (or Layer 1 when unpainted, keeping 1-layer Create sheets on L1 and multi-layer painted L3 sheets on L3), avoids parking `Create`/`Studio` on a hidden layer when another exposed layer is visible, and resets unsupported symmetry; `resolveEffectiveLayerCountForTier` keeps populated upper Studio layers (e.g., Layer 3) visible and editable when opened or switched in `Create` while keeping fresh `Create` sheets at 2 layers; opening or reloading any saved artwork uses `resolveRestoredActiveLayer` to land naturally on the topmost visible populated layer (falling back to Layer 1 on blank sheets) while `StoredArtworkMeta.activeLayerIndex` preserves backup and undo fidelity.
 
 | Capability | Play (5–6) | Create (6–7) | Studio (8–9) |
 | :--- | :--- | :--- | :--- |
