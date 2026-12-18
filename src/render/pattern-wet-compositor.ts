@@ -8,7 +8,13 @@ import { maskTileCtxWithClip, type StrokeTileEntry } from './wet-tile-pool';
 let patternFeatherCanvas: HTMLCanvasElement | null = null;
 let patternTileScratchCanvas: HTMLCanvasElement | null = null;
 let patternTileScratchCtx: CanvasRenderingContext2D | null = null;
-const patternBrushCache = new WeakMap<CanvasRenderingContext2D, Map<HTMLCanvasElement, CanvasPattern>>();
+const patternBrushCache = new WeakMap<CanvasRenderingContext2D, WeakMap<HTMLCanvasElement, CanvasPattern>>();
+
+const SOFT_SPRITE_DIM = 128;
+const MAX_SOFT_TINT_SPRITES = 16;
+export type SoftRadialProfile = 'marker' | 'watercolor' | 'spray' | 'fineliner';
+const softBaseMasks = new Map<SoftRadialProfile, HTMLCanvasElement>();
+const softTintedSprites = new Map<string, HTMLCanvasElement>();
 
 export function disposePatternWetCaches(): void {
   for (const c of [patternFeatherCanvas, patternTileScratchCanvas]) {
@@ -20,6 +26,102 @@ export function disposePatternWetCaches(): void {
   patternFeatherCanvas = null;
   patternTileScratchCanvas = null;
   patternTileScratchCtx = null;
+  for (const c of softBaseMasks.values()) {
+    c.width = 0;
+    c.height = 0;
+  }
+  softBaseMasks.clear();
+  for (const c of softTintedSprites.values()) {
+    c.width = 0;
+    c.height = 0;
+  }
+  softTintedSprites.clear();
+}
+
+function getSoftBaseMask(profile: SoftRadialProfile): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const cached = softBaseMasks.get(profile);
+  if (cached) return cached;
+  const c = document.createElement('canvas');
+  c.width = SOFT_SPRITE_DIM;
+  c.height = SOFT_SPRITE_DIM;
+  const ctx = c.getContext('2d');
+  if (
+    !ctx ||
+    typeof ctx.createRadialGradient !== 'function' ||
+    typeof ctx.arc !== 'function' ||
+    typeof ctx.fill !== 'function'
+  ) {
+    c.width = 0;
+    c.height = 0;
+    return null;
+  }
+  const half = SOFT_SPRITE_DIM * 0.5;
+  const innerMul =
+    profile === 'marker' ? 0.18 : profile === 'watercolor' ? 0.08 : profile === 'spray' ? 0.04 : 0.25;
+  const grad = ctx.createRadialGradient(half, half, half * innerMul, half, half, half);
+  if (profile === 'marker') {
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.62, 'rgba(255,255,255,0.62)');
+  } else if (profile === 'watercolor') {
+    grad.addColorStop(0, 'rgba(255,255,255,0.92)');
+    grad.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+  } else if (profile === 'spray') {
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.38, 'rgba(255,255,255,0.5217)');
+    grad.addColorStop(0.7, 'rgba(255,255,255,0.1739)');
+  } else {
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.65, 'rgba(255,255,255,0.48)');
+  }
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(half, half, half, 0, Math.PI * 2);
+  ctx.fill();
+  softBaseMasks.set(profile, c);
+  return c;
+}
+
+/** Returns a bounded pre-tinted `128x128` radial soft-edge sprite (0 per-dab `CanvasGradient` allocs). */
+export function getSoftRadialSprite(profile: SoftRadialProfile, color: string): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = `${profile}:${color.toUpperCase()}`;
+  const hit = softTintedSprites.get(key);
+  if (hit) {
+    softTintedSprites.delete(key);
+    softTintedSprites.set(key, hit);
+    return hit;
+  }
+  const mask = getSoftBaseMask(profile);
+  if (!mask) return null;
+  const [r, g, b] = hexToRgba(color);
+  const c = document.createElement('canvas');
+  c.width = SOFT_SPRITE_DIM;
+  c.height = SOFT_SPRITE_DIM;
+  const tctx = c.getContext('2d');
+  if (!tctx || typeof tctx.fillRect !== 'function' || typeof tctx.drawImage !== 'function') {
+    c.width = 0;
+    c.height = 0;
+    return null;
+  }
+  tctx.fillStyle = `rgb(${r},${g},${b})`;
+  tctx.fillRect(0, 0, SOFT_SPRITE_DIM, SOFT_SPRITE_DIM);
+  tctx.globalCompositeOperation = 'destination-in';
+  tctx.drawImage(mask, 0, 0);
+  if (softTintedSprites.size >= MAX_SOFT_TINT_SPRITES) {
+    const oldest = softTintedSprites.keys().next().value;
+    if (oldest !== undefined) {
+      const drop = softTintedSprites.get(oldest);
+      if (drop) {
+        drop.width = 0;
+        drop.height = 0;
+      }
+      softTintedSprites.delete(oldest);
+    }
+  }
+  softTintedSprites.set(key, c);
+  return c;
 }
 
 function getCachedPatternBrushPattern(
@@ -28,7 +130,7 @@ function getCachedPatternBrushPattern(
 ): CanvasPattern | null {
   let map = patternBrushCache.get(ctx);
   if (!map) {
-    map = new Map<HTMLCanvasElement, CanvasPattern>();
+    map = new WeakMap<HTMLCanvasElement, CanvasPattern>();
     patternBrushCache.set(ctx, map);
   }
   const existing = map.get(tile);

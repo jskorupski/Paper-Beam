@@ -13,7 +13,7 @@ let cachedChalkMask: HTMLCanvasElement | null = null;
 let cachedWatercolorMask: HTMLCanvasElement | null = null;
 let cachedEmbossTile: HTMLCanvasElement | null = null;
 
-const maskPatternCache = new WeakMap<CanvasRenderingContext2D, Map<HTMLCanvasElement, CanvasPattern>>();
+const maskPatternCache = new WeakMap<CanvasRenderingContext2D, WeakMap<HTMLCanvasElement, CanvasPattern>>();
 
 function sampleWrappedBilinear(
   grid: Uint8Array,
@@ -85,7 +85,7 @@ function getOrCreateCachedPattern(
 ): CanvasPattern | null {
   let map = maskPatternCache.get(ctx);
   if (!map) {
-    map = new Map<HTMLCanvasElement, CanvasPattern>();
+    map = new WeakMap<HTMLCanvasElement, CanvasPattern>();
     maskPatternCache.set(ctx, map);
   }
   const existing = map.get(tile);

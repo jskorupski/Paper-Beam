@@ -275,7 +275,7 @@ export class PanRailController {
     return visible;
   }
 
-  sync(): void {
+  sync(): boolean {
     const dims = this.stack.getDimensions();
     const zoom = this.stack.getZoom();
     const pan = this.stack.getPan();
@@ -322,9 +322,11 @@ export class PanRailController {
         this.prevVisibleV,
         this.lastMatH
       );
-      return;
+      return false;
     }
 
+    const wasVisibleH = this.prevVisibleH;
+    const wasVisibleV = this.prevVisibleV;
     const grid = this.getInnerGridSize();
     const slot = this.getRailSlotPx();
     const layout = resolvePanRailLayout({
@@ -372,5 +374,6 @@ export class PanRailController {
       this.prevVisibleV,
       layout.showH ? Math.max(44, grid.height - slot) : grid.height
     );
+    return this.prevVisibleH !== wasVisibleH || this.prevVisibleV !== wasVisibleV;
   }
 }

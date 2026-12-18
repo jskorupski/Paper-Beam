@@ -8,7 +8,7 @@ const INK_G = 36;
 const INK_B = 29;
 
 function sobelMag(
-  ch: Float32Array,
+  ch: Uint8Array,
   r0: number,
   r1: number,
   r2: number,
@@ -36,14 +36,14 @@ export function computeSobelClosedEdgeMask(
   const closed = new Uint8Array(total);
   if (width < 3 || height < 3 || rgba.length < total * 4) return closed;
 
-  const chR = new Float32Array(total);
-  const chG = new Float32Array(total);
-  const chB = new Float32Array(total);
-  const chA = new Float32Array(total);
+  const chR = new Uint8Array(total);
+  const chG = new Uint8Array(total);
+  const chB = new Uint8Array(total);
+  const chA = new Uint8Array(total);
   for (let i = 0; i < total; i++) {
     const p = i * 4;
     const a = rgba[p + 3];
-    chA[i] = a * 1.35;
+    chA[i] = a;
     if (a === 0) {
       chR[i] = 252;
       chG[i] = 249;
@@ -54,9 +54,9 @@ export function computeSobelClosedEdgeMask(
       chB[i] = rgba[p + 2];
     } else {
       const inv = 255 - a;
-      chR[i] = (rgba[p] * a + 252 * inv) / 255;
-      chG[i] = (rgba[p + 1] * a + 249 * inv) / 255;
-      chB[i] = (rgba[p + 2] * a + 242 * inv) / 255;
+      chR[i] = ((rgba[p] * a + 252 * inv + 127) / 255) | 0;
+      chG[i] = ((rgba[p + 1] * a + 249 * inv + 127) / 255) | 0;
+      chB[i] = ((rgba[p + 2] * a + 242 * inv + 127) / 255) | 0;
     }
   }
 
@@ -78,7 +78,7 @@ export function computeSobelClosedEdgeMask(
         sobelMag(chR, r0, r1, r2, x0, x1, x2),
         sobelMag(chG, r0, r1, r2, x0, x1, x2),
         sobelMag(chB, r0, r1, r2, x0, x1, x2),
-        sobelMag(chA, r0, r1, r2, x0, x1, x2)
+        sobelMag(chA, r0, r1, r2, x0, x1, x2) * 1.35
       );
       if (mag > threshold) {
         edges[r1 + x] = 1;
@@ -135,6 +135,46 @@ export function computeSobelClosedEdgeMask(
 }
 
 /**
+ * Extracts monochrome `#2B241D` coloring line-art RGBA bytes in CPU RAM directly without
+ * allocating intermediate GPU canvases or extra readbacks.
+ */
+export function extractColoringLineArtRgba(
+  sourceCtx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  buildRegions = true
+): {
+  rgba: Uint8ClampedArray;
+  regionMap: RegionIdMap | null;
+  linePixelCount: number;
+  regionCount: number;
+} {
+  const sourceImg = sourceCtx.getImageData(0, 0, width, height);
+  const mask = computeSobelClosedEdgeMask(sourceImg.data, width, height, EDGE_GRADIENT_THRESHOLD);
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  let linePixelCount = 0;
+
+  for (let i = 0; i < mask.length; i++) {
+    if (mask[i] === 1) {
+      const p = i * 4;
+      rgba[p] = INK_R;
+      rgba[p + 1] = INK_G;
+      rgba[p + 2] = INK_B;
+      rgba[p + 3] = 255;
+      linePixelCount += 1;
+    }
+  }
+
+  const regionMap = buildRegions ? buildRegionIdMap(rgba, width, height) : null;
+  return {
+    rgba,
+    regionMap,
+    linePixelCount,
+    regionCount: regionMap ? regionMap.regions.length : 0,
+  };
+}
+
+/**
  * Converts a painted canvas layer into clean `#2B241D` coloring line art on `l2-coloring-lines`
  * and builds its O(1) `RegionIdMap` for Stay-Inside-Lines and Magic Bucket filling.
  */
@@ -150,9 +190,7 @@ export function convertPaintToColoringLines(
   linePixelCount: number;
   regionCount: number;
 } {
-  const sourceImg = sourceCtx.getImageData(0, 0, width, height);
-  const mask = computeSobelClosedEdgeMask(sourceImg.data, width, height, EDGE_GRADIENT_THRESHOLD);
-
+  const extracted = extractColoringLineArtRgba(sourceCtx, width, height, true);
   const lineArtCanvas = registry.allocateCanvas(surfaceId, width, height);
   const ctx = lineArtCanvas.getContext('2d');
   if (!ctx) {
@@ -160,27 +198,14 @@ export function convertPaintToColoringLines(
   }
 
   const outImg = ctx.createImageData(width, height);
-  const out = outImg.data;
-  let linePixelCount = 0;
-
-  for (let i = 0; i < mask.length; i++) {
-    if (mask[i] === 1) {
-      const p = i * 4;
-      out[p] = INK_R;
-      out[p + 1] = INK_G;
-      out[p + 2] = INK_B;
-      out[p + 3] = 255;
-      linePixelCount += 1;
-    }
-  }
-
+  outImg.data.set(extracted.rgba);
   ctx.putImageData(outImg, 0, 0);
-  const regionMap = buildRegionIdMap(out, width, height);
+  const regionMap = extracted.regionMap ?? buildRegionIdMap(extracted.rgba, width, height);
 
   return {
     lineArtCanvas,
     regionMap,
-    linePixelCount,
+    linePixelCount: extracted.linePixelCount,
     regionCount: regionMap.regions.length,
   };
 }

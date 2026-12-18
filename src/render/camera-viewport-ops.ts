@@ -192,7 +192,10 @@ export function readPixelWithCameraOp(
  * canvas demotion on `#studio-canvas`.
  */
 function resolveDisplayBackingScale(h: ViewportCameraHost): number {
-  const cw = h.displayCanvas.clientWidth;
+  const cw =
+    h.cachedCanvasRect && h.cachedCanvasRect.width > 0
+      ? h.cachedCanvasRect.width
+      : h.displayCanvas.clientWidth;
   if (cw > 0 && h.vp.width > 0) {
     return Math.max(1, Math.min(2, h.vp.width / cw));
   }
@@ -239,8 +242,9 @@ export function renderViewportCompositeOp(
   let activeDirtyRects = dirtyLogicalRects ?? null;
   let activeBaseInput = baseInput;
   if (typeof window !== 'undefined') {
-    const cw = h.displayCanvas.clientWidth;
-    const ch = h.displayCanvas.clientHeight;
+    const cached = h.cachedCanvasRect;
+    const cw = cached && cached.width > 20 ? cached.width : h.displayCanvas.clientWidth;
+    const ch = cached && cached.height > 20 ? cached.height : h.displayCanvas.clientHeight;
     if (cw > 20 && ch > 20) {
       const expected = computeDisplayBackingSize(cw, ch, window.devicePixelRatio || 1);
       if (
@@ -267,6 +271,7 @@ export function renderViewportCompositeOp(
     displayScale: resolveDisplayBackingScale(h),
     includeTransientOverlays,
     dirtyLogicalRects: activeDirtyRects,
+    allowPartialClip: Boolean(activeDirtyRects && activeDirtyRects.length > 0),
   });
   const nextInset = result.isInset ? 'true' : 'false';
   if (h.displayCanvas.dataset.sheetInset !== nextInset) {

@@ -107,12 +107,19 @@ export class PointerController {
         this.extendRafId = null;
       }
       if (this.pendingExtendByPointer.size === 0) return;
-      for (const [pid, pending] of this.pendingExtendByPointer.entries()) {
-        this.pendingExtendByPointer.delete(pid);
-        this.stack.extendStroke(pid, pending.points);
-        this.callbacks.onStrokeSample(pending.tool, 0.7);
+      const runBatch = () => {
+        for (const [pid, pending] of this.pendingExtendByPointer.entries()) {
+          this.pendingExtendByPointer.delete(pid);
+          this.stack.extendStroke(pid, pending.points);
+          this.callbacks.onStrokeSample(pending.tool, 0.7);
+        }
+      };
+      if (typeof this.stack.runBatchedRender === 'function') {
+        this.stack.runBatchedRender(runBatch);
+      } else {
+        runBatch();
+        this.stack.flushRenderIfDirty();
       }
-      this.stack.flushRenderIfDirty();
       return;
     }
     const pending = this.pendingExtendByPointer.get(onlyPointerId);

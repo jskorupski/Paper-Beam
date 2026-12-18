@@ -268,31 +268,25 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
     expect(rgba[borderIdx]).toBe(43);
   });
 
-  it('writes Stay-Inside glitter bucket fill at (0, 0, ox, oy, rw, rh) without double-offsetting', () => {
+  it('writes Stay-Inside glitter bucket fill in a single (rw, rh) readback without double-offsetting', () => {
     const width = 120;
     const height = 80;
     const lineArt = createDividedLineArt(width, height, 58, 62);
     const map = buildRegionIdMap(lineArt, width, height);
-    const putImageCalls: Array<readonly number[]> = [];
-    const layerCtx = { canvas: {} } as unknown as CanvasRenderingContext2D;
+    const getImageCalls: Array<readonly [number, number, number, number]> = [];
+    const putImageCalls: Array<readonly [number, number, number]> = [];
+    const layerDrawCalls: Array<readonly number[]> = [];
     const stagingCtx = {
       clearRect: () => undefined,
       drawImage: () => undefined,
       save: () => undefined,
       restore: () => undefined,
-      getImageData: (_x: number, _y: number, w: number, h: number) => ({
-        data: new Uint8ClampedArray(w * h * 4),
-      }),
-      putImageData: (
-        _img: ImageData,
-        dx: number,
-        dy: number,
-        dirtyX: number,
-        dirtyY: number,
-        dw: number,
-        dh: number
-      ) => {
-        putImageCalls.push([dx, dy, dirtyX, dirtyY, dw, dh]);
+      getImageData: (x: number, y: number, w: number, h: number) => {
+        getImageCalls.push([x, y, w, h]);
+        return { data: new Uint8ClampedArray(w * h * 4) };
+      },
+      putImageData: (img: ImageData, dx: number, dy: number) => {
+        putImageCalls.push([dx, dy, img.data.length]);
       },
     };
     const fakeLayerCtx = {
@@ -301,7 +295,19 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
       restore: () => undefined,
       setTransform: () => undefined,
       clearRect: () => undefined,
-      drawImage: () => undefined,
+      drawImage: (
+        _src: unknown,
+        sx: number,
+        sy: number,
+        sw: number,
+        sh: number,
+        dx: number,
+        dy: number,
+        dw: number,
+        dh: number
+      ) => {
+        layerDrawCalls.push([sx, sy, sw, sh, dx, dy, dw, dh]);
+      },
     } as unknown as CanvasRenderingContext2D;
 
     const prevDoc = globalThis.document;
@@ -312,6 +318,7 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
     try {
       const ctrl = new ColoringLayerController();
       ctrl.setCustomColoringLayer('custom-split', {} as HTMLCanvasElement, map, new CanvasSurfaceRegistry());
+      getImageCalls.length = 0;
       ctrl.setStayInsideLines(true);
       const ok = ctrl.executeFillCommand(fakeLayerCtx, width, height, {
         kind: 'fill',
@@ -325,13 +332,21 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
         stayInsideLines: true,
       });
       expect(ok).toBe(true);
+      // Single sub-rect readback (never full 120×80 artboard)
+      expect(getImageCalls).toHaveLength(1);
+      expect(getImageCalls[0][2]).toBeLessThan(width);
       expect(putImageCalls).toHaveLength(1);
-      // Right-half region has ox > 0; destination offset MUST be (0, 0) while dirty subrect is (ox, oy, rw, rh)
-      const [dx, dy, dirtyX, dirtyY, dw, dh] = putImageCalls[0];
-      expect(dx).toBe(0);
-      expect(dy).toBe(0);
-      expect(dirtyX).toBeGreaterThan(50);
-      expect(dirtyY).toBeGreaterThanOrEqual(0);
+      expect(putImageCalls[0][0]).toBe(0);
+      expect(putImageCalls[0][1]).toBe(0);
+      // Blits sub-rect (0, 0, rw, rh) directly to (ox, oy, rw, rh) without double-offsetting
+      expect(layerDrawCalls).toHaveLength(1);
+      const [sx, sy, sw, sh, dx, dy, dw, dh] = layerDrawCalls[0];
+      expect(sx).toBe(0);
+      expect(sy).toBe(0);
+      expect(dx).toBeGreaterThan(50);
+      expect(dy).toBeGreaterThanOrEqual(0);
+      expect(sw).toBe(dw);
+      expect(sh).toBe(dh);
       expect(dw).toBeGreaterThan(40);
       expect(dh).toBeGreaterThan(40);
 
@@ -349,9 +364,9 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
         stayInsideLines: false,
       });
       expect(okWithNoSpillOff).toBe(true);
-      expect(putImageCalls).toHaveLength(2);
-      expect(putImageCalls[1]?.[2]).toBeGreaterThan(50);
-      void layerCtx;
+      expect(getImageCalls).toHaveLength(2);
+      expect(layerDrawCalls).toHaveLength(2);
+      expect(layerDrawCalls[1]?.[4]).toBeGreaterThan(50);
     } finally {
       globalThis.document = prevDoc;
     }

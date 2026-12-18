@@ -122,6 +122,7 @@ export function fillCraftPaperSurface(
 
 export interface BuiltCutoutResult {
   canvas: HTMLCanvasElement;
+  rgba: Uint8ClampedArray;
   prunedScrapCount: number;
   scrapCentroids: { x: number; y: number }[];
   keptPixels: number;
@@ -381,7 +382,7 @@ export function buildUnfoldedCutoutCanvas(
   const canvas = document.createElement('canvas');
   canvas.width = targetSize;
   canvas.height = targetSize;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     throw new Error('Failed acquiring 2D context for unfolded paper cutout');
   }
@@ -480,6 +481,7 @@ export function buildUnfoldedCutoutCanvas(
 
   return {
     canvas,
+    rgba: img.data,
     prunedScrapCount: pruned.prunedScrapCount,
     scrapCentroids: pruned.scrapCentroids,
     keptPixels: pruned.keptPixels,

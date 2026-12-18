@@ -60,6 +60,8 @@ export interface TileUndoResult {
 
 let undoStagingCanvas: HTMLCanvasElement | null = null;
 let undoStagingCtx: CanvasRenderingContext2D | null = null;
+let undoFullTileImgData: ImageData | null = null;
+let undoFullTileU32: Uint32Array | null = null;
 
 function getUndoStaging(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
@@ -81,6 +83,8 @@ export function disposeTileUndoScratch(): void {
   }
   undoStagingCanvas = null;
   undoStagingCtx = null;
+  undoFullTileImgData = null;
+  undoFullTileU32 = null;
 }
 
 /** Returns a deep copy of layer metadata and L3 sticker transforms for undo boundaries. */
@@ -323,6 +327,7 @@ export function restoreCompressedUndoTiles(
 ): TileCoord[] {
   const staging = getUndoStaging();
   const dirty: TileCoord[] = [];
+  let edgeImgCache: Map<string, { imgData: ImageData; u32: Uint32Array }> | null = null;
   for (const tile of tiles) {
     const targetCtx = layerCtxs[tile.layer];
     if (!targetCtx) continue;
@@ -337,8 +342,35 @@ export function restoreCompressedUndoTiles(
     if (tile.isEmpty) {
       targetCtx.clearRect(ox, oy, drawW, drawH);
     } else if (staging) {
-      const imgData = staging.ctx.createImageData(tile.w, tile.h);
-      decompressRgba32Into(tile.rleBytes, new Uint32Array(imgData.data.buffer));
+      let imgData: ImageData;
+      let u32: Uint32Array;
+      if (tile.w === UNDO_TILE_SIZE && tile.h === UNDO_TILE_SIZE) {
+        if (!undoFullTileImgData || !undoFullTileU32) {
+          undoFullTileImgData = staging.ctx.createImageData(UNDO_TILE_SIZE, UNDO_TILE_SIZE);
+          undoFullTileU32 = new Uint32Array(
+            undoFullTileImgData.data.buffer,
+            undoFullTileImgData.data.byteOffset,
+            UNDO_TILE_SIZE * UNDO_TILE_SIZE
+          );
+        }
+        imgData = undoFullTileImgData;
+        u32 = undoFullTileU32;
+      } else {
+        if (!edgeImgCache) edgeImgCache = new Map();
+        const key = `${tile.w}x${tile.h}`;
+        let cached = edgeImgCache.get(key);
+        if (!cached) {
+          const created = staging.ctx.createImageData(tile.w, tile.h);
+          cached = {
+            imgData: created,
+            u32: new Uint32Array(created.data.buffer, created.data.byteOffset, tile.w * tile.h),
+          };
+          edgeImgCache.set(key, cached);
+        }
+        imgData = cached.imgData;
+        u32 = cached.u32;
+      }
+      decompressRgba32Into(tile.rleBytes, u32);
       staging.ctx.putImageData(imgData, 0, 0);
       targetCtx.clearRect(ox, oy, drawW, drawH);
       targetCtx.globalCompositeOperation = 'source-over';

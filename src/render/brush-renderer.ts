@@ -2,7 +2,7 @@ import { BRUSH_SPECS, computeDabGeometry, computeRainbowHue } from '../core/brus
 import { createPrng, deriveSeed, hexToRgba, hslToCss } from '../core/prng';
 import type { SampledDab } from '../core/spline';
 import type { BrushEdgeMode, BrushToolId, RainbowSubMode } from '../core/types';
-import { renderAdvancedBrushDab } from './advanced-brushes';
+import { getSoftRadialSprite, renderAdvancedBrushDab } from './advanced-brushes';
 import { getPaperHeightmap, getTintedCrayonToothPattern } from './paper-textures';
 
 export interface DabRenderParams {
@@ -34,11 +34,13 @@ const WATERCOLOR_SPRITE_DIM = 128;
 const WATERCOLOR_SPRITE_HALF = WATERCOLOR_SPRITE_DIM * 0.5;
 const WATERCOLOR_SPRITE_VARIANTS = 4;
 const WATERCOLOR_ROT_STEPS = 7;
+const WATERCOLOR_TOTAL_SLOTS = WATERCOLOR_SPRITE_VARIANTS * WATERCOLOR_ROT_STEPS;
 const WATERCOLOR_ROT_STEP_RAD = 0.897598;
-const watercolorMasks: HTMLCanvasElement[] = [];
-const watercolorTintedSprites = new Map<string, HTMLCanvasElement[]>();
+const watercolorBaseMasks: Array<HTMLCanvasElement | null> = [];
+const watercolorRotMasks: Array<HTMLCanvasElement | null> = [];
+const watercolorTintedSprites = new Map<string, Array<HTMLCanvasElement | null>>();
 let lastWcKey = '';
-let lastWcSprites: HTMLCanvasElement[] | null = null;
+let lastWcSprites: Array<HTMLCanvasElement | null> | null = null;
 
 const MARKER_SPRITE_W = 136;
 const MARKER_SPRITE_H = 114;
@@ -118,111 +120,136 @@ function getMarkerNibSprite(color: string): HTMLCanvasElement | null {
   return c;
 }
 
-function getWatercolorSprites(color: string): HTMLCanvasElement[] | null {
-  if (typeof document === 'undefined') return null;
-  if (watercolorMasks.length === 0) {
-    for (let v = 0; v < WATERCOLOR_SPRITE_VARIANTS; v++) {
-      const base = document.createElement('canvas');
-      base.width = WATERCOLOR_SPRITE_DIM;
-      base.height = WATERCOLOR_SPRITE_DIM;
-      const mCtx = base.getContext('2d');
-      if (!mCtx || typeof mCtx.createRadialGradient !== 'function') return null;
-      const baseR = 54;
-      const grad = mCtx.createRadialGradient(
-        WATERCOLOR_SPRITE_HALF,
-        WATERCOLOR_SPRITE_HALF,
-        baseR * 0.1,
-        WATERCOLOR_SPRITE_HALF,
-        WATERCOLOR_SPRITE_HALF,
-        baseR * 1.06
-      );
-      grad.addColorStop(0, 'rgba(255,255,255,0.84)');
-      grad.addColorStop(0.78, 'rgba(255,255,255,0.86)');
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      mCtx.fillStyle = grad;
-      mCtx.beginPath();
-      const lobeRng = createPrng(deriveSeed(0x57434d, v + 1));
-      for (let i = 0; i < 12; i++) {
-        const ang = (i * Math.PI * 2) / 12;
-        const lobe = baseR * (0.9 + lobeRng.nextFloat() * 0.18);
-        const px = WATERCOLOR_SPRITE_HALF + Math.cos(ang) * lobe;
-        const py = WATERCOLOR_SPRITE_HALF + Math.sin(ang) * lobe;
-        if (i === 0) mCtx.moveTo(px, py);
-        else mCtx.lineTo(px, py);
-      }
-      mCtx.closePath();
-      mCtx.fill();
+function getOrBuildWatercolorBaseMask(variantIdx: number): HTMLCanvasElement | null {
+  const existing = watercolorBaseMasks[variantIdx];
+  if (existing) return existing;
+  const base = document.createElement('canvas');
+  base.width = WATERCOLOR_SPRITE_DIM;
+  base.height = WATERCOLOR_SPRITE_DIM;
+  const mCtx = base.getContext('2d');
+  if (!mCtx || typeof mCtx.createRadialGradient !== 'function') {
+    base.width = 0;
+    base.height = 0;
+    return null;
+  }
+  const baseR = 54;
+  const grad = mCtx.createRadialGradient(
+    WATERCOLOR_SPRITE_HALF,
+    WATERCOLOR_SPRITE_HALF,
+    baseR * 0.1,
+    WATERCOLOR_SPRITE_HALF,
+    WATERCOLOR_SPRITE_HALF,
+    baseR * 1.06
+  );
+  grad.addColorStop(0, 'rgba(255,255,255,0.84)');
+  grad.addColorStop(0.78, 'rgba(255,255,255,0.86)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  mCtx.fillStyle = grad;
+  mCtx.beginPath();
+  const lobeRng = createPrng(deriveSeed(0x57434d, variantIdx + 1));
+  for (let i = 0; i < 12; i++) {
+    const ang = (i * Math.PI * 2) / 12;
+    const lobe = baseR * (0.9 + lobeRng.nextFloat() * 0.18);
+    const px = WATERCOLOR_SPRITE_HALF + Math.cos(ang) * lobe;
+    const py = WATERCOLOR_SPRITE_HALF + Math.sin(ang) * lobe;
+    if (i === 0) mCtx.moveTo(px, py);
+    else mCtx.lineTo(px, py);
+  }
+  mCtx.closePath();
+  mCtx.fill();
+  watercolorBaseMasks[variantIdx] = base;
+  return base;
+}
 
-      for (let rot = 0; rot < WATERCOLOR_ROT_STEPS; rot++) {
-        if (rot === 0) {
-          watercolorMasks.push(base);
-          continue;
-        }
-        const rc = document.createElement('canvas');
-        rc.width = WATERCOLOR_SPRITE_DIM;
-        rc.height = WATERCOLOR_SPRITE_DIM;
-        const rCtx = rc.getContext('2d');
-        if (!rCtx) {
-          rc.width = 0;
-          rc.height = 0;
-          watercolorMasks.push(base);
-          continue;
-        }
-        rCtx.translate(WATERCOLOR_SPRITE_HALF, WATERCOLOR_SPRITE_HALF);
-        rCtx.rotate(rot * WATERCOLOR_ROT_STEP_RAD);
-        rCtx.drawImage(base, -WATERCOLOR_SPRITE_HALF, -WATERCOLOR_SPRITE_HALF);
-        watercolorMasks.push(rc);
-      }
+function getOrBuildWatercolorRotMask(variantIdx: number, rotIdx: number): HTMLCanvasElement | null {
+  const slotIdx = variantIdx * WATERCOLOR_ROT_STEPS + rotIdx;
+  const existing = watercolorRotMasks[slotIdx];
+  if (existing) return existing;
+  const base = getOrBuildWatercolorBaseMask(variantIdx);
+  if (!base) return null;
+  if (rotIdx === 0) {
+    watercolorRotMasks[slotIdx] = base;
+    return base;
+  }
+  const rc = document.createElement('canvas');
+  rc.width = WATERCOLOR_SPRITE_DIM;
+  rc.height = WATERCOLOR_SPRITE_DIM;
+  const rCtx = rc.getContext('2d');
+  if (!rCtx) {
+    rc.width = 0;
+    rc.height = 0;
+    watercolorRotMasks[slotIdx] = base;
+    return base;
+  }
+  rCtx.translate(WATERCOLOR_SPRITE_HALF, WATERCOLOR_SPRITE_HALF);
+  rCtx.rotate(rotIdx * WATERCOLOR_ROT_STEP_RAD);
+  rCtx.drawImage(base, -WATERCOLOR_SPRITE_HALF, -WATERCOLOR_SPRITE_HALF);
+  watercolorRotMasks[slotIdx] = rc;
+  return rc;
+}
+
+function getWatercolorSprite(color: string, variantIdx: number, rotIdx: number): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const key = color.toUpperCase();
+  let slots: Array<HTMLCanvasElement | null> | undefined;
+  if (key === lastWcKey && lastWcSprites) {
+    slots = lastWcSprites;
+  } else {
+    slots = watercolorTintedSprites.get(key);
+    if (slots) {
+      watercolorTintedSprites.delete(key);
+      watercolorTintedSprites.set(key, slots);
+      lastWcKey = key;
+      lastWcSprites = slots;
     }
   }
-  const key = color.toUpperCase();
-  if (key === lastWcKey && lastWcSprites) {
-    return lastWcSprites;
-  }
-  const cached = watercolorTintedSprites.get(key);
-  if (cached) {
-    watercolorTintedSprites.delete(key);
-    watercolorTintedSprites.set(key, cached);
+  const slotIdx = variantIdx * WATERCOLOR_ROT_STEPS + rotIdx;
+  const cachedSprite = slots?.[slotIdx];
+  if (cachedSprite) return cachedSprite;
+
+  const mask = getOrBuildWatercolorRotMask(variantIdx, rotIdx);
+  if (!mask) return null;
+  if (!slots) {
+    if (watercolorTintedSprites.size >= 2) {
+      const oldest = watercolorTintedSprites.keys().next().value;
+      if (oldest) {
+        const drop = watercolorTintedSprites.get(oldest);
+        if (drop) {
+          if (lastWcSprites === drop) {
+            lastWcKey = '';
+            lastWcSprites = null;
+          }
+          for (const c of drop) {
+            if (c) {
+              c.width = 0;
+              c.height = 0;
+            }
+          }
+        }
+        watercolorTintedSprites.delete(oldest);
+      }
+    }
+    slots = new Array<HTMLCanvasElement | null>(WATERCOLOR_TOTAL_SLOTS).fill(null);
+    watercolorTintedSprites.set(key, slots);
     lastWcKey = key;
-    lastWcSprites = cached;
-    return cached;
+    lastWcSprites = slots;
   }
   const [r, g, b] = hexToRgba(color);
-  const tinted: HTMLCanvasElement[] = [];
-  for (const mask of watercolorMasks) {
-    const c = document.createElement('canvas');
-    c.width = WATERCOLOR_SPRITE_DIM;
-    c.height = WATERCOLOR_SPRITE_DIM;
-    const tCtx = c.getContext('2d');
-    if (!tCtx) continue;
-    tCtx.fillStyle = `rgb(${r},${g},${b})`;
-    tCtx.fillRect(0, 0, WATERCOLOR_SPRITE_DIM, WATERCOLOR_SPRITE_DIM);
-    tCtx.globalCompositeOperation = 'destination-in';
-    tCtx.drawImage(mask, 0, 0);
-    tinted.push(c);
+  const c = document.createElement('canvas');
+  c.width = WATERCOLOR_SPRITE_DIM;
+  c.height = WATERCOLOR_SPRITE_DIM;
+  const tCtx = c.getContext('2d');
+  if (!tCtx) {
+    c.width = 0;
+    c.height = 0;
+    return null;
   }
-  if (tinted.length === 0) return null;
-  if (watercolorTintedSprites.size >= 2) {
-    const oldest = watercolorTintedSprites.keys().next().value;
-    if (oldest) {
-      const drop = watercolorTintedSprites.get(oldest);
-      if (drop) {
-        if (lastWcSprites === drop) {
-          lastWcKey = '';
-          lastWcSprites = null;
-        }
-        for (const c of drop) {
-          c.width = 0;
-          c.height = 0;
-        }
-      }
-      watercolorTintedSprites.delete(oldest);
-    }
-  }
-  watercolorTintedSprites.set(key, tinted);
-  lastWcKey = key;
-  lastWcSprites = tinted;
-  return tinted;
+  tCtx.fillStyle = `rgb(${r},${g},${b})`;
+  tCtx.fillRect(0, 0, WATERCOLOR_SPRITE_DIM, WATERCOLOR_SPRITE_DIM);
+  tCtx.globalCompositeOperation = 'destination-in';
+  tCtx.drawImage(mask, 0, 0);
+  slots[slotIdx] = c;
+  return c;
 }
 
 function getEraserMaskCanvas(soft: boolean): HTMLCanvasElement | null {
@@ -283,15 +310,26 @@ export function disposeReusableDabScratch(): void {
     softEraserMaskCanvas.height = 0;
   }
   softEraserMaskCanvas = null;
-  for (const c of watercolorMasks) {
-    c.width = 0;
-    c.height = 0;
-  }
-  watercolorMasks.length = 0;
-  for (const list of watercolorTintedSprites.values()) {
-    for (const c of list) {
+  for (const c of watercolorRotMasks) {
+    if (c) {
       c.width = 0;
       c.height = 0;
+    }
+  }
+  watercolorRotMasks.length = 0;
+  for (const c of watercolorBaseMasks) {
+    if (c) {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
+  watercolorBaseMasks.length = 0;
+  for (const list of watercolorTintedSprites.values()) {
+    for (const c of list) {
+      if (c) {
+        c.width = 0;
+        c.height = 0;
+      }
     }
   }
   watercolorTintedSprites.clear();
@@ -469,6 +507,15 @@ export function renderBrushDab(
     case 'marker': {
       if (params.brushEdge === 'soft') {
         const rx = geom.radiusX * 1.12;
+        const softSprite =
+          typeof ctx.drawImage === 'function' ? getSoftRadialSprite('marker', params.color) : null;
+        if (softSprite) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.drawImage(softSprite, lx - rx, ly - rx, rx * 2, rx * 2);
+          ctx.restore();
+          return;
+        }
         const [r, g, b] = hexToRgba(params.color);
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
@@ -510,6 +557,15 @@ export function renderBrushDab(
       const baseR = geom.radiusX * (0.92 + sampleDabFloat(params.strokeSeed, params.dabIndex) * 0.2);
       if (params.brushEdge === 'soft') {
         const softR = baseR * 1.15;
+        const softSprite =
+          typeof ctx.drawImage === 'function' ? getSoftRadialSprite('watercolor', params.color) : null;
+        if (softSprite) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.drawImage(softSprite, lx - softR, ly - softR, softR * 2, softR * 2);
+          ctx.restore();
+          return;
+        }
         const [r, g, b] = hexToRgba(params.color);
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
@@ -524,11 +580,11 @@ export function renderBrushDab(
         ctx.restore();
         return;
       }
-      const sprites = getWatercolorSprites(params.color);
-      if (sprites && sprites.length > 0) {
-        const variantIdx = params.dabIndex % WATERCOLOR_SPRITE_VARIANTS;
-        const rotIdx = params.dabIndex % WATERCOLOR_ROT_STEPS;
-        const sprite = sprites[variantIdx * WATERCOLOR_ROT_STEPS + rotIdx] ?? sprites[0];
+      const variantIdx = params.dabIndex % WATERCOLOR_SPRITE_VARIANTS;
+      const rotIdx = params.dabIndex % WATERCOLOR_ROT_STEPS;
+      const sprite =
+        typeof ctx.drawImage === 'function' ? getWatercolorSprite(params.color, variantIdx, rotIdx) : null;
+      if (sprite) {
         const halfDraw = (baseR * WATERCOLOR_SPRITE_HALF) / 54;
         if (ctx.globalCompositeOperation !== 'source-over') ctx.globalCompositeOperation = 'source-over';
         if (ctx.globalAlpha !== 1) ctx.globalAlpha = 1;

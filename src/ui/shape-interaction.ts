@@ -1,7 +1,7 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { SCENE_STAMPS } from '../content/scene-stamps';
-import { computeShapeTrailStep } from '../core/shape-trail-math';
+import { computeShapeTrailStep, type ShapeTrailStepResult } from '../core/shape-trail-math';
 import { getShapesForTier, PLAY_SHAPES } from '../core/shapes';
 import type {
   ShapeCommand,
@@ -312,22 +312,29 @@ export class ShapeInteractionController {
     };
   }
 
-  private stampTrailItemAt(x: number, y: number, moveAngle: number): number {
+  private stampTrailItemAt(
+    x: number,
+    y: number,
+    moveAngle: number,
+    precomputed?: ShapeTrailStepResult
+  ): number {
     if (!this.armedShape) return 44;
     const prefs = this.getPrefs();
     const dims = this.stack.getDimensions();
     const baseR = this.getTrailBaseRadius();
-    const isRainbowSwirl = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
-    const step = computeShapeTrailStep({
-      kind: this.armedShape.kind,
-      hasStampPath: Boolean(this.armedShape.stampPath),
-      baseR,
-      baseColor: prefs.activeColor,
-      isRainbowSwirl,
-      stepIndex: this.trailStepIdx++,
-      moveAngle,
-      seed: this.trailSeed,
-    });
+    const step =
+      precomputed ??
+      computeShapeTrailStep({
+        kind: this.armedShape.kind,
+        hasStampPath: Boolean(this.armedShape.stampPath),
+        baseR,
+        baseColor: prefs.activeColor,
+        isRainbowSwirl: prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow',
+        stepIndex: this.trailStepIdx,
+        moveAngle,
+        seed: this.trailSeed,
+      });
+    this.trailStepIdx += 1;
     const nx = -Math.sin(moveAngle) * step.offsetPerp;
     const ny = Math.cos(moveAngle) * step.offsetPerp;
     const cx = Math.max(8, Math.min(dims.width - 8, x + nx));
@@ -401,7 +408,7 @@ export class ShapeInteractionController {
 
       let spawned = 0;
       while (spawned < MAX_TRAIL_STEPS_PER_MOVE) {
-        const peek = computeShapeTrailStep({
+        const step = computeShapeTrailStep({
           kind: this.armedShape.kind,
           hasStampPath: Boolean(this.armedShape.stampPath),
           baseR,
@@ -411,12 +418,12 @@ export class ShapeInteractionController {
           moveAngle,
           seed: this.trailSeed,
         });
-        const stepDist = Math.max(16, baseR * peek.spacingMul);
+        const stepDist = Math.max(16, baseR * step.spacingMul);
         if (dist < stepDist) break;
 
         const nextX: number = this.lastTrailPt.x + ux * stepDist;
         const nextY: number = this.lastTrailPt.y + uy * stepDist;
-        this.stampTrailItemAt(nextX, nextY, moveAngle);
+        this.stampTrailItemAt(nextX, nextY, moveAngle, step);
         this.lastTrailPt = { x: nextX, y: nextY };
         dist -= stepDist;
         spawned++;

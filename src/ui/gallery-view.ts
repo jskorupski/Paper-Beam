@@ -313,6 +313,7 @@ export class GalleryView {
     this.cancelActiveHold();
     this.restoreToastHomeParent();
     this.revokeObjectUrls();
+    this.allArtworks = [];
     this.gridEl.innerHTML = '';
     this.renderedCount = 0;
     if (this.dialog.open) {
@@ -655,9 +656,12 @@ export class GalleryView {
       return;
     }
     try {
-      const artworks = await this.callbacks.db.listArtworks(false);
-      syncTopBarSheetsCountBadge(artworks.length);
-      this.callbacks.onCountChanged?.(artworks.length);
+      const count =
+        typeof this.callbacks.db.countActiveArtworks === 'function'
+          ? await this.callbacks.db.countActiveArtworks()
+          : (await this.callbacks.db.listArtworks(false)).length;
+      syncTopBarSheetsCountBadge(count);
+      this.callbacks.onCountChanged?.(count);
     } catch {
       // Non-fatal
     }

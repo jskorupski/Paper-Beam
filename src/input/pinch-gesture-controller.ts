@@ -121,6 +121,12 @@ export class PinchGestureController {
       targetDispX,
       targetDispY,
     });
-    stack.setZoom(nextZoom, panX, panY);
+    if (typeof stack.runBatchedRender === 'function') {
+      stack.runBatchedRender(() => {
+        stack.setZoom(nextZoom, panX, panY);
+      });
+    } else {
+      stack.setZoom(nextZoom, panX, panY);
+    }
   }
 }

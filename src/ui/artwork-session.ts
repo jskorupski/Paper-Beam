@@ -539,10 +539,22 @@ export class ArtworkSessionManager {
     storedCommandCount: number
   ): Promise<void> {
     const st = this.getOrInitState(artworkId);
-    const tiles = await this.stack.captureAllPersistTiles(artworkId);
+    const sceneMeta = this.captureScenePersistMeta(prefs);
+    const existingWarm = this.warmCache.get(artworkId);
+    const canReuseWarmTiles =
+      Boolean(existingWarm) &&
+      existingWarm !== null &&
+      existingWarm.revision === st.revision &&
+      existingWarm.storedCommandCount === storedCommandCount &&
+      existingWarm.meta.width === sceneMeta.width &&
+      existingWarm.meta.height === sceneMeta.height &&
+      !this.stack.hasPendingRotationOrigin?.();
+    const tiles =
+      canReuseWarmTiles && existingWarm
+        ? existingWarm.tiles
+        : await this.stack.captureAllPersistTiles(artworkId);
     const now = Date.now();
     const emptyBuf = new ArrayBuffer(0);
-    const sceneMeta = this.captureScenePersistMeta(prefs);
     const meta: StoredArtworkMeta = {
       id: artworkId,
       createdAt: now,

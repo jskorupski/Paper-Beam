@@ -23,6 +23,11 @@ function getEncodeScratchU32(minWords: number): Uint32Array {
   return scratchU32;
 }
 
+/** Releases the transient RGBA PackBits encoding scratch buffer. */
+export function disposeRleScratch(): void {
+  scratchU32 = null;
+}
+
 /** Fast scan verifying whether any pixel in `pixels` has non-zero alpha. */
 export function isAllTransparentRgba(pixels: Uint32Array): boolean {
   for (let i = 0; i < pixels.length; i++) {

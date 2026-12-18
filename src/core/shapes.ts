@@ -134,6 +134,21 @@ export function traceShapePath(ctx: CanvasRenderingContext2D, kind: ShapeKind, r
 }
 
 const SHAPE_SYM_SCRATCH: SymmetryCopy[] = [];
+const MAX_STAMP_PATH_CACHE = 48;
+const stampPathCache = new Map<string, Path2D>();
+
+function getCachedStampPath(pathData: string): Path2D | null {
+  if (typeof Path2D === 'undefined') return null;
+  const hit = stampPathCache.get(pathData);
+  if (hit) return hit;
+  if (stampPathCache.size >= MAX_STAMP_PATH_CACHE) {
+    const oldest = stampPathCache.keys().next().value;
+    if (oldest !== undefined) stampPathCache.delete(oldest);
+  }
+  const created = new Path2D(pathData);
+  stampPathCache.set(pathData, created);
+  return created;
+}
 
 function resolveShapeSymmetryFlips(mode: SymmetryMode, copyIndex: number): { flipX: number; flipY: number } {
   if (mode === 'mirror_x') return { flipX: copyIndex === 1 ? -1 : 1, flipY: 1 };
@@ -166,17 +181,19 @@ function renderSingleShape(
   ctx.rotate(cmd.rotationRad);
 
   if (cmd.stampPath) {
-    const path = new Path2D(cmd.stampPath);
-    const scale = Math.min(cmd.rx, cmd.ry) / 48;
-    ctx.scale(scale, scale);
-    ctx.translate(-50, -50);
-    ctx.fillStyle = cmd.color;
-    ctx.strokeStyle = cmd.color;
-    ctx.lineWidth = Math.max(3, cmd.strokeWidth / Math.max(0.5, scale));
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (cmd.styleMode === 'fill' || cmd.styleMode === 'both') ctx.fill(path);
-    if (cmd.styleMode === 'outline' || cmd.styleMode === 'both') ctx.stroke(path);
+    const path = getCachedStampPath(cmd.stampPath);
+    if (path) {
+      const scale = Math.min(cmd.rx, cmd.ry) / 48;
+      ctx.scale(scale, scale);
+      ctx.translate(-50, -50);
+      ctx.fillStyle = cmd.color;
+      ctx.strokeStyle = cmd.color;
+      ctx.lineWidth = Math.max(3, cmd.strokeWidth / Math.max(0.5, scale));
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (cmd.styleMode === 'fill' || cmd.styleMode === 'both') ctx.fill(path);
+      if (cmd.styleMode === 'outline' || cmd.styleMode === 'both') ctx.stroke(path);
+    }
     ctx.restore();
     return;
   }

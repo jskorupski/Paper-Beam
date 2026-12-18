@@ -13,6 +13,7 @@ import {
   isPhoneViewport,
   isPortraitPhoneViewport,
   type PaletteTabId,
+  scheduleContainerScrollCue,
   setElementHidden,
   syncActiveColorVar,
   syncDeskPopoverTriggers,
@@ -368,7 +369,7 @@ export function attachStudioViewportObservers(params: {
   stack: CanvasStack;
   syncDisplay: (allowRotationExpand: boolean) => void;
   onEscape: () => void;
-  onScrollOrResize: () => void;
+  onScrollOrResize?: () => void;
   onHideFlush?: () => void;
 }): (isWindowResize?: boolean) => void {
   const readVisualH = () => Math.round(window.visualViewport?.height ?? window.innerHeight);
@@ -405,10 +406,9 @@ export function attachStudioViewportObservers(params: {
     });
   };
 
-  document
-    .getElementById('tool-rail')
-    ?.addEventListener('scroll', params.onScrollOrResize, { passive: true });
-  params.rack.addEventListener('scroll', params.onScrollOrResize, { passive: true });
+  const toolRailEl = document.getElementById('tool-rail');
+  toolRailEl?.addEventListener('scroll', () => scheduleContainerScrollCue(toolRailEl), { passive: true });
+  params.rack.addEventListener('scroll', () => scheduleContainerScrollCue(params.rack), { passive: true });
   window.addEventListener('resize', () => scheduleViewportSync(true), { passive: true });
   window.addEventListener(
     'orientationchange',

@@ -1,9 +1,11 @@
 import { getCuratedStickerById } from '../content/starter-stickers';
+import { MAX_STICKERS_PER_SHEET } from '../core/constants';
 import { applyDieCutBorderToRgba, DIE_CUT_BORDER_PX } from '../core/die-cut';
 import { decodeAssetRgbaToBytes } from '../core/rle-codec';
 import type { StickerAsset, StickerFinish, StickerInstance } from '../core/types';
 
 export const STICKER_CACHE_MAX_LRU = 16;
+export const STICKER_CACHE_ACTIVE_CAP = MAX_STICKERS_PER_SHEET + 4;
 export const CURATED_STICKER_RASTER_PX = 224;
 
 const STICKER_SHADOW_PAD_PX = 14;
@@ -347,12 +349,49 @@ export class StickerLayerManager {
     this.clampInstancesToBounds(width, height);
   }
 
+  private intersectsDirtyClips(
+    inst: StickerInstance,
+    dirtyClips: readonly { minX: number; minY: number; maxX: number; maxY: number }[]
+  ): boolean {
+    const key = `${inst.assetId}::${inst.finish}`;
+    const hit = this.lruCache.get(key);
+    const dims = hit ?? this.getAssetDimensions(inst.assetId);
+    const shadowPad = hit ? hit.shadowPad : STICKER_SHADOW_PAD_PX;
+    const hw = (dims.width * 0.5 + shadowPad + 2) * inst.scale;
+    const hh = (dims.height * 0.5 + shadowPad + 2) * inst.scale;
+    let aabbHw = hw;
+    let aabbHh = hh;
+    if (inst.rotationRad !== 0) {
+      const cos = Math.abs(Math.cos(inst.rotationRad));
+      const sin = Math.abs(Math.sin(inst.rotationRad));
+      aabbHw = hw * cos + hh * sin;
+      aabbHh = hw * sin + hh * cos;
+    }
+    const sMinX = inst.cx - aabbHw;
+    const sMaxX = inst.cx + aabbHw;
+    const sMinY = inst.cy - aabbHh;
+    const sMaxY = inst.cy + aabbHh;
+    for (let i = 0; i < dirtyClips.length; i++) {
+      const r = dirtyClips[i];
+      if (sMaxX >= r.minX && sMinX <= r.maxX && sMaxY >= r.minY && sMinY <= r.maxY) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   renderToContext(
     ctx: CanvasRenderingContext2D,
     selectedInstanceId: string | null = null,
-    displayScale = 1
+    displayScale = 1,
+    dirtyClips?: readonly { minX: number; minY: number; maxX: number; maxY: number }[] | null
   ): void {
+    const hasClips = Boolean(dirtyClips && dirtyClips.length > 0);
     for (const inst of this.instances) {
+      const isSelected = selectedInstanceId !== null && inst.instanceId === selectedInstanceId;
+      if (hasClips && !isSelected && dirtyClips && !this.intersectsDirtyClips(inst, dirtyClips)) {
+        continue;
+      }
       const cached = this.getOrRasterizeCanvas(inst.assetId, inst.finish);
       if (!cached) continue;
 
@@ -367,7 +406,7 @@ export class StickerLayerManager {
         -cached.height / 2 - cached.shadowPad
       );
 
-      if (selectedInstanceId !== null && inst.instanceId === selectedInstanceId) {
+      if (isSelected) {
         this.drawSelectionOverlay(ctx, cached.width, cached.height, inst.scale, displayScale);
       }
 
@@ -484,10 +523,10 @@ export class StickerLayerManager {
       for (const inst of this.instances) {
         activeKeys.add(`${inst.assetId}::${inst.finish}`);
       }
-      const cap = Math.min(32, Math.max(STICKER_CACHE_MAX_LRU, activeKeys.size + 2));
+      const cap = Math.min(STICKER_CACHE_ACTIVE_CAP, Math.max(STICKER_CACHE_MAX_LRU, activeKeys.size + 2));
       for (const oldestKey of [...this.lruCache.keys()]) {
         if (this.lruCache.size < cap) break;
-        if (activeKeys.has(oldestKey) && this.lruCache.size < 32) continue;
+        if (activeKeys.has(oldestKey) && this.lruCache.size < STICKER_CACHE_ACTIVE_CAP) continue;
         const oldest = this.lruCache.get(oldestKey);
         if (oldest) {
           oldest.canvas.width = 0;

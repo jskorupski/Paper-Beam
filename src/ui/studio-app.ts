@@ -84,6 +84,7 @@ export class StudioApp {
   private syncDisplay?: (allowRotationExpand?: boolean, allowSameOrientationFit?: boolean) => void;
   private cachedMetrics: VpSync.CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
   private cameraUiRaf = 0;
+  private lastCameraZoomed = false;
   private replayOpening = false;
 
   constructor() {
@@ -310,7 +311,6 @@ export class StudioApp {
         void this.persistCommand(cmd);
       },
     });
-
     const onTap = () => {
       this.sound.playButtonTap();
       this.haptics.trigger('tap');
@@ -322,9 +322,13 @@ export class StudioApp {
       if (this.cameraUiRaf !== 0) return;
       this.cameraUiRaf = requestAnimationFrame(() => {
         this.cameraUiRaf = 0;
-        this.panRailCtrl.sync();
-        this.stack.invalidateCachedRect();
+        const railToggled = this.panRailCtrl.sync();
+        const nextZoomed = this.stack.getZoom() > 1.05;
+        const zoomEdge = nextZoomed !== this.lastCameraZoomed;
+        if (zoomEdge) this.lastCameraZoomed = nextZoomed;
+        if (!railToggled && !zoomEdge) return;
         this.syncColoringUi();
+        this.stack.invalidateCachedRect();
         VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
       });
     };
@@ -346,7 +350,6 @@ export class StudioApp {
     this.syncToolUi();
     this.syncUndoRedoUi();
     this.syncColoringUi();
-
     const onViewportChange = () => {
       VpSync.syncSheetContextMounts(this.stack.getActiveColoringPageId() !== null);
       const nextClass = isPhoneViewport() ? 'phone' : isCompactTabletViewport() ? 'compact' : 'tablet';
@@ -360,7 +363,6 @@ export class StudioApp {
       syncContainerScrollCue(document.getElementById('tool-rail'));
       syncContainerScrollCue(this.rack);
     };
-
     const finishApplyState = () => {
       this.syncColoringUi();
       this.syncUndoRedoUi();
@@ -404,7 +406,6 @@ export class StudioApp {
       stack: this.stack,
       syncDisplay: syncDisplayAndEmptySheet,
       onEscape,
-      onScrollOrResize: onViewportChange,
       onHideFlush: () => {
         if (this.stack.getActiveStrokeCount() === 0) void this.notebooks.flushIfDirty();
       },
@@ -427,7 +428,6 @@ export class StudioApp {
 
   private syncColorTrayForViewport = (resetPhoneHidden: boolean) =>
     VpSync.syncColorTrayForViewport(this.stack.getActiveColoringPageId() !== null, resetPhoneHidden);
-
   private selectActiveColor(hex: string, continuous = false): void {
     this.prefs.activeColor = hex;
     syncActiveColorVar(this.shell, hex);
@@ -461,7 +461,6 @@ export class StudioApp {
     this.activePaletteTab = VpSync.syncPaletteTabsDom(this.prefs.tier, this.activePaletteTab, this.rack);
     this.modals.tierController.renderColorControls(this.prefs, this.activePaletteTab);
   }
-
   private renderShapesUi = () => this.shapeInteraction.renderPopover(this.shell, () => this.closePopovers());
   private disarmShapes = () => {
     this.shapeInteraction.disarm();

@@ -469,19 +469,23 @@ export function executeColoringFillOp(
         layerCtx.restore();
         return true;
       }
-      // Glitter fill preserves exact deterministic pixel seeding over full-canvas ID map via staging buffer
-      staging.width = logicalWidth;
-      staging.height = logicalHeight;
-      sCtx.clearRect(0, 0, logicalWidth, logicalHeight);
-      sCtx.drawImage(layerCtx.canvas, 0, 0);
-      const img = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);
-      const changed = fillRegionWithWallDilation(img.data, regionMap, rid, fillRgba, cmd.seed);
+      // Glitter / translucent fill operates directly inside the `(ox, oy, rw, rh)` sub-buffer with 1 readback.
+      const changed = fillRegionWithWallDilation(
+        fullImg.data,
+        regionMap,
+        rid,
+        fillRgba,
+        cmd.seed,
+        ox,
+        oy,
+        rw
+      );
       if (changed) {
-        sCtx.putImageData(img, 0, 0, ox, oy, rw, rh);
+        sCtx.putImageData(fullImg, 0, 0);
         layerCtx.save();
         layerCtx.setTransform(1, 0, 0, 1, 0, 0);
         layerCtx.clearRect(ox, oy, rw, rh);
-        layerCtx.drawImage(staging, ox, oy, rw, rh, ox, oy, rw, rh);
+        layerCtx.drawImage(staging, 0, 0, rw, rh, ox, oy, rw, rh);
         layerCtx.restore();
       }
       return changed;

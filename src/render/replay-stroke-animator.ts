@@ -1,5 +1,11 @@
-import { getDabStepPx, shouldUseWetTileComposite } from '../core/brush-math';
+import {
+  getBrushDabMarginPx,
+  getDabStepPx,
+  getWetTileDabMarginPx,
+  shouldUseWetTileComposite,
+} from '../core/brush-math';
 import { MAX_CHECKPOINTS } from '../core/constants';
+import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
 import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
 import { type SampledDab, sampleSplineDabs } from '../core/spline';
 import type {
@@ -20,10 +26,12 @@ import { ensureResizedPaintLayers, resolvePatternTileCanvas } from './command-ru
 import { compositeDisplayFrame, type LogicalDirtyBounds, type RippleEffect } from './display-compositor';
 import { ensureScratchSurface, resetLayerStylesOp } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
-import { type ActiveStrokeState, commitActiveStrokeWetTiles, stampStrokeDab } from './stroke-executor';
+import { type ActiveStrokeState, commitActiveStrokeWetTiles, stampDabBatch } from './stroke-executor';
+import { clearWatercolorStrokeCache, trimWatercolorTailTilePool } from './watercolor-compositor';
 import type { WetTilePool } from './wet-tile-pool';
 
 const REPLAY_ANIM_POINTER_ID = -9001;
+const replaySymScratch: SymmetryCopy[] = [];
 export const MAX_RLE_CHECKPOINTS = MAX_CHECKPOINTS;
 export const REPLAY_MIN_DURATION_MS = 4000;
 export const REPLAY_MAX_DURATION_MS = 18000;
@@ -334,6 +342,7 @@ export class ReplayStrokeAnimator {
   private durationMs = 200;
   private deps: ReplayStrokeAnimatorDeps | null = null;
   private wroteDryDabs = false;
+  private strokeDirtyBounds: LogicalDirtyBounds | null = null;
 
   isActive(): boolean {
     return this.stroke !== null;
@@ -439,23 +448,39 @@ export class ReplayStrokeAnimator {
     const progress = Math.max(0, Math.min(1, this.elapsedMs / this.durationMs));
     const targetCount = Math.max(1, Math.min(this.dabs.length, Math.ceil(progress * this.dabs.length)));
 
-    const trackBounds = this.stroke.symmetry === 'none' && !this.stroke.isWet;
     let minX = Infinity;
     let minY = Infinity;
     let maxX = -Infinity;
     let maxY = -Infinity;
 
-    while (this.nextDabIdx < targetCount) {
-      const i = this.nextDabIdx;
-      const dab = this.dabs[i];
-      const prev = i > 0 ? this.dabs[i - 1] : this.dabs[0];
-      if (trackBounds) {
-        if (dab.x < minX) minX = dab.x;
-        if (dab.y < minY) minY = dab.y;
-        if (dab.x > maxX) maxX = dab.x;
-        if (dab.y > maxY) maxY = dab.y;
+    if (this.nextDabIdx < targetCount) {
+      const startIdx = this.nextDabIdx;
+      const batchDabs = this.dabs.slice(startIdx, targetCount);
+      const prevDab = startIdx > 0 ? this.dabs[startIdx - 1] : this.dabs[0];
+      const sym = this.stroke.symmetry;
+      const symCx = this.stroke.symmetryCenter.x;
+      const symCy = this.stroke.symmetryCenter.y;
+      for (let bi = 0; bi < batchDabs.length; bi++) {
+        const dab = batchDabs[bi];
+        const copyCount = expandSymmetryPointInto(
+          dab.x,
+          dab.y,
+          symCx,
+          symCy,
+          sym,
+          dab.arcDist,
+          replaySymScratch
+        );
+        for (let ci = 0; ci < copyCount; ci++) {
+          const cp = replaySymScratch[ci];
+          if (cp.x < minX) minX = cp.x;
+          if (cp.y < minY) minY = cp.y;
+          if (cp.x > maxX) maxX = cp.x;
+          if (cp.y > maxY) maxY = cp.y;
+        }
       }
-      stampStrokeDab({
+
+      stampDabBatch({
         layerCtx: targetCtx,
         wetPool: this.deps.wetPool,
         poolStrokeId: REPLAY_ANIM_POINTER_ID,
@@ -468,42 +493,58 @@ export class ReplayStrokeAnimator {
         brushEdge: this.cmd.brushEdge,
         slotIndex: this.cmd.slotIndex,
         seed: this.cmd.seed,
-        dabIndex: i,
-        dab,
-        prevX: prev.x,
-        prevY: prev.y,
+        startDabIndex: startIdx,
+        dabs: batchDabs,
+        initialPrevX: prevDab.x,
+        initialPrevY: prevDab.y,
         prevCopies: this.prevCopies,
         isWet: this.stroke.isWet,
         hasClipMask: this.stroke.clipMask !== null,
         logicalWidth: this.deps.logicalWidth,
         logicalHeight: this.deps.logicalHeight,
-        symmetry: this.stroke.symmetry,
+        symmetry: sym,
         symmetryCenter: this.stroke.symmetryCenter,
       });
-      this.nextDabIdx += 1;
+
+      const lastDab = batchDabs[batchDabs.length - 1];
+      this.nextDabIdx = targetCount;
       if (!this.stroke.isWet) this.wroteDryDabs = true;
       this.stroke.dabIndex = this.nextDabIdx;
-      this.stroke.prevX = dab.x;
-      this.stroke.prevY = dab.y;
+      this.stroke.prevX = lastDab.x;
+      this.stroke.prevY = lastDab.y;
     }
 
-    const pad = Math.ceil(this.cmd.size * 2.6 + 24);
-    const dirtyBounds: LogicalDirtyBounds | null =
-      trackBounds && Number.isFinite(minX)
+    const baseMargin = this.stroke.isWet
+      ? getWetTileDabMarginPx(this.cmd.tool, this.cmd.size)
+      : getBrushDabMarginPx(this.cmd.tool, this.cmd.size);
+    const pad = Math.ceil(baseMargin + 24);
+    const batchDirtyBounds: LogicalDirtyBounds | null = Number.isFinite(minX)
+      ? {
+          minX: Math.max(0, Math.floor(minX - pad)),
+          minY: Math.max(0, Math.floor(minY - pad)),
+          maxX: Math.min(this.deps.logicalWidth, Math.ceil(maxX + pad)),
+          maxY: Math.min(this.deps.logicalHeight, Math.ceil(maxY + pad)),
+        }
+      : null;
+
+    if (batchDirtyBounds) {
+      this.strokeDirtyBounds = this.strokeDirtyBounds
         ? {
-            minX: Math.max(0, Math.floor(minX - pad)),
-            minY: Math.max(0, Math.floor(minY - pad)),
-            maxX: Math.min(this.deps.logicalWidth, Math.ceil(maxX + pad)),
-            maxY: Math.min(this.deps.logicalHeight, Math.ceil(maxY + pad)),
+            minX: Math.min(this.strokeDirtyBounds.minX, batchDirtyBounds.minX),
+            minY: Math.min(this.strokeDirtyBounds.minY, batchDirtyBounds.minY),
+            maxX: Math.max(this.strokeDirtyBounds.maxX, batchDirtyBounds.maxX),
+            maxY: Math.max(this.strokeDirtyBounds.maxY, batchDirtyBounds.maxY),
           }
-        : null;
+        : batchDirtyBounds;
+    }
 
     if (this.nextDabIdx >= this.dabs.length) {
       const overflowMs = Math.max(0, this.elapsedMs - this.durationMs);
+      const finalBounds = this.cmd.tool === 'watercolor' ? this.strokeDirtyBounds : batchDirtyBounds;
       this.commit();
-      return { done: true, overflowMs, dirtyBounds };
+      return { done: true, overflowMs, dirtyBounds: finalBounds };
     }
-    return { done: false, overflowMs: 0, dirtyBounds };
+    return { done: false, overflowMs: 0, dirtyBounds: batchDirtyBounds };
   }
 
   commit(): void {
@@ -520,15 +561,18 @@ export class ReplayStrokeAnimator {
         wetPool: this.deps.wetPool,
       });
     }
+    clearWatercolorStrokeCache(REPLAY_ANIM_POINTER_ID);
     this.deps.activeStrokes.delete(REPLAY_ANIM_POINTER_ID);
     this.resetFields();
   }
 
   dispose(): void {
+    clearWatercolorStrokeCache(REPLAY_ANIM_POINTER_ID);
     if (this.stroke && this.deps) {
       this.deps.activeStrokes.delete(REPLAY_ANIM_POINTER_ID);
       if (this.stroke.isWet) {
         this.deps.wetPool.rollbackStroke(REPLAY_ANIM_POINTER_ID);
+        trimWatercolorTailTilePool();
       }
     }
     this.resetFields();
@@ -543,6 +587,7 @@ export class ReplayStrokeAnimator {
     this.elapsedMs = 0;
     this.deps = null;
     this.wroteDryDabs = false;
+    this.strokeDirtyBounds = null;
   }
 }
 

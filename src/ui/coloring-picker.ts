@@ -53,6 +53,8 @@ export class ColoringPickerModal {
   private onTapFeedback: () => void;
   private options: ColoringPickerOptions;
   private selectionLocked = false;
+  private gridBuilt = false;
+  private pageCardById = new Map<string, HTMLButtonElement>();
 
   constructor(
     shell: HTMLElement,
@@ -88,7 +90,12 @@ export class ColoringPickerModal {
 
   open(): void {
     this.selectionLocked = false;
-    this.renderGrid();
+    if (!this.gridBuilt || this.gridContainer.childElementCount === 0) {
+      this.renderGrid();
+      this.gridBuilt = true;
+    } else {
+      this.syncActivePageCard();
+    }
     this.gridContainer.scrollTop = 0;
     if (!this.dialog.open) {
       this.dialog.showModal();
@@ -96,9 +103,15 @@ export class ColoringPickerModal {
   }
 
   close(): void {
-    this.gridContainer.innerHTML = '';
     if (this.dialog.open) {
       this.dialog.close();
+    }
+  }
+
+  private syncActivePageCard(): void {
+    const activePageId = this.options.getActivePageId?.() ?? null;
+    for (const [pageId, card] of this.pageCardById) {
+      card.classList.toggle('active', pageId === activePageId);
     }
   }
 
@@ -146,6 +159,7 @@ export class ColoringPickerModal {
 
   private renderGrid(): void {
     this.gridContainer.innerHTML = '';
+    this.pageCardById.clear();
     const activePageId = this.options.getActivePageId?.() ?? null;
 
     const shelf = document.createElement('div');
@@ -191,7 +205,7 @@ export class ColoringPickerModal {
           const tier = this.options.getTier?.() ?? 'play';
           const picked = createSurpriseColoringPage({
             complexity: tierToComplexity(tier),
-            excludeId: activePageId,
+            excludeId: this.options.getActivePageId?.() ?? null,
           });
           this.onSelectPage(picked);
         },
@@ -213,7 +227,7 @@ export class ColoringPickerModal {
             const picked = createSurpriseColoringPage({
               theme: themeMeta.id,
               complexity: tierToComplexity(tier),
-              excludeId: activePageId,
+              excludeId: this.options.getActivePageId?.() ?? null,
             });
             this.onSelectPage(picked);
           },
@@ -264,6 +278,7 @@ export class ColoringPickerModal {
         this.close();
         this.onSelectPage(page);
       });
+      this.pageCardById.set(page.id, card);
       this.gridContainer.appendChild(card);
     }
   }

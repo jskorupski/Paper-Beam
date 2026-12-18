@@ -62,6 +62,7 @@ export class StickerStudioModal {
   private activeColor = '#EE3233';
   private activePointerId: number | null = null;
   private lastPoint: { x: number; y: number } | null = null;
+  private cachedDrawRect: { left: number; top: number; width: number; height: number } | null = null;
   private hasDrawnInk = false;
   private customCounter = 1;
 
@@ -148,6 +149,13 @@ export class StickerStudioModal {
     });
 
     this.bindCanvasPointers();
+    window.addEventListener(
+      'resize',
+      () => {
+        this.cachedDrawRect = null;
+      },
+      { passive: true }
+    );
   }
 
   isOpen(): boolean {
@@ -173,6 +181,7 @@ export class StickerStudioModal {
     this.ownTabBtn.classList.toggle('active', !isPack);
     this.packTabBtn.setAttribute('aria-selected', isPack ? 'true' : 'false');
     this.ownTabBtn.setAttribute('aria-selected', isPack ? 'false' : 'true');
+    this.cachedDrawRect = null;
     if (!isPack && this.drawCanvas.width !== STICKER_DRAW_BUFFER_PX) {
       this.drawCanvas.width = STICKER_DRAW_BUFFER_PX;
       this.drawCanvas.height = STICKER_DRAW_BUFFER_PX;
@@ -185,6 +194,7 @@ export class StickerStudioModal {
     this.hasDrawnInk = false;
     this.activePointerId = null;
     this.lastPoint = null;
+    this.cachedDrawRect = null;
     this.drawCanvas.width = STICKER_DRAW_BUFFER_PX;
     this.drawCanvas.height = STICKER_DRAW_BUFFER_PX;
     this.clearDrawCanvas();
@@ -225,6 +235,7 @@ export class StickerStudioModal {
   private teardownBuffers(): void {
     this.activePointerId = null;
     this.lastPoint = null;
+    this.cachedDrawRect = null;
     // Release custom draw pad backing store (`CANVAS-MEM-01`)
     this.drawCanvas.width = 0;
     this.drawCanvas.height = 0;
@@ -427,7 +438,12 @@ export class StickerStudioModal {
   }
 
   private clientToCanvas(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.drawCanvas.getBoundingClientRect();
+    let rect = this.cachedDrawRect;
+    if (!rect) {
+      const measured = this.drawCanvas.getBoundingClientRect();
+      rect = { left: measured.left, top: measured.top, width: measured.width, height: measured.height };
+      if (rect.width > 0 && rect.height > 0) this.cachedDrawRect = rect;
+    }
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
     const ny = (clientY - rect.top) / Math.max(1, rect.height);
     return {
@@ -470,6 +486,7 @@ export class StickerStudioModal {
       } catch {
         // Ignore synthetic test pointers
       }
+      this.cachedDrawRect = null;
       const pt = this.clientToCanvas(e.clientX, e.clientY);
       this.activePointerId = e.pointerId;
       this.lastPoint = pt;
@@ -495,6 +512,7 @@ export class StickerStudioModal {
       if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
       this.lastPoint = null;
+      this.cachedDrawRect = null;
     };
 
     this.drawCanvas.addEventListener('pointerup', endStroke);

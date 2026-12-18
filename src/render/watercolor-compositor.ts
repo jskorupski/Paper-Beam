@@ -8,6 +8,7 @@ const PADDED_TILE_DIM = WET_TILE_SIZE + RIM_PAD_PX * 2;
 const MAX_CACHED_PAIR_POOL = 96;
 const WARM_FREE_PAIR_RESERVE = 24;
 const MAX_TAIL_TILE_POOL = 48;
+export const IDLE_TAIL_TILE_POOL_CAP = 24;
 
 interface TileSurfacePair {
   wash: HTMLCanvasElement;
@@ -59,6 +60,22 @@ export function acquireWatercolorTailTile(
   slot.ctx.setTransform(1, 0, 0, 1, 0, 0);
   slot.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
   return slot;
+}
+
+/** Trims excess transient wet-tail preview tiles down to `maxIdle` (`CANVAS-MEM-01`). */
+export function trimWatercolorTailTilePool(maxIdle = IDLE_TAIL_TILE_POOL_CAP): void {
+  const cap = Math.max(0, Math.floor(maxIdle));
+  while (tailTilePool.length > cap) {
+    const excess = tailTilePool.pop();
+    if (!excess) break;
+    excess.canvas.width = 0;
+    excess.canvas.height = 0;
+  }
+}
+
+/** Returns the current allocated count of transient wet-tail preview tiles. */
+export function getWatercolorTailTilePoolSize(): number {
+  return tailTilePool.length;
 }
 
 function makeTileSurface(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
@@ -547,10 +564,5 @@ export function compositeWatercolorTiles(params: {
   }
   targetCtx.restore();
 
-  while (tailTilePool.length > MAX_TAIL_TILE_POOL) {
-    const excess = tailTilePool.pop();
-    if (!excess) break;
-    excess.canvas.width = 0;
-    excess.canvas.height = 0;
-  }
+  trimWatercolorTailTilePool(MAX_TAIL_TILE_POOL);
 }

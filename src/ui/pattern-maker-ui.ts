@@ -49,6 +49,7 @@ export class PatternStudioModal {
   private colorRowEl: HTMLElement;
   private tilingRowEl: HTMLElement | null;
   private tilingButtons: HTMLButtonElement[] = [];
+  private starterButtons: HTMLButtonElement[] = [];
   private shell: HTMLElement;
 
   private activeTier: StudioTier = 'create';
@@ -61,6 +62,7 @@ export class PatternStudioModal {
   private activeStroke: PatternTileStroke | null = null;
   private activeDabCount = 0;
   private activePointerId: number | null = null;
+  private cachedDrawRect: { left: number; top: number; width: number; height: number } | null = null;
   private strokeSeq = 0;
   private commitSeq = 0;
   private lastCustomSig: string | null = null;
@@ -126,7 +128,7 @@ export class PatternStudioModal {
       this.activeStroke = null;
       this.bgHex = DEFAULT_PATTERN_BG;
       this.onTapFeedback();
-      this.renderStarterRow();
+      this.syncStarterSelection();
       this.redrawBoth();
     });
 
@@ -135,6 +137,13 @@ export class PatternStudioModal {
     });
 
     this.bindDrawCanvasPointers();
+    window.addEventListener(
+      'resize',
+      () => {
+        this.cachedDrawRect = null;
+      },
+      { passive: true }
+    );
     this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       this.onTapFeedback();
@@ -156,6 +165,7 @@ export class PatternStudioModal {
     this.drawCanvas.height = PATTERN_TILE_SIZE;
     this.previewCanvas.width = PATTERN_TILE_SIZE * 2;
     this.previewCanvas.height = PATTERN_TILE_SIZE * 2;
+    this.cachedDrawRect = null;
 
     this.renderStarterRow();
     this.renderColorRow();
@@ -170,6 +180,7 @@ export class PatternStudioModal {
   close(): void {
     this.activePointerId = null;
     this.activeStroke = null;
+    this.cachedDrawRect = null;
     this.releaseStarterSwatches();
     this.drawCanvas.width = 0;
     this.drawCanvas.height = 0;
@@ -185,7 +196,16 @@ export class PatternStudioModal {
       c.width = 0;
       c.height = 0;
     }
+    this.starterButtons = [];
     this.starterRowEl.innerHTML = '';
+  }
+
+  private syncStarterSelection(): void {
+    for (const btn of this.starterButtons) {
+      const active = btn.dataset.starterPattern === this.selectedStarterId;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
   }
 
   private selectTilingMode(mode: PatternTilingMode): void {
@@ -194,7 +214,7 @@ export class PatternStudioModal {
     this.tiling = mode;
     this.selectedStarterId = null;
     this.onTapFeedback();
-    this.renderStarterRow();
+    this.syncStarterSelection();
     this.syncTilingButtons();
     this.redrawBoth();
   }
@@ -221,10 +241,11 @@ export class PatternStudioModal {
         this.strokes = [];
         this.activeStroke = null;
         this.onTapFeedback();
-        this.renderStarterRow();
+        this.syncStarterSelection();
         this.redrawBoth();
       });
 
+      this.starterButtons.push(btn);
       this.starterRowEl.appendChild(btn);
     }
   }
@@ -301,7 +322,12 @@ export class PatternStudioModal {
   }
 
   private clientToTile(clientX: number, clientY: number): { x: number; y: number } {
-    const rect = this.drawCanvas.getBoundingClientRect();
+    let rect = this.cachedDrawRect;
+    if (!rect) {
+      const measured = this.drawCanvas.getBoundingClientRect();
+      rect = { left: measured.left, top: measured.top, width: measured.width, height: measured.height };
+      if (rect.width > 0 && rect.height > 0) this.cachedDrawRect = rect;
+    }
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
     const ny = (clientY - rect.top) / Math.max(1, rect.height);
     return {
@@ -314,6 +340,7 @@ export class PatternStudioModal {
     const endStroke = (e: PointerEvent, commit: boolean) => {
       if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
+      this.cachedDrawRect = null;
       if (commit && this.activeStroke) {
         this.strokes.push(this.activeStroke);
       }
@@ -332,9 +359,10 @@ export class PatternStudioModal {
       if (this.selectedStarterId !== null) {
         this.selectedStarterId = null;
         this.strokes = [];
-        this.renderStarterRow();
+        this.syncStarterSelection();
         this.redrawBoth();
       }
+      this.cachedDrawRect = null;
       const pt = this.clientToTile(e.clientX, e.clientY);
       const seed = deriveSeed(9001, ++this.strokeSeq);
       this.activePointerId = e.pointerId;

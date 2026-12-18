@@ -83,6 +83,8 @@ export class FoldStudioModal {
   private activeSnip: Point2D[] = [];
   private activePointerId: number | null = null;
   private touchScissorReticlePt: Point2D | null = null;
+  private cachedPreviewRect: { left: number; top: number; width: number; height: number } | null = null;
+  private previewRafId = 0;
   private cachedLiveCanvas: HTMLCanvasElement | null = null;
   private cachedLiveKey = '';
 
@@ -158,6 +160,7 @@ export class FoldStudioModal {
         ) {
           const expanded = this.liveColEl?.classList.toggle('is-expanded') ?? false;
           this.liveColEl?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+          this.cachedPreviewRect = null;
           this.onTapFeedback();
         }
       };
@@ -241,6 +244,13 @@ export class FoldStudioModal {
     });
 
     this.bindCanvasPointers();
+    window.addEventListener(
+      'resize',
+      () => {
+        this.cachedPreviewRect = null;
+      },
+      { passive: true }
+    );
     this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       this.onTapFeedback();
@@ -284,6 +294,8 @@ export class FoldStudioModal {
     this.ops = [];
     this.activeSnip = [];
     this.lastKeptRatio = 1;
+    this.cachedPreviewRect = null;
+    this.cancelScheduledPreview();
     this.previewCanvas.width = 420;
     this.previewCanvas.height = 420;
     if (this.liveUnfoldedCanvas) {
@@ -304,6 +316,8 @@ export class FoldStudioModal {
     this.activePointerId = null;
     this.activeSnip = [];
     this.touchScissorReticlePt = null;
+    this.cachedPreviewRect = null;
+    this.cancelScheduledPreview();
     // Release preview backing stores on close (`CANVAS-MEM-01`)
     this.previewCanvas.width = 0;
     this.previewCanvas.height = 0;
@@ -491,8 +505,34 @@ export class FoldStudioModal {
     this.renderPunchButtons();
   }
 
+  private cancelScheduledPreview(): void {
+    if (this.previewRafId !== 0) {
+      if (typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(this.previewRafId);
+      }
+      this.previewRafId = 0;
+    }
+  }
+
+  private scheduleRedrawPreview(): void {
+    if (typeof requestAnimationFrame !== 'function') {
+      this.redrawPreview();
+      return;
+    }
+    if (this.previewRafId !== 0) return;
+    this.previewRafId = requestAnimationFrame(() => {
+      this.previewRafId = 0;
+      this.redrawPreview();
+    });
+  }
+
   private clientToWedge(clientX: number, clientY: number, isTouch: boolean): Point2D {
-    const rect = this.previewCanvas.getBoundingClientRect();
+    let rect = this.cachedPreviewRect;
+    if (!rect) {
+      const measured = this.previewCanvas.getBoundingClientRect();
+      rect = { left: measured.left, top: measured.top, width: measured.width, height: measured.height };
+      if (rect.width > 0 && rect.height > 0) this.cachedPreviewRect = rect;
+    }
     // Safety Scissors lift tip `36px` above finger on touch (`CHILD-ERGONOMICS-01`)
     const adjustedY = isTouch && this.useScissors ? clientY - 36 : clientY;
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
@@ -503,6 +543,7 @@ export class FoldStudioModal {
 
   private bindCanvasPointers(): void {
     this.previewCanvas.addEventListener('pointerdown', (e) => {
+      this.cachedPreviewRect = null;
       const rawPt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
       if (!this.useScissors) {
         if (this.ops.length >= MAX_FOLD_CUT_OPS) {
@@ -556,15 +597,16 @@ export class FoldStudioModal {
       const last = this.activeSnip[this.activeSnip.length - 1];
       if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 8) {
         this.activeSnip.push(pt);
-        this.redrawPreview();
+        this.scheduleRedrawPreview();
       } else if (isTouch) {
-        this.redrawPreview();
+        this.scheduleRedrawPreview();
       }
     });
 
     const finishSnip = (e: PointerEvent) => {
       if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
+      this.cachedPreviewRect = null;
       this.touchScissorReticlePt = null;
       const normalized =
         this.ops.length >= MAX_FOLD_CUT_OPS ? null : normalizeScissorSnip(this.activeSnip, this.foldMode);
@@ -582,6 +624,7 @@ export class FoldStudioModal {
     this.previewCanvas.addEventListener('pointerup', finishSnip);
     this.previewCanvas.addEventListener('pointercancel', () => {
       this.activePointerId = null;
+      this.cachedPreviewRect = null;
       this.activeSnip = [];
       this.touchScissorReticlePt = null;
       this.redrawPreview();
@@ -589,6 +632,7 @@ export class FoldStudioModal {
   }
 
   private redrawPreview(): void {
+    this.cancelScheduledPreview();
     if (this.previewCanvas.width <= 0) return;
     const ctx = this.previewCanvas.getContext('2d');
     if (!ctx) return;

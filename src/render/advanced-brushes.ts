@@ -7,6 +7,7 @@ import {
   compositePatternWetTile,
   compositePatternWetTiles,
   disposePatternWetCaches,
+  getSoftRadialSprite,
   renderPatternBrushDab,
 } from './pattern-wet-compositor';
 
@@ -54,7 +55,7 @@ let smudgeMaskCanvas: HTMLCanvasElement | null = null;
 const sprayVariants: HTMLCanvasElement[] = [];
 const tintedSprayVariants = new Map<string, HTMLCanvasElement[]>();
 
-export { compositePatternWetTile, compositePatternWetTiles };
+export { compositePatternWetTile, compositePatternWetTiles, getSoftRadialSprite };
 
 export function resetSmudgeCache(): void {
   for (const slot of smudgeSlots.values()) {
@@ -401,6 +402,15 @@ function renderSprayDab(
   const [r, g, b] = hexToRgba(color);
   const spread = Math.max(5, radiusX * (isSoftEdge ? 1.95 : 1.65));
   if (isSoftEdge) {
+    const softSprite = typeof ctx.drawImage === 'function' ? getSoftRadialSprite('spray', color) : null;
+    if (softSprite) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = Math.max(0.01, Math.min(1, 0.46 * alpha));
+      ctx.drawImage(softSprite, lx - spread, ly - spread, spread * 2, spread * 2);
+      ctx.restore();
+      return;
+    }
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';
     const mistGrad = ctx.createRadialGradient(lx, ly, spread * 0.04, lx, ly, spread);
@@ -461,6 +471,15 @@ function renderFinelinerDab(
   const nibR = Math.max(0.75, radiusX * 0.62 * entryTaper);
   if (params.brushEdge === 'soft') {
     const softR = nibR * 1.35;
+    const softSprite = typeof ctx.drawImage === 'function' ? getSoftRadialSprite('fineliner', color) : null;
+    if (softSprite) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = Math.max(0.15, alpha);
+      ctx.drawImage(softSprite, lx - softR, ly - softR, softR * 2, softR * 2);
+      ctx.restore();
+      return;
+    }
     const [r, g, b] = hexToRgba(color);
     ctx.save();
     ctx.globalCompositeOperation = 'source-over';

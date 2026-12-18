@@ -153,7 +153,10 @@ export function fillRegionWithWallDilation(
   map: RegionIdMap,
   regionId: number,
   fillRgba: [number, number, number, number],
-  glitterSeed?: number
+  glitterSeed?: number,
+  offsetX = 0,
+  offsetY = 0,
+  targetWidth = map.width
 ): boolean {
   const bounds = map.regions[regionId - 1];
   if (!bounds) return false;
@@ -171,6 +174,7 @@ export function fillRegionWithWallDilation(
 
   for (let y = y0; y <= y1; y++) {
     const rowBase = y * width;
+    const dstRow = (y - offsetY) * targetWidth;
     for (let x = x0; x <= x1; x++) {
       const idx = rowBase + x;
       let hit = ids[idx] === regionId;
@@ -193,7 +197,7 @@ export function fillRegionWithWallDilation(
       }
 
       if (!hit) continue;
-      const p = idx * 4;
+      const p = (dstRow + (x - offsetX)) * 4;
       let rr = fr;
       let gg = fg;
       let bb = fb;

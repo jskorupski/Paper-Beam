@@ -165,6 +165,8 @@ export function syncActiveColorVar(shell: HTMLElement, hex: string): void {
   }
 }
 
+const scrollCueRafByEl = new WeakMap<HTMLElement, number>();
+
 /** Toggles `.can-scroll-end` fade hint when a scrollable toolbar tray has remaining items. */
 export function syncContainerScrollCue(el: HTMLElement | null): void {
   if (!el) return;
@@ -172,7 +174,22 @@ export function syncContainerScrollCue(el: HTMLElement | null): void {
   const vertical = el.scrollHeight > el.clientHeight + 4;
   const hasMoreX = horizontal && el.scrollLeft + el.clientWidth < el.scrollWidth - 6;
   const hasMoreY = vertical && el.scrollTop + el.clientHeight < el.scrollHeight - 6;
-  el.classList.toggle('can-scroll-end', hasMoreX || hasMoreY);
+  toggleClassIfChanged(el, 'can-scroll-end', hasMoreX || hasMoreY);
+}
+
+/** Coalesces rapid `scroll` events on toolbar trays to one `.can-scroll-end` check per animation frame. */
+export function scheduleContainerScrollCue(el: HTMLElement | null): void {
+  if (!el) return;
+  if (typeof requestAnimationFrame !== 'function') {
+    syncContainerScrollCue(el);
+    return;
+  }
+  if (scrollCueRafByEl.has(el)) return;
+  const rafId = requestAnimationFrame(() => {
+    scrollCueRafByEl.delete(el);
+    syncContainerScrollCue(el);
+  });
+  scrollCueRafByEl.set(el, rafId);
 }
 
 /** Syncs `aria-pressed`, `aria-expanded`, and `.active` highlights for all popover trigger buttons. */

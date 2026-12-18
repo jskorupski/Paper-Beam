@@ -1,6 +1,10 @@
 import type { CommandHistory } from '../core/command-log';
+import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT, MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
+import { SYMMETRY_MODES_BY_TIER } from '../core/fold-math';
 import type {
+  ColoringPlacementLayout,
   LayerBlendMode,
+  LayerMetaSnapshot,
   PaperId,
   PatternAsset,
   RemapArtboardCommand,
@@ -21,20 +25,38 @@ import {
 } from './camera-viewport-ops';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import { type CommandRunnerHost, resolvePatternTileCanvas } from './command-runner';
-import type { RippleEffect } from './display-compositor';
+import {
+  type CommandRunnerHost,
+  markCommandLayerHasPixels,
+  resolveActiveLayerForTier,
+  resolvePatternTileCanvas,
+} from './command-runner';
+import { disposeStarryInkTintCache, type RippleEffect } from './display-compositor';
 import {
   applyLayerStyleToArrays,
+  disposeAllTransientRenderCaches,
+  executeSetLayerStyleOp,
   extractColoringLineArtBytesOp,
   reorderLayerOp,
   resetLayerStylesOp,
 } from './layer-ops';
-import type { StackCommandOpsHost } from './stack-command-ops';
+import type { RotationStateStore } from './rotation-expansion';
+import {
+  type StackCommandOpsHost,
+  stackLoadColoringPageOp,
+  stackReplaySequenceOp,
+} from './stack-command-ops';
 import type { DirtyRectTracker } from './stack-dirty-rect';
+import {
+  type ActiveStrokeUndoSession,
+  releaseDryBackupSurfaces,
+  type StackTileMutationDelta,
+} from './stack-tile-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
 import type { SymmetryGuideFadeController } from './symmetry-guide-fade';
 import type { TileUndoManager, UndoSceneSnapshot } from './tile-undo';
+import { clearWatercolorStrokeCache, trimWatercolorTailTilePool } from './watercolor-compositor';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface StackInternalState {
@@ -83,6 +105,77 @@ export interface StackInternalState {
   remapArtboard?: (cmd: RemapArtboardCommand) => void;
 }
 
+/** Allocates the reusable `StackInternalState` base container once per `CanvasStack` instance. */
+export function createStackInternalStateBase(
+  fixed: Pick<
+    StackInternalState,
+    | 'displayCanvas'
+    | 'displayCtx'
+    | 'registry'
+    | 'wetPool'
+    | 'history'
+    | 'coloring'
+    | 'stickers'
+    | 'customPatternTiles'
+    | 'customPatternAssets'
+    | 'layers'
+    | 'layerCtxs'
+    | 'layerVisible'
+    | 'layerOpacity'
+    | 'layerBlendMode'
+    | 'layerHasPixels'
+    | 'displayViewport'
+    | 'activeStrokes'
+    | 'ripples'
+    | 'getPreviewScratch'
+    | 'setActivePaper'
+    | 'clearSelectedSticker'
+    | 'executeCommand'
+    | 'remapArtboard'
+  >
+): StackInternalState {
+  return {
+    ...fixed,
+    activeLayerIndex: 0,
+    initialPaper: 'warm_ivory',
+    activePaper: 'warm_ivory',
+    initialColoringPageId: null,
+    lineArtVisible: true,
+    logicalWidth: 0,
+    logicalHeight: 0,
+    previewClipTileCtx: null,
+    previewClipTileCanvas: null,
+    baseSeed: 1337,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    symmetryMode: 'none',
+    symmetryGuideOpacity: 0,
+    currentTier: 'play',
+    selectedStickerId: null,
+    activePatternId: null,
+    cachedCanvasRect: null,
+    transientShapePreview: null,
+  };
+}
+
+/** Releases all dry backup surfaces and watercolor caches before clearing active stroke maps. */
+export function clearActiveStrokeMapsOp(
+  activeStrokeUndo: Map<number, ActiveStrokeUndoSession>,
+  activeStrokes: Map<number, ActiveStrokeState>,
+  registry: CanvasSurfaceRegistry
+): void {
+  for (const sess of activeStrokeUndo.values()) releaseDryBackupSurfaces(sess, registry);
+  activeStrokeUndo.clear();
+  let hadWet = false;
+  for (const [pointerId, stroke] of activeStrokes.entries()) {
+    if (stroke.tool === 'watercolor') clearWatercolorStrokeCache(pointerId);
+    if (stroke.isWet) hadWet = true;
+  }
+  activeStrokes.clear();
+  if (hadWet) trimWatercolorTailTilePool();
+}
+
 /** Resolves and caches a custom pattern tile canvas when `customAsset` is supplied. */
 export function registerCustomPatternTileOp(
   customPatternTiles: Map<string, HTMLCanvasElement>,
@@ -122,8 +215,20 @@ export function measureStackCanvasRectOp(
   return r.width > 0 && r.height > 0 ? { rect, cached: rect } : { rect, cached: null };
 }
 
-/** Projects `StackInternalState` into a `ViewportCameraHost` adapter. */
-export function buildCamHostFromState(s: StackInternalState): ViewportCameraHost {
+/** Projects `StackInternalState` into a `ViewportCameraHost` adapter (reusing `target` when supplied). */
+export function buildCamHostFromState(
+  s: StackInternalState,
+  target?: ViewportCameraHost | null
+): ViewportCameraHost {
+  if (target) {
+    target.logicalWidth = s.logicalWidth;
+    target.logicalHeight = s.logicalHeight;
+    target.zoom = s.zoom;
+    target.panX = s.panX;
+    target.panY = s.panY;
+    target.cachedCanvasRect = s.cachedCanvasRect;
+    return target;
+  }
   return {
     displayCanvas: s.displayCanvas,
     displayCtx: s.displayCtx,
@@ -143,8 +248,21 @@ export function syncStackDisplayBackingOp(s: StackInternalState, dirtyTracker: D
   return ensureDisplayBackingSyncedOp(buildCamHostFromState(s), dirtyTracker);
 }
 
-/** Projects `StackInternalState` into a `StackCommandOpsHost` adapter. */
-export function buildOpsHostFromState(s: StackInternalState): StackCommandOpsHost {
+/** Projects `StackInternalState` into a `StackCommandOpsHost` adapter (reusing `target` when supplied). */
+export function buildOpsHostFromState(
+  s: StackInternalState,
+  target?: StackCommandOpsHost | null
+): StackCommandOpsHost {
+  if (target) {
+    target.activeLayerIndex = s.activeLayerIndex;
+    target.activePatternId = s.activePatternId;
+    target.baseSeed = s.baseSeed;
+    target.logicalWidth = s.logicalWidth;
+    target.logicalHeight = s.logicalHeight;
+    target.symmetryMode = s.symmetryMode;
+    target.currentTier = s.currentTier;
+    return target;
+  }
   return {
     registry: s.registry,
     wetPool: s.wetPool,
@@ -245,7 +363,6 @@ export function performStackResizeArtboard(
   width: number,
   height: number,
   tier: StudioTier,
-  maxLayersByTier: Readonly<Record<StudioTier, number>>,
   ensureLayers: (
     count: number,
     preservePixels?: boolean,
@@ -273,7 +390,7 @@ export function performStackResizeArtboard(
     scale: number;
   }
 ): void {
-  ensureLayers(Math.max(s.layers.length, maxLayersByTier[tier]), preservePixels, remap);
+  ensureLayers(Math.max(s.layers.length, MAX_PAINT_LAYERS_BY_TIER[tier]), preservePixels, remap);
   if (remap) {
     s.coloring.remapToDimensions(width, height, remap, s.registry);
     s.stickers.remapInstancesForResize(
@@ -297,6 +414,7 @@ export function performStackResizeArtboard(
 
 /** Resets layer styles, pixel flags, wet tiles, coloring ink, and stickers to a blank sheet. */
 export function performStackResetBlank(s: StackInternalState): void {
+  disposeStarryInkTintCache();
   resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode);
   for (let i = 0; i < s.layerHasPixels.length; i++) s.layerHasPixels[i] = false;
   s.activeStrokes.clear();
@@ -314,15 +432,12 @@ export function performStackSetLayerStyle(
   index: number,
   style: { opacity?: number; blendMode?: LayerBlendMode; visible?: boolean },
   recordCommand: boolean,
-  recordSceneUndo: (
-    before: ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>
-  ) => void,
-  captureScene: () => ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>,
-  executeStyleOp: typeof import('./layer-ops').executeSetLayerStyleOp,
+  recordSceneUndo: (before: UndoSceneSnapshot) => void,
+  captureScene: () => UndoSceneSnapshot,
   markAndRender: () => void
 ) {
   const beforeScene = recordCommand ? captureScene() : null;
-  const cmd = executeStyleOp({
+  const cmd = executeSetLayerStyleOp({
     layerIndex: index,
     style,
     recordCommand,
@@ -347,24 +462,13 @@ export async function performStackLoadColoringPage(params: {
   opsHost: StackCommandOpsHost;
   resizeArtboard: (w: number, h: number, t: StudioTier) => void;
   setLineArtVisible: (v: boolean) => void;
-  captureScene: () => ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>;
-  recordSceneUndo: (
-    before: ReturnType<typeof import('./stack-tile-ops').captureSceneSnapshotFromFields>
-  ) => void;
-  loadOp: (
-    host: StackCommandOpsHost,
-    pageId: string | null,
-    tier: StudioTier,
-    recordCommand: boolean,
-    resizeArtboard: (w: number, h: number, t: StudioTier) => void,
-    setLineArtVisible: (v: boolean) => void,
-    placement?: import('../core/types').ColoringPlacementLayout
-  ) => Promise<void>;
+  captureScene: () => UndoSceneSnapshot;
+  recordSceneUndo: (before: UndoSceneSnapshot) => void;
   markAndRender: () => void;
-  placement?: import('../core/types').ColoringPlacementLayout;
+  placement?: ColoringPlacementLayout;
 }): Promise<void> {
   const beforeScene = params.recordCommand ? params.captureScene() : null;
-  await params.loadOp(
+  await stackLoadColoringPageOp(
     params.opsHost,
     params.pageId,
     params.tier,
@@ -377,11 +481,79 @@ export async function performStackLoadColoringPage(params: {
   params.markAndRender();
 }
 
+/** Resolves initial artboard logical dimensions from constructor options. */
+export function resolveInitialArtboardDimsOp(
+  initialSizeOrPortrait: boolean | { width: number; height: number }
+): { width: number; height: number } {
+  return typeof initialSizeOrPortrait === 'object'
+    ? initialSizeOrPortrait
+    : initialSizeOrPortrait
+      ? ARTBOARD_PORTRAIT
+      : ARTBOARD_LANDSCAPE;
+}
+
+/** Captures per-layer metadata snapshots from `StackInternalState`. */
+export function getStackLayerMetaSnapshotsOp(s: StackInternalState): LayerMetaSnapshot[] {
+  return s.layers.map((_, i) => ({
+    visible: s.layerVisible[i] ?? true,
+    opacity: s.layerOpacity[i] ?? 1,
+    blendMode: s.layerBlendMode[i] ?? 'normal',
+  }));
+}
+
+/** Replays a command sequence, refreshes per-layer pixel flags, and renders immediately. */
+export async function performStackReplayFromCommandsOp(params: {
+  runnerHost: CommandRunnerHost;
+  history: CommandHistory;
+  layerHasPixels: boolean[];
+  commands: readonly StudioCommand[];
+  tier: StudioTier;
+  initialColoringPageId: string | null;
+  initialColoringLayout?: ColoringPlacementLayout;
+  resetBlank: (t: StudioTier) => void;
+  setInitialColoring: (p: string | null, t: StudioTier, l?: ColoringPlacementLayout) => Promise<void>;
+  ensureLayers: (count: number) => void;
+  loadColoring: (p: string | null, t: StudioTier, rec: boolean) => Promise<void>;
+  renderImmediate: () => void;
+  isCancelled?: () => boolean;
+}): Promise<boolean> {
+  const ok = await stackReplaySequenceOp(
+    params.runnerHost,
+    params.history,
+    params.commands,
+    params.tier,
+    params.initialColoringPageId,
+    params.resetBlank,
+    (p, t) => params.setInitialColoring(p, t, params.initialColoringLayout),
+    params.ensureLayers,
+    params.loadColoring,
+    params.isCancelled
+  );
+  if (!ok || params.isCancelled?.()) return false;
+  for (const cmd of params.commands) markCommandLayerHasPixels(params.layerHasPixels, cmd);
+  params.renderImmediate();
+  return true;
+}
+
+/** Creates an empty `RotationStateStore` for `CanvasStack`. */
+export function createRotationStateStoreOp(): RotationStateStore {
+  return {
+    origin: null,
+    modifiedUndoPending: false,
+    pendingReplaceAllTiles: false,
+    pendingPrependCommands: [],
+  };
+}
+
+/** Creates an empty `StackTileMutationDelta`. */
+export function createEmptyMutationDeltaOp(): StackTileMutationDelta {
+  return { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 0 };
+}
+
 /** Releases transient offscreen caches and backup surfaces held on the stack. */
 export function performStackReleaseTransientCaches(
   s: StackInternalState,
-  releasePreviewScratch: () => void,
-  disposeGlobalCaches: () => void
+  releasePreviewScratch: () => void
 ): void {
   s.coloring.clearRegionMaskCache(s.registry);
   s.stickers.clearCache();
@@ -389,22 +561,19 @@ export function performStackReleaseTransientCaches(
   s.wetPool.disposeAll();
   for (let i = 0; i < s.layers.length; i++) s.registry.releaseCanvas(`l1-dry-backup-${i}`);
   releasePreviewScratch();
-  disposeGlobalCaches();
+  disposeAllTransientRenderCaches();
 }
 
 /** Synchronizes layer count, symmetry eligibility, and active layer index on tier changes. */
 export function performStackSyncTier(
   s: StackInternalState,
   tier: StudioTier,
-  neededLayers: number,
-  allowedSymmetry: readonly SymmetryMode[],
   ensureLayerCount: (count: number) => void,
-  resetSymmetry: () => void,
-  resolveActiveLayer: (tier: StudioTier, count: number, visible: boolean[], activeIdx: number) => number
+  resetSymmetry: () => void
 ): number {
-  if (neededLayers > s.layers.length) ensureLayerCount(neededLayers);
-  if (!allowedSymmetry.includes(s.symmetryMode)) resetSymmetry();
-  return resolveActiveLayer(tier, s.layers.length, s.layerVisible, s.activeLayerIndex);
+  if (MAX_PAINT_LAYERS_BY_TIER[tier] > s.layers.length) ensureLayerCount(MAX_PAINT_LAYERS_BY_TIER[tier]);
+  if (!SYMMETRY_MODES_BY_TIER[tier].includes(s.symmetryMode)) resetSymmetry();
+  return resolveActiveLayerForTier(tier, s.layers.length, s.layerVisible, s.activeLayerIndex);
 }
 
 /** Extracts L1 ink lines as monochrome PNG/RLE bytes from active stack state. */
@@ -453,6 +622,9 @@ export function stackSetPaperOp(opts: {
   redraw: () => void;
 }): SetPaperOutcome {
   if (opts.recordCommand && opts.paperId === opts.activePaper) return 'none';
+  if (opts.activePaper === 'starry_midnight' && opts.paperId !== 'starry_midnight') {
+    disposeStarryInkTintCache();
+  }
   if (opts.recordCommand) opts.commitRotation();
   if (opts.recordCommand && opts.tileUndo.canCoalesceTopSetPaper()) {
     if (opts.tileUndo.getTopBeforePaper() === opts.paperId && opts.history.popLastPaper()) {
@@ -512,7 +684,10 @@ export function stackRenderImmediateOp(
     (s.transientShapePreview?.symmetry !== undefined && s.transientShapePreview.symmetry !== 'none');
   return renderStackFrameOp({
     camHost,
-    buildBase: (symmetryGuideOpacity) => buildStackCompositeBaseOp({ ...s, symmetryGuideOpacity }),
+    buildBase: (symmetryGuideOpacity) => {
+      s.symmetryGuideOpacity = symmetryGuideOpacity;
+      return buildStackCompositeBaseOp(s);
+    },
     includeTransientOverlays,
     dirtyTracker,
     activeStrokes: s.activeStrokes,

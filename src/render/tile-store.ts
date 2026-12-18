@@ -305,6 +305,9 @@ export async function restorePersistTilesToLayers(
   const staging = getTileStaging();
   if (!staging) return hasPixels;
 
+  // Reuse one ImageData per distinct tile dimension (at most 4: full, right, bottom, corner).
+  const imgDataBySize = new Map<string, { imgData: ImageData; u32: Uint32Array }>();
+
   for (let i = 0; i < tiles.length; i++) {
     const tile = tiles[i];
     const targetCtx = layerCtxs[tile.layer];
@@ -316,9 +319,18 @@ export async function restorePersistTilesToLayers(
     const drawH = Math.min(tile.h, logicalHeight - oy);
     if (drawW <= 0 || drawH <= 0) continue;
 
-    const imgData = staging.ctx.createImageData(tile.w, tile.h);
-    new Uint32Array(imgData.data.buffer).set(decodedBuffers[i]);
-    staging.ctx.putImageData(imgData, 0, 0);
+    const sizeKey = `${tile.w}x${tile.h}`;
+    let slot = imgDataBySize.get(sizeKey);
+    if (!slot) {
+      const created = staging.ctx.createImageData(tile.w, tile.h);
+      slot = {
+        imgData: created,
+        u32: new Uint32Array(created.data.buffer, created.data.byteOffset, tile.w * tile.h),
+      };
+      imgDataBySize.set(sizeKey, slot);
+    }
+    slot.u32.set(decodedBuffers[i]);
+    staging.ctx.putImageData(slot.imgData, 0, 0);
     targetCtx.save();
     targetCtx.setTransform(1, 0, 0, 1, 0, 0);
     targetCtx.globalCompositeOperation = 'source-over';

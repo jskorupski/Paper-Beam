@@ -131,6 +131,16 @@ export class ColoringLayerController {
     this.placementLayout = null;
   }
 
+  dispose(registry: CanvasSurfaceRegistry): void {
+    this.clear(registry);
+    this.pageCache.clear();
+    this.customAssets.clear();
+  }
+
+  getPageCacheSize(): number {
+    return this.pageCache.size;
+  }
+
   flushPendingProceduralCache(): void {
     const pending = this.pendingProceduralCache;
     if (!this.cacheStore || !pending || pending.pageId !== this.activePageId) return;

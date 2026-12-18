@@ -396,57 +396,66 @@ export function ensureResizedPaintLayers(
 ): void {
   const captured: Array<{ canvas: HTMLCanvasElement; oldW: number; oldH: number } | null> = [];
   const needsResize: boolean[] = [];
-  for (let i = 0; i < count; i++) {
-    const existing = layers[i];
-    const remapShifts =
-      Boolean(remap && existing) &&
-      ((remap?.sx ?? 0) !== 0 ||
-        (remap?.sy ?? 0) !== 0 ||
-        remap?.dx !== 0 ||
-        remap?.dy !== 0 ||
-        (remap?.sw ?? existing.width) !== existing.width ||
-        (remap?.sh ?? existing.height) !== existing.height ||
-        remap?.drawW !== existing.width ||
-        remap?.drawH !== existing.height);
-    const dirty =
-      !existing || existing.width !== logicalWidth || existing.height !== logicalHeight || remapShifts;
-    needsResize[i] = dirty;
-    let preserved: { canvas: HTMLCanvasElement; oldW: number; oldH: number } | null = null;
-    if (dirty && preservePixels && existing && existing.width > 0 && existing.height > 0) {
-      const oldCtx = layerCtxs[i];
-      if (oldCtx && hasPaintedPixels(oldCtx, existing.width, existing.height)) {
-        const snap = document.createElement('canvas');
-        snap.width = existing.width;
-        snap.height = existing.height;
-        snap.getContext('2d')?.drawImage(existing, 0, 0);
-        preserved = { canvas: snap, oldW: existing.width, oldH: existing.height };
+  try {
+    for (let i = 0; i < count; i++) {
+      const existing = layers[i];
+      const remapShifts =
+        Boolean(remap && existing) &&
+        ((remap?.sx ?? 0) !== 0 ||
+          (remap?.sy ?? 0) !== 0 ||
+          remap?.dx !== 0 ||
+          remap?.dy !== 0 ||
+          (remap?.sw ?? existing.width) !== existing.width ||
+          (remap?.sh ?? existing.height) !== existing.height ||
+          remap?.drawW !== existing.width ||
+          remap?.drawH !== existing.height);
+      const dirty =
+        !existing || existing.width !== logicalWidth || existing.height !== logicalHeight || remapShifts;
+      needsResize[i] = dirty;
+      let preserved: { canvas: HTMLCanvasElement; oldW: number; oldH: number } | null = null;
+      if (dirty && preservePixels && existing && existing.width > 0 && existing.height > 0) {
+        const oldCtx = layerCtxs[i];
+        if (oldCtx && hasPaintedPixels(oldCtx, existing.width, existing.height)) {
+          const snap = document.createElement('canvas');
+          snap.width = existing.width;
+          snap.height = existing.height;
+          snap.getContext('2d')?.drawImage(existing, 0, 0);
+          preserved = { canvas: snap, oldW: existing.width, oldH: existing.height };
+        }
+      }
+      captured[i] = preserved;
+    }
+
+    for (let i = 0; i < count; i++) {
+      if (!needsResize[i]) continue;
+      const canvas = registry.allocateCanvas(`l1-layer-${i}`, logicalWidth, logicalHeight);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error(`Failed creating paint layer ${i}`);
+      ctx.clearRect(0, 0, logicalWidth, logicalHeight);
+      const preserved = captured[i];
+      if (preserved) {
+        const sx = remap?.sx ?? 0;
+        const sy = remap?.sy ?? 0;
+        const sw = remap?.sw ?? preserved.oldW;
+        const sh = remap?.sh ?? preserved.oldH;
+        const dx = remap ? remap.dx : Math.round((logicalWidth - preserved.oldW) / 2);
+        const dy = remap ? remap.dy : Math.round((logicalHeight - preserved.oldH) / 2);
+        const dw = remap ? remap.drawW : preserved.oldW;
+        const dh = remap ? remap.drawH : preserved.oldH;
+        ctx.drawImage(preserved.canvas, sx, sy, sw, sh, dx, dy, dw, dh);
+        preserved.canvas.width = 0;
+        preserved.canvas.height = 0;
+      }
+      layers[i] = canvas;
+      layerCtxs[i] = ctx;
+    }
+  } finally {
+    for (const preserved of captured) {
+      if (preserved && (preserved.canvas.width > 0 || preserved.canvas.height > 0)) {
+        preserved.canvas.width = 0;
+        preserved.canvas.height = 0;
       }
     }
-    captured[i] = preserved;
-  }
-
-  for (let i = 0; i < count; i++) {
-    if (!needsResize[i]) continue;
-    const canvas = registry.allocateCanvas(`l1-layer-${i}`, logicalWidth, logicalHeight);
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error(`Failed creating paint layer ${i}`);
-    ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-    const preserved = captured[i];
-    if (preserved) {
-      const sx = remap?.sx ?? 0;
-      const sy = remap?.sy ?? 0;
-      const sw = remap?.sw ?? preserved.oldW;
-      const sh = remap?.sh ?? preserved.oldH;
-      const dx = remap ? remap.dx : Math.round((logicalWidth - preserved.oldW) / 2);
-      const dy = remap ? remap.dy : Math.round((logicalHeight - preserved.oldH) / 2);
-      const dw = remap ? remap.drawW : preserved.oldW;
-      const dh = remap ? remap.drawH : preserved.oldH;
-      ctx.drawImage(preserved.canvas, sx, sy, sw, sh, dx, dy, dw, dh);
-      preserved.canvas.width = 0;
-      preserved.canvas.height = 0;
-    }
-    layers[i] = canvas;
-    layerCtxs[i] = ctx;
   }
 }
 

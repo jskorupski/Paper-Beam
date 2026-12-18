@@ -22,7 +22,11 @@ import { renderBrushDab } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
 import { compositePatternWetTiles } from './pattern-wet-compositor';
-import { clearWatercolorStrokeCache, compositeWatercolorTiles } from './watercolor-compositor';
+import {
+  clearWatercolorStrokeCache,
+  compositeWatercolorTiles,
+  trimWatercolorTailTilePool,
+} from './watercolor-compositor';
 import type { StrokeTileEntry, WetTilePool } from './wet-tile-pool';
 
 export { renderLiveStrokePreview } from './stroke-preview';
@@ -309,6 +313,7 @@ export function commitActiveStrokeWetTiles(params: {
     clipMask: stroke.clipMask,
     patternTile: stroke.patternTile,
   });
+  trimWatercolorTailTilePool();
 }
 
 interface QueuedWetDab {
@@ -453,7 +458,7 @@ export function stampStrokeDab(params: {
   }
 }
 
-function stampDabBatch(params: {
+export function stampDabBatch(params: {
   layerCtx: CanvasRenderingContext2D;
   wetPool: WetTilePool;
   poolStrokeId: number;

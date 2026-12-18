@@ -61,6 +61,7 @@ export interface DisplayCompositeInput {
   includeTransientOverlays?: boolean;
   dirtyLogicalRect?: LogicalDirtyBounds | null;
   dirtyLogicalRects?: readonly LogicalDirtyBounds[] | null;
+  allowPartialClip?: boolean;
   samplePoint?: { x: number; y: number } | null;
   transientShapePreview?: ShapeCommand | null;
   fastPreview?: boolean;
@@ -281,7 +282,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     Boolean(rawRectList && rawRectList.length > 0) &&
     input.ripples.length === 0 &&
     !input.transientShapePreview &&
-    (input.activeStrokes.size > 0 || input.fastPreview === true);
+    (input.activeStrokes.size > 0 || input.fastPreview === true || input.allowPartialClip === true);
 
   const displayDirtyClips =
     canPartialClip && rawRectList
@@ -512,6 +513,9 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     ctx.restore();
   }
 
+  if (starryLineArtCacheCanvas && (input.activePaper !== 'starry_midnight' || !input.lineArtCanvas)) {
+    disposeStarryInkTintCache();
+  }
   if (input.lineArtCanvas && input.showLineArt !== false) {
     const tinted =
       input.activePaper === 'starry_midnight'
@@ -526,7 +530,12 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
 
   const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
   const cssScale = cam ? cam.scale / dpr : 1;
-  input.stickers.renderToContext(ctx, showOverlays ? input.selectedStickerId : null, cssScale);
+  input.stickers.renderToContext(
+    ctx,
+    showOverlays ? input.selectedStickerId : null,
+    cssScale,
+    strokeClipRects
+  );
 
   const guideOpacity = input.symmetryGuideOpacity ?? 1;
   if (showOverlays && input.symmetryMode !== 'none' && guideOpacity > 0.005) {

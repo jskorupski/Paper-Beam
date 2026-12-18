@@ -2,7 +2,7 @@ import type { CommandHistory } from '../core/command-log';
 import { MAX_ACTIVE_RIPPLES } from '../core/constants';
 import { releaseFloodScratch } from '../core/flood-scratch';
 import type { RegionIdMap } from '../core/region-mask';
-import { compressRgba32 } from '../core/rle-codec';
+import { compressRgba32, disposeRleScratch } from '../core/rle-codec';
 import type {
   FillCommand,
   FoldCutOp,
@@ -21,7 +21,7 @@ import type {
 import { disposeAdvancedBrushCaches } from './advanced-brushes';
 import { disposeReusableDabScratch } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
-import { convertPaintToColoringLines } from './coloring-converter';
+import { convertPaintToColoringLines, extractColoringLineArtRgba } from './coloring-converter';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import {
   compositeDisplayFrame,
@@ -43,6 +43,7 @@ export function disposeAllTransientRenderCaches(): void {
   disposeWatercolorWorkScratches();
   disposeTileStoreScratch();
   disposeTileUndoScratch();
+  disposeRleScratch();
   releaseFloodScratch();
 }
 
@@ -194,7 +195,7 @@ export function convertLayersToColoringPageOp(
   const flatCanvas = document.createElement('canvas');
   flatCanvas.width = width;
   flatCanvas.height = height;
-  const flatCtx = flatCanvas.getContext('2d');
+  const flatCtx = flatCanvas.getContext('2d', { willReadFrequently: true });
   if (!flatCtx) return 0;
 
   try {
@@ -226,12 +227,12 @@ export function extractColoringLineArtBytesOp(
   layerCount: number,
   width: number,
   height: number,
-  registry: CanvasSurfaceRegistry
+  _registry: CanvasSurfaceRegistry
 ): { rgbaBytes: ArrayBuffer; width: number; height: number; regionCount: number } {
   const flatCanvas = document.createElement('canvas');
   flatCanvas.width = width;
   flatCanvas.height = height;
-  const flatCtx = flatCanvas.getContext('2d');
+  const flatCtx = flatCanvas.getContext('2d', { willReadFrequently: true });
   if (!flatCtx) return { rgbaBytes: new ArrayBuffer(0), width, height, regionCount: 0 };
 
   try {
@@ -240,26 +241,12 @@ export function extractColoringLineArtBytesOp(
         flatCtx.drawImage(layers[i], 0, 0);
       }
     }
-    const { lineArtCanvas, regionCount } = convertPaintToColoringLines(
-      flatCtx,
-      width,
-      height,
-      registry,
-      'l2-extract-tmp'
-    );
-    const staging = document.createElement('canvas');
-    staging.width = width;
-    staging.height = height;
-    const sCtx = staging.getContext('2d', { willReadFrequently: true });
-    let rgbaBytes: ArrayBuffer = new ArrayBuffer(0);
-    if (sCtx) {
-      sCtx.drawImage(lineArtCanvas, 0, 0);
-      const imgData = sCtx.getImageData(0, 0, width, height);
-      rgbaBytes = compressRgba32(new Uint32Array(imgData.data.buffer)).slice().buffer;
-    }
-    staging.width = 0;
-    staging.height = 0;
-    registry.releaseCanvas('l2-extract-tmp');
+    const { rgba, regionCount } = extractColoringLineArtRgba(flatCtx, width, height, true);
+    const compressed = compressRgba32(new Uint32Array(rgba.buffer));
+    const rgbaBytes =
+      compressed.byteOffset === 0 && compressed.byteLength === compressed.buffer.byteLength
+        ? (compressed.buffer as ArrayBuffer)
+        : compressed.slice().buffer;
     return { rgbaBytes, width, height, regionCount };
   } finally {
     flatCanvas.width = 0;

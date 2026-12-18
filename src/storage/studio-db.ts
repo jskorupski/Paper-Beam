@@ -168,10 +168,17 @@ export class StudioDatabase {
       const countReq = store.count();
       countReq.onsuccess = () => {
         if ((countReq.result ?? 0) <= COLORING_CACHE_MAX_ENTRIES) return;
-        const allReq = store.getAll();
-        allReq.onsuccess = () => {
-          const all = (allReq.result as CompiledColoringCacheRow[] | undefined) ?? [];
-          for (const evictKey of selectEvictedColoringCacheKeys(all, stamped.pageKey)) {
+        const entries: Array<{ pageKey: string; lastUsedAt?: number }> = [];
+        const curReq = store.openCursor();
+        curReq.onsuccess = () => {
+          const cursor = curReq.result;
+          if (cursor) {
+            const row = cursor.value as CompiledColoringCacheRow;
+            entries.push({ pageKey: row.pageKey, lastUsedAt: row.lastUsedAt });
+            cursor.continue();
+            return;
+          }
+          for (const evictKey of selectEvictedColoringCacheKeys(entries, stamped.pageKey)) {
             store.delete(evictKey);
           }
         };
@@ -387,6 +394,20 @@ export class StudioDatabase {
         tx.objectStore('artwork_thumbnails').put({ artworkId, thumbnailBytes } satisfies ArtworkThumbnailRow);
       };
       return () => undefined;
+    });
+  }
+
+  async countActiveArtworks(): Promise<number> {
+    return this.withTx('artworks', 'readonly', 'countActiveArtworks', (tx) => {
+      const req = tx.objectStore('artworks').getAll();
+      return () => {
+        const rows = (req.result as StoredArtworkMeta[] | undefined) ?? [];
+        let count = 0;
+        for (let i = 0; i < rows.length; i++) {
+          if (!rows[i].deletedAt) count += 1;
+        }
+        return count;
+      };
     });
   }
 

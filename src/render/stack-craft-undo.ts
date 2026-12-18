@@ -1,5 +1,7 @@
+import { BUCKET_FILL_COOLDOWN_MS } from '../core/constants';
 import { getShapeSymmetryBoundsList } from '../core/shapes';
 import type * as T from '../core/types';
+import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { deleteStickerOp } from './command-runner';
 import {
   stackPlaceShapeOp,
@@ -8,8 +10,12 @@ import {
   stackTransformStickerOp,
 } from './stack-command-ops';
 import type { StackInternalState } from './stack-host-builders';
-import { commitUndoCoordsDeltaOp } from './stack-tile-ops';
-import { recordSceneOnlyUndoWithCtx, type StackMutationCtx } from './stack-undo-wrappers';
+import { commitUndoCoordsDeltaOp, dryBackupSurfaceId } from './stack-tile-ops';
+import {
+  recordSceneOnlyUndoWithCtx,
+  type StackMutationCtx,
+  stackBucketFillWithUndo,
+} from './stack-undo-wrappers';
 import {
   type CompressedUndoTile,
   captureCompressedUndoTiles,
@@ -18,10 +24,14 @@ import {
 } from './tile-undo';
 
 export interface ShapeTrailUndoSession {
+  layerIndex: number;
   beforeScene: UndoSceneSnapshot;
   beforeTilesByKey: Map<string, CompressedUndoTile>;
   coordsByKey: Map<string, { layer: number; tx: number; ty: number }>;
   commands: T.ShapeCommand[];
+  layerWasBlankAtStart: boolean[];
+  useDeferredBackup: boolean;
+  dryBackupCanvas: HTMLCanvasElement | null;
 }
 
 export type PlaceShapeArgs = [
@@ -71,33 +81,84 @@ export function getShapeSymmetryUndoCoords(
   return coords;
 }
 
-/** Starts an atomic shape-trail drag session that groups all stamped shapes into one undo step. */
+/** Releases any deferred GPU backup canvas owned by a `ShapeTrailUndoSession`. */
+export function releaseShapeTrailBackup(
+  session: ShapeTrailUndoSession | null | undefined,
+  registry: CanvasSurfaceRegistry
+): void {
+  if (!session?.dryBackupCanvas) return;
+  registry.releaseCanvas(dryBackupSurfaceId(session.layerIndex));
+  session.dryBackupCanvas = null;
+}
+
+/** Starts an atomic shape-trail drag session with a deferred GPU dry backup for zero-readback `pointermove`. */
 export function stackBeginShapeTrail(c: StackMutationCtx): ShapeTrailUndoSession {
+  const layerIndex = c.getActiveLayerIndex();
+  const { width, height } = c.getLogicalSize();
+  const layerWasBlankAtStart = c.layerHasPixels.map((v) => !v);
+  let useDeferredBackup = true;
+  let dryBackupCanvas: HTMLCanvasElement | null = null;
+  if (!layerWasBlankAtStart[layerIndex] && typeof document !== 'undefined') {
+    const srcCanvas = c.layers[layerIndex];
+    if (srcCanvas) {
+      try {
+        const backup = c.registry.allocateCanvas(dryBackupSurfaceId(layerIndex), width, height);
+        const bCtx = backup.getContext('2d');
+        if (bCtx) {
+          bCtx.drawImage(srcCanvas, 0, 0);
+          dryBackupCanvas = backup;
+        } else {
+          c.registry.releaseCanvas(dryBackupSurfaceId(layerIndex));
+          useDeferredBackup = false;
+        }
+      } catch {
+        useDeferredBackup = false;
+      }
+    }
+  }
   return {
+    layerIndex,
     beforeScene: c.captureSceneSnapshot(),
     beforeTilesByKey: new Map(),
     coordsByKey: new Map(),
     commands: [],
+    layerWasBlankAtStart,
+    useDeferredBackup,
+    dryBackupCanvas,
   };
 }
 
-/** Lazily snapshots newly touched `128x128` tiles before stamping each trail shape. */
+/** Records touched tiles + dirty bounds and stamps one trail item via rAF-coalesced partial composite. */
 export function stackStampShapeTrailItem(
   c: StackMutationCtx,
   session: ShapeTrailUndoSession,
   args: PlaceShapeArgs
 ): T.ShapeCommand {
   const { width, height } = c.getLogicalSize();
-  const touched = getShapeSymmetryUndoCoords(args, c.getActiveLayerIndex(), width, height);
+  const activeLayer = c.getActiveLayerIndex();
+  const [, cx, cy, rx, ry, , , strokeWidth, , , , , symmetry] = args;
+  const boxes = getShapeSymmetryBoundsList({
+    cx,
+    cy,
+    rx,
+    ry,
+    strokeWidth,
+    symmetry,
+    centerX: Math.round(width * 0.5),
+    centerY: Math.round(height * 0.5),
+  });
   const missing: Array<{ layer: number; tx: number; ty: number }> = [];
-  for (const coord of touched) {
-    const key = `${coord.layer}:${coord.tx}:${coord.ty}`;
-    if (!session.coordsByKey.has(key)) {
-      session.coordsByKey.set(key, coord);
-      missing.push(coord);
+  for (const bounds of boxes) {
+    for (const coord of getTouchedUndoTileCoords(bounds, width, height, [activeLayer])) {
+      const key = `${coord.layer}:${coord.tx}:${coord.ty}`;
+      if (!session.coordsByKey.has(key)) {
+        session.coordsByKey.set(key, coord);
+        missing.push(coord);
+      }
     }
   }
-  if (missing.length > 0) {
+  const canDefer = session.useDeferredBackup && activeLayer === session.layerIndex;
+  if (!canDefer && missing.length > 0) {
     const captured = captureCompressedUndoTiles(c.layers, missing, width, height, c.layerHasPixels);
     for (const snap of captured) {
       session.beforeTilesByKey.set(`${snap.layer}:${snap.tx}:${snap.ty}`, snap);
@@ -105,7 +166,11 @@ export function stackStampShapeTrailItem(
   }
   const cmd = stackPlaceShapeOp(c.getOpsHost(), ...args);
   session.commands.push(cmd);
-  c.finishPixelMutation(cmd.layerIndex);
+  if (cmd.layerIndex >= 0 && cmd.layerIndex < c.layerHasPixels.length) {
+    c.layerHasPixels[cmd.layerIndex] = true;
+  }
+  c.dirtyTracker.addDirtyBoxes(boxes, width, height);
+  c.markDirty();
   return cmd;
 }
 
@@ -115,23 +180,39 @@ export function stackEndShapeTrail(
   session: ShapeTrailUndoSession,
   tier: T.StudioTier
 ): T.ShapeCommand[] {
-  if (session.commands.length === 0) return [];
-  const { width, height } = c.getLogicalSize();
-  c.setDelta(
-    commitUndoCoordsDeltaOp({
-      undoCoords: Array.from(session.coordsByKey.values()),
-      beforeTiles: Array.from(session.beforeTilesByKey.values()),
-      beforeScene: session.beforeScene,
-      afterScene: c.captureSceneSnapshot(),
-      layers: c.layers,
-      logicalWidth: width,
-      logicalHeight: height,
-      tier,
-      tileUndo: c.tileUndo,
-      commandCursorDelta: session.commands.length,
-    })
-  );
-  return session.commands;
+  try {
+    if (session.commands.length === 0) return [];
+    const { width, height } = c.getLogicalSize();
+    const undoCoords = Array.from(session.coordsByKey.values());
+    let beforeTiles: CompressedUndoTile[];
+    if (session.useDeferredBackup) {
+      const preStrokeHasPixels = session.layerWasBlankAtStart.map((blank) => !blank);
+      const beforeLayers = c.layers.map((layerCanvas, idx) =>
+        idx === session.layerIndex && session.dryBackupCanvas ? session.dryBackupCanvas : layerCanvas
+      );
+      beforeTiles = captureCompressedUndoTiles(beforeLayers, undoCoords, width, height, preStrokeHasPixels);
+    } else {
+      beforeTiles = Array.from(session.beforeTilesByKey.values());
+    }
+    c.setDelta(
+      commitUndoCoordsDeltaOp({
+        undoCoords,
+        beforeTiles,
+        beforeScene: session.beforeScene,
+        afterScene: c.captureSceneSnapshot(),
+        layers: c.layers,
+        logicalWidth: width,
+        logicalHeight: height,
+        tier,
+        tileUndo: c.tileUndo,
+        commandCursorDelta: session.commands.length,
+      })
+    );
+    c.renderFull();
+    return session.commands;
+  } finally {
+    releaseShapeTrailBackup(session, c.registry);
+  }
 }
 
 /** Stamps a symmetry-folded cutout onto the active paint layer with a tight CoW tile undo step. */
@@ -231,4 +312,57 @@ export function stackPlaceStickerWithUndo(
   recordSceneOnlyUndoWithCtx(c, beforeScene, 1);
   c.renderFull();
   return cmd;
+}
+
+/** Places a single shape/stamp with CoW undo capture across symmetry bounds. */
+export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArgs): T.ShapeCommand {
+  const { width, height } = c.getLogicalSize();
+  const [, , , , , , , , tier] = args;
+  const beforeScene = c.captureSceneSnapshot();
+  const undoCoords = getShapeSymmetryUndoCoords(args, c.getActiveLayerIndex(), width, height);
+  const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
+  const cmd = stackPlaceShapeOp(c.getOpsHost(), ...args);
+  c.finishPixelMutation(cmd.layerIndex);
+  c.setDelta(
+    commitUndoCoordsDeltaOp({
+      undoCoords,
+      beforeTiles,
+      beforeScene,
+      afterScene: c.captureSceneSnapshot(),
+      layers: c.layers,
+      logicalWidth: width,
+      logicalHeight: height,
+      tier,
+      tileUndo: c.tileUndo,
+      commandCursorDelta: 1,
+    })
+  );
+  return cmd;
+}
+
+/** Applies a bucket fill, throttling rapid freehand spam while allowing coloring fills freely. */
+export function stackBucketFillWithCooldown(opts: {
+  getCtx: () => StackMutationCtx;
+  activePageId: string | null;
+  lastFreehandFillAt: number;
+  setLastFreehandFillAt: (ts: number) => void;
+  commitRotation: () => void;
+  args: [number, number, string, T.StudioTier, boolean?, (string | null)?];
+}): T.FillCommand | T.PatternFillCommand | null {
+  if (opts.activePageId === null) {
+    const now = performance.now();
+    if (now - opts.lastFreehandFillAt < BUCKET_FILL_COOLDOWN_MS) return null;
+    opts.setLastFreehandFillAt(now);
+  }
+  const [x, y, color, tier, glitter, forcedPatternId] = opts.args;
+  return stackBucketFillWithUndo(
+    opts.getCtx(),
+    x,
+    y,
+    color,
+    tier,
+    Boolean(glitter),
+    forcedPatternId,
+    opts.commitRotation
+  );
 }

@@ -12,7 +12,7 @@ import type {
 import { resetSmudgeCache } from './advanced-brushes';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
-import { executeStudioCommand, resolvePatternTileCanvas } from './command-runner';
+import { executeStudioCommand } from './command-runner';
 import type { LogicalDirtyBounds, RippleEffect } from './display-compositor';
 import { applyLayerStyleToArrays, reorderLayerOp, resetLayerStylesOp } from './layer-ops';
 import {
@@ -265,7 +265,6 @@ export class ReplayPlayer {
     if (meta.customPatterns && meta.customPatterns.length > 0) {
       for (const pat of meta.customPatterns) {
         this.customPatternAssets.set(pat.id, pat);
-        resolvePatternTileCanvas(pat.id, this.customPatternTiles, this.customPatternAssets);
       }
     }
     resetSmudgeCache();
@@ -765,8 +764,9 @@ export class ReplayPlayer {
   private teardownSurfaces(): void {
     this.strokeAnimator.dispose();
     resetSmudgeCache();
-    this.coloring.clear(this.registry);
+    this.coloring.dispose(this.registry);
     this.stickers.dispose();
+    this.stickers.clearCustomAssets();
     for (const tile of this.customPatternTiles.values()) {
       tile.width = 0;
       tile.height = 0;

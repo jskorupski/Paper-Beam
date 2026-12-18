@@ -91,10 +91,10 @@ export function syncTopBarSheetsCountBadge(count: number): void {
   }
 }
 
-/** Queries active artwork count from IDB and refreshes `#sheets-count-badge`. */
+/** Queries active artwork count from IDB (skipping thumbnails) and refreshes `#sheets-count-badge`. */
 export function refreshTopBarSheetsCount(db: StudioDatabase): void {
   void db
-    .listArtworks(false)
-    .then((artworks) => syncTopBarSheetsCountBadge(artworks.length))
+    .countActiveArtworks()
+    .then((count) => syncTopBarSheetsCountBadge(count))
     .catch(() => undefined);
 }

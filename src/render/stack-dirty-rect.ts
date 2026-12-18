@@ -98,6 +98,22 @@ export class DirtyRectTracker {
     this.fullFrameDirty = true;
   }
 
+  addDirtyBoxes(boxes: readonly LogicalDirtyBounds[], logicalWidth: number, logicalHeight: number): void {
+    if (this.fullFrameDirty || boxes.length === 0) return;
+    const clamped: LogicalDirtyBounds[] = [];
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      clamped.push(expandDirtyBounds(null, b.minX, b.minY, b.maxX, b.maxY, logicalWidth, logicalHeight));
+    }
+    const merged = mergeDisjointDirtyRects([...this.dirtyRects, ...clamped]);
+    if (computeTotalRectArea(merged) > logicalWidth * logicalHeight * SYMMETRY_FULL_FALLBACK_RATIO) {
+      this.dirtyRects = [];
+      this.fullFrameDirty = true;
+      return;
+    }
+    this.dirtyRects = merged;
+  }
+
   onStrokeBegin(
     stroke: ActiveStrokeState | undefined,
     activeStrokeCount: number,

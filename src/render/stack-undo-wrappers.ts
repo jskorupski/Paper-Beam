@@ -1,4 +1,3 @@
-import { BUCKET_FILL_COOLDOWN_MS } from '../core/constants';
 import type * as T from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
@@ -15,13 +14,12 @@ import {
   stackClearAllOp,
   stackEndStrokeOp,
   stackExtendStrokeOp,
-  stackPlaceShapeOp,
   stackUndoOp,
 } from './stack-command-ops';
-import { getShapeSymmetryUndoCoords, type PlaceShapeArgs } from './stack-craft-undo';
 import type { DirtyRectTracker } from './stack-dirty-rect';
 import {
   buildOpsHostFromState,
+  clearActiveStrokeMapsOp,
   performStackResetBlank,
   type StackInternalState,
 } from './stack-host-builders';
@@ -51,7 +49,7 @@ import {
   type TileUndoManager,
   type UndoSceneSnapshot,
 } from './tile-undo';
-import { clearWatercolorStrokeCache } from './watercolor-compositor';
+import { clearWatercolorStrokeCache, trimWatercolorTailTilePool } from './watercolor-compositor';
 import type { WetTilePool } from './wet-tile-pool';
 
 export interface StackMutationCtx {
@@ -123,32 +121,6 @@ export function stackBucketFillWithUndo(
   const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
   const cmd = stackBucketFillOp(c.getOpsHost(), x, y, color, tier, glitter, forcedPatternId, onBeforeCommit);
   if (!cmd) return null;
-  c.finishPixelMutation(cmd.layerIndex);
-  c.setDelta(
-    commitUndoCoordsDeltaOp({
-      undoCoords,
-      beforeTiles,
-      beforeScene,
-      afterScene: c.captureSceneSnapshot(),
-      layers: c.layers,
-      logicalWidth: width,
-      logicalHeight: height,
-      tier,
-      tileUndo: c.tileUndo,
-      commandCursorDelta: 1,
-    })
-  );
-  return cmd;
-}
-
-export type { PlaceShapeArgs };
-export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArgs): T.ShapeCommand {
-  const { width, height } = c.getLogicalSize();
-  const [, , , , , , , , tier] = args;
-  const beforeScene = c.captureSceneSnapshot();
-  const undoCoords = getShapeSymmetryUndoCoords(args, c.getActiveLayerIndex(), width, height);
-  const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
-  const cmd = stackPlaceShapeOp(c.getOpsHost(), ...args);
   c.finishPixelMutation(cmd.layerIndex);
   c.setDelta(
     commitUndoCoordsDeltaOp({
@@ -364,6 +336,7 @@ export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number
   if (stroke.isWet) {
     if (stroke.tool === 'watercolor') clearWatercolorStrokeCache(pointerId);
     c.wetPool.rollbackStroke(pointerId);
+    trimWatercolorTailTilePool();
   } else if (!undoSess?.peerCommittedOnLayer) {
     if (undoSess?.dryTouchedCoordsByKey) {
       const { width, height } = c.getLogicalSize();
@@ -550,10 +523,9 @@ export async function stackRestoreTileBundleWithCtx(
 ): Promise<boolean> {
   if (isCancelled?.()) return false;
   c.tileUndo.clear();
-  c.activeStrokeUndo.clear();
+  clearActiveStrokeMapsOp(c.activeStrokeUndo, c.activeStrokes, c.registry);
   c.resetHistory();
   c.setSelectedStickerId(null);
-  c.activeStrokes.clear();
   c.wetPool.disposeAll();
   const applied = await restoreStackFromTileBundleOp({
     meta,
@@ -586,6 +558,8 @@ export async function stackRestoreTileBundleWithCtx(
 export function buildStackMutationCtxOp(
   s: StackInternalState,
   extra: {
+    getOpsHost?: () => StackCommandOpsHost;
+    syncState?: () => StackInternalState;
     tileUndo: TileUndoManager;
     activeStrokeUndo: Map<number, ActiveStrokeUndoSession>;
     dirtyTracker: DirtyRectTracker;
@@ -609,21 +583,24 @@ export function buildStackMutationCtxOp(
     renderFull: () => void;
   }
 ): StackMutationCtx {
+  const cur = () => (extra.syncState ? extra.syncState() : s);
   return {
-    getOpsHost: () => buildOpsHostFromState(s),
-    captureSceneSnapshot: () =>
-      captureSceneSnapshotFromFields({
-        activePaper: s.activePaper,
-        coloring: s.coloring,
-        lineArtVisible: s.lineArtVisible,
-        activeLayerIndex: s.activeLayerIndex,
-        layerCount: s.layers.length,
-        layerVisible: s.layerVisible,
-        layerOpacity: s.layerOpacity,
-        layerBlendMode: s.layerBlendMode,
-        layerHasPixels: s.layerHasPixels,
-        stickers: s.stickers,
-      }),
+    getOpsHost: extra.getOpsHost ?? (() => buildOpsHostFromState(cur())),
+    captureSceneSnapshot: () => {
+      const st = cur();
+      return captureSceneSnapshotFromFields({
+        activePaper: st.activePaper,
+        coloring: st.coloring,
+        lineArtVisible: st.lineArtVisible,
+        activeLayerIndex: st.activeLayerIndex,
+        layerCount: st.layers.length,
+        layerVisible: st.layerVisible,
+        layerOpacity: st.layerOpacity,
+        layerBlendMode: st.layerBlendMode,
+        layerHasPixels: st.layerHasPixels,
+        stickers: st.stickers,
+      });
+    },
     tileUndo: extra.tileUndo,
     activeStrokeUndo: extra.activeStrokeUndo,
     dirtyTracker: extra.dirtyTracker,
@@ -639,7 +616,7 @@ export function buildStackMutationCtxOp(
     activeStrokes: s.activeStrokes,
     wetPool: s.wetPool,
     ripples: s.ripples,
-    getActiveLayerIndex: () => s.activeLayerIndex,
+    getActiveLayerIndex: () => cur().activeLayerIndex,
     setActiveLayerIndex: extra.setActiveLayerIndex,
     getHistory: () => s.history,
     setActivePaper: s.setActivePaper,
@@ -651,9 +628,12 @@ export function buildStackMutationCtxOp(
     syncTier: extra.syncTier,
     shiftHistoryCursor: (d) => s.history.shiftCursor(d),
     resetHistory: () => s.history.reset(),
-    getCurrentTier: () => s.currentTier,
-    getSymmetryMode: () => s.symmetryMode,
-    getLogicalSize: () => ({ width: s.logicalWidth, height: s.logicalHeight }),
+    getCurrentTier: () => cur().currentTier,
+    getSymmetryMode: () => cur().symmetryMode,
+    getLogicalSize: () => {
+      const st = cur();
+      return { width: st.logicalWidth, height: st.logicalHeight };
+    },
     setSelectedStickerId: extra.setSelectedStickerId,
     setDelta: extra.setDelta,
     finishPixelMutation: extra.finishPixelMutation,
@@ -734,7 +714,7 @@ export function stackPerformResetBlankWithCtx(
   tier: T.StudioTier
 ): void {
   c.tileUndo.clear();
-  c.activeStrokeUndo.clear();
+  clearActiveStrokeMapsOp(c.activeStrokeUndo, c.activeStrokes, c.registry);
   c.resetHistory();
   c.setInitialColoringPageId(null);
   c.setLineArtVisible(true);
@@ -766,31 +746,4 @@ export function recordSceneOnlyUndoWithCtx(
     c.getCurrentTier()
   );
   c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta });
-}
-
-/** Applies a bucket fill, throttling rapid freehand spam while allowing coloring fills freely. */
-export function stackBucketFillWithCooldown(opts: {
-  getCtx: () => StackMutationCtx;
-  activePageId: string | null;
-  lastFreehandFillAt: number;
-  setLastFreehandFillAt: (ts: number) => void;
-  commitRotation: () => void;
-  args: [number, number, string, T.StudioTier, boolean?, (string | null)?];
-}): T.FillCommand | T.PatternFillCommand | null {
-  if (opts.activePageId === null) {
-    const now = performance.now();
-    if (now - opts.lastFreehandFillAt < BUCKET_FILL_COOLDOWN_MS) return null;
-    opts.setLastFreehandFillAt(now);
-  }
-  const [x, y, color, tier, glitter, forcedPatternId] = opts.args;
-  return stackBucketFillWithUndo(
-    opts.getCtx(),
-    x,
-    y,
-    color,
-    tier,
-    Boolean(glitter),
-    forcedPatternId,
-    opts.commitRotation
-  );
 }
