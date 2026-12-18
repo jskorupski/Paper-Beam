@@ -730,7 +730,10 @@
     right: 54px;
   }
 
-  body.left-handed .desk-popover:not(.layers-popover):not(.desk-menu-popover):not(.symmetry-popover) {
+  body.left-handed
+    .desk-popover:not(.layers-popover):not(.desk-menu-popover):not(.symmetry-popover):not(
+      .pattern-picker-popover
+    ) {
     left: 4px;
     right: 54px;
   }

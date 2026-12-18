@@ -28,6 +28,7 @@ import { FoldStudioModal } from './fold-studio-ui';
 import { GalleryView, syncTopBarSheetsCountBadge } from './gallery-view';
 import { ParentGateModal } from './parent-gate-modal';
 import { PatternStudioModal } from './pattern-maker-ui';
+import { PatternPickerPopover } from './pattern-picker-popover';
 import { StickerStudioModal } from './sticker-maker-ui';
 import { showInfoToast } from './studio-app-bindings';
 import { applyRestoredBackupState, bindAppDebugApi, closeAllStudioDialogs } from './studio-modals-debug';
@@ -40,6 +41,7 @@ export interface StudioModalsBundle {
   foldStudio: FoldStudioModal;
   stickerStudio: StickerStudioModal;
   patternStudio: PatternStudioModal;
+  patternPicker: PatternPickerPopover;
   symmetryPopover: SymmetryPopover;
   tierController: TierController;
   galleryView: GalleryView;
@@ -344,6 +346,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       p.activeTool = resolveToolAfterPatternCommit(p.activeTool);
       savePreferences(p);
       ctx.syncToolUi();
+      patternPicker.refreshIfOpen();
       bucketPop();
     },
     onTapFeedback: tap,
@@ -352,11 +355,41 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     },
   });
 
+  const patternPicker = new PatternPickerPopover(ctx.shell, {
+    getActivePatternId: () => ctx.stack.getActivePatternId(),
+    getCustomPatterns: () => ctx.session.getVisibleCustomPatterns(),
+    ensureCustomPatternsHydrated: () => ctx.session.ensureCustomAssetsHydrated(),
+    onSelectPattern: (patternId, customAsset) => {
+      const p = ctx.getPrefs();
+      ctx.stack.setActivePattern(patternId, customAsset);
+      p.activeTool = resolveToolAfterPatternCommit(p.activeTool);
+      savePreferences(p);
+      ctx.syncToolUi();
+      ctx.renderSwatches();
+      ctx.closePopovers();
+      bucketPop();
+    },
+    onOpenPatternMaker: () => {
+      ctx.closePopovers();
+      closeFloatingDrawers();
+      tap();
+      void ctx.session.ensureCustomAssetsHydrated().then(() => {
+        if (ctx.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+        patternStudio.open(ctx.getPrefs().tier);
+      });
+    },
+    onClosePopover: () => {
+      ctx.closePopovers();
+      tap();
+    },
+  });
+
   const bundle: StudioModalsBundle = {
     coloringPicker,
     foldStudio,
     stickerStudio,
     patternStudio,
+    patternPicker,
     symmetryPopover,
     tierController,
     galleryView,
@@ -377,6 +410,7 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
     'shapes-popover',
     'symmetry-popover',
     'layers-popover',
+    'pattern-picker-popover',
   ]) {
     const el = document.getElementById(id);
     if (el && !el.hidden) {
@@ -403,6 +437,7 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
     ['addons-popover', () => document.getElementById('btn-dock-addons')],
     ['paper-popover', () => document.getElementById('btn-paper-sheet')],
     ['desk-menu-popover', () => document.getElementById('btn-desk-menu')],
+    ['pattern-picker-popover', () => document.getElementById('btn-pattern-swatch')],
     [
       'shapes-popover',
       () =>

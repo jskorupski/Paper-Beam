@@ -17,6 +17,7 @@ import {
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { PatternStudioModal } from './pattern-maker-ui';
+import type { PatternPickerPopover } from './pattern-picker-popover';
 import { getPwaInstallController } from './pwa-install-controller';
 import type { StickerInteractionController } from './sticker-interaction';
 import type { StickerStudioModal } from './sticker-maker-ui';
@@ -34,6 +35,7 @@ export interface StudioAppActionHost {
   foldStudio: FoldStudioModal;
   stickerStudio: StickerStudioModal;
   patternStudio: PatternStudioModal;
+  patternPicker: PatternPickerPopover;
   symmetryPopover: SymmetryPopover;
   tierController: TierController;
   galleryView: GalleryView;
@@ -159,6 +161,20 @@ export function getDefaultActiveBrushForPicker(
 /**
  * Builds toolbar action handlers cleanly outside `StudioApp` (`ARCH-ERGONOMICS-01`).
  */
+export function activateRainbowSwirlOp(
+  stack: CanvasStack,
+  prefs: StudioPreferences,
+  syncToolUi: () => void
+): void {
+  if (stack.getActivePatternId() !== null) {
+    stack.setActivePattern(null);
+  }
+  prefs.activeTool = 'rainbow_glitter';
+  prefs.rainbowSubMode = 'rainbow';
+  savePreferences(prefs);
+  syncToolUi();
+}
+
 export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarActions {
   let galleryOpening = false;
   const tapFeedback = () => {
@@ -169,14 +185,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
   return {
     onSelectColor: (hex) => h.selectActiveColor(hex),
     onSelectRainbowSwirl: () => {
-      const prefs = h.getPrefs();
-      if (h.stack.getActivePatternId() !== null) {
-        h.stack.setActivePattern(null);
-      }
-      prefs.activeTool = 'rainbow_glitter';
-      prefs.rainbowSubMode = 'rainbow';
-      savePreferences(prefs);
-      h.syncToolUi();
+      activateRainbowSwirlOp(h.stack, h.getPrefs(), () => h.syncToolUi());
     },
     onSelectPaletteTab: (tab) => {
       if (tab === 'mix') {
@@ -293,6 +302,23 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
         h.patternStudio.open(h.getPrefs().tier);
       });
+    },
+    onTogglePatternPicker: () => {
+      h.stickerStudio.close();
+      h.disarmShapes();
+      tapFeedback();
+      const pop = document.getElementById('pattern-picker-popover');
+      const wasHidden = pop?.hidden ?? true;
+      if (wasHidden) {
+        h.patternPicker.renderGrid(h.stack.getActivePatternId());
+        void h.session.ensureCustomAssetsHydrated().then(() => {
+          const livePop = document.getElementById('pattern-picker-popover');
+          if (livePop && !livePop.hidden) {
+            h.patternPicker.renderGrid(h.stack.getActivePatternId());
+          }
+        });
+      }
+      h.togglePopover('pattern-picker-popover');
     },
     onToggleSymmetryPopover: () => {
       h.stickerStudio.close();

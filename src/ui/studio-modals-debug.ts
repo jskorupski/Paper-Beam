@@ -128,7 +128,10 @@ export function bindAppDebugApi(
       ctx.syncUndoRedoUi();
       ctx.syncFolioHeader();
     },
-    setActivePatternId: (patternId) => ctx.stack.setActivePattern(patternId),
+    setActivePatternId: (patternId) => {
+      ctx.stack.setActivePattern(patternId);
+      ctx.syncToolUi();
+    },
     fillWithPattern: (patternId, x, y) => {
       const p = ctx.getPrefs();
       const cmd = ctx.stack.applyBucketFill(x, y, p.activeColor, p.tier, false, patternId);

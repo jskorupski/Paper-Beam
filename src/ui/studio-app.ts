@@ -1,6 +1,5 @@
 import { HapticsController } from '../audio/haptics';
 import { SoundEngine } from '../audio/sound-engine';
-import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity } from '../core/brush-math';
 import { getSymmetryModesForTier } from '../core/fold-math';
 import type {
   BrushToolId,
@@ -38,7 +37,11 @@ import { PanRailController } from './pan-rail-controller';
 import { bindDeskInstallUi } from './pwa-install-controller';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
 import { ShapeInteractionController } from './shape-interaction';
-import { createStudioToolbarActions, openStudioReplayOp } from './studio-app-bindings';
+import {
+  activateRainbowSwirlOp,
+  createStudioToolbarActions,
+  openStudioReplayOp,
+} from './studio-app-bindings';
 import {
   bindAppDebugApi,
   createStickerInteractionController,
@@ -238,21 +241,7 @@ export class StudioApp {
     );
 
     this.pointerCtrl = new PointerController(canvas, stage, shell, this.stack, {
-      getParams: () => {
-        const p = this.prefs;
-        return {
-          tier: p.tier,
-          tool: p.activeTool,
-          subMode: p.rainbowSubMode,
-          color: p.activeColor,
-          sizePx: p.brushSizePx,
-          opacity: resolveEffectiveToolOpacity(p),
-          brushEdge: resolveEffectiveToolEdge(p),
-          pinchZoomEnabled: p.tier !== 'play',
-          allowTwoFingerPan: this.stack.getZoom() > 1,
-          maxPinchZoom: p.tier === 'play' ? 2.5 : 4,
-        };
-      },
+      getParams: () => VpSync.buildPointerControllerParams(this.prefs, this.stack),
       onGestureActiveChange: (active) => {
         this.panRailCtrl.setGestureActive(active);
         if (!active) {
@@ -604,13 +593,7 @@ export class StudioApp {
         finishTap();
       },
       onSelectRainbowSwirl: () => {
-        if (this.stack.getActivePatternId() !== null) {
-          this.stack.setActivePattern(null);
-        }
-        this.prefs.activeTool = 'rainbow_glitter';
-        this.prefs.rainbowSubMode = 'rainbow';
-        savePreferences(this.prefs);
-        this.syncToolUi();
+        activateRainbowSwirlOp(this.stack, this.prefs, () => this.syncToolUi());
         this.renderSwatches();
         finishTap();
       },
@@ -628,6 +611,7 @@ export class StudioApp {
       foldStudio: this.modals.foldStudio,
       stickerStudio: this.modals.stickerStudio,
       patternStudio: this.modals.patternStudio,
+      patternPicker: this.modals.patternPicker,
       symmetryPopover: this.modals.symmetryPopover,
       tierController: this.modals.tierController,
       galleryView: this.modals.galleryView,
@@ -706,6 +690,7 @@ export class StudioApp {
 
   private syncToolUi(): void {
     syncToolButtonsUi(this.prefs.activeTool, this.stack.getActivePatternId() !== null);
+    this.modals.patternPicker.syncSwatch(this.stack.getActivePatternId());
     this.modals.tierController.renderBrushControls(this.prefs);
     this.syncPopoverUi();
   }
@@ -782,7 +767,10 @@ export class StudioApp {
   private setTier(tier: StudioTier): void {
     this.previousDrawingTool = VpSync.clampTierDowngradePrefs(tier, this.prefs, this.previousDrawingTool);
     savePreferences(this.prefs);
-    if (tier === 'play' && this.stack.getActivePatternId() !== null) this.stack.setActivePattern(null);
+    if (tier === 'play') {
+      if (this.stack.getActivePatternId() !== null) this.stack.setActivePattern(null);
+      closeDeskPopovers();
+    }
     if (tier !== 'studio' && !this.stack.isLineArtVisible()) this.stack.setLineArtVisible(true);
     this.stack.syncTier(tier);
     this.modals.stickerStudio.setTier(tier);

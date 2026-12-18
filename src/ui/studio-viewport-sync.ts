@@ -1,6 +1,6 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
-import { SIZE_PEBBLE_PX } from '../core/brush-math';
+import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity, SIZE_PEBBLE_PX } from '../core/brush-math';
 import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
@@ -36,6 +36,22 @@ const PLAY_TOOLS = new Set<BrushToolId>([
 const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'eyedropper', 'pattern_brush']);
 
 const NON_MARKING_TOOLS = new Set<BrushToolId>(['eraser', 'eyedropper', 'smudge']);
+
+/** Resolves pointer-controller drawing and pinch-zoom parameters from current preferences & zoom state. */
+export function buildPointerControllerParams(p: StudioPreferences, stack: CanvasStack) {
+  return {
+    tier: p.tier,
+    tool: p.activeTool,
+    subMode: p.rainbowSubMode,
+    color: p.activeColor,
+    sizePx: p.brushSizePx,
+    opacity: resolveEffectiveToolOpacity(p),
+    brushEdge: resolveEffectiveToolEdge(p),
+    pinchZoomEnabled: p.tier !== 'play',
+    allowTwoFingerPan: stack.getZoom() > 1,
+    maxPinchZoom: p.tier === 'play' ? 2.5 : 4,
+  };
+}
 
 /** Downgrades Studio/Create-only brushes cleanly to `'crayon'` when entering an earlier tier. */
 export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushToolId {

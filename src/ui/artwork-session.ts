@@ -142,6 +142,12 @@ export class ArtworkSessionManager {
     pruneOverflowPatternsOp(this.db, this.customPatternsById, maxKeep, (p) => this.trackAssetSave(p));
   }
 
+  getVisibleCustomPatterns(): PatternAsset[] {
+    return Array.from(this.customPatternsById.values())
+      .filter((p) => p.trayVisible)
+      .sort((a, b) => b.createdAt - a.createdAt);
+  }
+
   private enqueuePersist<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.persistTail.then(fn, fn);
     this.persistTail = next.then(

@@ -404,6 +404,16 @@ async function runAllStatesForViewport(
     await page.locator('#tool-rail [data-tool="crayon"]').click();
   }
 
+  // 8h. Quick Pattern Picker Popover (Create/Studio Persistent Swatch)
+  if (isPhone && (await page.locator('#btn-color-pot').isVisible())) {
+    await page.locator('#btn-color-pot').click();
+  }
+  await page.locator('#btn-pattern-swatch').waitFor({ state: 'visible' });
+  await page.locator('#btn-pattern-swatch').click();
+  await page.locator('#pattern-picker-popover').waitFor({ state: 'visible' });
+  await record('8h-pattern-picker', { stateKind: 'popover', capture: true });
+  await page.locator('#btn-close-pattern-picker').click();
+
   // 9. Modals + Live Stickers Drawer
   await drawQuickStroke(page);
   await page.evaluate(() => window.__STUDIO_DEBUG__?.closeModals());

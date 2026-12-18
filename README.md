@@ -35,7 +35,7 @@ PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, s
 | Stage | Ages | Unlocked Capabilities |
 | :--- | :---: | :--- |
 | **Play** | 5–6 | Core brushes (fresh sheets auto-reset Eraser), `Brights` & `Softs`, mirrors, trail/stamp shapes, stickers, 4-fold punch cutouts, **No Spill** |
-| **Create** | 6–7 | Eyedropper, Pattern Maker, Make Own stickers, 2 paint layers, `Grow` shapes, scissor & `S`/`L` punch cutouts, pinch-zoom/pan, `Light`/`Bold` opacity |
+| **Create** | 6–7 | Eyedropper, Pattern Brush & quick **Pattern Swatch** picker, Pattern Maker, Make Own stickers, 2 paint layers, `Grow` shapes, scissor & `S`/`L` punch cutouts, pinch-zoom/pan, `Light`/`Bold` opacity |
 | **Studio** | 8–9 | Fine Liner, Smudge/Blend, `Size`/`Opacity` sliders & `Sharp`/`Soft` edges, custom color mixer + swatches, 3 layers, `Box` shapes, Glitter/Foil cutout paper, **Outline Page** |
 
 ## Install & Offline Updates

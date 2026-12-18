@@ -15,8 +15,11 @@ import {
   createStrokeIcon,
   hexToHsv,
   makeRangeInput,
+  PAPER_SHORT_NAMES,
+  SYMMETRY_SHORT_NAMES,
   svgNode,
   syncRailBrushSizeButton,
+  TOOL_BUTTON_META,
 } from './desk-tool-grid';
 import { getPwaInstallController } from './pwa-install-controller';
 import { syncSymmetryModifierButtons } from './symmetry-popover';
@@ -40,6 +43,7 @@ export interface DeskToolbarActions {
   onOpenStickerStudio: () => void;
   onOpenPatternStudio: () => void;
   onToggleSymmetryPopover: () => void;
+  onTogglePatternPicker?: () => void;
   onToggleStayInside: () => void;
   onToggleShapesPopover: () => void;
   onSelectSizePreset: (preset: BrushSizePreset) => void;
@@ -64,21 +68,6 @@ export interface DeskToolbarActions {
   onTapFeedback: () => void;
 }
 
-const TOOL_BUTTON_META: Record<BrushToolId, { icon: string; label: string }> = {
-  crayon: { icon: '#icon-tool-crayon', label: 'Crayon' },
-  marker: { icon: '#icon-tool-marker', label: 'Marker' },
-  watercolor: { icon: '#icon-tool-brush', label: 'Paint' },
-  rainbow_glitter: { icon: '#icon-tool-sparkle', label: 'Magic' },
-  bucket: { icon: '#icon-tool-bucket', label: 'Fill' },
-  eraser: { icon: '#icon-tool-eraser', label: 'Eraser' },
-  chalk: { icon: '#icon-tool-chalk', label: 'Chalk' },
-  spray: { icon: '#icon-tool-spray', label: 'Spray' },
-  eyedropper: { icon: '#icon-tool-eyedropper', label: 'Picker' },
-  pattern_brush: { icon: '#icon-tool-pattern-brush', label: 'Pattern' },
-  fineliner: { icon: '#icon-tool-fineliner', label: 'Ink' },
-  smudge: { icon: '#icon-tool-smudge', label: 'Blend' },
-};
-
 const CORE_TABLET_TOOLS = new Set<BrushToolId>([
   'crayon',
   'marker',
@@ -88,26 +77,6 @@ const CORE_TABLET_TOOLS = new Set<BrushToolId>([
   'eraser',
 ]);
 const NON_BRUSH_TOOLS = new Set<BrushToolId>(['bucket', 'eraser', 'eyedropper', 'smudge']);
-
-const PAPER_SHORT_NAMES: Record<PaperId, string> = {
-  warm_ivory: 'Warm Ivory',
-  cold_press: 'Cotton',
-  kraft_tan: 'Kraft',
-  starry_midnight: 'Midnight',
-};
-
-const SYMMETRY_SHORT_NAMES: Record<SymmetryMode, string> = {
-  none: '',
-  mirror_x: 'Mirror X',
-  mirror_y: 'Mirror Y',
-  quad: '4-Way Mirror',
-  radial_6: '6-Way',
-  radial_8: '8-Way Mandala',
-  radial_12: '12-Way Mandala',
-  pinwheel_6: '6-Pinwheel',
-  pinwheel_8: '8-Pinwheel',
-  spiral: 'Spiral',
-};
 
 /** Returns true on phone widths or compact landscape phones that use the 1-row mobile dock. */
 export function isPhoneViewport(): boolean {
@@ -207,6 +176,7 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-active-brush', 'brush-popover'],
     ['btn-rail-brush-size', 'brush-popover'],
     ['btn-desk-menu', 'desk-menu-popover'],
+    ['btn-pattern-swatch', 'pattern-picker-popover'],
   ];
   const phone = isPhoneViewport();
   const compactTablet = isCompactTabletViewport();
@@ -231,6 +201,14 @@ export function syncDeskPopoverTriggers(): void {
         btn.classList.toggle('popover-open', isOpen);
         setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
         setAttrIfChanged(btn, 'aria-pressed', symOn ? 'true' : 'false');
+        continue;
+      }
+      if (btnId === 'btn-pattern-swatch') {
+        const patArmed = btn.dataset.patternArmed === 'true';
+        btn.classList.toggle('active', patArmed);
+        btn.classList.toggle('popover-open', isOpen);
+        setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
+        setAttrIfChanged(btn, 'aria-pressed', patArmed ? 'true' : 'false');
         continue;
       }
       setAttrIfChanged(btn, 'aria-pressed', isOpen ? 'true' : 'false');
@@ -279,6 +257,12 @@ export function closeDeskPopovers(exceptId?: string): void {
     if (pop.hidden !== nextHidden) {
       pop.hidden = nextHidden;
       changed = true;
+      if (nextHidden && pop.id === 'pattern-picker-popover') {
+        for (const cv of Array.from(pop.querySelectorAll('canvas'))) {
+          cv.width = 0;
+          cv.height = 0;
+        }
+      }
     }
     if (pop.style.display) {
       pop.style.removeProperty('display');
@@ -710,6 +694,7 @@ export function bindDeskToolbarEvents(
     ['btn-top-replay', () => actions.onOpenCurrentReplay?.()],
     ['btn-desk-replay', () => actions.onOpenCurrentReplay?.()],
     ['btn-mode-pattern', actions.onOpenPatternStudio],
+    ['btn-pattern-swatch', () => actions.onTogglePatternPicker?.()],
     ['btn-color-pot', actions.onToggleColorTray],
     ['btn-active-brush', actions.onToggleActiveBrushPopover],
     ['btn-rail-brush-size', () => actions.onToggleRailBrushSize?.()],

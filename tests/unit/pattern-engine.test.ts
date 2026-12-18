@@ -9,10 +9,15 @@ import {
 } from '../../src/core/pattern-math';
 import { buildRegionIdMap } from '../../src/core/region-mask';
 import type { PatternTilingMode, StarterPatternMotif } from '../../src/core/types';
+import type { CanvasStack } from '../../src/render/canvas-stack';
 import {
   fillColoringRegionWithPatternRgba,
   fillFreehandRegionWithPatternRgba,
 } from '../../src/render/pattern-renderer';
+import type { StudioDatabase } from '../../src/storage/studio-db';
+import { ArtworkSessionManager } from '../../src/ui/artwork-session';
+import { DEFAULT_PATTERN_SWATCH_ID, resolvePatternPreviewSpec } from '../../src/ui/pattern-picker-popover';
+import { resolveToolAfterPatternCommit } from '../../src/ui/studio-modals';
 
 const VALID_TILINGS = new Set<PatternTilingMode>(['grid', 'brick', 'half_drop', 'kaleidoscope']);
 const VALID_MOTIFS = new Set<StarterPatternMotif>([
@@ -228,5 +233,74 @@ describe('Pattern Bucket Fill (Coloring Wall Dilation & Freehand Flood Fill)', (
     expect(fhChanged).toBe(true);
     expect(freehand[(10 * w + 8) * 4 + 3]).toBe(255);
     expect(freehand[(10 * w + 24) * 4 + 3]).toBe(0);
+  });
+});
+
+describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker Logic', () => {
+  it('defaults swatch preview to pat-polka, resolves starter & custom patterns, and falls back safely', () => {
+    expect(DEFAULT_PATTERN_SWATCH_ID).toBe('pat-polka');
+
+    const customPat = {
+      id: 'pat-custom-123',
+      createdAt: 1000,
+      trayVisible: true,
+      width: 256,
+      height: 256,
+      tiling: 'brick' as const,
+      rgbaBytes: new ArrayBuffer(16),
+    };
+
+    const starterRes = resolvePatternPreviewSpec('pat-stars', [customPat]);
+    expect(starterRes.id).toBe('pat-stars');
+    expect(starterRes.label).toBe('Twinkle Stars');
+    expect(starterRes.starter?.id).toBe('pat-stars');
+
+    const customRes = resolvePatternPreviewSpec('pat-custom-123', [customPat]);
+    expect(customRes.id).toBe('pat-custom-123');
+    expect(customRes.label).toBe('My Pattern');
+    expect(customRes.custom).toBe(customPat);
+
+    const fallbackRes = resolvePatternPreviewSpec('pat-missing-id', [customPat]);
+    expect(fallbackRes.id).toBe('pat-polka');
+    expect(fallbackRes.label).toBe('Polka Dots');
+  });
+
+  it('preserves pattern_brush and defaults all other tools to bucket on quick pattern selection', () => {
+    expect(resolveToolAfterPatternCommit('pattern_brush')).toBe('pattern_brush');
+    expect(resolveToolAfterPatternCommit('crayon')).toBe('bucket');
+    expect(resolveToolAfterPatternCommit('marker')).toBe('bucket');
+    expect(resolveToolAfterPatternCommit('eraser')).toBe('bucket');
+    expect(resolveToolAfterPatternCommit('bucket')).toBe('bucket');
+  });
+
+  it('lists visible custom patterns newest-first and excludes overflow-pruned patterns', () => {
+    const mockDb = {
+      savePatternAsset: async () => undefined,
+    } as unknown as StudioDatabase;
+    const mockStack = {
+      getDimensions: () => ({ width: 1600, height: 1200 }),
+      getActivePaper: () => 'warm_ivory',
+      getActiveColoringPageId: () => null,
+    } as unknown as CanvasStack;
+    const session = new ArtworkSessionManager(mockDb, mockStack);
+
+    const makeCustom = (id: string, createdAt: number) => ({
+      id,
+      createdAt,
+      trayVisible: true,
+      width: 256,
+      height: 256,
+      tiling: 'grid' as const,
+      rgbaBytes: new ArrayBuffer(8),
+    });
+
+    session.trackAssetSave(Promise.resolve(), makeCustom('pat-c1', 100));
+    session.trackAssetSave(Promise.resolve(), makeCustom('pat-c2', 300));
+    session.trackAssetSave(Promise.resolve(), makeCustom('pat-c3', 200));
+
+    expect(session.getVisibleCustomPatterns().map((p) => p.id)).toEqual(['pat-c2', 'pat-c3', 'pat-c1']);
+
+    session.pruneOverflowCustomPatterns(2);
+    expect(session.getVisibleCustomPatterns().map((p) => p.id)).toEqual(['pat-c2', 'pat-c3']);
   });
 });

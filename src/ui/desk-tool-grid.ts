@@ -1,5 +1,40 @@
 import { SIZE_HIDDEN_TOOLS } from '../core/brush-math';
-import type { BrushToolId, StudioPreferences } from '../core/types';
+import type { BrushToolId, PaperId, StudioPreferences, SymmetryMode } from '../core/types';
+
+export const TOOL_BUTTON_META: Record<BrushToolId, { icon: string; label: string }> = {
+  crayon: { icon: '#icon-tool-crayon', label: 'Crayon' },
+  marker: { icon: '#icon-tool-marker', label: 'Marker' },
+  watercolor: { icon: '#icon-tool-brush', label: 'Paint' },
+  rainbow_glitter: { icon: '#icon-tool-sparkle', label: 'Magic' },
+  bucket: { icon: '#icon-tool-bucket', label: 'Fill' },
+  eraser: { icon: '#icon-tool-eraser', label: 'Eraser' },
+  chalk: { icon: '#icon-tool-chalk', label: 'Chalk' },
+  spray: { icon: '#icon-tool-spray', label: 'Spray' },
+  eyedropper: { icon: '#icon-tool-eyedropper', label: 'Picker' },
+  pattern_brush: { icon: '#icon-tool-pattern-brush', label: 'Pattern' },
+  fineliner: { icon: '#icon-tool-fineliner', label: 'Ink' },
+  smudge: { icon: '#icon-tool-smudge', label: 'Blend' },
+};
+
+export const PAPER_SHORT_NAMES: Record<PaperId, string> = {
+  warm_ivory: 'Warm Ivory',
+  cold_press: 'Cotton',
+  kraft_tan: 'Kraft',
+  starry_midnight: 'Midnight',
+};
+
+export const SYMMETRY_SHORT_NAMES: Record<SymmetryMode, string> = {
+  none: '',
+  mirror_x: 'Mirror X',
+  mirror_y: 'Mirror Y',
+  quad: '4-Way Mirror',
+  radial_6: '6-Way',
+  radial_8: '8-Way Mandala',
+  radial_12: '12-Way Mandala',
+  pinwheel_6: '6-Pinwheel',
+  pinwheel_8: '8-Pinwheel',
+  spiral: 'Spiral',
+};
 
 export interface RailBrushSizeState {
   disabled: boolean;
