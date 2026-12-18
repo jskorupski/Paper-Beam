@@ -362,10 +362,10 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     await expect(page.locator('#compact-top-context #btn-phone-zoom')).toBeVisible();
     await expect(page.locator('#compact-top-context #btn-layers')).toBeVisible();
 
-    // 6. Narrow landscape 900x800 Studio Coloring keeps Pattern, Outline, and Lines reachable
+    // 6. Narrow landscape 900x800 Studio Coloring keeps Pattern tool, Outline, and Lines reachable
     await page.setViewportSize({ width: 900, height: 800 });
     await page.waitForTimeout(80);
-    await expect(page.locator('#btn-tablet-pattern')).toBeVisible();
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]')).toBeVisible();
     await expect(page.locator('#btn-tablet-outline')).toBeVisible();
     await expect(page.locator('#btn-tablet-ink-lines')).toBeVisible();
 

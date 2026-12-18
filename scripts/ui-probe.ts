@@ -523,16 +523,19 @@ async function runAllStatesForViewport(
     [
       '9d-modal-pattern',
       async () => {
-        if (await page.locator('#btn-tablet-pattern').isVisible()) {
-          await page.locator('#btn-tablet-pattern').click();
-        } else if (await page.locator('#btn-compact-stickers').isVisible()) {
+        if (await page.locator('#btn-active-brush').isVisible()) {
           await page.locator('#btn-active-brush').click();
-          await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
-          await page.locator('#btn-brush-pattern-maker').click();
+          const patTool = page.locator('#brush-picker-grid .tool-btn[data-tool="pattern_brush"]');
+          if (await patTool.isVisible()) await patTool.click();
         } else {
-          await page.locator('#btn-dock-addons').click();
-          await page.locator('#btn-mode-pattern').click();
+          const railPat = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+          await railPat.click();
+          if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+            await railPat.click();
+          }
         }
+        await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+        await page.locator('#btn-brush-pattern-maker').click();
       },
     ],
     [

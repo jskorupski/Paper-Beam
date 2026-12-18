@@ -141,14 +141,9 @@
 
 .tier-card,
 .coloring-card-btn,
-.pattern-starter-btn,
 #pattern-draw-canvas,
 #pattern-tiled-preview {
   border-radius: 14px;
-}
-
-.pattern-starter-btn canvas {
-  border-radius: 10px;
 }
 
 .fold-canvas-mat {
@@ -259,14 +254,9 @@
   .parent-status-banner,
   .tier-card,
   .coloring-card-btn,
-  .pattern-starter-btn,
   #pattern-draw-canvas,
   #pattern-tiled-preview {
     border-radius: 12px;
-  }
-
-  .pattern-starter-btn canvas {
-    border-radius: 8px;
   }
 
   .brush-pattern-thumb {

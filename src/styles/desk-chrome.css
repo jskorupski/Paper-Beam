@@ -746,8 +746,7 @@ body.left-handed .sticker-floating-delete {
 .compact-only-tier-btn,
 .compact-top-context,
 .palette-cycle-btn,
-.paper-studio-tools,
-.brush-pattern-row {
+.paper-studio-tools {
   display: none;
 }
 

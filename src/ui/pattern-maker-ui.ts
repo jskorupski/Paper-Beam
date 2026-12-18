@@ -1,4 +1,3 @@
-import { getStarterPatternById, STARTER_PATTERNS } from '../content/starter-patterns';
 import { getSwatchesForTier } from '../core/color-palettes';
 import { getPatternTilingsForTier, PATTERN_TILE_SIZE, type PatternTileStroke } from '../core/pattern-math';
 import { deriveSeed } from '../core/prng';
@@ -7,7 +6,6 @@ import type { PatternAsset, PatternTilingMode, StudioTier } from '../core/types'
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import {
   renderCustomPatternTile,
-  renderStarterPatternTile,
   renderTiledPatternPreview,
   stampPatternTileDab,
 } from '../render/pattern-renderer';
@@ -19,13 +17,21 @@ const TILING_META: Record<PatternTilingMode, { label: string; short: string; ico
   kaleidoscope: { label: 'Kaleidoscope Mirror Tiling', short: 'Mirror', icon: '#icon-sym-radial8' },
 };
 
-const STARTER_SWATCH_PX = 52;
+const PATTERN_BG_SWATCHES: ReadonlyArray<{ id: string; hex: string; label: string }> = [
+  { id: 'cream', hex: '#FCF9F2', label: 'Warm Cream Background' },
+  { id: 'sky', hex: '#DDF3FF', label: 'Sky Blue Background' },
+  { id: 'mint', hex: '#DCF7E8', label: 'Mint Leaf Background' },
+  { id: 'blush', hex: '#FFE4EC', label: 'Blush Pink Background' },
+  { id: 'sun', hex: '#FFF2C2', label: 'Sunbeam Background' },
+  { id: 'night', hex: '#1E2542', label: 'Night Sky Background' },
+];
+
 const DEFAULT_PATTERN_BG = '#FCF9F2';
 const DEFAULT_BRUSH_SIZE_PX = 22;
 
 export interface PatternCommitResult {
   patternId: string;
-  starterId: string | null;
+  starterId: null;
   tiling: PatternTilingMode;
   asset: PatternAsset;
 }
@@ -38,18 +44,20 @@ export interface PatternStudioCallbacks {
 
 /**
  * Interactive Seamless Pattern Maker & Tiling Studio (`#pattern-studio-dialog`).
- * Supports 12 starter pattern swatches, seam-wrapped live custom drawing (`256×256`),
- * live `2×2` tiled preview, tier-gated tiling modes, and clean canvas teardown on close.
+ * Provides a clean draw-from-scratch `256×256` wrap-around tile canvas, tile background tints,
+ * stroke undo/clear, live `2×2` tiled preview, tier-gated tiling modes, and clean canvas teardown.
  */
 export class PatternStudioModal {
   private dialog: HTMLDialogElement;
-  private starterRowEl: HTMLElement;
   private drawCanvas: HTMLCanvasElement;
   private previewCanvas: HTMLCanvasElement;
+  private bgRowEl: HTMLElement | null;
   private colorRowEl: HTMLElement;
   private tilingRowEl: HTMLElement | null;
+  private undoBtn: HTMLButtonElement | null;
+  private clearBtn: HTMLButtonElement;
+  private commitBtn: HTMLButtonElement;
   private tilingButtons: HTMLButtonElement[] = [];
-  private starterButtons: HTMLButtonElement[] = [];
   private shell: HTMLElement;
 
   private activeTier: StudioTier = 'create';
@@ -57,7 +65,6 @@ export class PatternStudioModal {
   private activeColor = '#EE3233';
   private bgHex = DEFAULT_PATTERN_BG;
   private brushSizePx = DEFAULT_BRUSH_SIZE_PX;
-  private selectedStarterId: string | null = null;
   private strokes: PatternTileStroke[] = [];
   private activeStroke: PatternTileStroke | null = null;
   private activeDabCount = 0;
@@ -79,17 +86,16 @@ export class PatternStudioModal {
     this.onDrawFeedback = callbacks.onDrawFeedback;
 
     const dlg = document.getElementById('pattern-studio-dialog');
-    const starterRow = document.getElementById('pattern-starter-row');
     const drawCanvas = document.getElementById('pattern-draw-canvas');
     const previewCanvas = document.getElementById('pattern-tiled-preview');
     const colorRow = document.getElementById('pattern-color-row');
     const closeBtn = document.getElementById('btn-close-pattern-studio');
+    const undoBtn = document.getElementById('btn-pattern-undo');
     const clearBtn = document.getElementById('btn-pattern-clear');
     const commitBtn = document.getElementById('btn-pattern-commit');
 
     if (
       !(dlg instanceof HTMLDialogElement) ||
-      !starterRow ||
       !(drawCanvas instanceof HTMLCanvasElement) ||
       !(previewCanvas instanceof HTMLCanvasElement) ||
       !colorRow ||
@@ -101,11 +107,14 @@ export class PatternStudioModal {
     }
 
     this.dialog = dlg;
-    this.starterRowEl = starterRow;
     this.drawCanvas = drawCanvas;
     this.previewCanvas = previewCanvas;
+    this.bgRowEl = document.getElementById('pattern-bg-row');
     this.colorRowEl = colorRow;
     this.tilingRowEl = document.getElementById('pattern-tiling-row');
+    this.undoBtn = undoBtn instanceof HTMLButtonElement ? undoBtn : null;
+    this.clearBtn = clearBtn;
+    this.commitBtn = commitBtn;
 
     const staticTilingBtns = Array.from(dlg.querySelectorAll<HTMLButtonElement>('[data-pattern-tiling]'));
     if (staticTilingBtns.length > 0) {
@@ -122,14 +131,21 @@ export class PatternStudioModal {
       this.close();
     });
 
+    if (this.undoBtn) {
+      bindTactileButtonTap(this.undoBtn, this.shell, () => {
+        this.undoLastStroke();
+      });
+    }
+
     bindTactileButtonTap(clearBtn, this.shell, () => {
-      this.selectedStarterId = null;
+      if (this.strokes.length === 0 && this.bgHex === DEFAULT_PATTERN_BG) return;
       this.strokes = [];
       this.activeStroke = null;
       this.bgHex = DEFAULT_PATTERN_BG;
       this.onTapFeedback();
-      this.syncStarterSelection();
+      this.renderBgRow();
       this.redrawBoth();
+      this.syncActionButtons();
     });
 
     bindTactileButtonTap(commitBtn, this.shell, () => {
@@ -161,16 +177,23 @@ export class PatternStudioModal {
       this.tiling = allowed[0];
     }
 
+    this.strokes = [];
+    this.activeStroke = null;
+    this.bgHex = DEFAULT_PATTERN_BG;
+    this.lastCustomSig = null;
+    this.lastCustomAsset = null;
+
     this.drawCanvas.width = PATTERN_TILE_SIZE;
     this.drawCanvas.height = PATTERN_TILE_SIZE;
     this.previewCanvas.width = PATTERN_TILE_SIZE * 2;
     this.previewCanvas.height = PATTERN_TILE_SIZE * 2;
     this.cachedDrawRect = null;
 
-    this.renderStarterRow();
+    this.renderBgRow();
     this.renderColorRow();
     this.syncTilingButtons();
     this.redrawBoth();
+    this.syncActionButtons();
 
     if (!this.dialog.open) {
       this.dialog.showModal();
@@ -181,7 +204,6 @@ export class PatternStudioModal {
     this.activePointerId = null;
     this.activeStroke = null;
     this.cachedDrawRect = null;
-    this.releaseStarterSwatches();
     this.drawCanvas.width = 0;
     this.drawCanvas.height = 0;
     this.previewCanvas.width = 0;
@@ -191,62 +213,69 @@ export class PatternStudioModal {
     }
   }
 
-  private releaseStarterSwatches(): void {
-    for (const c of Array.from(this.starterRowEl.querySelectorAll('canvas'))) {
-      c.width = 0;
-      c.height = 0;
+  private syncActionButtons(): void {
+    const hasStrokes = this.strokes.length > 0;
+    const hasTileContent = hasStrokes || this.bgHex !== DEFAULT_PATTERN_BG;
+    if (this.undoBtn) {
+      this.undoBtn.disabled = !hasStrokes;
+      this.undoBtn.classList.toggle('is-disabled', !hasStrokes);
+      this.undoBtn.setAttribute('aria-disabled', hasStrokes ? 'false' : 'true');
     }
-    this.starterButtons = [];
-    this.starterRowEl.innerHTML = '';
+    this.clearBtn.disabled = !hasTileContent;
+    this.clearBtn.classList.toggle('is-disabled', !hasTileContent);
+    this.clearBtn.setAttribute('aria-disabled', hasTileContent ? 'false' : 'true');
+
+    this.commitBtn.disabled = !hasTileContent;
+    this.commitBtn.classList.toggle('is-disabled', !hasTileContent);
+    this.commitBtn.setAttribute('aria-disabled', hasTileContent ? 'false' : 'true');
   }
 
-  private syncStarterSelection(): void {
-    for (const btn of this.starterButtons) {
-      const active = btn.dataset.starterPattern === this.selectedStarterId;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    }
+  private undoLastStroke(): void {
+    if (this.strokes.length === 0) return;
+    this.strokes.pop();
+    this.onTapFeedback();
+    this.redrawBoth();
+    this.syncActionButtons();
   }
 
   private selectTilingMode(mode: PatternTilingMode): void {
     const allowed = getPatternTilingsForTier(this.activeTier);
     if (!allowed.includes(mode)) return;
     this.tiling = mode;
-    this.selectedStarterId = null;
     this.onTapFeedback();
-    this.syncStarterSelection();
     this.syncTilingButtons();
     this.redrawBoth();
   }
 
-  private renderStarterRow(): void {
-    this.releaseStarterSwatches();
-    for (const def of STARTER_PATTERNS) {
+  private renderBgRow(): void {
+    const container = this.bgRowEl;
+    if (!container) return;
+    container.innerHTML = '';
+
+    const label = document.createElement('span');
+    label.className = 'pattern-bg-label';
+    label.textContent = 'Tile';
+    container.appendChild(label);
+
+    for (const bg of PATTERN_BG_SWATCHES) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      const active = def.id === this.selectedStarterId;
-      btn.className = active ? 'clay-btn pattern-starter-btn active' : 'clay-btn pattern-starter-btn';
+      const active = bg.hex.toUpperCase() === this.bgHex.toUpperCase();
+      btn.className = active ? 'swatch-btn pattern-bg-btn active' : 'swatch-btn pattern-bg-btn';
       btn.dataset.touchRole = 'primary';
-      btn.dataset.starterPattern = def.id;
-      btn.setAttribute('aria-label', def.label);
+      btn.dataset.patternBg = bg.id;
+      btn.setAttribute('aria-label', bg.label);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-
-      const swatch = renderStarterPatternTile(def, STARTER_SWATCH_PX);
-      swatch.className = 'pattern-starter-swatch';
-      swatch.setAttribute('aria-hidden', 'true');
-      btn.appendChild(swatch);
+      btn.style.setProperty('background', bg.hex);
 
       bindTactileButtonTap(btn, this.shell, () => {
-        this.selectedStarterId = def.id;
-        this.strokes = [];
-        this.activeStroke = null;
+        this.bgHex = bg.hex;
         this.onTapFeedback();
-        this.syncStarterSelection();
+        this.renderBgRow();
         this.redrawBoth();
+        this.syncActionButtons();
       });
-
-      this.starterButtons.push(btn);
-      this.starterRowEl.appendChild(btn);
+      container.appendChild(btn);
     }
   }
 
@@ -346,6 +375,7 @@ export class PatternStudioModal {
       }
       this.activeStroke = null;
       this.redrawBoth();
+      this.syncActionButtons();
     };
 
     this.drawCanvas.addEventListener('pointerdown', (e) => {
@@ -355,12 +385,6 @@ export class PatternStudioModal {
         this.drawCanvas.setPointerCapture(e.pointerId);
       } catch {
         // Ignore synthetic test pointers
-      }
-      if (this.selectedStarterId !== null) {
-        this.selectedStarterId = null;
-        this.strokes = [];
-        this.syncStarterSelection();
-        this.redrawBoth();
       }
       this.cachedDrawRect = null;
       const pt = this.clientToTile(e.clientX, e.clientY);
@@ -425,8 +449,7 @@ export class PatternStudioModal {
   }
 
   private updateLiveTiledPreview(): void {
-    const effectiveTiling: PatternTilingMode = this.selectedStarterId ? 'grid' : this.tiling;
-    renderTiledPatternPreview(this.previewCanvas, this.drawCanvas, effectiveTiling);
+    renderTiledPatternPreview(this.previewCanvas, this.drawCanvas, this.tiling);
   }
 
   private redrawBoth(): void {
@@ -434,11 +457,7 @@ export class PatternStudioModal {
     const drawCtx = this.drawCanvas.getContext('2d');
     if (!drawCtx) return;
 
-    const starter = this.selectedStarterId ? getStarterPatternById(this.selectedStarterId) : undefined;
-    const built = starter
-      ? renderStarterPatternTile(starter, PATTERN_TILE_SIZE)
-      : renderCustomPatternTile(this.tiling, this.bgHex, this.strokes, PATTERN_TILE_SIZE);
-
+    const built = renderCustomPatternTile(this.tiling, this.bgHex, this.strokes, PATTERN_TILE_SIZE);
     drawCtx.clearRect(0, 0, PATTERN_TILE_SIZE, PATTERN_TILE_SIZE);
     drawCtx.drawImage(built, 0, 0);
     built.width = 0;
@@ -453,15 +472,10 @@ export class PatternStudioModal {
       this.activeStroke = null;
       this.activePointerId = null;
     }
-    const starter =
-      this.selectedStarterId && this.strokes.length === 0
-        ? getStarterPatternById(this.selectedStarterId)
-        : undefined;
-    const effectiveTiling: PatternTilingMode = starter ? 'grid' : this.tiling;
-    const tile = starter
-      ? renderStarterPatternTile(starter, PATTERN_TILE_SIZE)
-      : renderCustomPatternTile(this.tiling, this.bgHex, this.strokes, PATTERN_TILE_SIZE);
+    if (this.strokes.length === 0 && this.bgHex === DEFAULT_PATTERN_BG) return;
 
+    const effectiveTiling = this.tiling;
+    const tile = renderCustomPatternTile(effectiveTiling, this.bgHex, this.strokes, PATTERN_TILE_SIZE);
     const tileCtx = tile.getContext('2d');
     if (!tileCtx) {
       tile.width = 0;
@@ -473,8 +487,8 @@ export class PatternStudioModal {
     tile.width = 0;
     tile.height = 0;
 
-    const customSig = starter ? null : `${effectiveTiling}|${this.bgHex}|${JSON.stringify(this.strokes)}`;
-    if (customSig && customSig === this.lastCustomSig && this.lastCustomAsset) {
+    const customSig = `${effectiveTiling}|${this.bgHex}|${JSON.stringify(this.strokes)}`;
+    if (customSig === this.lastCustomSig && this.lastCustomAsset) {
       const cached = this.lastCustomAsset;
       this.onTapFeedback();
       this.close();
@@ -482,7 +496,7 @@ export class PatternStudioModal {
       return;
     }
 
-    const patternId = starter ? starter.id : `pat-custom-${Date.now()}-${++this.commitSeq}`;
+    const patternId = `pat-custom-${Date.now()}-${++this.commitSeq}`;
     const asset: PatternAsset = {
       id: patternId,
       createdAt: Date.now(),
@@ -492,16 +506,14 @@ export class PatternStudioModal {
       tiling: effectiveTiling,
       rgbaBytes,
     };
-    if (customSig) {
-      this.lastCustomSig = customSig;
-      this.lastCustomAsset = asset;
-    }
+    this.lastCustomSig = customSig;
+    this.lastCustomAsset = asset;
 
     this.onTapFeedback();
     this.close();
     this.onCommit({
       patternId,
-      starterId: starter ? starter.id : null,
+      starterId: null,
       tiling: effectiveTiling,
       asset,
     });

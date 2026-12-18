@@ -25,18 +25,23 @@ async function openStickersDrawer(page: Page): Promise<void> {
 }
 
 async function openPatternModal(page: Page): Promise<void> {
-  const tab = page.locator('#btn-tablet-pattern');
-  if (await tab.isVisible()) {
-    await tab.click();
-    return;
+  const activeBrush = page.locator('#btn-active-brush');
+  if (await activeBrush.isVisible()) {
+    await activeBrush.click();
+    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+      await page.locator('#brush-picker-grid .tool-btn[data-tool="bucket"]').click();
+    }
+  } else {
+    const patBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+    const isPatternActive = (await patBtn.getAttribute('aria-pressed')) === 'true';
+    const targetBtn = isPatternActive ? patBtn : page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
+    await targetBtn.click();
+    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+      await targetBtn.click();
+    }
   }
-  if (await page.locator('#btn-compact-stickers').isVisible()) {
-    await page.locator('#btn-active-brush').click();
-    await page.locator('#btn-brush-pattern-maker').click();
-    return;
-  }
-  await page.locator('#btn-dock-addons').click();
-  await page.locator('#btn-mode-pattern').click();
+  await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+  await page.locator('#btn-brush-pattern-maker').click();
 }
 
 async function openGallery(page: Page): Promise<void> {
@@ -551,9 +556,9 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await expect(page.locator('#layers-label')).toHaveText(/^L[12]\/2$/);
 
-    await page.locator('#btn-tablet-pattern').click();
+    await openPatternModal(page);
     await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
-    await page.locator('.pattern-starter-btn').first().click();
+    await page.locator('[data-pattern-bg="sky"]').click();
     await page.locator('#btn-pattern-commit').click();
     await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).toHaveClass(/pattern-active/);
 
@@ -609,11 +614,11 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await waitForReady(page);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
 
-    // Activate Pattern Brush first, then open Pattern Maker
+    // Activate Pattern Brush first, then open Pattern Maker from inline #btn-brush-pattern-maker
     await page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]').click();
     await expect(page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]')).toHaveClass(/active/);
 
-    await page.locator('#btn-tablet-pattern').click();
+    await openPatternModal(page);
     await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
 
     const drawBox = await page.locator('#pattern-draw-canvas').boundingBox();
@@ -652,9 +657,9 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
 
     // Committing while Crayon is active MUST still default to bucket (Fill)
     await page.locator('#tool-rail .tool-btn[data-tool="crayon"]').click();
-    await page.locator('#btn-tablet-pattern').click();
+    await openPatternModal(page);
     await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
-    await page.locator('.pattern-starter-btn').first().click();
+    await page.locator('[data-pattern-bg="mint"]').click();
     await page.locator('#btn-pattern-commit').click();
     await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).toHaveAttribute(
       'aria-pressed',

@@ -260,10 +260,6 @@
   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-fold"/></svg>
   <span class="cta-label">Cutout</span>
   </button>
-  <button type="button" id="btn-tablet-pattern" class="clay-btn folio-pill create-only-tool" data-touch-role="primary" aria-label="Pattern Maker">
-  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-pattern"/></svg>
-  <span class="cta-label">Patterns</span>
-  </button>
   <button type="button" id="btn-tablet-outline" class="clay-btn folio-pill studio-only-tool" data-touch-role="primary" aria-label="Make Outline Coloring Page">
   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-drawing-to-coloring"/></svg>
   <span class="cta-label">Outline</span>
@@ -396,9 +392,6 @@
   <button type="button" class="clay-btn size-pebble" data-size-preset="l" data-touch-role="primary" aria-label="Large brush size"><span class="pebble-dot pebble-l"></span><span class="cta-label">L</span></button>
   </div>
   <div id="tier-brush-controls" class="tier-brush-controls"></div>
-  <div id="brush-pattern-row" class="brush-pattern-row create-only-tool">
-  <button type="button" id="btn-brush-pattern-maker" class="clay-btn brush-pattern-btn" data-touch-role="primary" aria-label="Pattern Maker"><svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-mode-pattern"/></svg><span class="cta-label">Pattern Maker</span></button>
-  </div>
   </div>
   </div>
 
@@ -563,9 +556,12 @@
   <dialog id="pattern-studio-dialog" class="visual-dialog" aria-label="Pattern Maker Studio">
   <div class="dialog-card pattern-studio-card">
   <div class="picker-header">
-  <span class="tray-title">Pattern Maker</span>
-  <div id="pattern-starter-row" class="coloring-theme-tabs" aria-label="Starter Patterns"></div>
+  <span class="tray-title">New Pattern</span>
   <div class="top-group-right">
+  <button type="button" id="btn-pattern-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo Stroke">
+  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-undo"/></svg>
+  <span class="cta-label">Undo</span>
+  </button>
   <button type="button" id="btn-pattern-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Pattern Tile">
   <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-clear-sheet"/></svg>
   <span class="cta-label">Clear</span>
@@ -581,6 +577,7 @@
   <canvas id="pattern-tiled-preview" width="0" height="0" aria-label="Tiled Pattern Preview"></canvas>
   </div>
   <div id="pattern-tiling-row" class="fold-punch-row" aria-label="Pattern Repeat Style"></div>
+  <div id="pattern-bg-row" class="pattern-bg-row" aria-label="Tile Background Color"></div>
   <div id="pattern-color-row" class="fold-paper-row" aria-label="Pattern Colors"></div>
   </div>
   <div class="fold-bottom-actions">

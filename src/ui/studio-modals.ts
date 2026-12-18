@@ -373,6 +373,16 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.renderSwatches();
       tap();
     },
+    onOpenPatternMaker: () => {
+      ctx.closePopovers();
+      closeFloatingDrawers();
+      tap();
+      void ctx.session.ensureCustomAssetsHydrated().then(() => {
+        if (ctx.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+        patternStudio.open(ctx.getPrefs().tier);
+      });
+    },
+    onTapFeedback: tap,
   });
 
   const bundle: StudioModalsBundle = {

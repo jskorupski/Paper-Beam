@@ -663,8 +663,6 @@ export function bindDeskToolbarEvents(
     ['btn-tablet-shapes', actions.onToggleShapesPopover],
     ['btn-compact-shapes', actions.onToggleShapesPopover],
     ['btn-tablet-mirror', actions.onToggleSymmetryPopover],
-    ['btn-tablet-pattern', actions.onOpenPatternStudio],
-    ['btn-brush-pattern-maker', actions.onOpenPatternStudio],
     ['btn-tablet-outline', actions.onConvertDrawingToColoring],
     ['btn-paper-outline', actions.onConvertDrawingToColoring],
     ['btn-tablet-ink-lines', () => actions.onToggleLineArt?.()],

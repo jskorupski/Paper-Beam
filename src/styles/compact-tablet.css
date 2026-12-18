@@ -177,21 +177,6 @@
     background: var(--sage);
   }
 
-  #app-shell:not([data-tier="play"]) .brush-pattern-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-  }
-
-  .brush-pattern-btn {
-    width: 100%;
-    height: 46px;
-    min-height: 46px;
-    padding: 0 12px;
-    gap: 6px;
-  }
-
   .paper-viewport-grid {
     padding: 4px;
     gap: 0;

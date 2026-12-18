@@ -663,13 +663,6 @@ html[data-theme="dark"] .sheet-choice-label {
   flex-wrap: wrap;
 }
 
-#pattern-starter-row {
-  order: 3;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  padding: 4px 2px;
-}
-
 #pattern-color-row {
   flex-wrap: wrap;
   justify-content: center;

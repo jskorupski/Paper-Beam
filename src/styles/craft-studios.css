@@ -83,6 +83,7 @@
 .fold-punch-btn,
 #btn-fold-undo,
 #btn-fold-scissors,
+#btn-pattern-undo,
 #btn-pattern-clear,
 #btn-pattern-commit,
 .pattern-tiling-btn,
@@ -175,12 +176,6 @@
 
 .pattern-studio-card {
   width: min(calc(100vw - 16px), 660px);
-}
-
-#pattern-starter-row {
-  justify-content: center;
-  max-width: 420px;
-  margin-inline: auto;
 }
 
 @media (min-width: 700px) and (min-height: 451px) {
@@ -716,17 +711,6 @@ body.high-contrast .surprise-floating-reroll {
 @media (max-width: 359px) {
   #app-shell[data-tier="studio"] .symmetry-popover-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-/* Phone Landscape Pattern Maker starter strip: start-aligned horizontal scroll (0px left clip) */
-@media (max-width: 699px) and (orientation: landscape), (max-height: 450px) and (orientation: landscape) {
-  #pattern-starter-row {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    max-width: 100%;
-    margin-inline: 0;
   }
 }
 

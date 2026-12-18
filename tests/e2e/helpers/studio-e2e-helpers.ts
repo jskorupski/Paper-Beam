@@ -145,12 +145,21 @@ export async function openCreativeMode(page: Page, tabSelector: string): Promise
     return;
   }
   if (tabSelector === '#btn-mode-pattern') {
-    if (await clickFirstVisible(page, ['#btn-tablet-pattern'])) return;
-    if (await page.locator('#btn-compact-stickers').isVisible()) {
-      await page.locator('#btn-active-brush').click();
-      await page.locator('#btn-brush-pattern-maker').click();
-      return;
+    const activeBrush = page.locator('#btn-active-brush');
+    if (await activeBrush.isVisible()) {
+      await activeBrush.click();
+      const patTool = page.locator('#brush-picker-grid .tool-btn[data-tool="pattern_brush"]');
+      if (await patTool.isVisible()) await patTool.click();
+    } else {
+      const railPat = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+      await railPat.click();
+      if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+        await railPat.click();
+      }
     }
+    await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+    await page.locator('#btn-brush-pattern-maker').click();
+    return;
   }
   const btn = page.locator(tabSelector).first();
   if (!(await btn.isVisible())) await page.locator('#btn-dock-addons').click();

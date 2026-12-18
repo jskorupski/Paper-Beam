@@ -155,18 +155,21 @@ export async function openModeTab(page: Page, tabBtnSelector: string, dialogSele
     }
   }
   if (tabBtnSelector === '#btn-mode-pattern') {
-    if (await page.locator('#btn-tablet-pattern').isVisible()) {
-      await page.locator('#btn-tablet-pattern').click();
-      await page.locator(dialogSelector).waitFor({ state: 'visible' });
-      return;
-    }
-    if (await page.locator('#btn-compact-stickers').isVisible()) {
+    if (await page.locator('#btn-active-brush').isVisible()) {
       await page.locator('#btn-active-brush').click();
-      await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
-      await page.locator('#btn-brush-pattern-maker').click();
-      await page.locator(dialogSelector).waitFor({ state: 'visible' });
-      return;
+      const patTool = page.locator('#brush-picker-grid .tool-btn[data-tool="pattern_brush"]');
+      if (await patTool.isVisible()) await patTool.click();
+    } else {
+      const railPat = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+      await railPat.click();
+      if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+        await railPat.click();
+      }
     }
+    await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+    await page.locator('#btn-brush-pattern-maker').click();
+    await page.locator(dialogSelector).waitFor({ state: 'visible' });
+    return;
   }
   const btn = page.locator(tabBtnSelector).first();
   if (!(await btn.isVisible())) {

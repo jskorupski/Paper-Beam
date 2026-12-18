@@ -49,8 +49,21 @@ async function openModeDialog(page: Page, tabBtnSelector: string, dialogSelector
     await page.locator(dialogSelector).waitFor({ state: 'visible' });
     return;
   }
-  if (tabBtnSelector === '#btn-mode-pattern' && (await page.locator('#btn-tablet-pattern').isVisible())) {
-    await page.locator('#btn-tablet-pattern').click();
+  if (tabBtnSelector === '#btn-mode-pattern') {
+    const activeBrush = page.locator('#btn-active-brush');
+    if (await activeBrush.isVisible()) {
+      await activeBrush.click();
+      const patTool = page.locator('#brush-picker-grid .tool-btn[data-tool="pattern_brush"]');
+      if (await patTool.isVisible()) await patTool.click();
+    } else {
+      const railPat = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+      await railPat.click();
+      if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+        await railPat.click();
+      }
+    }
+    await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+    await page.locator('#btn-brush-pattern-maker').click();
     await page.locator(dialogSelector).waitFor({ state: 'visible' });
     return;
   }

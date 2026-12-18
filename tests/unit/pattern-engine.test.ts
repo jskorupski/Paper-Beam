@@ -17,8 +17,13 @@ import {
 import type { StudioDatabase } from '../../src/storage/studio-db';
 import { ArtworkSessionManager } from '../../src/ui/artwork-session';
 import {
+  buildPatternPickerItemIds,
   DEFAULT_PATTERN_SWATCH_ID,
+  PATTERN_ADD_ITEM_ID,
+  PATTERN_SOLID_ITEM_ID,
   resolveBrushPatternPickerVisibility,
+  resolvePatternPickerPage,
+  resolvePatternPickerPageSize,
   resolvePatternPreviewSpec,
   resolveToolPatternBadgeId,
 } from '../../src/ui/pattern-picker-popover';
@@ -391,5 +396,51 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
 
     session.pruneOverflowCustomPatterns(2);
     expect(session.getVisibleCustomPatterns().map((p) => p.id)).toEqual(['pat-c2', 'pat-c3']);
+  });
+
+  it('builds fixed-height 2-row pages (8 desktop/portrait, 12 phone landscape) and jumps to active page', () => {
+    expect(resolvePatternPickerPageSize(false)).toBe(8);
+    expect(resolvePatternPickerPageSize(true)).toBe(12);
+
+    const custom = [
+      {
+        id: 'pat-c2',
+        createdAt: 200,
+        trayVisible: true,
+        width: 256,
+        height: 256,
+        tiling: 'grid' as const,
+        rgbaBytes: new ArrayBuffer(8),
+      },
+      {
+        id: 'pat-c1',
+        createdAt: 100,
+        trayVisible: true,
+        width: 256,
+        height: 256,
+        tiling: 'grid' as const,
+        rgbaBytes: new ArrayBuffer(8),
+      },
+    ];
+
+    const patItems = buildPatternPickerItemIds('pattern_brush', custom);
+    expect(patItems[0]).toBe(PATTERN_ADD_ITEM_ID);
+    expect(patItems[1]).toBe('pat-c2');
+    expect(patItems).not.toContain(PATTERN_SOLID_ITEM_ID);
+    expect(patItems).toHaveLength(1 + custom.length + STARTER_PATTERNS.length);
+
+    const fillItems = buildPatternPickerItemIds('bucket', custom);
+    expect(fillItems[0]).toBe(PATTERN_SOLID_ITEM_ID);
+    expect(fillItems[1]).toBe(PATTERN_ADD_ITEM_ID);
+    expect(fillItems).toHaveLength(2 + custom.length + STARTER_PATTERNS.length);
+
+    // 16 items on Fill at 8/page = 2 full pages; active Solid -> page 0, pat-leaves -> page 1
+    expect(resolvePatternPickerPage(fillItems, null, 8)).toEqual({ page: 0, totalPages: 2 });
+    expect(resolvePatternPickerPage(fillItems, 'pat-c2', 8)).toEqual({ page: 0, totalPages: 2 });
+    expect(resolvePatternPickerPage(fillItems, 'pat-leaves', 8)).toEqual({ page: 1, totalPages: 2 });
+
+    // On 12/page phone landscape, 16 items = 2 pages (12 + 4); idx >= 12 jumps to page 1
+    expect(resolvePatternPickerPage(fillItems, 'pat-leaves', 12)).toEqual({ page: 1, totalPages: 2 });
+    expect(resolvePatternPickerPage(fillItems, 'pat-missing', 8)).toEqual({ page: 0, totalPages: 2 });
   });
 });

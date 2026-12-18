@@ -87,7 +87,6 @@
   }
 
   .fold-mode-btn,
-  .pattern-starter-btn,
   .layer-move-btn {
     min-width: 56px;
     min-height: 56px;
@@ -696,11 +695,6 @@
   #sticker-draw-canvas {
     width: clamp(128px, 36dvh, 170px);
     height: clamp(128px, 36dvh, 170px);
-  }
-
-  #pattern-starter-row {
-    flex-wrap: nowrap;
-    overflow-x: auto;
   }
 
   #pattern-draw-canvas,
