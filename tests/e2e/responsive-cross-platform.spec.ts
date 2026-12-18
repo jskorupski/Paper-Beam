@@ -5,6 +5,7 @@ import {
   auditViewportGeometry,
   VIEWPORT_PRESETS,
 } from '../../scripts/lib/agent-harness';
+import { selectSwatch, selectToolIfInactive, waitForLayoutSettle } from './helpers/studio-e2e-helpers';
 
 async function assertPhoneZoomToggle(page: Page, isPhone: boolean): Promise<void> {
   const zoomBtn = page.locator('#btn-phone-zoom');
@@ -407,5 +408,247 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     expect(colorGap, 'LH 844x390 color tray clears right rail').toBeLessThanOrEqual(0);
     await page.locator('#btn-close-color-tray').click();
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setLeftHanded(false));
+  });
+
+  test('BUG-B1/B3/A6: inset dark mid-stroke edges have zero white border buildup, non-inset fills leak zero cream slivers, and phone #btn-layers shows active layer', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'desktop-chrome', 'Runs S24 Ultra pixel & phone-bar assertions once');
+
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+    await waitForLayoutSettle(page);
+
+    // 1. Bug A6: Phone #btn-layers keeps visible .cta-label (L1/2 <-> L2/2) + dynamic aria-label + under-layer cue
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await waitForLayoutSettle(page);
+    const layersBtn = page.locator('#btn-layers');
+    const layersLabel = page.locator('#layers-label');
+    await expect(layersBtn).toBeVisible();
+    await expect(layersLabel).toBeVisible();
+    await expect(layersLabel).toHaveText('L1/2');
+    await expect(layersBtn).toHaveAttribute('aria-label', 'Paint Layers (Layer 1 of 2)');
+    await expect(layersBtn).toHaveAttribute('data-active-layer', '1');
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(1));
+    await expect(layersLabel).toHaveText('L2/2');
+    await expect(layersBtn).toHaveAttribute('aria-label', 'Paint Layers (Layer 2 of 2)');
+    await expect(layersBtn).toHaveAttribute('data-active-layer', '2');
+
+    await selectToolIfInactive(page, 'bucket');
+    await selectSwatch(page, 'mint');
+    const canvasBox915 = await page.locator('#studio-canvas').boundingBox();
+    expect(canvasBox915).not.toBeNull();
+    if (!canvasBox915) return;
+    await page.mouse.click(
+      canvasBox915.x + canvasBox915.width * 0.5,
+      canvasBox915.y + canvasBox915.height * 0.5
+    );
+    await page.waitForTimeout(350);
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(0));
+    await expect(layersLabel).toHaveText('L1/2');
+    await expect(layersBtn).toHaveAttribute('data-layer-under', 'true');
+    const phoneReport = await auditViewportGeometry(page, 's24-ultra-create-layers', {
+      state: 'create-layers-phone',
+      stateKind: 'clean',
+    });
+    expect(phoneReport.docOverflowPx).toBe(0);
+    expect(phoneReport.gapViolations).toEqual([]);
+    expect(phoneReport.smallHitboxes).toEqual([]);
+
+    // 2. Bug B1: Mid-stroke partial dirty-rect vs post-pointerup full-repaint across all 4 inset edges
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+    await selectToolIfInactive(page, 'bucket');
+    await selectSwatch(page, 'cobalt');
+    await page.mouse.click(
+      canvasBox915.x + canvasBox915.width * 0.5,
+      canvasBox915.y + canvasBox915.height * 0.5
+    );
+    await page.waitForTimeout(350);
+
+    await selectToolIfInactive(page, 'crayon');
+    await selectSwatch(page, 'cobalt');
+    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(sheetRect).not.toBeNull();
+    if (!sheetRect) return;
+
+    const edgePaths: Array<{ name: string; pts: Array<[number, number]> }> = [
+      {
+        name: 'top',
+        pts: Array.from({ length: 10 }, (_, k) => [
+          sheetRect.left + sheetRect.width * (0.15 + 0.07 * k),
+          sheetRect.top + 8,
+        ]),
+      },
+      {
+        name: 'bottom',
+        pts: Array.from({ length: 10 }, (_, k) => [
+          sheetRect.left + sheetRect.width * (0.15 + 0.07 * k),
+          sheetRect.top + sheetRect.height - 8,
+        ]),
+      },
+      {
+        name: 'left',
+        pts: Array.from({ length: 10 }, (_, k) => [
+          sheetRect.left + 8,
+          sheetRect.top + sheetRect.height * (0.15 + 0.07 * k),
+        ]),
+      },
+      {
+        name: 'right',
+        pts: Array.from({ length: 10 }, (_, k) => [
+          sheetRect.left + sheetRect.width - 8,
+          sheetRect.top + sheetRect.height * (0.15 + 0.07 * k),
+        ]),
+      },
+    ];
+
+    for (const edge of edgePaths) {
+      await page.mouse.move(edge.pts[0][0], edge.pts[0][1]);
+      await page.mouse.down();
+      for (let i = 1; i < edge.pts.length; i++) {
+        await page.mouse.move(edge.pts[i][0], edge.pts[i][1], { steps: 2 });
+      }
+      await waitForLayoutSettle(page);
+
+      const midSample = await page.evaluate(() => {
+        const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        const sr = window.__STUDIO_DEBUG__?.getSheetClientRect?.();
+        if (!sr || r.width <= 0 || r.height <= 0) return null;
+        const sx = c.width / r.width;
+        const sy = c.height / r.height;
+        const x0 = Math.max(0, Math.floor((sr.left - r.left) * sx) - 4);
+        const y0 = Math.max(0, Math.floor((sr.top - r.top) * sy) - 4);
+        const x1 = Math.min(c.width, Math.ceil((sr.left + sr.width - r.left) * sx) + 4);
+        const y1 = Math.min(c.height, Math.ceil((sr.top + sr.height - r.top) * sy) + 4);
+        const tmp = document.createElement('canvas');
+        tmp.width = c.width;
+        tmp.height = c.height;
+        const tctx = tmp.getContext('2d', { willReadFrequently: true });
+        if (!tctx) return null;
+        tctx.drawImage(c, 0, 0);
+        const readRow = (y: number) =>
+          Array.from(tctx.getImageData(x0, Math.max(0, Math.min(c.height - 1, y)), x1 - x0, 1).data);
+        const readCol = (x: number) =>
+          Array.from(tctx.getImageData(Math.max(0, Math.min(c.width - 1, x)), y0, 1, y1 - y0).data);
+        return {
+          w: c.width,
+          h: c.height,
+          x0,
+          y0,
+          x1,
+          y1,
+          top: readRow(y0 + 4),
+          bottom: readRow(y1 - 5),
+          left: readCol(x0 + 4),
+          right: readCol(x1 - 5),
+        };
+      });
+
+      await page.mouse.up();
+      await waitForLayoutSettle(page);
+
+      const postDiff = await page.evaluate((mid) => {
+        if (!mid) return { maxDelta: 999, brightWhitePx: 999 };
+        const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        if (!c) return { maxDelta: 999, brightWhitePx: 999 };
+        const tmp = document.createElement('canvas');
+        tmp.width = c.width;
+        tmp.height = c.height;
+        const tctx = tmp.getContext('2d', { willReadFrequently: true });
+        if (!tctx) return { maxDelta: 999, brightWhitePx: 999 };
+        tctx.drawImage(c, 0, 0);
+        const strips: Array<[number[], Uint8ClampedArray]> = [
+          [
+            mid.top,
+            tctx.getImageData(mid.x0, Math.max(0, Math.min(c.height - 1, mid.y0 + 4)), mid.x1 - mid.x0, 1)
+              .data,
+          ],
+          [
+            mid.bottom,
+            tctx.getImageData(mid.x0, Math.max(0, Math.min(c.height - 1, mid.y1 - 5)), mid.x1 - mid.x0, 1)
+              .data,
+          ],
+          [
+            mid.left,
+            tctx.getImageData(Math.max(0, Math.min(c.width - 1, mid.x0 + 4)), mid.y0, 1, mid.y1 - mid.y0)
+              .data,
+          ],
+          [
+            mid.right,
+            tctx.getImageData(Math.max(0, Math.min(c.width - 1, mid.x1 - 5)), mid.y0, 1, mid.y1 - mid.y0)
+              .data,
+          ],
+        ];
+        let maxDelta = 0;
+        let brightWhitePx = 0;
+        for (const [before, after] of strips) {
+          for (let i = 0; i < before.length; i += 4) {
+            for (let ch = 0; ch < 3; ch++) {
+              maxDelta = Math.max(maxDelta, Math.abs((before[i + ch] ?? 0) - (after[i + ch] ?? 0)));
+            }
+            if ((before[i] ?? 0) > 220 && (before[i + 1] ?? 0) > 220 && (before[i + 2] ?? 0) > 210) {
+              brightWhitePx += 1;
+            }
+          }
+        }
+        return { maxDelta, brightWhitePx };
+      }, midSample);
+
+      expect(postDiff.brightWhitePx, `B1 ${edge.name} mid-stroke bright white px`).toBe(0);
+      expect(postDiff.maxDelta, `B1 ${edge.name} mid-stroke vs pointerup maxDelta`).toBeLessThanOrEqual(8);
+    }
+
+    // 3. Bug B3: Non-inset dark cobalt fills on 412x860 & 412x783 have 0 unpainted cream-white edge slivers
+    for (const vp of [
+      { width: 412, height: 860 },
+      { width: 412, height: 783 },
+    ]) {
+      await page.setViewportSize(vp);
+      await waitForLayoutSettle(page);
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+      await selectToolIfInactive(page, 'bucket');
+      await selectSwatch(page, 'cobalt');
+      const box = await page.locator('#studio-canvas').boundingBox();
+      expect(box).not.toBeNull();
+      if (!box) return;
+      await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
+      await page.waitForTimeout(350);
+      await waitForLayoutSettle(page);
+
+      const sliverInfo = await page.evaluate(() => {
+        const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        if (!c) return { inset: 'unknown', whiteEdgePx: 999 };
+        const tmp = document.createElement('canvas');
+        tmp.width = c.width;
+        tmp.height = c.height;
+        const tctx = tmp.getContext('2d', { willReadFrequently: true });
+        if (!tctx) return { inset: c.dataset.sheetInset ?? '', whiteEdgePx: 999 };
+        tctx.drawImage(c, 0, 0);
+        const checkStrip = (d: Uint8ClampedArray) => {
+          let count = 0;
+          for (let i = 0; i < d.length; i += 4) {
+            if (d[i] > 220 && d[i + 1] > 215 && d[i + 2] > 200) count += 1;
+          }
+          return count;
+        };
+        const whiteEdgePx =
+          checkStrip(tctx.getImageData(0, 0, Math.min(4, c.width), c.height).data) +
+          checkStrip(tctx.getImageData(Math.max(0, c.width - 4), 0, Math.min(4, c.width), c.height).data) +
+          checkStrip(tctx.getImageData(0, 0, c.width, Math.min(4, c.height)).data) +
+          checkStrip(tctx.getImageData(0, Math.max(0, c.height - 4), c.width, Math.min(4, c.height)).data);
+        return { inset: c.dataset.sheetInset ?? '', whiteEdgePx };
+      });
+
+      expect(sliverInfo.inset, `${vp.width}x${vp.height} non-inset`).toBe('false');
+      expect(sliverInfo.whiteEdgePx, `${vp.width}x${vp.height} cream white edge slivers`).toBe(0);
+    }
   });
 });

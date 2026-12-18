@@ -573,7 +573,13 @@ export function performStackSyncTier(
 ): number {
   if (MAX_PAINT_LAYERS_BY_TIER[tier] > s.layers.length) ensureLayerCount(MAX_PAINT_LAYERS_BY_TIER[tier]);
   if (!SYMMETRY_MODES_BY_TIER[tier].includes(s.symmetryMode)) resetSymmetry();
-  return resolveActiveLayerForTier(tier, s.layers.length, s.layerVisible, s.activeLayerIndex);
+  return resolveActiveLayerForTier(
+    tier,
+    s.layers.length,
+    s.layerVisible,
+    s.activeLayerIndex,
+    s.layerHasPixels
+  );
 }
 
 /** Extracts L1 ink lines as monochrome PNG/RLE bytes from active stack state. */

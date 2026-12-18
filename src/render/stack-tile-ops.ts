@@ -16,7 +16,7 @@ import type {
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { formatColoringPlacementKey } from './coloring-rasterizer';
-import { resolveActiveLayerForTier } from './command-runner';
+import { resolveActiveLayerForTier, resolveDefaultActiveLayer } from './command-runner';
 import { applyLayerStyleToArrays, reorderLayerOp, resetLayerStylesOp } from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-executor';
@@ -637,9 +637,6 @@ export async function restoreStackFromTileBundleOp(params: {
       );
     }
   }
-  params.setActiveLayerIndex(
-    resolveActiveLayerForTier(tier, params.layers.length, params.layerVisible, meta.activeLayerIndex ?? 0)
-  );
   params.stickers.setInstances(meta.stickers ?? []);
 
   if (meta.coloringSheetId) {
@@ -660,6 +657,19 @@ export async function restoreStackFromTileBundleOp(params: {
   for (let i = 0; i < params.layerHasPixels.length; i++) {
     params.layerHasPixels[i] = restoredHasPixels[i] ?? false;
   }
+  const targetLayer =
+    typeof meta.activeLayerIndex === 'number'
+      ? meta.activeLayerIndex
+      : resolveDefaultActiveLayer(params.layerVisible, params.layerHasPixels, params.layers.length);
+  params.setActiveLayerIndex(
+    resolveActiveLayerForTier(
+      tier,
+      params.layers.length,
+      params.layerVisible,
+      targetLayer,
+      params.layerHasPixels
+    )
+  );
   return true;
 }
 

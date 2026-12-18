@@ -100,6 +100,10 @@ function hashString(input: string): number {
   return h >>> 0;
 }
 
+export function sanitizeStickerFinish(finish: unknown): StickerFinish {
+  return finish === 'sparkle' || finish === 'holo' || finish === 'matte' ? finish : 'matte';
+}
+
 /**
  * Manages the L3 Vector/Vinyl Sticker Scene Graph (`StickerInstance[]`),
  * custom `StickerAsset` registry (`ArrayBuffer`-backed), and bounded LRU raster cache (`MAX_LRU = 16`).
@@ -111,7 +115,8 @@ export class StickerLayerManager {
   private nextInstanceSeq = 1;
 
   registerCustomAsset(asset: StickerAsset): void {
-    this.customAssets.set(asset.id, asset);
+    const finish = sanitizeStickerFinish(asset.finish);
+    this.customAssets.set(asset.id, finish === asset.finish ? asset : { ...asset, finish });
     this.invalidateCacheForAsset(asset.id);
   }
 
@@ -155,7 +160,7 @@ export class StickerLayerManager {
     }
     const scale = Math.max(0.25, Math.min(3.0, input.scale ?? 1));
     const rotationRad = Number.isFinite(input.rotationRad) ? (input.rotationRad ?? 0) : 0;
-    const finish: StickerFinish = input.finish ?? custom?.finish ?? 'matte';
+    const finish: StickerFinish = sanitizeStickerFinish(input.finish ?? custom?.finish);
 
     const instance: StickerInstance = {
       instanceId,
@@ -195,7 +200,7 @@ export class StickerLayerManager {
         inst.scale = Math.max(0.25, Math.min(3.0, cxOrPatch.scale));
       }
       if (cxOrPatch.rotationRad !== undefined) inst.rotationRad = cxOrPatch.rotationRad;
-      if (cxOrPatch.finish !== undefined) inst.finish = cxOrPatch.finish;
+      if (cxOrPatch.finish !== undefined) inst.finish = sanitizeStickerFinish(cxOrPatch.finish);
     } else {
       inst.cx = cxOrPatch;
       if (cy !== undefined) inst.cy = cy;
@@ -225,7 +230,7 @@ export class StickerLayerManager {
     this.instances.length = 0;
     for (const item of next) {
       this.advanceInstanceSeqFromId(item.instanceId);
-      this.instances.push({ ...item });
+      this.instances.push({ ...item, finish: sanitizeStickerFinish(item.finish) });
     }
   }
 

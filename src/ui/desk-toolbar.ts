@@ -439,6 +439,7 @@ export interface FolioHeaderState {
   symmetryMode: SymmetryMode;
   layerIndex: number;
   layerCount: number;
+  hasVisibleUpperLayer?: boolean;
   zoom: number;
   coverRatio?: number;
   canReplay?: boolean;
@@ -502,8 +503,24 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   setTextIfChanged(document.getElementById('zoom-label'), zoomed ? 'Fit All' : '2\u00d7 Zoom');
   setTextIfChanged(document.getElementById('desk-zoom-label'), zoomed ? 'Fit All' : '2\u00d7 Zoom');
 
-  const layerBadgeText = `L${layerIndex + 1}/${Math.max(1, layerCount)}`;
+  const effectiveLayerCount = Math.max(1, layerCount);
+  const layerBadgeText = `L${layerIndex + 1}/${effectiveLayerCount}`;
   setTextIfChanged(document.getElementById('layers-label'), layerBadgeText);
+  const layersBtn = document.getElementById('btn-layers');
+  if (layersBtn) {
+    setAttrIfChanged(
+      layersBtn,
+      'aria-label',
+      `Paint Layers (Layer ${layerIndex + 1} of ${effectiveLayerCount})`
+    );
+    const nextActiveLayer = String(layerIndex + 1);
+    if (layersBtn.dataset.activeLayer !== nextActiveLayer) layersBtn.dataset.activeLayer = nextActiveLayer;
+    if (state.hasVisibleUpperLayer) {
+      if (layersBtn.dataset.layerUnder !== 'true') layersBtn.dataset.layerUnder = 'true';
+    } else if (layersBtn.dataset.layerUnder !== undefined) {
+      delete layersBtn.dataset.layerUnder;
+    }
+  }
 
   for (const rId of ['btn-top-replay', 'btn-desk-replay']) {
     const btn = document.getElementById(rId);

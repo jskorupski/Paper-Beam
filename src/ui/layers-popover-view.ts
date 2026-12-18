@@ -1,6 +1,7 @@
 import { PAPER_STOCKS } from '../core/color-palettes';
 import type { LayerBlendMode, PaperId, StudioPreferences } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import { setElementHidden, svgNode } from './desk-toolbar';
 
 export interface LayersPopoverViewCallbacks {
@@ -9,6 +10,7 @@ export interface LayersPopoverViewCallbacks {
     count: number;
     activeIndex: number;
     visibility: boolean[];
+    hasPixels?: readonly boolean[];
     opacities?: readonly number[];
     blendModes?: readonly LayerBlendMode[];
     canvases?: readonly HTMLCanvasElement[];
@@ -79,7 +81,12 @@ export function renderLayersPopoverView(
   if (pop.hidden) return;
 
   const info = callbacks.getLayersInfo();
-  const rowCount = prefs.tier === 'create' ? 2 : 3;
+  const effectiveCount = resolveEffectiveLayerCountForTier(
+    prefs.tier,
+    Math.max(1, info.count),
+    info.hasPixels
+  );
+  const rowCount = Math.max(effectiveCount, Math.min(Math.max(1, info.count), info.activeIndex + 1));
   const paperId = info.paperId ?? prefs.activePaper;
   for (const c of pop.querySelectorAll<HTMLCanvasElement>('.layer-thumb-canvas')) {
     c.width = 0;

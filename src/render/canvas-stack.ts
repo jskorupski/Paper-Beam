@@ -132,6 +132,7 @@ export class CanvasStack {
   getLayerVisibility = (): readonly boolean[] => this.layerVisible.slice(0, this.layers.length);
   getLayerOpacities = (): readonly number[] => this.layerOpacity.slice(0, this.layers.length);
   getLayerBlendModes = (): readonly T.LayerBlendMode[] => this.layerBlendMode.slice(0, this.layers.length);
+  getLayerHasPixels = (): readonly boolean[] => this.layerHasPixels.slice(0, this.layers.length);
   getLayerCanvases = (): readonly HTMLCanvasElement[] => this.layers;
   isLineArtVisible = () => this.lineArtVisible;
   getActiveStrokeCount = () => this.activeStrokes.size;
@@ -468,6 +469,15 @@ export class CanvasStack {
     if (index < 0 || index >= this.layers.length) return;
     this.activeLayerIndex = index;
     this.redraw();
+  }
+
+  applyRestoredActiveLayer(tier: T.StudioTier, requestedIndex?: number): void {
+    const target =
+      typeof requestedIndex === 'number'
+        ? requestedIndex
+        : CmdRun.resolveDefaultActiveLayer(this.layerVisible, this.layerHasPixels, this.layers.length);
+    if (target >= 0 && target < this.layers.length) this.activeLayerIndex = target;
+    this.syncTier(tier);
   }
 
   setLayerStyle(

@@ -698,4 +698,102 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
       globalThis.document = prevDoc;
     }
   });
+
+  it('skips outer inset border stroke on partial dirty clips and clips non-inset sub-threshold mat gaps', () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = {
+      createElement: () => ({
+        width: 256,
+        height: 256,
+        getContext: () => ({
+          fillStyle: '',
+          fillRect: () => undefined,
+          createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+          putImageData: () => undefined,
+        }),
+      }),
+    } as unknown as Document;
+
+    try {
+      const fills: string[] = [];
+      const strokes: string[] = [];
+      const clips: string[] = [];
+      const noop = () => undefined;
+      const ctx = {
+        globalCompositeOperation: 'source-over',
+        globalAlpha: 1,
+        fillStyle: '',
+        strokeStyle: '',
+        lineWidth: 1,
+        save: noop,
+        restore: noop,
+        setTransform: noop,
+        translate: noop,
+        rotate: noop,
+        scale: noop,
+        createPattern: () => null,
+        rect: (x: number, y: number, w: number, h: number) =>
+          clips.push(`rect:${x.toFixed(1)},${y.toFixed(1)},${w.toFixed(1)},${h.toFixed(1)}`),
+        roundRect: () => clips.push('roundRect'),
+        clip: () => clips.push('clip'),
+        fillRect: () => fills.push(String(ctx.fillStyle)),
+        strokeRect: noop,
+        setLineDash: noop,
+        beginPath: noop,
+        ellipse: noop,
+        arc: noop,
+        fill: noop,
+        stroke: () => strokes.push(String(ctx.strokeStyle)),
+        drawImage: noop,
+      } as unknown as CanvasRenderingContext2D;
+
+      const baseInput = {
+        ctx,
+        logicalWidth: 1200,
+        logicalHeight: 1600,
+        displayWidth: 412,
+        displayHeight: 760,
+        matBgColor: '#3B342E',
+        isDarkTheme: true,
+        displayScale: 1,
+        activePaper: 'warm_ivory' as const,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        layers: [{ width: 1200, height: 1600 } as HTMLCanvasElement],
+        layerVisible: [true],
+        activeStrokes: new Map(),
+        wetPool: {} as WetTilePool,
+        previewClipTileCtx: null,
+        previewClipTileCanvas: null,
+        lineArtCanvas: null,
+        stickers: new StickerLayerManager(),
+        selectedStickerId: null,
+        symmetryMode: 'none' as const,
+        ripples: [],
+      };
+
+      const insetPartial = compositeDisplayFrame({
+        ...baseInput,
+        dirtyLogicalRect: { minX: 0, minY: 0, maxX: 80, maxY: 80 },
+        allowPartialClip: true,
+      });
+      expect(insetPartial.isInset).toBe(true);
+      expect(strokes).toEqual([]);
+
+      compositeDisplayFrame(baseInput);
+      expect(strokes).toHaveLength(1);
+
+      fills.length = 0;
+      clips.length = 0;
+      const nonInset = compositeDisplayFrame({ ...baseInput, displayWidth: 412, displayHeight: 542 });
+      expect(nonInset.isInset).toBe(false);
+      expect(fills[0]).toBe('#3B342E');
+      expect(clips.some((c) => c.startsWith('rect:'))).toBe(true);
+      expect(clips).toContain('clip');
+    } finally {
+      disposePaperTextureCaches();
+      globalThis.document = prevDoc;
+    }
+  });
 });

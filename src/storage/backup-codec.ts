@@ -495,6 +495,7 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
     }
     meta.stickers = stickers;
   }
+  if (typeof raw.hasReplayableMarks === 'boolean') meta.hasReplayableMarks = raw.hasReplayableMarks;
   if (typeof raw.deletedAt === 'number') meta.deletedAt = raw.deletedAt;
   return meta;
 }

@@ -16,7 +16,11 @@ import {
 } from '../../src/core/die-cut';
 import type { StickerAsset, ThemeId } from '../../src/core/types';
 import { placeStickerOp } from '../../src/render/command-runner';
-import { STICKER_CACHE_MAX_LRU, StickerLayerManager } from '../../src/render/sticker-layer';
+import {
+  STICKER_CACHE_MAX_LRU,
+  StickerLayerManager,
+  sanitizeStickerFinish,
+} from '../../src/render/sticker-layer';
 
 const ALL_THEMES: readonly ThemeId[] = ['animals', 'fantasy', 'nature', 'space', 'dinos_ocean', 'everyday'];
 
@@ -333,5 +337,60 @@ describe('L3 Sticker Scene Graph (`src/render/sticker-layer.ts`)', () => {
     expect(cmd.instance.cy).toBe(300);
     expect(cmd.instance.scale).toBe(1);
     expect(mgr.getInstanceById(cmd.instance.instanceId)?.cx).toBe(1100);
+  });
+
+  it('sanitizes invalid sticker finishes to matte across addInstance, transformInstance, setInstances, and placeStickerOp', () => {
+    expect(sanitizeStickerFinish('sparkle')).toBe('sparkle');
+    expect(sanitizeStickerFinish('holo')).toBe('holo');
+    expect(sanitizeStickerFinish('glitter')).toBe('matte');
+    expect(sanitizeStickerFinish(undefined)).toBe('matte');
+
+    const mgr = new StickerLayerManager();
+    mgr.registerCustomAsset({
+      id: 'stk-custom-bad-fin',
+      createdAt: 1,
+      trayVisible: true,
+      width: 16,
+      height: 16,
+      finish: 'glitter' as never,
+      rgbaBytes: new ArrayBuffer(16 * 16 * 4),
+    });
+    expect(mgr.getCustomAsset('stk-custom-bad-fin')?.finish).toBe('matte');
+
+    const added = mgr.addInstance({
+      assetId: 'stk-cat',
+      cx: 100,
+      cy: 100,
+      finish: 'glitter' as never,
+    });
+    expect(added.finish).toBe('matte');
+
+    mgr.transformInstance(added.instanceId, { finish: 'foil' as never });
+    expect(mgr.getInstanceById(added.instanceId)?.finish).toBe('matte');
+
+    mgr.setInstances([
+      {
+        instanceId: 'stk-inst-1',
+        assetId: 'stk-cat',
+        cx: 50,
+        cy: 50,
+        scale: 1,
+        rotationRad: 0,
+        finish: 'unknown' as never,
+      },
+    ]);
+    expect(mgr.getInstanceById('stk-inst-1')?.finish).toBe('matte');
+
+    const history = new CommandHistory();
+    const cmd = placeStickerOp({
+      stickers: mgr,
+      history,
+      assetId: 'stk-puppy',
+      tier: 'create',
+      logicalWidth: 1600,
+      logicalHeight: 1200,
+      finish: 'glitter' as never,
+    });
+    expect(cmd.instance.finish).toBe('matte');
   });
 });

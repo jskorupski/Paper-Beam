@@ -11,6 +11,7 @@ Known regressions and browser/hardware quirks grouped by subsystem. Scan the sec
 - **Do** guard newly used `CanvasRenderingContext2D` methods (`typeof ctx.fillRect === 'function'`) in `src/render/*` so Node Vitest mock contexts stay safe.
 - **Do not** vary `imageSmoothingQuality` between live stroke previews and committed renders; compute integer display dirty rects first and expand inverse-projected `dirtyLogicalRect` by `+4px` so Skia's bicubic filter never leaves RGB seam drift on `scaleX < 1` phones.
 - **Do not** block `ReplayPlayer` intermediate frames with unclipped full-canvas redraws (`fastPreview: true` + `dirtyLogicalRect`, followed by one final settled `renderFrame(null, false)` on pause/finish/seek). Inspect Playwright `trace.zip` screencast wall-vs-frame timestamps if `toHaveScreenshot` stalls under SwiftShader.
+- **Never** stroke semi-transparent `drawInsetPaperBorder` during partial `displayDirtyClips` frames (skipping outer-mat clear causes 120Hz alpha buildup along inset edges), and **never** pre-fill non-inset full-frame backdrops with `#FCF9F2` cream paper (always fill with `matBgColor` and clip sub-threshold gaps to `sheetRect`).
 
 ---
 
@@ -45,6 +46,7 @@ Known regressions and browser/hardware quirks grouped by subsystem. Scan the sec
 - **Never** write transient rotated dimensions/thumbnails into IDB or `prefs` while `hasPendingRotationOrigin()` is active: route `persistSceneMetaOnly` and `rememberActivePointer` through `getPersistSnapshotSource()`, return early from `flushSnapshotNow`, and clear stale `lastActiveWidth`/`lastActiveHeight`/`lastActiveColoringSheetId` when deleting the active artwork.
 - **Do** crop outer empty margins (`computeOccupiedContentRect` with `padPx = 0`) before calling `computeExpandedArtboardForViewport` on active-drawing rotations, restore `RotationOriginSnapshot` on accidental tilt-backs before stroke commit, and keep portrait `animals-puppy` `centerY` near `0.34 * h` with open `fill="none"` ground arcs for `artwork-audit.ts`.
 - **Do** gate `willLockRegionAt` and Magic Bucket wall traps strictly on Coloring sheets (never lock freehand drawing canvases), and clear bucket ripple DOM animations on Undo/Redo/Clear.
+- **Never** resolve a missing `meta.activeLayerIndex` to `0` before `restorePersistTilesToLayers` populates `layerHasPixels` (`resolveDefaultActiveLayer` picks the topmost visible populated layer), or clamp `Create` below populated upper layers (`resolveEffectiveLayerCountForTier`).
 
 ---
 

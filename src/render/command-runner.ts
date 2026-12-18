@@ -21,7 +21,7 @@ import {
   createPatternFromRgbaBytes,
   renderStarterPatternTile,
 } from './pattern-renderer';
-import type { StickerLayerManager } from './sticker-layer';
+import { type StickerLayerManager, sanitizeStickerFinish } from './sticker-layer';
 import { replayStrokeCommand } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
 
@@ -490,7 +490,7 @@ export function placeStickerOp(params: {
     cy: py,
     scale: params.scale ?? 1,
     rotationRad: 0,
-    finish: params.finish ?? 'matte',
+    finish: sanitizeStickerFinish(params.finish),
   });
   const cmd: import('../core/types').PlaceStickerCommand = {
     kind: 'place_sticker',
@@ -604,15 +604,61 @@ export function clearLayersAndStickersOp(params: {
   return [cmd];
 }
 
+/**
+ * Computes the effective exposed paint layer count for a tier, expanding Create beyond 2
+ * when an imported/opened Studio sheet already has paint pixels on an upper layer.
+ */
+export function resolveEffectiveLayerCountForTier(
+  tier: StudioTier,
+  layerCount: number,
+  layerHasPixels?: readonly boolean[]
+): number {
+  const safeCount = Math.max(1, layerCount);
+  const baseMax = MAX_PAINT_LAYERS_BY_TIER[tier];
+  if (tier === 'play' || tier === 'studio') return Math.min(safeCount, baseMax);
+  let highestPopulated = -1;
+  if (layerHasPixels) {
+    for (let i = Math.min(safeCount, layerHasPixels.length) - 1; i >= 0; i--) {
+      if (layerHasPixels[i]) {
+        highestPopulated = i;
+        break;
+      }
+    }
+  }
+  return Math.min(safeCount, Math.max(baseMax, highestPopulated + 1));
+}
+
+/**
+ * Picks the highest visible layer that already has paint pixels (falling back to highest visible
+ * layer index or 0) when saved artwork metadata omits `activeLayerIndex`.
+ */
+export function resolveDefaultActiveLayer(
+  layerVisible: readonly boolean[],
+  layerHasPixels?: readonly boolean[],
+  layerCount = layerVisible.length
+): number {
+  const count = Math.max(0, Math.min(layerCount, layerVisible.length));
+  if (count <= 0) return 0;
+  if (layerHasPixels) {
+    for (let i = count - 1; i >= 0; i--) {
+      if (layerVisible[i] && layerHasPixels[i]) return i;
+    }
+  }
+  for (let i = count - 1; i >= 0; i--) {
+    if (layerVisible[i]) return i;
+  }
+  return 0;
+}
+
 /** Binds Play tier to the top visible layer and clamps Create/Studio active layer indices. */
 export function resolveActiveLayerForTier(
   tier: StudioTier,
   layerCount: number,
   layerVisible: boolean[],
-  activeLayerIndex: number
+  activeLayerIndex: number,
+  layerHasPixels?: readonly boolean[]
 ): number {
   if (layerCount <= 0) return 0;
-  const needed = MAX_PAINT_LAYERS_BY_TIER[tier];
   if (tier === 'play') {
     let topVisible = 0;
     for (let i = layerCount - 1; i >= 0; i--) {
@@ -624,7 +670,7 @@ export function resolveActiveLayerForTier(
     layerVisible[topVisible] = true;
     return topVisible;
   }
-  const maxAllowed = Math.min(layerCount, needed);
+  const maxAllowed = resolveEffectiveLayerCountForTier(tier, layerCount, layerHasPixels);
   if (activeLayerIndex >= maxAllowed) {
     for (let i = maxAllowed - 1; i >= 0; i--) {
       if (layerVisible[i]) return i;

@@ -213,11 +213,11 @@ function drawInsetPaperBorder(
   ctx.lineWidth = 1.25 * scale;
   ctx.beginPath();
   ctx.roundRect(
-    sheetLeft - 0.5 * scale,
-    sheetTop - 0.5 * scale,
-    sheetWidth + scale,
-    sheetHeight + scale,
-    radius + 0.5 * scale
+    sheetLeft - 0.75 * scale,
+    sheetTop - 0.75 * scale,
+    sheetWidth + 1.5 * scale,
+    sheetHeight + 1.5 * scale,
+    radius + 0.75 * scale
   );
   ctx.stroke();
   ctx.restore();
@@ -331,7 +331,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   if (hasViewport && cam) {
     if (!displayDirtyClips) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.fillStyle = isInset ? (input.matBgColor ?? MAT_BG_LIGHT) : (pat ?? '#FCF9F2');
+      ctx.fillStyle = input.matBgColor ?? MAT_BG_LIGHT;
       ctx.fillRect(0, 0, targetW, targetH);
       if (isInset) {
         drawInsetPaperBackdrop(
@@ -351,6 +351,18 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.beginPath();
       ctx.roundRect(cam.sheetLeft, cam.sheetTop, cam.sheetWidth, cam.sheetHeight, insetRadius);
+      ctx.clip();
+    } else if (
+      typeof ctx.rect === 'function' &&
+      typeof ctx.clip === 'function' &&
+      (cam.sheetLeft > 0.25 ||
+        cam.sheetTop > 0.25 ||
+        cam.sheetLeft + cam.sheetWidth < targetW - 0.25 ||
+        cam.sheetTop + cam.sheetHeight < targetH - 0.25)
+    ) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.beginPath();
+      ctx.rect(cam.sheetLeft, cam.sheetTop, cam.sheetWidth, cam.sheetHeight);
       ctx.clip();
     }
   }
@@ -580,40 +592,18 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   }
 
   ctx.restore();
-  if (hasViewport && cam && isInset) {
-    if (displayDirtyClips && displayDirtyClips.length > 0) {
-      ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.beginPath();
-      for (const d of displayDirtyClips) {
-        ctx.rect(d.dx0, d.dy0, Math.max(0, d.dx1 - d.dx0), Math.max(0, d.dy1 - d.dy0));
-      }
-      ctx.clip();
-      drawInsetPaperBorder(
-        ctx,
-        cam.sheetLeft,
-        cam.sheetTop,
-        cam.sheetWidth,
-        cam.sheetHeight,
-        insetRadius,
-        displayScale,
-        input.activePaper,
-        isDarkTheme
-      );
-      ctx.restore();
-    } else {
-      drawInsetPaperBorder(
-        ctx,
-        cam.sheetLeft,
-        cam.sheetTop,
-        cam.sheetWidth,
-        cam.sheetHeight,
-        insetRadius,
-        displayScale,
-        input.activePaper,
-        isDarkTheme
-      );
-    }
+  if (hasViewport && cam && isInset && (!displayDirtyClips || displayDirtyClips.length === 0)) {
+    drawInsetPaperBorder(
+      ctx,
+      cam.sheetLeft,
+      cam.sheetTop,
+      cam.sheetWidth,
+      cam.sheetHeight,
+      insetRadius,
+      displayScale,
+      input.activePaper,
+      isDarkTheme
+    );
   }
   return { hasActiveRipples: input.ripples.length > 0, isInset };
 }

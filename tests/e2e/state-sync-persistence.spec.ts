@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { computeCrc32Hex, serializeStudioBackup } from '../../src/storage/backup-codec';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
+import { selectSwatch, selectToolIfInactive, waitForLayoutSettle } from './helpers/studio-e2e-helpers';
 
 async function waitForReady(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -659,5 +660,124 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
       'aria-pressed',
       'true'
     );
+  });
+
+  test('BUG-A1: Studio 3-layer artwork with painted L3 stays accessible and paints ON TOP in Create and after reload', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await waitForReady(page);
+
+    // Fresh Create sheet still exposes strictly 2 layers (L1/2, L2/2)
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await expect(page.locator('#layers-label')).toHaveText('L1/2');
+    await page.locator('#btn-layers').click();
+    await expect(page.locator('#layers-popover .layer-row')).toHaveCount(2);
+    await page.locator('#btn-close-layers-popover').click();
+
+    // Paint Layer 3 Mint Green in Studio, then switch to Create
+    await page.evaluate(() => {
+      window.__STUDIO_DEBUG__?.setTier('studio');
+      window.__STUDIO_DEBUG__?.setActiveLayer(2);
+    });
+    await selectToolIfInactive(page, 'bucket');
+    await selectSwatch(page, 'mint');
+    await drawOnCanvas(page, 0.45, 0.45, 0.55, 0.55);
+    await page.waitForTimeout(350);
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
+    await waitForLayoutSettle(page);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(2);
+    await expect(page.locator('#layers-label')).toHaveText('L3/3');
+    await page.locator('#btn-layers').click();
+    await expect(page.locator('#layers-popover .layer-row')).toHaveCount(3);
+    await page.locator('#btn-close-layers-popover').click();
+
+    // Reload in Create -> L3 remains active & accessible, Vermilion stroke lands ON TOP of Mint L3
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForLayoutSettle(page);
+
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getTier())).toBe('create');
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(2);
+    await expect(page.locator('#layers-label')).toHaveText('L3/3');
+
+    await selectToolIfInactive(page, 'crayon');
+    await selectSwatch(page, 'vermilion');
+    await drawOnCanvas(page, 0.3, 0.5, 0.7, 0.5);
+    await waitForLayoutSettle(page);
+
+    const centerPx = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return [0, 0, 0, 0];
+      const { width, height } = dbg.getDimensions();
+      return dbg.readCanvasPixel(Math.round(width * 0.5), Math.round(height * 0.5));
+    });
+    expect(centerPx[0], 'Vermilion red channel on top of Mint L3').toBeGreaterThan(170);
+    expect(centerPx[1], 'Vermilion green channel suppressed on top of Mint L3').toBeLessThan(120);
+  });
+
+  test('BUG-A2: legacy IDB artwork missing activeLayerIndex restores to topmost populated layer and paints ON TOP', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await waitForReady(page);
+    await page.evaluate(() => {
+      window.__STUDIO_DEBUG__?.setTier('create');
+      window.__STUDIO_DEBUG__?.setActiveLayer(1);
+    });
+    await selectToolIfInactive(page, 'bucket');
+    await selectSwatch(page, 'mint');
+    await drawOnCanvas(page, 0.45, 0.45, 0.55, 0.55);
+    await page.waitForTimeout(350);
+
+    // Strip activeLayerIndex from active IDB artwork record to simulate legacy save
+    await page.evaluate(async () => {
+      const activeId = window.__STUDIO_DEBUG__?.getActiveArtworkId?.();
+      if (!activeId) throw new Error('Missing activeId');
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('DrawingStudioDB');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('artworks', 'readwrite');
+          const store = tx.objectStore('artworks');
+          const getReq = store.get(activeId);
+          getReq.onsuccess = () => {
+            const rec = getReq.result as Record<string, unknown> | undefined;
+            if (rec) {
+              delete rec.activeLayerIndex;
+              store.put(rec);
+            }
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+    });
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForLayoutSettle(page);
+
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(1);
+    await selectToolIfInactive(page, 'marker');
+    await selectSwatch(page, 'vermilion');
+    await drawOnCanvas(page, 0.3, 0.5, 0.7, 0.5);
+    await waitForLayoutSettle(page);
+
+    const centerPx = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return [0, 0, 0, 0];
+      const { width, height } = dbg.getDimensions();
+      return dbg.readCanvasPixel(Math.round(width * 0.5), Math.round(height * 0.5));
+    });
+    expect(centerPx[0], 'Vermilion marker red channel on top of Mint L2').toBeGreaterThan(170);
+    expect(centerPx[1], 'Vermilion marker green channel suppressed on top of Mint L2').toBeLessThan(120);
   });
 });

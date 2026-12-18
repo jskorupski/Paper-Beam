@@ -8,9 +8,10 @@ import {
   SIZE_HIDDEN_TOOLS,
   SIZE_PEBBLE_PX,
 } from '../core/brush-math';
-import { MAX_PAINT_LAYERS_BY_TIER, TIER_SWITCH_HOLD_MS } from '../core/constants';
+import { TIER_SWITCH_HOLD_MS } from '../core/constants';
 import type { BrushEdgeMode, LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import { flushPendingPreferences } from '../storage/prefs-store';
 import {
   hexToHsv,
@@ -38,6 +39,7 @@ export interface TierControllerCallbacks {
     count: number;
     activeIndex: number;
     visibility: boolean[];
+    hasPixels?: readonly boolean[];
     opacities?: readonly number[];
     blendModes?: readonly LayerBlendMode[];
     canvases?: readonly HTMLCanvasElement[];
@@ -64,11 +66,14 @@ export interface TierControllerCallbacks {
 export function getSafeDowngradedLayerIndex(
   layerCount: number,
   visibility: readonly boolean[],
-  targetTier: StudioTier
+  targetTier: StudioTier,
+  layerHasPixels?: readonly boolean[]
 ): number {
   if (layerCount <= 0) return 0;
   const maxAllowed =
-    targetTier === 'play' ? layerCount : Math.min(layerCount, MAX_PAINT_LAYERS_BY_TIER[targetTier]);
+    targetTier === 'play'
+      ? layerCount
+      : resolveEffectiveLayerCountForTier(targetTier, layerCount, layerHasPixels);
   for (let i = maxAllowed - 1; i >= 0; i--) {
     if (visibility[i]) return i;
   }

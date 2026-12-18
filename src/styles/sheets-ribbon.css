@@ -499,21 +499,63 @@ html[data-theme="dark"] .sheets-new-btn {
 
 /* Portrait phones <= 459px: tuck Replay inside Desk Menu & keep top controls compact */
 @media (max-width: 459px) and (orientation: portrait) {
-  .top-replay-btn,
-  #btn-layers .cta-label {
+  .top-replay-btn {
     display: none;
   }
 
   #btn-layers {
     width: 44px;
     min-width: 44px;
+    height: 44px;
+    min-height: 44px;
     padding: 0;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  #btn-layers > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  #btn-layers .cta-label {
+    display: block;
+    font-size: 9px;
+    line-height: 1;
   }
 
   #btn-quick-new-sheet {
     padding: 0 9px;
     gap: 4px;
   }
+}
+
+/* Subtle cue when painting on a lower layer underneath a populated visible upper layer */
+#btn-layers[data-layer-under="true"]:not(.active) {
+  background: var(--honey-soft);
+  border-color: var(--honey);
+  color: var(--tier-create-ink);
+  box-shadow:
+    0 0 0 1.5px var(--honey),
+    0 2px 0 var(--tier-create-lip);
+}
+
+body.high-contrast #btn-layers[data-layer-under="true"]:not(.active) {
+  background: var(--honey-soft);
+  border-color: #1b365d;
+  color: #10203a;
+  box-shadow:
+    0 0 0 1.5px #1b365d,
+    0 2px 0 #1b365d;
+}
+
+:root[data-theme="dark"] body.high-contrast #btn-layers[data-layer-under="true"]:not(.active) {
+  background: #3c2f14;
+  border-color: #ffe082;
+  color: #ffffff;
+  box-shadow:
+    0 0 0 1.5px #ffe082,
+    0 2px 0 #b89635;
 }
 
 /* Narrow phones <= 369px: 1-col generous browser cards prevent Hold-to-Delete wrap */

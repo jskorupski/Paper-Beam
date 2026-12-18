@@ -11,7 +11,10 @@ import {
   sampleCanvasHexColor,
 } from '../../src/render/advanced-brushes';
 import { computeSobelClosedEdgeMask, EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
-import { resolveActiveLayerForTier } from '../../src/render/command-runner';
+import {
+  resolveActiveLayerForTier,
+  resolveEffectiveLayerCountForTier,
+} from '../../src/render/command-runner';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
 import {
   getPickerRememberedBrushes,
@@ -404,9 +407,16 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
       )
     ).toBe(true);
 
-    // Downgrading Studio Layer 3 -> Create picks topmost visible layer inside Create's 2-layer cap
+    // Downgrading Studio Layer 3 -> Create picks topmost visible layer inside Create's 2-layer cap when L3 is empty,
+    // and preserves access to populated L3 when L3 already contains pixels (Bug A1).
+    expect(resolveEffectiveLayerCountForTier('create', 2, [false, false])).toBe(2);
+    expect(resolveEffectiveLayerCountForTier('create', 3, [true, true, false])).toBe(2);
+    expect(resolveEffectiveLayerCountForTier('create', 3, [true, false, true])).toBe(3);
     expect(resolveActiveLayerForTier('create', 3, [true, false, true], 2)).toBe(0);
     expect(resolveActiveLayerForTier('create', 3, [true, true, true], 2)).toBe(1);
+    expect(resolveActiveLayerForTier('create', 3, [true, false, true], 2, [true, false, true])).toBe(2);
+    expect(resolveActiveLayerForTier('create', 3, [true, true, true], 2, [true, true, false])).toBe(1);
+    expect(getSafeDowngradedLayerIndex(3, [true, true, true], 'create', [true, false, true])).toBe(2);
     expect(Math.min(3, MAX_PAINT_LAYERS_BY_TIER.create)).toBe(2);
   });
 });

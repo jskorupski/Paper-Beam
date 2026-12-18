@@ -162,6 +162,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       count: ctx.stack.getLayerCount(),
       activeIndex: ctx.stack.getActiveLayerIndex(),
       visibility: [...ctx.stack.getLayerVisibility()],
+      hasPixels: [...ctx.stack.getLayerHasPixels()],
       opacities: ctx.stack.getLayerOpacities(),
       blendModes: ctx.stack.getLayerBlendModes(),
       canvases: ctx.stack.getLayerCanvases(),

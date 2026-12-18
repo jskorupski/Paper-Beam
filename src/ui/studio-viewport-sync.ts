@@ -1,11 +1,11 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { SIZE_PEBBLE_PX } from '../core/brush-math';
-import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
 import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
+import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import type { ArtworkSessionManager } from './artwork-session';
 import {
   clampPickerRememberedBrushes,
@@ -549,12 +549,24 @@ export function syncStudioColoringHeaderOp(opts: {
     opts.session.isArtworkReplaySupported(opts.activeArtworkId) &&
     (hasMarks || (liveCmds.length > 0 && hasReplayableCommandsAfterClear(liveCmds)));
   const canClear = opts.prefs.tier === 'play' ? hasMarks : opts.stack.hasActiveLayerPixels();
+  const activeLayerIndex = opts.stack.getActiveLayerIndex();
+  const rawLayerCount = opts.stack.getLayerCount();
+  const layerHasPixels = opts.stack.getLayerHasPixels();
+  const layerVisible = opts.stack.getLayerVisibility();
+  const effectiveLayerCount = Math.max(
+    resolveEffectiveLayerCountForTier(opts.prefs.tier, rawLayerCount, layerHasPixels),
+    opts.prefs.tier === 'play' ? 1 : Math.min(rawLayerCount, activeLayerIndex + 1)
+  );
+  const hasVisibleUpperLayer = layerHasPixels.some(
+    (hasPx, idx) => idx > activeLayerIndex && hasPx && layerVisible[idx] !== false
+  );
   syncFolioHeaderUi({
     prefs: opts.prefs,
     coloringPageId,
     symmetryMode: opts.stack.getSymmetryMode(),
-    layerIndex: opts.stack.getActiveLayerIndex(),
-    layerCount: Math.min(opts.stack.getLayerCount(), MAX_PAINT_LAYERS_BY_TIER[opts.prefs.tier]),
+    layerIndex: activeLayerIndex,
+    layerCount: effectiveLayerCount,
+    hasVisibleUpperLayer,
     zoom: opts.stack.getZoom(),
     coverRatio: opts.coverRatio,
     canReplay,
