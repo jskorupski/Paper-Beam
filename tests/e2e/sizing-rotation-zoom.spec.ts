@@ -281,4 +281,191 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     });
     expect(paintedPixel[0]).toBeGreaterThan(paintedPixel[2] + 40);
   });
+
+  test('S24 Ultra saved freehand sheets fill edge-to-edge across Chrome/PWA height drift without mutating IDB until draw', async ({
+    page,
+  }) => {
+    const readSheetFillMetrics = () =>
+      page.evaluate(() => {
+        const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        const dbg = window.__STUDIO_DEBUG__;
+        const sheet = dbg?.getSheetClientRect?.() ?? null;
+        if (!c || !sheet || !dbg) return null;
+        const cr = c.getBoundingClientRect();
+        return {
+          dims: dbg.getDimensions(),
+          sheetInset: c.dataset.sheetInset,
+          gapX: Math.abs(cr.width - sheet.width),
+          gapY: Math.abs(cr.height - sheet.height),
+        };
+      });
+
+    const readIdbDims = () =>
+      page.evaluate(async () => {
+        const id = window.__STUDIO_DEBUG__?.getActiveArtworkId?.();
+        const json = (await window.__STUDIO_DEBUG__?.exportBackupJson()) ?? '{}';
+        const parsed = JSON.parse(json) as {
+          artworks?: Array<{ id: string; width: number; height: number }>;
+        };
+        const art = parsed.artworks?.find((a) => a.id === id);
+        return art ? { width: art.width, height: art.height } : null;
+      });
+
+    const transitions = [
+      { saveVp: { width: 412, height: 783 }, loadVp: { width: 412, height: 915 }, label: '783->915' },
+      { saveVp: { width: 412, height: 860 }, loadVp: { width: 412, height: 915 }, label: '860->915' },
+      { saveVp: { width: 412, height: 915 }, loadVp: { width: 412, height: 783 }, label: '915->783' },
+    ];
+
+    for (const tr of transitions) {
+      await page.setViewportSize(tr.saveVp);
+      await waitForReady(page);
+      await page.locator('#btn-quick-new-sheet').click();
+      await page.locator('.sheet-choice-blank').click();
+      await page.waitForTimeout(80);
+
+      const box = await page.locator('#studio-canvas').boundingBox();
+      expect(box, tr.label).not.toBeNull();
+      if (!box) return;
+      await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.35);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.65, { steps: 5 });
+      await page.mouse.up();
+      await page.waitForTimeout(180);
+
+      const savedDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+      expect(savedDims, tr.label).toBeTruthy();
+
+      await page.setViewportSize(tr.loadVp);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#app-shell[data-restored="true"]');
+      await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+      await page.evaluate(
+        () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+      );
+
+      const loaded = await readSheetFillMetrics();
+      expect(loaded?.sheetInset, `${tr.label} sheetInset`).toBe('false');
+      expect(loaded?.gapX ?? 99, `${tr.label} gapX`).toBeLessThanOrEqual(2);
+      expect(loaded?.gapY ?? 99, `${tr.label} gapY`).toBeLessThanOrEqual(2);
+      // IDB metadata stays untouched at original saved dimensions until the user draws
+      expect(await readIdbDims(), `${tr.label} IDB dims unmutated`).toEqual(savedDims);
+    }
+  });
+
+  test('S24 Ultra transient landscape rotate + Studio Layer switch + visibilitychange never corrupts portrait artwork', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await waitForReady(page);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await page.waitForTimeout(60);
+
+    // Paint a bold vermilion vertical stroke extending down into the lower portrait sheet (y > 880)
+    await page.locator('#btn-color-pot').click();
+    await page.locator('[data-swatch-id="vermilion"]').first().click();
+    const box = await page.locator('#studio-canvas').boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.15);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.88, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+
+    const originDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    expect(originDims).toEqual({ width: 960, height: 1984 });
+
+    // Rotate to landscape WITHOUT drawing, switch to Layer 2 (persistSceneMetaOnly), and trigger visibilitychange
+    await page.setViewportSize({ width: 915, height: 412 });
+    await page.waitForTimeout(220);
+    const transientDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    expect(transientDims?.width ?? 0).toBeGreaterThan(transientDims?.height ?? 9999);
+
+    await page.locator('#btn-layers').click();
+    await page.locator('#layers-popover .layer-select-btn[aria-label="Layer 2"]').click();
+    await page.waitForTimeout(160);
+
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(180);
+
+    const prefsDims = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('paperbeam.prefs.v1');
+      if (!raw) return null;
+      const p = JSON.parse(raw) as { lastActiveWidth?: number; lastActiveHeight?: number };
+      return { width: p.lastActiveWidth, height: p.lastActiveHeight };
+    });
+    expect(prefsDims).toEqual(originDims);
+
+    // Rotate back to portrait and reload: portrait dims and lower-sheet pixels (y ~ 1686) must survive intact
+    await page.setViewportSize({ width: 412, height: 915 });
+    await page.waitForTimeout(120);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await page.waitForTimeout(160);
+
+    const restored = await page.evaluate(() => {
+      const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!c || !dbg) return null;
+      const dims = dbg.getDimensions();
+      const lowerPx = dbg.readCanvasPixel(Math.round(dims.width * 0.5), Math.round(dims.height * 0.85));
+      return { dims, sheetInset: c.dataset.sheetInset, lowerPx };
+    });
+    expect(restored?.dims).toEqual(originDims);
+    expect(restored?.sheetInset).toBe('false');
+    // Lower vermilion stroke pixel (y ≈ 1686 > 880) was NOT cropped off
+    expect(restored?.lowerPx[0] ?? 0).toBeGreaterThan((restored?.lowerPx[2] ?? 255) + 40);
+  });
+
+  test('S24 Ultra zoomed 2x -> + New -> Blank resets zoom to 1x and hides pan rails on both blank and marked sheets', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await waitForReady(page);
+
+    const zoomTo2xAndOpenBlank = async (drawFirst: boolean) => {
+      if (drawFirst) {
+        const box = await page.locator('#studio-canvas').boundingBox();
+        expect(box).not.toBeNull();
+        if (!box) return;
+        await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.4);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, { steps: 4 });
+        await page.mouse.up();
+        await page.waitForTimeout(120);
+      }
+
+      await page.locator('#btn-desk-menu').click();
+      await page.locator('#btn-desk-zoom').click();
+      await page.locator('#btn-close-desk-menu').click();
+      await page.waitForTimeout(140);
+
+      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1)).toBeGreaterThan(1.9);
+      await expect(page.locator('#pan-rail-h')).toBeVisible();
+      await expect(page.locator('#pan-rail-v')).toBeVisible();
+
+      await page.locator('#btn-quick-new-sheet').click();
+      await page.locator('.sheet-choice-blank').click();
+      await page.waitForTimeout(140);
+
+      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
+      await expect(page.locator('#pan-rail-h')).toBeHidden();
+      await expect(page.locator('#pan-rail-v')).toBeHidden();
+      await expect(page.locator('#btn-phone-zoom')).toBeHidden();
+      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual({
+        width: 960,
+        height: 1984,
+      });
+    };
+
+    // Path A: early-return blank draw sheet while zoomed 2x
+    await zoomTo2xAndOpenBlank(false);
+    // Path B: marked sheet while zoomed 2x -> fresh blank sheet
+    await zoomTo2xAndOpenBlank(true);
+  });
 });

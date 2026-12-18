@@ -437,9 +437,10 @@ export class CanvasStack {
       },
     });
 
-  syncRotatedArtboardForViewport(stageW: number, stageH: number, tier: T.StudioTier): boolean {
-    return RotExp.syncRotatedArtboardOp(this.getRotationHost(), stageW, stageH, tier);
-  }
+  syncRotatedArtboardForViewport = (stageW: number, stageH: number, tier: T.StudioTier): boolean =>
+    RotExp.syncRotatedArtboardOp(this.getRotationHost(), stageW, stageH, tier);
+  syncSameOrientationFreehandForViewport = (stageW: number, stageH: number, tier: T.StudioTier): boolean =>
+    RotExp.syncSameOrientationFreehandFitOp(this.getRotationHost(), stageW, stageH, tier);
 
   revertPendingRotationOrigin = (): boolean =>
     RotExp.revertPendingRotationOriginOp(this.getRotationHost(), this.currentTier);

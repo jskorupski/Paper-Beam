@@ -81,6 +81,7 @@ export class StudioApp {
   private stickerInteraction: StickerInteractionController;
   private shapeInteraction: ShapeInteractionController;
   private syncSurpriseRoller?: (hasMarks: boolean) => void;
+  private syncDisplay?: (allowRotationExpand?: boolean, allowSameOrientationFit?: boolean) => void;
   private cachedMetrics: VpSync.CachedGridMetrics = { innerWidth: 0, innerHeight: 0, coverRatio: 1 };
   private cameraUiRaf = 0;
   private replayOpening = false;
@@ -182,7 +183,7 @@ export class StudioApp {
       },
       launchReplayForArtwork: (id, speed) => this.launchReplayForArtwork(id, speed),
       startFreshSheet: () => this.startFreshSheet(),
-      restoreLatestArtwork: (force) => this.restoreLatestArtwork(undefined, force),
+      restoreLatestArtwork: (force) => this.restoreLatestArtwork(force),
       setOrientation: (o) => {
         this.stack.setArtboardOrientation(o, this.prefs.tier);
         this.syncColoringUi();
@@ -364,7 +365,7 @@ export class StudioApp {
       this.syncColoringUi();
       this.syncUndoRedoUi();
     };
-    const syncDisplayAndEmptySheet = (allowRotationExpand = false) => {
+    const syncDisplayAndEmptySheet = (allowRotationExpand = false, allowSameOrientationFit = false) => {
       const next = VpSync.syncStudioViewportLayout({
         shell: this.shell,
         paperMat: this.paperMat,
@@ -376,6 +377,7 @@ export class StudioApp {
         hasUserMarks: hasUserSheetMarks(this.stack),
         isSheetLoading: this.notebooks.isLoadingSheet(),
         allowRotationExpand,
+        allowSameOrientationFit,
         prevMetrics: this.cachedMetrics,
         onEmptyColoringOrientationChange: (w, h) =>
           void this.notebooks.reloadEmptyColoringForDimensions(w, h),
@@ -389,6 +391,7 @@ export class StudioApp {
       });
       this.cachedMetrics = next.metrics;
     };
+    this.syncDisplay = syncDisplayAndEmptySheet;
     const onEscape = () => {
       if (this.modals.stickerStudio.isOpen()) return this.modals.stickerStudio.close();
       const trigger = findActiveDeskPopoverTrigger();
@@ -410,7 +413,7 @@ export class StudioApp {
     getPwaUpdateController()?.registerFlushHook(() => this.notebooks.flushIfDirty());
     bindDeskInstallUi();
     syncDisplayAndEmptySheet(false);
-    void this.restoreLatestArtwork(() => syncDisplayAndEmptySheet(false));
+    void this.restoreLatestArtwork();
     bindAppDebugApi(modalsCtx, this.modals, {
       getMode: () => this.currentMode,
       setMode: (m) => {
@@ -521,6 +524,7 @@ export class StudioApp {
   private async openArtworkById(id: string): Promise<void> {
     this.disarmShapes();
     await this.notebooks.openArtworkById(id);
+    this.syncDisplay?.(false, true);
   }
 
   private applySmartInitialCamera(): void {
@@ -552,14 +556,14 @@ export class StudioApp {
     }
   }
 
-  private async restoreLatestArtwork(onRestored?: () => void, force = false): Promise<void> {
+  private async restoreLatestArtwork(force = false): Promise<void> {
     try {
       await this.notebooks.restoreLatestOnBoot(force);
     } catch {
       // Fresh canvas on storage unavailable
     } finally {
       this.shell.dataset.restored = 'true';
-      onRestored?.();
+      this.syncDisplay?.(false, true);
       this.refreshSheetsCount();
       window.setTimeout(() => void this.session.ensureCustomAssetsHydrated(), 1500);
       window.setTimeout(() => void this.session.enforceStorageQuotaGuard(), 5000);

@@ -113,7 +113,8 @@ export class NotebookController {
   private rememberActivePointer(): void {
     const prefs = this.host.getPrefs();
     const id = this.host.getActiveArtworkId();
-    const dims = this.host.stack.getDimensions();
+    const src = this.host.stack.getPersistSnapshotSource?.();
+    const dims = src ? { width: src.width, height: src.height } : this.host.stack.getDimensions();
     const coloringId = this.host.stack.getActiveColoringPageId();
     const hasMarks = hasUserSheetMarks(this.host.stack) || this.host.getStoredCommandCount() > 0;
     let changed = false;
@@ -221,9 +222,7 @@ export class NotebookController {
     this.host.setActiveArtworkId(id);
     const initW = meta?.initialWidth ?? meta?.width;
     const initH = meta?.initialHeight ?? meta?.height;
-    if (initW && initH) {
-      this.host.stack.resizeArtboard(initW, initH, tier, false);
-    }
+    if (initW && initH) this.host.stack.resizeArtboard(initW, initH, tier, false);
     const initPaper = meta?.initialPaperId ?? meta?.paperId;
     if (initPaper) this.host.stack.setPaper(initPaper, false);
     this.host.setStoredCommandCount(replay.commands.length);
@@ -242,12 +241,8 @@ export class NotebookController {
       () => epoch !== this.switchEpoch
     );
     if (!applied || epoch !== this.switchEpoch) return false;
-    if (meta?.lineArtVisible === false) {
-      this.host.stack.setLineArtVisible(false);
-    }
-    if (typeof meta?.activeLayerIndex === 'number') {
-      this.host.stack.setActiveLayer(meta.activeLayerIndex);
-    }
+    if (meta?.lineArtVisible === false) this.host.stack.setLineArtVisible(false);
+    if (typeof meta?.activeLayerIndex === 'number') this.host.stack.setActiveLayer(meta.activeLayerIndex);
     void this.host.session.materializeTilesForArtwork(id, prefs, replay.commands.length);
     return true;
   }
@@ -414,9 +409,7 @@ export class NotebookController {
     opts?: { keepStickerDrawer?: boolean; epoch?: number; skipStash?: boolean }
   ): Promise<void> {
     const epoch = opts?.epoch ?? ++this.switchEpoch;
-    if (!opts?.keepStickerDrawer) {
-      this.host.closeStickerDrawer();
-    }
+    if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
     if (!opts?.skipStash) {
       await this.stashActiveForSwitch();
       if (epoch !== this.switchEpoch) return;
@@ -507,6 +500,16 @@ export class NotebookController {
     this.host.syncAllUi();
   }
 
+  private measureCleanSheetDims(
+    isColor: boolean,
+    keepCurrentDims = false
+  ): { width: number; height: number } {
+    this.host.closePopovers();
+    this.host.applySmartInitialCamera();
+    preSyncPhoneFolioHeaderForMeasurement(isColor, this.host.getPrefs().tier);
+    return keepCurrentDims ? this.host.stack.getDimensions() : resolveScreenMatchedSheetDims();
+  }
+
   private prepareFreshSheetState(
     newId: string,
     dims: { width: number; height: number },
@@ -577,9 +580,7 @@ export class NotebookController {
       }
 
       const newId = this.allocateArtworkId('art');
-      const dims = pageId.startsWith('custom-coloring-')
-        ? this.host.stack.getDimensions()
-        : resolveScreenMatchedSheetDims();
+      const dims = this.measureCleanSheetDims(true, pageId.startsWith('custom-coloring-'));
       this.prepareFreshSheetState(newId, dims, true, pageId);
       await this.host.stack.setInitialColoringPage(pageId, this.host.getPrefs().tier);
       if (epoch !== this.switchEpoch) return;
@@ -601,8 +602,7 @@ export class NotebookController {
       const activeId = this.host.getActiveArtworkId();
       this.host.session.cancelPendingSnapshot();
       this.host.session.warmCache.invalidate(activeId);
-      preSyncPhoneFolioHeaderForMeasurement(true, this.host.getPrefs().tier);
-      const dims = resolveScreenMatchedSheetDims();
+      const dims = this.measureCleanSheetDims(true);
       this.rememberDraftColorPage(activeId, pageId);
       this.draftColorArtworkId = activeId;
       this.host.stack.resizeArtboard(dims.width, dims.height, this.host.getPrefs().tier, false);
@@ -655,7 +655,12 @@ export class NotebookController {
     ) {
       if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
       this.host.prepareToolForFreshSheet();
-      this.host.closePopovers();
+      const target = this.measureCleanSheetDims(false);
+      const cur = this.host.stack.getDimensions();
+      if (cur.width !== target.width || cur.height !== target.height) {
+        this.host.stack.resizeArtboard(target.width, target.height, this.host.getPrefs().tier, false);
+        this.host.applySmartInitialCamera();
+      }
       this.host.syncAllUi();
       if (playFeedback) this.host.playClearFeedback();
       return;
@@ -663,18 +668,15 @@ export class NotebookController {
     const epoch = opts?.epoch ?? ++this.switchEpoch;
     this.loadingSheetCount += 1;
     try {
-      if (!opts?.keepStickerDrawer) {
-        this.host.closeStickerDrawer();
-      }
+      if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
       if (!opts?.skipStash) {
         await this.stashActiveForSwitch();
         if (epoch !== this.switchEpoch) return;
       }
-      this.prepareFreshSheetState(this.allocateArtworkId('art'), resolveScreenMatchedSheetDims(), false);
+      this.prepareFreshSheetState(this.allocateArtworkId('art'), this.measureCleanSheetDims(false), false);
       this.host.applySmartInitialCamera();
       this.host.setMode('draw');
       this.host.shell.dataset.mode = 'draw';
-      this.host.closePopovers();
       this.host.syncAllUi();
       if (playFeedback) this.host.playClearFeedback();
     } finally {
@@ -757,6 +759,9 @@ export class NotebookController {
     }
     if (prefs.lastActiveArtworkId === id) {
       prefs.lastActiveArtworkId = undefined;
+      prefs.lastActiveWidth = undefined;
+      prefs.lastActiveHeight = undefined;
+      prefs.lastActiveColoringSheetId = undefined;
       changed = true;
     }
     if (this.draftDrawArtworkId === id) this.draftDrawArtworkId = null;
@@ -772,9 +777,7 @@ export class NotebookController {
   async handleArtworkRestored(id: string): Promise<void> {
     const prefs = this.host.getPrefs();
     const wasDeletedActive = this.lastDeletedActiveId === id;
-    if (wasDeletedActive) {
-      this.lastDeletedActiveId = null;
-    }
+    if (wasDeletedActive) this.lastDeletedActiveId = null;
     if (!prefs.lastActiveArtworkId) {
       prefs.lastActiveArtworkId = id;
       savePreferences(prefs);

@@ -611,7 +611,8 @@ export class ArtworkSessionManager {
   persistSceneMetaOnly(artworkId: string, prefs: StudioPreferences): Promise<void> {
     this.clearPendingUndo(artworkId, false);
     this.warmCache.invalidate(artworkId);
-    const metaFields = this.captureScenePersistMeta(prefs);
+    const src = this.stack.getPersistSnapshotSource?.() ?? undefined;
+    const metaFields = this.captureScenePersistMeta(prefs, undefined, src);
     return this.enqueuePersist(async () => {
       const st = this.getOrInitState(artworkId);
       const nextRev = st.revision + 1;
@@ -653,7 +654,7 @@ export class ArtworkSessionManager {
     this.snapshotTimer = 0;
     const st = this.getOrInitState(artworkId);
     if (st.revision > 0 && st.revision === st.thumbnailRevision) return;
-    if (st.revision === 0 && this.stack.hasPendingRotationOrigin?.()) return;
+    if (this.stack.hasPendingRotationOrigin?.()) return;
     const epoch = ++this.snapshotEpoch;
     this.flushingCount += 1;
     try {

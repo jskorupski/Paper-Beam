@@ -1,3 +1,4 @@
+import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
 import { encodeColoringInkAlpha, type RegionIdMap } from '../core/region-mask';
 import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
 import type { ColoringPlacementLayout, StickerInstance, StoredTileRecord, StudioTier } from '../core/types';
@@ -29,6 +30,7 @@ export interface RotationOriginSnapshot {
   coloringLayout: ColoringPlacementLayout | null;
   stickers: StickerInstance[];
   appliedLayout?: ExpandedArtboardLayout;
+  fitThreshold?: number;
 }
 
 function createStagingCanvas(
@@ -305,6 +307,9 @@ function restoreHostOrigin(host: RotationSyncHost, origin: RotationOriginSnapsho
   host.setRotationOrigin(null, false);
 }
 
+const SAME_ORIENTATION_FIT_MIN_AR = 1.035;
+const SAME_ORIENTATION_FIT_MAX_AR = 1.38;
+
 /**
  * Synchronizes rotated sheets reversibly: restores saved origin snapshot if rotating back
  * before any new edits (`0` quality loss), or crops to occupied content before expanding so
@@ -316,7 +321,8 @@ export function syncRotatedArtboardOp(
   stageH: number,
   tier: StudioTier,
   preserveMutationDelta = false,
-  ignoreZoom = false
+  ignoreZoom = false,
+  minAspectRatio = 1.15
 ): boolean {
   const s = host.state;
   if (s.activeStrokes.size > 0 || (!ignoreZoom && s.zoom > 1.01) || stageW <= 20 || stageH <= 20)
@@ -327,7 +333,8 @@ export function syncRotatedArtboardOp(
   if (origin) {
     const origAr = origin.width / origin.height;
     const sameOrientation = dispAr >= 1 === origAr >= 1;
-    const restoreTol = sameOrientation ? 1.25 : 1.15;
+    const restoreTol =
+      origin.fitThreshold !== undefined ? origin.fitThreshold : sameOrientation ? 1.25 : minAspectRatio;
     if (Math.max(dispAr / origAr, origAr / dispAr) <= restoreTol) {
       restoreHostOrigin(host, origin, tier);
       host.setZoomOne();
@@ -335,14 +342,16 @@ export function syncRotatedArtboardOp(
       return true;
     }
     const curAr = s.logicalWidth / s.logicalHeight;
-    if (Math.max(dispAr / curAr, curAr / dispAr) <= 1.15) return false;
+    const curTol =
+      origin.fitThreshold !== undefined ? Math.min(minAspectRatio, origin.fitThreshold) : minAspectRatio;
+    if (Math.max(dispAr / curAr, curAr / dispAr) <= curTol) return false;
     restoreHostOrigin(host, origin, tier);
   }
 
   const curW = s.logicalWidth;
   const curH = s.logicalHeight;
   const curAr = curW / curH;
-  if (Math.max(dispAr / curAr, curAr / dispAr) <= 1.15) return false;
+  if (Math.max(dispAr / curAr, curAr / dispAr) <= minAspectRatio) return false;
 
   const contentRect = computeOccupiedContentRect({
     layers: s.layers,
@@ -352,7 +361,14 @@ export function syncRotatedArtboardOp(
     width: curW,
     height: curH,
   });
-  const layout = computeExpandedArtboardForViewport(curW, curH, stageW, stageH, contentRect ?? undefined);
+  const layout = computeExpandedArtboardForViewport(
+    curW,
+    curH,
+    stageW,
+    stageH,
+    contentRect ?? undefined,
+    minAspectRatio
+  );
   if (!layout) return false;
 
   const capturedOrigin = captureRotationOriginSnapshot({
@@ -364,6 +380,9 @@ export function syncRotatedArtboardOp(
     stickers: s.stickers,
   });
   capturedOrigin.appliedLayout = { ...layout };
+  if (minAspectRatio < 1.15) {
+    capturedOrigin.fitThreshold = minAspectRatio;
+  }
   host.setRotationOrigin(capturedOrigin, true);
   host.resizeArtboardWithRemap(layout.width, layout.height, tier, true, layout);
   s.logicalWidth = layout.width;
@@ -371,6 +390,45 @@ export function syncRotatedArtboardOp(
   if (!ignoreZoom) host.setZoomOne();
   if (!preserveMutationDelta) host.markReplaceAllTilesDelta();
   return true;
+}
+
+/**
+ * Losslessly adapts a marked freehand sheet to minor same-orientation viewport height/chrome
+ * drift (e.g. mobile browser URL bar vs standalone PWA) via `rotState.origin` without mutating
+ * IDB until a new mark is drawn, while preserving fixed 4:3 / 3:4 orientation presets.
+ */
+export function syncSameOrientationFreehandFitOp(
+  host: RotationSyncHost,
+  stageW: number,
+  stageH: number,
+  tier: StudioTier
+): boolean {
+  const s = host.state;
+  if (s.activeStrokes.size > 0 || s.zoom > 1.01 || stageW <= 20 || stageH <= 20) return false;
+  if (s.coloring.getActivePageId() !== null) return false;
+  if (!s.layerHasPixels.some(Boolean) && s.stickers.getInstances().length === 0) return false;
+  const dispAr = Math.max(0.42, Math.min(2.75, stageW / stageH));
+  const curW = s.logicalWidth;
+  const curH = s.logicalHeight;
+  const curAr = curW / curH;
+  if (dispAr >= 1 !== curAr >= 1) return false;
+
+  const origin = host.getRotationOrigin();
+  const baseW = origin ? origin.width : curW;
+  const baseH = origin ? origin.height : curH;
+  const isFixedPreset =
+    (baseW === ARTBOARD_PORTRAIT.width && baseH === ARTBOARD_PORTRAIT.height) ||
+    (baseW === ARTBOARD_LANDSCAPE.width && baseH === ARTBOARD_LANDSCAPE.height);
+  if (isFixedPreset) return false;
+
+  const drift = Math.max(dispAr / curAr, curAr / dispAr);
+  if (drift <= SAME_ORIENTATION_FIT_MIN_AR || drift > SAME_ORIENTATION_FIT_MAX_AR) return false;
+  if (origin) {
+    const origAr = origin.width / origin.height;
+    if (dispAr >= 1 !== origAr >= 1) return false;
+    if (Math.max(dispAr / origAr, origAr / dispAr) > SAME_ORIENTATION_FIT_MAX_AR) return false;
+  }
+  return syncRotatedArtboardOp(host, stageW, stageH, tier, true, false, SAME_ORIENTATION_FIT_MIN_AR);
 }
 
 /** Commits pending rotation remap into command history before a new mutating command is recorded. */
@@ -426,7 +484,7 @@ export function restoreAndRunHistoryOp(
   restoreHostOrigin(host, origin, tier);
   const changed = op();
   if (dispW > 20 && dispH > 20) {
-    syncRotatedArtboardOp(host, dispW, dispH, tier, true, true);
+    syncRotatedArtboardOp(host, dispW, dispH, tier, true, true, origin.fitThreshold ?? 1.15);
   }
   return changed;
 }

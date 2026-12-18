@@ -57,7 +57,7 @@ export function computeScreenMatchedArtboard(
 
 /**
  * Expands the artboard with paintable whitespace (or uniformly scales within `EXPANDED_ARTBOARD_MAX_PIXELS`)
- * when the viewport rotates significantly (`aspect mismatch > 1.15`), cropping empty outer margins
+ * when the viewport aspect mismatches beyond `minAspectRatio` (default `1.15`), cropping empty outer margins
  * first when `contentRect` is provided so repeated round-trips reach a lossless fixed point (`scale = 1`).
  */
 export function computeExpandedArtboardForViewport(
@@ -65,7 +65,8 @@ export function computeExpandedArtboardForViewport(
   curH: number,
   stageW: number,
   stageH: number,
-  contentRect?: { sx: number; sy: number; sw: number; sh: number }
+  contentRect?: { sx: number; sy: number; sw: number; sh: number },
+  minAspectRatio = 1.15
 ): ExpandedArtboardLayout | null {
   if (
     !Number.isFinite(curW) ||
@@ -81,7 +82,7 @@ export function computeExpandedArtboardForViewport(
   }
   const dispAr = clamp(stageW / stageH, 0.42, 2.75);
   const curAr = curW / curH;
-  if (Math.max(dispAr / curAr, curAr / dispAr) <= 1.15) {
+  if (Math.max(dispAr / curAr, curAr / dispAr) <= minAspectRatio) {
     return null;
   }
 
@@ -192,7 +193,7 @@ export function computeSheetCameraTransform(
   const unpaddedScale = Math.min(safeDispW / safeLogW, safeDispH / safeLogH);
   const gapX = (safeDispW - safeLogW * unpaddedScale) * 0.5;
   const gapY = (safeDispH - safeLogH * unpaddedScale) * 0.5;
-  const minEdgeThreshold = Math.max(8, Math.min(safeDispW, safeDispH) * 0.016);
+  const minEdgeThreshold = Math.max(8, Math.min(safeDispW, safeDispH) * 0.024);
   // Blend letterbox mat padding continuously across 1.00..1.06 so initial pinch zoom has zero jump
   const padWeight = Math.max(gapX, gapY) > minEdgeThreshold ? clamp((1.06 - safeZoom) / 0.06, 0, 1) : 0;
   let pad = 0;

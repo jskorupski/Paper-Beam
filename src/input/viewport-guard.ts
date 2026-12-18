@@ -27,6 +27,7 @@ export function isIosStandalonePwa(): boolean {
 
 export function installViewportGuard(onResizeCallback: () => void): void {
   let orientTimer = 0;
+  let resumeTimer = 0;
   const syncHeight = (): void => {
     const openModal = document.querySelector('dialog[open]');
     if (openModal) return;
@@ -41,6 +42,14 @@ export function installViewportGuard(onResizeCallback: () => void): void {
 
   syncHeight();
   window.addEventListener('resize', syncHeight);
+  window.addEventListener('pageshow', syncHeight);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncHeight();
+      window.clearTimeout(resumeTimer);
+      resumeTimer = window.setTimeout(syncHeight, 120);
+    }
+  });
   window.addEventListener('orientationchange', () => {
     syncHeight();
     window.clearTimeout(orientTimer);

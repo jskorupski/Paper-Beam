@@ -232,6 +232,7 @@ export function syncPaperMatAndEmptyArtboard(params: {
   canResizeBlankSheet: boolean;
   canExpandActiveSheet?: boolean;
   allowRotationExpand?: boolean;
+  allowSameOrientationFit?: boolean;
   isSheetLoading?: boolean;
   hasUserMarks?: boolean;
   activeColoringPageId?: string | null;
@@ -268,12 +269,40 @@ export function syncPaperMatAndEmptyArtboard(params: {
         params.onEmptyColoringOrientationChange?.(target.width, target.height);
       }
     } else if (
-      params.allowRotationExpand &&
+      (params.allowRotationExpand || params.allowSameOrientationFit) &&
       gridMatchesVp &&
       params.canExpandActiveSheet &&
       params.hasUserMarks
     ) {
-      if (params.stack.syncRotatedArtboardForViewport(metrics.innerWidth, metrics.innerHeight, params.tier)) {
+      let expanded = false;
+      if (params.allowRotationExpand) {
+        expanded = params.stack.syncSameOrientationFreehandForViewport(
+          metrics.innerWidth,
+          metrics.innerHeight,
+          params.tier
+        );
+        if (!expanded) {
+          expanded = params.stack.syncRotatedArtboardForViewport(
+            metrics.innerWidth,
+            metrics.innerHeight,
+            params.tier
+          );
+          if (expanded && !params.stack.hasPendingRotationOrigin()) {
+            params.stack.syncSameOrientationFreehandForViewport(
+              metrics.innerWidth,
+              metrics.innerHeight,
+              params.tier
+            );
+          }
+        }
+      } else {
+        expanded = params.stack.syncSameOrientationFreehandForViewport(
+          metrics.innerWidth,
+          metrics.innerHeight,
+          params.tier
+        );
+      }
+      if (expanded) {
         params.onExpandedArtboard?.();
       }
     }
@@ -295,6 +324,7 @@ export function syncStudioViewportLayout(params: {
   hasUserMarks: boolean;
   isSheetLoading: boolean;
   allowRotationExpand: boolean;
+  allowSameOrientationFit?: boolean;
   prevMetrics: CachedGridMetrics;
   onEmptyColoringOrientationChange: (width: number, height: number) => void;
   onExpandedArtboard: () => void;
@@ -316,6 +346,7 @@ export function syncStudioViewportLayout(params: {
     canResizeBlankSheet: ready && !params.hasUserMarks && !activeColoringId,
     canExpandActiveSheet: ready,
     allowRotationExpand: ready && params.allowRotationExpand,
+    allowSameOrientationFit: ready && Boolean(params.allowSameOrientationFit),
     isSheetLoading: params.isSheetLoading,
     hasUserMarks: params.hasUserMarks,
     activeColoringPageId: activeColoringId,
@@ -340,24 +371,29 @@ export function attachStudioViewportObservers(params: {
   onScrollOrResize: () => void;
   onHideFlush?: () => void;
 }): (isWindowResize?: boolean) => void {
+  const readVisualH = () => Math.round(window.visualViewport?.height ?? window.innerHeight);
   let resizeRaf = 0;
   let rotationSettleTimer = 0;
   let lastVpW = window.innerWidth;
   let lastVpH = window.innerHeight;
+  let lastVisualH = readVisualH();
 
   const scheduleViewportSync = (isWindowResize = false) => {
     params.stack.invalidateCachedRect();
     if (isWindowResize) {
       const curW = window.innerWidth;
       const curH = window.innerHeight;
-      if (curW !== lastVpW || curH !== lastVpH) {
+      const curVisualH = readVisualH();
+      if (curW !== lastVpW || curH !== lastVpH || curVisualH !== lastVisualH) {
         lastVpW = curW;
         lastVpH = curH;
+        lastVisualH = curVisualH;
         window.clearTimeout(rotationSettleTimer);
         rotationSettleTimer = window.setTimeout(() => {
           rotationSettleTimer = 0;
           lastVpW = window.innerWidth;
           lastVpH = window.innerHeight;
+          lastVisualH = readVisualH();
           params.syncDisplay(true);
         }, 110);
       }
@@ -382,6 +418,7 @@ export function attachStudioViewportObservers(params: {
         rotationSettleTimer = 0;
         lastVpW = window.innerWidth;
         lastVpH = window.innerHeight;
+        lastVisualH = readVisualH();
         params.syncDisplay(true);
       }, 95);
     },
