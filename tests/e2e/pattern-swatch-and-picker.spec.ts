@@ -7,39 +7,67 @@ import {
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
 
-test.describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker', () => {
-  test('is hidden in Play and visible across Brights, Softs, and Mix in Create & Studio', async ({
+test.describe('Tool-Owned Inline Patterns on Pattern Brush & Fill', () => {
+  test('keeps Color Tray pure and gates inline #brush-pattern-picker + live badges by tier & tool', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await waitForStudioReady(page);
 
-    await expect(page.locator('#app-shell')).toHaveAttribute('data-tier', 'play');
-    await expect(page.locator('#pattern-swatch-slot')).toBeHidden();
-    await expect(page.locator('#btn-pattern-swatch')).toBeHidden();
+    // Pure Color Bar: zero #btn-pattern-swatch / #pattern-picker-popover in DOM
+    await expect(page.locator('#pattern-swatch-slot')).toHaveCount(0);
+    await expect(page.locator('#btn-pattern-swatch')).toHaveCount(0);
+    await expect(page.locator('#pattern-picker-popover')).toHaveCount(0);
 
-    // Create tier: visible on Brights & Softs
+    // Play tier: Fill has no inline pattern picker or badge
+    await expect(page.locator('#app-shell')).toHaveAttribute('data-tier', 'play');
+    await selectToolIfInactive(page, 'bucket');
+    await page.locator('#tool-rail .tool-btn[data-tool="bucket"]').click();
+    await expect(page.locator('#brush-popover')).toBeHidden();
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).not.toHaveAttribute(
+      'data-pattern-armed',
+      'true'
+    );
+
+    // Create tier: Color Tray stays pure across Brights, Softs, and Studio Mix
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await waitForLayoutSettle(page);
-    await expect(page.locator('#btn-pattern-swatch')).toBeVisible();
-    await expect(page.locator('#btn-pattern-swatch')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('#pattern-swatch-name')).toHaveText('Polka Dots');
-
     await page.locator('[data-palette-tab="softs"]').click();
-    await expect(page.locator('#btn-pattern-swatch')).toBeVisible();
+    await expect(page.locator('#btn-pattern-swatch')).toHaveCount(0);
 
-    // Studio tier: stays visible across Brights, Softs, and Mix
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await waitForLayoutSettle(page);
-    await expect(page.locator('#btn-pattern-swatch')).toBeVisible();
-
     await page.locator('[data-palette-tab="mix"]').click();
     await expect(page.locator('#tier-color-controls')).toBeVisible();
-    await expect(page.locator('#crayon-rack')).toBeHidden();
-    await expect(page.locator('#btn-pattern-swatch')).toBeVisible();
+    await expect(page.locator('#btn-pattern-swatch')).toHaveCount(0);
+    await page.locator('[data-palette-tab="brights"]').click();
+
+    // Crayon: #brush-popover hides #brush-pattern-picker
+    await selectToolIfInactive(page, 'crayon');
+    await page.locator('#btn-rail-brush-size').click();
+    await expect(page.locator('#brush-popover')).toBeVisible();
+    await expect(page.locator('#brush-pattern-picker')).toBeHidden();
+    await page.locator('#btn-close-brush-popover').click();
+
+    // Pattern Brush rail button always shows live badge in Create/Studio
+    const patRailBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+    await expect(patRailBtn).toHaveAttribute('data-pattern-armed', 'true');
+    await expect(patRailBtn.locator('> .tool-pattern-badge')).toBeVisible();
+
+    // 1st click selects pattern_brush cleanly; 2nd click opens #brush-popover showing 12 starters (no Solid chip)
+    await patRailBtn.click();
+    await expect(patRailBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#brush-popover')).toBeHidden();
+
+    await patRailBtn.click();
+    await expect(page.locator('#brush-popover')).toBeVisible();
+    await expect(page.locator('#brush-pattern-picker')).toBeVisible();
+    await expect(page.locator('#brush-pattern-title')).toHaveText('Pattern · Polka Dots');
+    await expect(page.locator('#brush-pattern-grid [data-pattern-id="solid"]')).toHaveCount(0);
+    await expect(page.locator('#brush-pattern-grid .brush-pattern-card')).toHaveCount(12);
   });
 
-  test('switches starter & custom patterns, preserves pattern_brush vs defaults to bucket, and clears on solid/rainbow', async ({
+  test('switches starter & custom patterns inline, disarms on Solid Color or Color Tray swatch, and exits pattern_brush on solid color', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -47,53 +75,68 @@ test.describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await waitForLayoutSettle(page);
 
-    // Selecting a starter pattern while Crayon is active switches to bucket (Fill)
-    await selectToolIfInactive(page, 'crayon');
-    await page.locator('#btn-pattern-swatch').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeVisible();
-    await expect(page.locator('#pattern-picker-grid .pattern-picker-card')).toHaveCount(12);
+    // Start from Marker, switch to Pattern Brush, pick Twinkle Stars inline
+    await selectToolIfInactive(page, 'marker');
+    const patRailBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+    await patRailBtn.click();
+    await patRailBtn.click();
+    await expect(page.locator('#brush-pattern-picker')).toBeVisible();
 
-    await page.locator('#pattern-picker-grid [data-pattern-id="pat-stars"]').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeHidden();
-    await expect(page.locator('#btn-pattern-swatch')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#btn-pattern-swatch')).toHaveClass(/active/);
-    await expect(page.locator('#pattern-swatch-name')).toHaveText('Twinkle Stars');
-    await expect(page.locator('#tool-rail .tool-btn[data-tool="bucket"]')).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
+    await page.locator('#brush-pattern-grid [data-pattern-id="pat-stars"]').click();
+    await expect(page.locator('#brush-popover')).toBeVisible();
+    await expect(page.locator('#brush-pattern-title')).toHaveText('Pattern · Twinkle Stars');
+    await expect(patRailBtn).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#btn-close-brush-popover').click();
 
-    // Selecting a solid color clears activePatternId but remembers last-used pattern preview
+    // Selecting a solid color swatch clears activePatternId and returns to previousDrawingTool (Marker)
     await selectSwatch(page, 'vermilion');
-    await expect(page.locator('#btn-pattern-swatch')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('#btn-pattern-swatch')).not.toHaveClass(/active/);
-    await expect(page.locator('#pattern-swatch-name')).toHaveText('Twinkle Stars');
-
-    // Selecting pattern_brush, then picking another pattern preserves pattern_brush
-    await selectToolIfInactive(page, 'pattern_brush');
-    await page.locator('#btn-pattern-swatch').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeVisible();
-    await page.locator('#pattern-picker-grid [data-pattern-id="pat-hearts"]').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeHidden();
-    await expect(page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]')).toHaveAttribute(
+    await expect(page.locator('#tool-rail .tool-btn[data-tool="marker"]')).toHaveAttribute(
       'aria-pressed',
       'true'
     );
-    await expect(page.locator('#btn-pattern-swatch')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#pattern-swatch-name')).toHaveText('Happy Hearts');
+    await expect(patRailBtn).toHaveAttribute('data-pattern-armed', 'true');
 
-    // Rainbow Swirl clears activePatternId
-    await selectSwatch(page, 'rainbow-swirl');
-    await expect(page.locator('#btn-pattern-swatch')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.locator('#pattern-swatch-name')).toHaveText('Happy Hearts');
+    // Fill (bucket): 1st click activates Solid Fill, 2nd click opens #brush-pattern-picker with Solid + 12 starters
+    const fillRailBtn = page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
+    await fillRailBtn.click();
+    await expect(fillRailBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(fillRailBtn).not.toHaveAttribute('data-pattern-armed', 'true');
+    await expect(page.locator('#brush-popover')).toBeHidden();
 
-    // + Make Pattern opens #pattern-studio-dialog and custom commit appears in #pattern-picker-grid across reload
-    await page.locator('#btn-pattern-swatch').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeVisible();
-    await page.locator('#btn-pattern-picker-make').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeHidden();
+    await fillRailBtn.click();
+    await expect(page.locator('#brush-pattern-picker')).toBeVisible();
+    await expect(page.locator('#brush-pattern-title')).toHaveText('Fill · Solid Color');
+    await expect(page.locator('#brush-pattern-grid .brush-pattern-card')).toHaveCount(13);
+    await expect(page.locator('#brush-pattern-grid [data-pattern-id="solid"]')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    // Selecting a pattern on Fill arms badge + updates header, keeps Fill active
+    await page.locator('#brush-pattern-grid [data-pattern-id="pat-hearts"]').click();
+    await expect(page.locator('#brush-pattern-title')).toHaveText('Fill · Happy Hearts');
+    await expect(fillRailBtn).toHaveAttribute('data-pattern-armed', 'true');
+    await expect(fillRailBtn).toHaveClass(/pattern-active/);
+    await expect(fillRailBtn.locator('> .tool-pattern-badge')).toBeVisible();
+
+    // Selecting Solid Color chip disarms Fill pattern badge cleanly while keeping Fill active
+    await page.locator('#brush-pattern-grid [data-pattern-id="solid"]').click();
+    await expect(page.locator('#brush-pattern-title')).toHaveText('Fill · Solid Color');
+    await expect(fillRailBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(fillRailBtn).not.toHaveAttribute('data-pattern-armed', 'true');
+    await expect(fillRailBtn).not.toHaveClass(/pattern-active/);
+
+    // Arm Fill with pattern again, then pick a solid color in Color tray -> keeps Fill in Solid mode
+    await page.locator('#brush-pattern-grid [data-pattern-id="pat-waves"]').click();
+    await expect(fillRailBtn).toHaveAttribute('data-pattern-armed', 'true');
+    await page.locator('#btn-close-brush-popover').click();
+    await selectSwatch(page, 'cobalt');
+    await expect(fillRailBtn).toHaveAttribute('aria-pressed', 'true');
+    await expect(fillRailBtn).not.toHaveAttribute('data-pattern-armed', 'true');
+
+    // Pattern Studio commit appears in inline #brush-pattern-grid across reload
+    await page.locator('#btn-tablet-pattern').click();
     await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
-
     const drawBox = await page.locator('#pattern-draw-canvas').boundingBox();
     expect(drawBox).not.toBeNull();
     if (!drawBox) return;
@@ -107,83 +150,39 @@ test.describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker', () => {
     );
     await page.locator('#btn-pattern-commit').click();
     await expect(page.locator('#pattern-studio-dialog')).not.toHaveAttribute('open');
-    await expect(page.locator('#btn-pattern-swatch')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#pattern-swatch-name')).toHaveText('My Pattern');
+    await expect(fillRailBtn).toHaveAttribute('data-pattern-armed', 'true');
 
-    await page.locator('#btn-pattern-swatch').click();
-    await expect(page.locator('#pattern-picker-grid .pattern-picker-card')).toHaveCount(13);
-    await expect(page.locator('#pattern-picker-grid [data-pattern-custom="true"]')).toHaveCount(1);
-    await expect(page.locator('#pattern-picker-grid [data-pattern-custom="true"]')).toHaveAttribute(
+    await fillRailBtn.click();
+    await expect(page.locator('#brush-pattern-grid [data-pattern-custom="true"]')).toHaveCount(1);
+    await expect(page.locator('#brush-pattern-grid [data-pattern-custom="true"]')).toHaveAttribute(
       'aria-pressed',
       'true'
     );
 
-    // Reloading keeps custom pattern available in #pattern-picker-grid
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await waitForLayoutSettle(page);
-    await page.locator('#btn-pattern-swatch').click();
-    await expect(page.locator('#pattern-picker-grid [data-pattern-custom="true"]')).toHaveCount(1);
-    await page.locator('#btn-close-pattern-picker').click();
+    await page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]').click();
+    await page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]').click();
+    await expect(page.locator('#brush-pattern-grid [data-pattern-custom="true"]')).toHaveCount(1);
+    await page.locator('#btn-close-brush-popover').click();
   });
 
-  test('enforces INTERACT-11 exclusivity and phone color-pot armed preview', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await waitForStudioReady(page);
-    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
-    await waitForLayoutSettle(page);
-
-    // Open Color Tray on phone: full-width Pattern pill sits below #crayon-rack across Brights & Softs
-    await page.locator('#btn-color-pot').click();
-    await expect(page.locator('#color-tray-popover')).toBeVisible();
-    await expect(page.locator('#btn-pattern-swatch')).toBeVisible();
-    const swatchBox = await page.locator('#btn-pattern-swatch').boundingBox();
-    const rackBox = await page.locator('#crayon-rack').boundingBox();
-    expect(swatchBox && rackBox).toBeTruthy();
-    if (swatchBox && rackBox) {
-      expect(swatchBox.height).toBeGreaterThanOrEqual(43.5);
-      expect(swatchBox.y).toBeGreaterThanOrEqual(rackBox.y + rackBox.height - 1);
-    }
-
-    // Opening #pattern-picker-popover closes #color-tray-popover cleanly (INTERACT-11)
-    await page.locator('#btn-pattern-swatch').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeVisible();
-    await expect(page.locator('#color-tray-popover')).toBeHidden();
-
-    // Selecting a pattern updates #btn-color-pot[data-pattern-armed="true"] and closes popovers
-    await page.locator('#pattern-picker-grid [data-pattern-id="pat-waves"]').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeHidden();
-    await expect(page.locator('#btn-color-pot')).toHaveAttribute('data-pattern-armed', 'true');
-
-    // Opening another popover closes #pattern-picker-popover cleanly
-    await page.locator('#btn-color-pot').click();
-    await page.locator('#btn-pattern-swatch').click();
-    await expect(page.locator('#pattern-picker-popover')).toBeVisible();
-    await page.locator('#btn-paper-sheet').click();
-    await expect(page.locator('#paper-popover')).toBeVisible();
-    await expect(page.locator('#pattern-picker-popover')).toBeHidden();
-    await page.locator('#btn-close-paper-popover').click();
-
-    // Downgrading to Play clears activePatternId & #btn-color-pot[data-pattern-armed]
-    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
-    await expect(page.locator('#btn-color-pot')).not.toHaveAttribute('data-pattern-armed', 'true');
-  });
-
-  test('maintains 0px horizontal overflow and clean anchoring across tight viewports & left-handed', async ({
+  test('shows live badge on #btn-active-brush on phone and enforces 0px horizontal overflow across 7 viewports & left-handed', async ({
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'ipad-landscape', 'Runs viewport matrix once on ipad-landscape');
 
     await waitForStudioReady(page);
     const viewports = [
-      { name: '320x568', width: 320, height: 568, phone: true },
-      { name: '412x915', width: 412, height: 915, phone: true },
-      { name: '844x390', width: 844, height: 390, phone: true },
-      { name: '744x1133', width: 744, height: 1133, phone: false },
-      { name: '1133x744', width: 1133, height: 744, phone: false },
-      { name: '1024x768', width: 1024, height: 768, phone: false },
-      { name: '1280x800', width: 1280, height: 800, phone: false },
+      { name: '320x568', width: 320, height: 568, phone: true, compact: false },
+      { name: '412x915', width: 412, height: 915, phone: true, compact: false },
+      { name: '844x390', width: 844, height: 390, phone: true, compact: false },
+      { name: '744x1133', width: 744, height: 1133, phone: false, compact: true },
+      { name: '1133x744', width: 1133, height: 744, phone: false, compact: true },
+      { name: '1024x768', width: 1024, height: 768, phone: false, compact: false },
+      { name: '1280x800', width: 1280, height: 800, phone: false, compact: false },
     ] as const;
 
     for (const vp of viewports) {
@@ -197,49 +196,57 @@ test.describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker', () => {
         }, leftHanded);
         await waitForLayoutSettle(page);
 
-        if (vp.phone) {
-          await page.locator('#btn-color-pot').click();
-          await expect(page.locator('#color-tray-popover')).toBeVisible();
+        if (vp.phone || vp.compact) {
+          await page.locator('#btn-active-brush').click();
+          await expect(page.locator('#brush-popover')).toBeVisible();
+          await page.locator('#brush-picker-grid .tool-btn[data-tool="pattern_brush"]').click();
+          await expect(page.locator('#btn-active-brush')).toHaveAttribute('data-pattern-armed', 'true');
+          await expect(page.locator('#btn-active-brush > .tool-pattern-badge')).toBeVisible();
+        } else {
+          const patBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+          await patBtn.click();
+          await patBtn.click();
         }
-        await expect(page.locator('#btn-pattern-swatch')).toBeVisible();
 
-        const trayCheck = await page.evaluate(() => {
-          const tray = document.getElementById('color-tray-popover');
-          const swatch = document.getElementById('btn-pattern-swatch');
-          const sr = swatch?.getBoundingClientRect();
-          return {
-            docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-            trayOverflow: tray ? tray.scrollWidth - tray.clientWidth : 999,
-            swatchW: sr ? Math.round(sr.width) : 0,
-            swatchH: sr ? Math.round(sr.height) : 0,
-            swatchOut: sr ? sr.left < 0 || sr.right > window.innerWidth + 1 : true,
-          };
-        });
-        expect(trayCheck.docOverflow, `${vp.name} lh=${leftHanded} docOverflow`).toBeLessThanOrEqual(0);
-        expect(trayCheck.trayOverflow, `${vp.name} lh=${leftHanded} trayOverflow`).toBeLessThanOrEqual(2);
-        expect(trayCheck.swatchW, `${vp.name} swatchW`).toBeGreaterThanOrEqual(44);
-        expect(trayCheck.swatchH, `${vp.name} swatchH`).toBeGreaterThanOrEqual(44);
-        expect(trayCheck.swatchOut, `${vp.name} swatchOut`).toBe(false);
+        await expect(page.locator('#brush-popover')).toBeVisible();
+        await expect(page.locator('#brush-pattern-picker')).toBeVisible();
 
-        await page.locator('#btn-pattern-swatch').click();
-        await expect(page.locator('#pattern-picker-popover')).toBeVisible();
-
-        const popCheck = await page.evaluate(() => {
-          const pop = document.getElementById('pattern-picker-popover');
-          const grid = document.getElementById('pattern-picker-grid');
+        const check = await page.evaluate(() => {
+          const pop = document.getElementById('brush-popover');
+          const grid = document.getElementById('brush-pattern-grid');
           const rail = document.getElementById('tool-rail');
+          const closeBtn = document.getElementById('btn-close-brush-popover');
           const pr = pop?.getBoundingClientRect();
           const rr = rail?.getBoundingClientRect();
+          const cr = closeBtn?.getBoundingClientRect();
+          const openPopovers = Array.from(document.querySelectorAll<HTMLElement>('.desk-popover')).filter(
+            (p) => !p.hidden && p.id !== 'color-tray-popover' && p.id !== 'desk-menu-popover'
+          ).length;
           const railOverlap =
             pr && rr && rr.width > 0 && rr.height > 0
               ? Math.max(0, Math.min(pr.right, rr.right) - Math.max(pr.left, rr.left)) *
                 Math.max(0, Math.min(pr.bottom, rr.bottom) - Math.max(pr.top, rr.top))
               : 0;
+          const cards = Array.from(document.querySelectorAll<HTMLElement>('.brush-pattern-card'));
+          const cardOverlap = cards.some((a, i) => {
+            const ar = a.getBoundingClientRect();
+            return cards.slice(i + 1).some((b) => {
+              const br = b.getBoundingClientRect();
+              return (
+                Math.min(ar.right, br.right) - Math.max(ar.left, br.left) > 1 &&
+                Math.min(ar.bottom, br.bottom) - Math.max(ar.top, br.top) > 1
+              );
+            });
+          });
           return {
+            openPopovers,
             docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             popOverflow: pop ? pop.scrollWidth - pop.clientWidth : 999,
+            popVScroll: pop ? pop.scrollHeight - pop.clientHeight : 999,
             gridOverflow: grid ? grid.scrollWidth - grid.clientWidth : 999,
             railOverlap: Math.round(railOverlap),
+            cardOverlap,
+            closeClipped: cr && pr ? cr.bottom > pr.bottom + 1 || cr.right > pr.right + 1 : true,
             oob: pr
               ? pr.left < -1 ||
                 pr.right > window.innerWidth + 1 ||
@@ -248,13 +255,23 @@ test.describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker', () => {
               : true,
           };
         });
-        expect(popCheck.docOverflow, `${vp.name} lh=${leftHanded} pop docOverflow`).toBeLessThanOrEqual(0);
-        expect(popCheck.popOverflow, `${vp.name} lh=${leftHanded} popOverflow`).toBeLessThanOrEqual(2);
-        expect(popCheck.gridOverflow, `${vp.name} lh=${leftHanded} gridOverflow`).toBeLessThanOrEqual(2);
-        expect(popCheck.railOverlap, `${vp.name} lh=${leftHanded} railOverlap`).toBe(0);
-        expect(popCheck.oob, `${vp.name} lh=${leftHanded} pop oob`).toBe(false);
 
-        await page.locator('#btn-close-pattern-picker').click();
+        expect(check.openPopovers, `${vp.name} lh=${leftHanded} openPopovers`).toBeLessThanOrEqual(1);
+        expect(check.docOverflow, `${vp.name} lh=${leftHanded} docOverflow`).toBeLessThanOrEqual(0);
+        expect(check.popOverflow, `${vp.name} lh=${leftHanded} popOverflow`).toBeLessThanOrEqual(2);
+        expect(check.popVScroll, `${vp.name} lh=${leftHanded} popVScroll`).toBeLessThanOrEqual(2);
+        expect(check.gridOverflow, `${vp.name} lh=${leftHanded} gridOverflow`).toBeLessThanOrEqual(2);
+        expect(check.railOverlap, `${vp.name} lh=${leftHanded} railOverlap`).toBe(0);
+        expect(check.cardOverlap, `${vp.name} lh=${leftHanded} cardOverlap`).toBe(false);
+        expect(check.closeClipped, `${vp.name} lh=${leftHanded} closeClipped`).toBe(false);
+        expect(check.oob, `${vp.name} lh=${leftHanded} pop oob`).toBe(false);
+
+        await page.locator('#btn-close-brush-popover').click();
+        await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
+        if (vp.phone) {
+          await expect(page.locator('#btn-active-brush')).not.toHaveAttribute('data-pattern-armed', 'true');
+        }
+        await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
       }
     }
   });

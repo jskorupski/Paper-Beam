@@ -16,7 +16,12 @@ import {
 } from '../../src/render/pattern-renderer';
 import type { StudioDatabase } from '../../src/storage/studio-db';
 import { ArtworkSessionManager } from '../../src/ui/artwork-session';
-import { DEFAULT_PATTERN_SWATCH_ID, resolvePatternPreviewSpec } from '../../src/ui/pattern-picker-popover';
+import {
+  DEFAULT_PATTERN_SWATCH_ID,
+  resolveBrushPatternPickerVisibility,
+  resolvePatternPreviewSpec,
+  resolveToolPatternBadgeId,
+} from '../../src/ui/pattern-picker-popover';
 import { resolveToolAfterPatternCommit } from '../../src/ui/studio-modals';
 
 const VALID_TILINGS = new Set<PatternTilingMode>(['grid', 'brick', 'half_drop', 'kaleidoscope']);
@@ -236,8 +241,8 @@ describe('Pattern Bucket Fill (Coloring Wall Dilation & Freehand Flood Fill)', (
   });
 });
 
-describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker Logic', () => {
-  it('defaults swatch preview to pat-polka, resolves starter & custom patterns, and falls back safely', () => {
+describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
+  it('defaults preview to pat-polka, resolves starter & custom patterns, and falls back safely', () => {
     expect(DEFAULT_PATTERN_SWATCH_ID).toBe('pat-polka');
 
     const customPat = {
@@ -271,6 +276,90 @@ describe('Wave 6 Persistent Pattern Swatch & Quick Pattern Picker Logic', () => 
     expect(resolveToolAfterPatternCommit('marker')).toBe('bucket');
     expect(resolveToolAfterPatternCommit('eraser')).toBe('bucket');
     expect(resolveToolAfterPatternCommit('bucket')).toBe('bucket');
+  });
+
+  it('shows inline #brush-pattern-picker strictly for Pattern & Fill in Create/Studio', () => {
+    expect(resolveBrushPatternPickerVisibility('play', 'bucket')).toBe(false);
+    expect(resolveBrushPatternPickerVisibility('play', 'pattern_brush')).toBe(false);
+    expect(resolveBrushPatternPickerVisibility('play', 'crayon')).toBe(false);
+    expect(resolveBrushPatternPickerVisibility('create', 'pattern_brush')).toBe(true);
+    expect(resolveBrushPatternPickerVisibility('create', 'bucket')).toBe(true);
+    expect(resolveBrushPatternPickerVisibility('create', 'crayon')).toBe(false);
+    expect(resolveBrushPatternPickerVisibility('studio', 'pattern_brush')).toBe(true);
+    expect(resolveBrushPatternPickerVisibility('studio', 'bucket')).toBe(true);
+    expect(resolveBrushPatternPickerVisibility('studio', 'fineliner')).toBe(false);
+  });
+
+  it('resolves live .tool-pattern-badge IDs for Pattern, armed Fill, and #btn-active-brush', () => {
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'play',
+        target: 'pattern_brush',
+        activeTool: 'crayon',
+        activePatternId: 'pat-stars',
+        lastUsedPatternId: 'pat-polka',
+      })
+    ).toBeNull();
+
+    // Pattern button always displays activePatternId ?? lastUsedPatternId in Create/Studio
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'create',
+        target: 'pattern_brush',
+        activeTool: 'crayon',
+        activePatternId: null,
+        lastUsedPatternId: 'pat-polka',
+      })
+    ).toBe('pat-polka');
+
+    // Fill button only displays badge when activePatternId !== null
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'create',
+        target: 'bucket',
+        activeTool: 'bucket',
+        activePatternId: null,
+        lastUsedPatternId: 'pat-stars',
+      })
+    ).toBeNull();
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'studio',
+        target: 'bucket',
+        activeTool: 'bucket',
+        activePatternId: 'pat-stars',
+        lastUsedPatternId: 'pat-polka',
+      })
+    ).toBe('pat-stars');
+
+    // #btn-active-brush displays badge when pattern_brush active OR bucket armed
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'create',
+        target: 'active_brush',
+        activeTool: 'pattern_brush',
+        activePatternId: null,
+        lastUsedPatternId: 'pat-hearts',
+      })
+    ).toBe('pat-hearts');
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'create',
+        target: 'active_brush',
+        activeTool: 'bucket',
+        activePatternId: null,
+        lastUsedPatternId: 'pat-hearts',
+      })
+    ).toBeNull();
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'create',
+        target: 'active_brush',
+        activeTool: 'bucket',
+        activePatternId: 'pat-waves',
+        lastUsedPatternId: 'pat-hearts',
+      })
+    ).toBe('pat-waves');
   });
 
   it('lists visible custom patterns newest-first and excludes overflow-pruned patterns', () => {

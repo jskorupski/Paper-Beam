@@ -58,7 +58,6 @@ body.high-contrast {
 /* Explicit scroll wrapper inside Parent Settings, Brush Popover & Stickers Drawer */
 .parent-gate-card,
 .brush-popover,
-.pattern-picker-popover,
 .sticker-drawer {
   overflow: hidden;
 }

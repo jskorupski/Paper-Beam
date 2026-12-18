@@ -180,10 +180,6 @@
     border-radius: 12px;
   }
 
-  .color-tray-popover .pattern-swatch-btn {
-    border-radius: 50%;
-  }
-
   .desk-menu-popover {
     border-radius: 0;
   }
@@ -273,11 +269,7 @@
     border-radius: 8px;
   }
 
-  .color-tray-popover .pattern-swatch-btn {
-    border-radius: 12px;
-  }
-
-  .pattern-picker-thumb {
+  .brush-pattern-thumb {
     border-radius: 8px;
   }
 

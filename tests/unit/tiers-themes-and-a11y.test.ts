@@ -389,6 +389,10 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(resolveToolAfterEyedropper('create', 'pattern_brush')).toBe('pattern_brush');
     expect(resolveToolOnColorSelect('play', 'rainbow_glitter', 'rainbow', 'fineliner')).toBe('crayon');
     expect(resolveToolOnColorSelect('play', 'rainbow_glitter', 'rainbow', 'pattern_brush')).toBe('crayon');
+    expect(resolveToolOnColorSelect('create', 'pattern_brush', 'rainbow', 'marker')).toBe('marker');
+    expect(resolveToolOnColorSelect('studio', 'pattern_brush', 'glitter', 'fineliner')).toBe('fineliner');
+    expect(resolveToolOnColorSelect('create', 'pattern_brush', 'rainbow', 'pattern_brush')).toBe('crayon');
+    expect(resolveToolOnColorSelect('create', 'bucket', 'rainbow', 'marker')).toBe('bucket');
 
     const rocket = SCENE_STAMPS[0];
     const studioOnlyStamp = SCENE_STAMPS[8];

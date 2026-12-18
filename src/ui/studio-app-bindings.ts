@@ -175,6 +175,20 @@ export function activateRainbowSwirlOp(
   syncToolUi();
 }
 
+export function ensurePatternBrushArmedOp(
+  prefs: StudioPreferences,
+  stack: CanvasStack,
+  patternPicker: PatternPickerPopover,
+  session: ArtworkSessionManager
+): void {
+  if (prefs.tier === 'play' || prefs.activeTool !== 'pattern_brush' || stack.getActivePatternId() !== null) {
+    return;
+  }
+  const fallbackId = patternPicker.getLastUsedPatternId();
+  const customAsset = session.getVisibleCustomPatterns().find((p) => p.id === fallbackId);
+  stack.setActivePattern(fallbackId, customAsset);
+}
+
 export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarActions {
   let galleryOpening = false;
   const tapFeedback = () => {
@@ -254,22 +268,34 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       const nonBrush = (t: BrushToolId) =>
         t === 'eyedropper' || t === 'eraser' || t === 'smudge' || t === 'bucket';
       if (nonBrush(toolId)) {
-        if (!nonBrush(prefs.activeTool) && prefs.activeTool !== 'rainbow_glitter') {
+        if (
+          !nonBrush(prefs.activeTool) &&
+          prefs.activeTool !== 'rainbow_glitter' &&
+          prefs.activeTool !== 'pattern_brush'
+        ) {
           h.setPreviousDrawingTool(prefs.activeTool);
         }
-      } else if (toolId !== 'rainbow_glitter') {
+      } else if (toolId !== 'rainbow_glitter' && toolId !== 'pattern_brush') {
         h.setPreviousDrawingTool(toolId);
       }
       prefs.activeTool = toolId;
+      ensurePatternBrushArmedOp(prefs, h.stack, h.patternPicker, h.session);
       savePreferences(prefs);
       h.syncToolUi();
       h.renderSwatches();
       tapFeedback();
-      if (alreadyActive && toolId !== 'bucket' && toolId !== 'eyedropper') {
+      if (alreadyActive && (toolId !== 'bucket' || prefs.tier !== 'play') && toolId !== 'eyedropper') {
         h.togglePopover('brush-popover');
-      } else if (toolId === 'rainbow_glitter' && (isPhoneViewport() || isCompactTabletViewport())) {
+      } else if (
+        (toolId === 'rainbow_glitter' || toolId === 'pattern_brush') &&
+        (isPhoneViewport() || isCompactTabletViewport())
+      ) {
         h.openPopover('brush-popover');
-        document.getElementById('rainbow-sub-toggle')?.scrollIntoView({ block: 'nearest' });
+        const focusEl =
+          toolId === 'rainbow_glitter'
+            ? document.getElementById('rainbow-sub-toggle')
+            : document.getElementById('brush-pattern-picker');
+        focusEl?.scrollIntoView({ block: 'nearest' });
       } else {
         h.closePopovers();
       }
@@ -302,23 +328,6 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
         h.patternStudio.open(h.getPrefs().tier);
       });
-    },
-    onTogglePatternPicker: () => {
-      h.stickerStudio.close();
-      h.disarmShapes();
-      tapFeedback();
-      const pop = document.getElementById('pattern-picker-popover');
-      const wasHidden = pop?.hidden ?? true;
-      if (wasHidden) {
-        h.patternPicker.renderGrid(h.stack.getActivePatternId());
-        void h.session.ensureCustomAssetsHydrated().then(() => {
-          const livePop = document.getElementById('pattern-picker-popover');
-          if (livePop && !livePop.hidden) {
-            h.patternPicker.renderGrid(h.stack.getActivePatternId());
-          }
-        });
-      }
-      h.togglePopover('pattern-picker-popover');
     },
     onToggleSymmetryPopover: () => {
       h.stickerStudio.close();

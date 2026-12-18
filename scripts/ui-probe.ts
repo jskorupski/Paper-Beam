@@ -404,15 +404,27 @@ async function runAllStatesForViewport(
     await page.locator('#tool-rail [data-tool="crayon"]').click();
   }
 
-  // 8h. Quick Pattern Picker Popover (Create/Studio Persistent Swatch)
-  if (isPhone && (await page.locator('#btn-color-pot').isVisible())) {
-    await page.locator('#btn-color-pot').click();
+  // 8h. Tool-Owned Inline Pattern Picker inside #brush-popover (Pattern Brush in Create/Studio)
+  if (await page.locator('#btn-active-brush').isVisible()) {
+    await page.locator('#btn-active-brush').click();
+    await page.locator('#brush-picker-grid [data-tool="pattern_brush"]').click();
+  } else {
+    const patBtn = page.locator('#tool-rail [data-tool="pattern_brush"]').first();
+    await patBtn.click();
+    await patBtn.click();
   }
-  await page.locator('#btn-pattern-swatch').waitFor({ state: 'visible' });
-  await page.locator('#btn-pattern-swatch').click();
-  await page.locator('#pattern-picker-popover').waitFor({ state: 'visible' });
+  await page.locator('#brush-pattern-picker').waitFor({ state: 'visible' });
   await record('8h-pattern-picker', { stateKind: 'popover', capture: true });
-  await page.locator('#btn-close-pattern-picker').click();
+  await page.locator('#btn-close-brush-popover').click();
+  if (await page.locator('#tool-rail [data-tool="crayon"]').isVisible()) {
+    await page.locator('#tool-rail [data-tool="crayon"]').click();
+  } else if (await page.locator('#btn-active-brush').isVisible()) {
+    await page.locator('#btn-active-brush').click();
+    await page.locator('#brush-picker-grid [data-tool="crayon"]').click();
+    if (await page.locator('#btn-close-brush-popover').isVisible()) {
+      await page.locator('#btn-close-brush-popover').click();
+    }
+  }
 
   // 9. Modals + Live Stickers Drawer
   await drawQuickStroke(page);

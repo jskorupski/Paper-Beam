@@ -43,7 +43,6 @@ export interface DeskToolbarActions {
   onOpenStickerStudio: () => void;
   onOpenPatternStudio: () => void;
   onToggleSymmetryPopover: () => void;
-  onTogglePatternPicker?: () => void;
   onToggleStayInside: () => void;
   onToggleShapesPopover: () => void;
   onSelectSizePreset: (preset: BrushSizePreset) => void;
@@ -176,7 +175,6 @@ export function syncDeskPopoverTriggers(): void {
     ['btn-active-brush', 'brush-popover'],
     ['btn-rail-brush-size', 'brush-popover'],
     ['btn-desk-menu', 'desk-menu-popover'],
-    ['btn-pattern-swatch', 'pattern-picker-popover'],
   ];
   const phone = isPhoneViewport();
   const compactTablet = isCompactTabletViewport();
@@ -201,14 +199,6 @@ export function syncDeskPopoverTriggers(): void {
         btn.classList.toggle('popover-open', isOpen);
         setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
         setAttrIfChanged(btn, 'aria-pressed', symOn ? 'true' : 'false');
-        continue;
-      }
-      if (btnId === 'btn-pattern-swatch') {
-        const patArmed = btn.dataset.patternArmed === 'true';
-        btn.classList.toggle('active', patArmed);
-        btn.classList.toggle('popover-open', isOpen);
-        setAttrIfChanged(btn, 'aria-expanded', isOpen ? 'true' : 'false');
-        setAttrIfChanged(btn, 'aria-pressed', patArmed ? 'true' : 'false');
         continue;
       }
       setAttrIfChanged(btn, 'aria-pressed', isOpen ? 'true' : 'false');
@@ -257,12 +247,6 @@ export function closeDeskPopovers(exceptId?: string): void {
     if (pop.hidden !== nextHidden) {
       pop.hidden = nextHidden;
       changed = true;
-      if (nextHidden && pop.id === 'pattern-picker-popover') {
-        for (const cv of Array.from(pop.querySelectorAll('canvas'))) {
-          cv.width = 0;
-          cv.height = 0;
-        }
-      }
     }
     if (pop.style.display) {
       pop.style.removeProperty('display');
@@ -353,11 +337,6 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
   for (const bucketBtn of document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool="bucket"]')) {
     toggleClassIfChanged(bucketBtn, 'pattern-active', patternActive);
     if (bucketBtn.dataset.patternActive !== nextPat) bucketBtn.dataset.patternActive = nextPat;
-  }
-  const potBtn = document.getElementById('btn-color-pot');
-  if (potBtn) {
-    toggleClassIfChanged(potBtn, 'pattern-active', patternActive);
-    if (potBtn.dataset.patternActive !== nextPat) potBtn.dataset.patternActive = nextPat;
   }
   syncDeskPopoverTriggers();
 }
@@ -694,7 +673,6 @@ export function bindDeskToolbarEvents(
     ['btn-top-replay', () => actions.onOpenCurrentReplay?.()],
     ['btn-desk-replay', () => actions.onOpenCurrentReplay?.()],
     ['btn-mode-pattern', actions.onOpenPatternStudio],
-    ['btn-pattern-swatch', () => actions.onTogglePatternPicker?.()],
     ['btn-color-pot', actions.onToggleColorTray],
     ['btn-active-brush', actions.onToggleActiveBrushPopover],
     ['btn-rail-brush-size', () => actions.onToggleRailBrushSize?.()],

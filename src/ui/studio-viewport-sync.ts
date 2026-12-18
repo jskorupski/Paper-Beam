@@ -60,18 +60,23 @@ export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushTo
   return tool;
 }
 
-/** Resolves the active tool after picking a solid swatch (exiting Rainbow Swirl safely per tier). */
+/** Resolves the active tool after picking a solid swatch (exiting Rainbow Swirl & Pattern Brush safely per tier). */
 export function resolveToolOnColorSelect(
   tier: StudioTier,
   activeTool: BrushToolId,
   rainbowSubMode: StudioPreferences['rainbowSubMode'],
   previousDrawingTool: BrushToolId
 ): BrushToolId {
-  if (activeTool !== 'rainbow_glitter' || rainbowSubMode !== 'rainbow') return activeTool;
+  const isRainbowSwirl = activeTool === 'rainbow_glitter' && rainbowSubMode === 'rainbow';
+  const isPatternBrush = activeTool === 'pattern_brush';
+  if (!isRainbowSwirl && !isPatternBrush) return activeTool;
   const candidate =
     previousDrawingTool === 'eraser' ||
     previousDrawingTool === 'eyedropper' ||
-    previousDrawingTool === 'rainbow_glitter'
+    previousDrawingTool === 'smudge' ||
+    previousDrawingTool === 'bucket' ||
+    previousDrawingTool === 'rainbow_glitter' ||
+    previousDrawingTool === 'pattern_brush'
       ? 'crayon'
       : previousDrawingTool;
   return resolveToolForTier(tier, candidate);

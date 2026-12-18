@@ -16,7 +16,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | **4. Artwork Audit** | `npm run audit:artwork` | Loopback Browser | `4182` | `ARTWORK-AUDIT-01`: 36 curated + 40 procedural pages (`1600×1200` & `1200×1600`), 24 stamps, UI icons, 6 folds, 72 stickers, 12 patterns |
 | **5. Unified Self-Audit** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | Loopback Browser | `4178–4182` | Orchestrates `--mode quick \| milestone \| full` (`milestone`/`full` auto-run `artwork-audit`) |
 | **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | Loopback Browser | `4178` | SwiftShader deterministic goldens (never concurrent with E2E) |
-| **7. E2E Suite** | `./node_modules/.bin/playwright test` | Loopback Browser | `4178` | 9 specs (`studio-core`, `responsive-cross-platform`, `offline-and-backup`, `procedural-coloring`, `replay-parity`, `sizing-rotation-zoom`, `state-sync-persistence`, `layer-selection-polish`, `webkit-smoke`) |
+| **7. E2E Suite** | `./node_modules/.bin/playwright test` | Loopback Browser | `4178` | 10 specs (`studio-core`, `responsive-cross-platform`, `offline-and-backup`, `procedural-coloring`, `replay-parity`, `sizing-rotation-zoom`, `state-sync-persistence`, `layer-selection-polish`, `pattern-swatch-and-picker`, `webkit-smoke`) |
 | **8. Safari 27+ WebDriver** | `npm run audit:safari` | Loopback + Safari | `4183` / `4444` | Real macOS `safaridriver` touch/mouse/palm/`lostpointercapture`/IDB/compact-tablet audit |
 | **9. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts` | Loopback Browser | `4179` | Multi-theme/tier/viewport gallery (`visual-goldens-*.jpg`, `<= 1.4 MB`) |
 | **10. LAN HTTPS QA** | `./node_modules/.bin/vite --config vite.lan.config.ts` | Daemon / LAN | `8443` | Physical iPad/iPhone/Android Wi-Fi verification (`LAN-SW-BYPASS-01`) |
@@ -52,7 +52,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | `android-tablet` | `1280×800` | 2 | `24px` T / `24px` B | Primary Android tablet |
 | `desktop` | `1280×800` | 2 | `0` | Desktop Chrome / Safari |
 
-- `scripts/ui-probe.ts --viewports matrix --all-states` verifies states `1`–`11` (Play default, Undo/Redo, Coloring `No Spill`, Magic Re-Roll CTA, Color/Brush/Desk/Unified `My Art` Browser + `Drawings`/`Coloring` filters, Confirm Clear, Tier Switcher, Create + `Softs`, Studio + `Mix`/`Layers`/`Symmetry`/`Shapes`, all modals & Sticker Drawer, Left-Handed + High-Contrast + Reduced Motion, Dark/Light) alongside `TOPBAR-STABILITY-01`, `PANEL-OVERFLOW-01`, `CLIP-GUARD-01` (`scripts/lib/panel-radius-audit.ts`), and `SCROLL-THEME-01`.
+- `scripts/ui-probe.ts --viewports matrix --all-states` verifies states `1`–`11` (Play default, Undo/Redo, Coloring `No Spill`, Magic Re-Roll CTA, Color/Brush/Desk/Unified `My Art` Browser + `Drawings`/`Coloring` filters, Confirm Clear, Tier Switcher, Create + `Softs`, Studio + `Mix`/`Layers`/`Symmetry`/`Shapes`, `8h-pattern-picker` inline `#brush-pattern-picker` inside `#brush-popover`, all modals & Sticker Drawer, Left-Handed + High-Contrast + Reduced Motion, Dark/Light) alongside `TOPBAR-STABILITY-01`, `PANEL-OVERFLOW-01`, `CLIP-GUARD-01` (`scripts/lib/panel-radius-audit.ts`), and `SCROLL-THEME-01`.
 
 ---
 

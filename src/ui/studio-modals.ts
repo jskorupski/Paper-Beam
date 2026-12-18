@@ -346,7 +346,6 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       p.activeTool = resolveToolAfterPatternCommit(p.activeTool);
       savePreferences(p);
       ctx.syncToolUi();
-      patternPicker.refreshIfOpen();
       bucketPop();
     },
     onTapFeedback: tap,
@@ -366,20 +365,12 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       savePreferences(p);
       ctx.syncToolUi();
       ctx.renderSwatches();
-      ctx.closePopovers();
       bucketPop();
     },
-    onOpenPatternMaker: () => {
-      ctx.closePopovers();
-      closeFloatingDrawers();
-      tap();
-      void ctx.session.ensureCustomAssetsHydrated().then(() => {
-        if (ctx.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
-        patternStudio.open(ctx.getPrefs().tier);
-      });
-    },
-    onClosePopover: () => {
-      ctx.closePopovers();
+    onSelectSolidColor: () => {
+      ctx.stack.setActivePattern(null);
+      ctx.syncToolUi();
+      ctx.renderSwatches();
       tap();
     },
   });
@@ -410,7 +401,6 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
     'shapes-popover',
     'symmetry-popover',
     'layers-popover',
-    'pattern-picker-popover',
   ]) {
     const el = document.getElementById(id);
     if (el && !el.hidden) {
@@ -437,7 +427,6 @@ export function findActiveDeskPopoverTrigger(): HTMLElement | null {
     ['addons-popover', () => document.getElementById('btn-dock-addons')],
     ['paper-popover', () => document.getElementById('btn-paper-sheet')],
     ['desk-menu-popover', () => document.getElementById('btn-desk-menu')],
-    ['pattern-picker-popover', () => document.getElementById('btn-pattern-swatch')],
     [
       'shapes-popover',
       () =>

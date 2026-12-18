@@ -40,6 +40,7 @@ import { ShapeInteractionController } from './shape-interaction';
 import {
   activateRainbowSwirlOp,
   createStudioToolbarActions,
+  ensurePatternBrushArmedOp,
   openStudioReplayOp,
 } from './studio-app-bindings';
 import {
@@ -104,7 +105,11 @@ export class StudioApp {
     this.viewportGrid = stage.querySelector<HTMLElement>('.paper-viewport-grid') ?? stage;
     this.paperMat = stage.querySelector<HTMLElement>('.paper-mat') ?? stage;
     this.prefs = loadPreferences();
-    if (!['eyedropper', 'eraser', 'smudge', 'bucket'].includes(this.prefs.activeTool)) {
+    if (
+      !['eyedropper', 'eraser', 'smudge', 'bucket', 'pattern_brush', 'rainbow_glitter'].includes(
+        this.prefs.activeTool
+      )
+    ) {
       this.previousDrawingTool = this.prefs.activeTool;
     }
     this.sound = new SoundEngine(this.prefs.sfxEnabled);
@@ -420,7 +425,7 @@ export class StudioApp {
   private selectActiveColor(hex: string, continuous = false): void {
     this.prefs.activeColor = hex;
     syncActiveColorVar(this.shell, hex);
-    if (this.prefs.activeTool !== 'pattern_brush' && this.stack.getActivePatternId() !== null) {
+    if (this.stack.getActivePatternId() !== null) {
       this.stack.setActivePattern(null);
     }
     if (continuous) {
@@ -689,8 +694,9 @@ export class StudioApp {
   }
 
   private syncToolUi(): void {
+    ensurePatternBrushArmedOp(this.prefs, this.stack, this.modals.patternPicker, this.session);
     syncToolButtonsUi(this.prefs.activeTool, this.stack.getActivePatternId() !== null);
-    this.modals.patternPicker.syncSwatch(this.stack.getActivePatternId());
+    this.modals.patternPicker.sync(this.prefs, this.stack.getActivePatternId());
     this.modals.tierController.renderBrushControls(this.prefs);
     this.syncPopoverUi();
   }
@@ -704,13 +710,20 @@ export class StudioApp {
   private syncUndoRedoUi = () => syncUndoRedoButtons(this.stack.canUndo(), this.stack.canRedo());
   private syncMuteUi = () => syncMuteButtonUi(this.prefs.sfxEnabled);
 
+  private onPopoverShown(id: string): void {
+    if (id === 'layers-popover') this.modals.tierController.renderLayersPopover();
+    if (id === 'brush-popover') {
+      this.modals.patternPicker.onBrushPopoverOpen(this.prefs, this.stack.getActivePatternId());
+    }
+  }
+
   private openPopover(id: string): void {
     if (id !== 'color-tray-popover') this.closeDesktopMixIfOpen();
     this.modals.stickerStudio.close();
     closeDeskPopovers(id);
     const el = document.getElementById(id);
     if (el) el.hidden = false;
-    if (id === 'layers-popover') this.modals.tierController.renderLayersPopover();
+    this.onPopoverShown(id);
     syncDeskPopoverTriggers();
   }
 
@@ -721,7 +734,7 @@ export class StudioApp {
     this.closePopovers();
     const keepTray = (id === 'color-tray-popover' || id === 'desk-menu-popover') && !isPhoneViewport();
     el.hidden = keepTray ? false : !wasHidden;
-    if (!el.hidden && id === 'layers-popover') this.modals.tierController.renderLayersPopover();
+    if (!el.hidden) this.onPopoverShown(id);
     syncDeskPopoverTriggers();
   }
 

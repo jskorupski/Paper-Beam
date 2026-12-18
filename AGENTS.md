@@ -58,7 +58,7 @@ Offline-first, zero-analytics tactile creative studio PWA for ages **5.5–9** o
 
 ## 4. Mandatory Verification & Pre-Deploy Workflow
 
-1. **Offline Preflight:** `./node_modules/.bin/tsc --noEmit` then `npm run verify:fast` (`biome check` + 21 Vitest suites + `tsc` + `vite build`). Verify `wc -l <= 800` after `biome check --write`.
+1. **Offline Preflight:** `./node_modules/.bin/tsc --noEmit` then `npm run verify:fast` (`biome check` + 23 Vitest suites + `tsc` + `vite build`). Verify `wc -l <= 800` after `biome check --write`.
 2. **Autonomous Live Audit & Visual Check (`SELF-AUDIT-01`, `LIVE-VISUAL-VERIFY-01`, `ARTWORK-AUDIT-01`):**
    - Feature loop: `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>`
    - UI/craft/vector changes: `npm run audit:artwork -- --out-dir <artifact-dir>` (auto-run in `milestone`/`full`)

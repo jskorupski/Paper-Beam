@@ -49,19 +49,6 @@
     0 3px 0 var(--clay-bevel);
 }
 
-.tool-btn.pattern-active::after {
-  content: "";
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--indigo-studio);
-  border: 1.5px solid var(--ceramic-cream);
-  pointer-events: none;
-}
-
 /* Orientation Selector inside Craft & Paper Box */
 .orientation-row {
   display: grid;
@@ -730,10 +717,7 @@
     right: 54px;
   }
 
-  body.left-handed
-    .desk-popover:not(.layers-popover):not(.desk-menu-popover):not(.symmetry-popover):not(
-      .pattern-picker-popover
-    ) {
+  body.left-handed .desk-popover:not(.layers-popover):not(.desk-menu-popover):not(.symmetry-popover) {
     left: 4px;
     right: 54px;
   }
