@@ -12,7 +12,13 @@ import {
   renderStarterPatternTile,
   renderTiledPatternPreview,
 } from '../render/pattern-renderer';
-import { createStrokeIcon, setElementHidden } from './desk-toolbar';
+import {
+  createStrokeIcon,
+  getPickerRememberedBrushes,
+  isCompactTabletViewport,
+  isPhoneViewport,
+  setElementHidden,
+} from './desk-toolbar';
 
 export const DEFAULT_PATTERN_SWATCH_ID = 'pat-polka';
 export const PATTERN_ADD_ITEM_ID = '__add__';
@@ -103,18 +109,20 @@ export function resolveToolPatternBadgeId(opts: {
   activeTool: BrushToolId;
   activePatternId: string | null;
   lastUsedPatternId: string;
+  activeBrushDisplayTool?: BrushToolId;
 }): string | null {
   if (opts.tier === 'play') return null;
   if (opts.target === 'pattern_brush') {
     return opts.activePatternId ?? opts.lastUsedPatternId;
   }
   if (opts.target === 'bucket') {
-    return opts.activePatternId;
+    return opts.activeTool === 'bucket' ? opts.activePatternId : null;
   }
-  if (opts.activeTool === 'pattern_brush') {
+  const displayTool = opts.activeBrushDisplayTool ?? opts.activeTool;
+  if (displayTool === 'pattern_brush') {
     return opts.activePatternId ?? opts.lastUsedPatternId;
   }
-  if (opts.activeTool === 'bucket' && opts.activePatternId !== null) {
+  if (displayTool === 'bucket' && opts.activeTool === 'bucket' && opts.activePatternId !== null) {
     return opts.activePatternId;
   }
   return null;
@@ -343,12 +351,18 @@ export class PatternPickerPopover {
 
     const activeBrushBtn = document.getElementById('btn-active-brush');
     if (activeBrushBtn) {
+      const displayTool: BrushToolId = isPhoneViewport()
+        ? prefs.activeTool
+        : isCompactTabletViewport() && (prefs.activeTool === 'bucket' || prefs.activeTool === 'eraser')
+          ? getPickerRememberedBrushes().compact
+          : prefs.activeTool;
       const activeBadgeId = resolveToolPatternBadgeId({
         tier: prefs.tier,
         target: 'active_brush',
         activeTool: prefs.activeTool,
         activePatternId,
         lastUsedPatternId: this.lastUsedPatternId,
+        activeBrushDisplayTool: displayTool,
       });
       this.syncButtonBadge(activeBrushBtn, activeBadgeId);
     }

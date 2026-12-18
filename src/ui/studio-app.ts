@@ -42,6 +42,7 @@ import {
   createStudioToolbarActions,
   ensurePatternBrushArmedOp,
   openStudioReplayOp,
+  prepareFreshSheetToolStateOp,
 } from './studio-app-bindings';
 import {
   bindAppDebugApi,
@@ -423,29 +424,25 @@ export class StudioApp {
   private syncColorTrayForViewport = (resetPhoneHidden: boolean) =>
     VpSync.syncColorTrayForViewport(this.stack.getActiveColoringPageId() !== null, resetPhoneHidden);
   private selectActiveColor(hex: string, continuous = false): void {
-    this.prefs.activeColor = hex;
     syncActiveColorVar(this.shell, hex);
-    if (this.stack.getActivePatternId() !== null) {
-      this.stack.setActivePattern(null);
-    }
+    const { recentColors, uiChanged } = VpSync.applySelectedColorToPrefs(
+      this.prefs,
+      this.stack,
+      hex,
+      this.previousDrawingTool,
+      this.recentColors,
+      continuous
+    );
+    this.recentColors = recentColors;
     if (continuous) {
+      if (uiChanged) this.syncToolUi();
       savePreferencesDebounced(this.prefs);
       return;
     }
-    this.prefs.activeTool = VpSync.resolveToolOnColorSelect(
-      this.prefs.tier,
-      this.prefs.activeTool,
-      this.prefs.rainbowSubMode,
-      this.previousDrawingTool
-    );
-    this.recentColors = [
-      hex,
-      ...this.recentColors.filter((c) => c.toUpperCase() !== hex.toUpperCase()),
-    ].slice(0, 6);
     savePreferences(this.prefs);
     this.syncToolUi();
     if (this.activePaletteTab === 'brights' && this.rack.children.length > 0) {
-      VpSync.syncBrightsRackSelection(this.rack, hex, this.prefs);
+      VpSync.syncBrightsRackSelection(this.rack, hex, this.prefs, this.stack.getActivePatternId() !== null);
     } else if (this.activePaletteTab !== 'mix') {
       this.renderSwatches();
     }
@@ -593,6 +590,7 @@ export class StudioApp {
     renderDeskSwatches(this.rack, this.shell, this.prefs, {
       paletteTab: this.activePaletteTab,
       recentColors: this.recentColors,
+      hasActivePattern: this.stack.getActivePatternId() !== null,
       onSelectColor: (hex) => {
         this.selectActiveColor(hex);
         finishTap();
@@ -753,16 +751,14 @@ export class StudioApp {
     this.closeDesktopMixIfOpen();
   };
   private prepareToolForFreshSheet(): void {
-    this.disarmShapes();
-    const next = VpSync.resolveFreshSheetTool(
-      this.prefs.tier,
-      this.prefs.activeTool,
-      this.previousDrawingTool
-    );
-    if (next === this.prefs.activeTool) return;
-    this.prefs.activeTool = next;
-    savePreferences(this.prefs);
-    this.syncToolUi();
+    prepareFreshSheetToolStateOp({
+      prefs: this.prefs,
+      stack: this.stack,
+      previousDrawingTool: this.previousDrawingTool,
+      disarmShapes: this.disarmShapes,
+      syncToolUi: () => this.syncToolUi(),
+      renderSwatches: () => this.renderSwatches(),
+    });
   }
   private setSymmetryMode(mode: SymmetryMode): void {
     if (mode !== 'none') this.lastActiveSymmetry = mode;

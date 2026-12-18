@@ -17,6 +17,11 @@ import {
 import type { StudioDatabase } from '../../src/storage/studio-db';
 import { ArtworkSessionManager } from '../../src/ui/artwork-session';
 import {
+  shouldHighlightSolidSwatch,
+  syncDeskPopoverTriggers,
+  syncToolButtonsUi,
+} from '../../src/ui/desk-toolbar';
+import {
   buildPatternPickerItemIds,
   DEFAULT_PATTERN_SWATCH_ID,
   PATTERN_ADD_ITEM_ID,
@@ -27,6 +32,7 @@ import {
   resolvePatternPreviewSpec,
   resolveToolPatternBadgeId,
 } from '../../src/ui/pattern-picker-popover';
+import { shouldClearActivePatternOnToolChange } from '../../src/ui/studio-app-bindings';
 import { resolveToolAfterPatternCommit } from '../../src/ui/studio-modals';
 
 const VALID_TILINGS = new Set<PatternTilingMode>(['grid', 'brick', 'half_drop', 'kaleidoscope']);
@@ -317,13 +323,22 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
       })
     ).toBe('pat-polka');
 
-    // Fill button only displays badge when activePatternId !== null
+    // Fill button only displays badge when Fill itself is actively armed with a pattern
     expect(
       resolveToolPatternBadgeId({
         tier: 'create',
         target: 'bucket',
         activeTool: 'bucket',
         activePatternId: null,
+        lastUsedPatternId: 'pat-stars',
+      })
+    ).toBeNull();
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'create',
+        target: 'bucket',
+        activeTool: 'pattern_brush',
+        activePatternId: 'pat-stars',
         lastUsedPatternId: 'pat-stars',
       })
     ).toBeNull();
@@ -337,7 +352,7 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
       })
     ).toBe('pat-stars');
 
-    // #btn-active-brush displays badge when pattern_brush active OR bucket armed
+    // #btn-active-brush mirrors activePatternId only when its displayed tool is Pattern or armed Fill
     expect(
       resolveToolPatternBadgeId({
         tier: 'create',
@@ -363,8 +378,34 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
         activeTool: 'bucket',
         activePatternId: 'pat-waves',
         lastUsedPatternId: 'pat-hearts',
+        activeBrushDisplayTool: 'crayon',
+      })
+    ).toBeNull();
+    expect(
+      resolveToolPatternBadgeId({
+        tier: 'create',
+        target: 'active_brush',
+        activeTool: 'bucket',
+        activePatternId: 'pat-waves',
+        lastUsedPatternId: 'pat-hearts',
       })
     ).toBe('pat-waves');
+
+    // Switching away from Pattern or Pattern Fill clears activePatternId while re-tapping active Fill keeps it
+    expect(shouldClearActivePatternOnToolChange('pattern_brush', 'crayon')).toBe(true);
+    expect(shouldClearActivePatternOnToolChange('pattern_brush', 'bucket')).toBe(true);
+    expect(shouldClearActivePatternOnToolChange('pattern_brush', 'pattern_brush')).toBe(false);
+    expect(shouldClearActivePatternOnToolChange('bucket', 'crayon')).toBe(true);
+    expect(shouldClearActivePatternOnToolChange('bucket', 'eraser')).toBe(true);
+    expect(shouldClearActivePatternOnToolChange('bucket', 'bucket')).toBe(false);
+
+    // Solid color swatch highlight suppresses while Rainbow Swirl, Pattern Brush, or Pattern Fill is active
+    expect(shouldHighlightSolidSwatch('crayon', 'glitter', false)).toBe(true);
+    expect(shouldHighlightSolidSwatch('rainbow_glitter', 'rainbow', false)).toBe(false);
+    expect(shouldHighlightSolidSwatch('rainbow_glitter', 'glitter', false)).toBe(true);
+    expect(shouldHighlightSolidSwatch('pattern_brush', 'glitter', true)).toBe(false);
+    expect(shouldHighlightSolidSwatch('bucket', 'glitter', true)).toBe(false);
+    expect(shouldHighlightSolidSwatch('bucket', 'glitter', false)).toBe(true);
   });
 
   it('lists visible custom patterns newest-first and excludes overflow-pruned patterns', () => {
@@ -442,5 +483,81 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
     // On 12/page phone landscape, 16 items = 2 pages (12 + 4); idx >= 12 jumps to page 1
     expect(resolvePatternPickerPage(fillItems, 'pat-leaves', 12)).toEqual({ page: 1, totalPages: 2 });
     expect(resolvePatternPickerPage(fillItems, 'pat-missing', 8)).toEqual({ page: 0, totalPages: 2 });
+  });
+
+  it('never leaks sticky .pattern-active highlight onto inactive Fill or while Shapes are armed', () => {
+    const mkToolBtn = (tool: string, inRail = false) => {
+      const classes = new Set<string>(['tool-btn']);
+      const attrs = new Map<string, string>();
+      const dataset: Record<string, string | undefined> = { tool };
+      return {
+        dataset,
+        classList: {
+          contains: (c: string) => classes.has(c),
+          toggle: (c: string, force?: boolean) => {
+            if (force === undefined ? !classes.has(c) : force) classes.add(c);
+            else classes.delete(c);
+            return classes.has(c);
+          },
+          add: (c: string) => classes.add(c),
+          remove: (c: string) => classes.delete(c),
+        },
+        getAttribute: (k: string) => attrs.get(k) ?? null,
+        setAttribute: (k: string, v: string) => attrs.set(k, v),
+        closest: (sel: string) => (sel === '#tool-rail' && inRail ? ({} as Element) : null),
+      };
+    };
+
+    const shapeBtn = {
+      hidden: false,
+      dataset: { shapeArmed: 'false' } as Record<string, string>,
+      classList: { toggle: () => false },
+      getAttribute: () => null,
+      setAttribute: () => undefined,
+    };
+    const railCrayon = mkToolBtn('crayon', true);
+    const railBucket = mkToolBtn('bucket', true);
+    const gridBucket = mkToolBtn('bucket', false);
+    const railPattern = mkToolBtn('pattern_brush', true);
+    const allToolBtns = [railCrayon, railBucket, gridBucket, railPattern];
+
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    globalThis.window = { innerWidth: 1280, innerHeight: 800 } as unknown as Window & typeof globalThis;
+    globalThis.document = {
+      getElementById: (id: string) => (id === 'btn-shapes' ? shapeBtn : null),
+      querySelector: (sel: string) =>
+        sel === '#brush-picker-grid .tool-btn.active'
+          ? (allToolBtns.find((b) => !b.closest('#tool-rail') && b.classList.contains('active')) ?? null)
+          : null,
+      querySelectorAll: (sel: string) => {
+        if (sel === '.tool-btn') return allToolBtns as unknown as NodeListOf<Element>;
+        if (sel === '.tool-btn[data-tool="bucket"]')
+          return [railBucket, gridBucket] as unknown as NodeListOf<Element>;
+        if (sel === '#tool-rail .tool-btn[data-tool]')
+          return [railCrayon, railBucket, railPattern] as unknown as NodeListOf<Element>;
+        return [] as unknown as NodeListOf<Element>;
+      },
+    } as unknown as Document;
+
+    try {
+      syncToolButtonsUi('crayon', true);
+      expect(railBucket.classList.contains('pattern-active')).toBe(false);
+      expect(gridBucket.classList.contains('pattern-active')).toBe(false);
+      expect(railBucket.dataset.patternActive).toBe('false');
+
+      syncToolButtonsUi('bucket', true);
+      expect(railBucket.classList.contains('pattern-active')).toBe(true);
+      expect(gridBucket.classList.contains('pattern-active')).toBe(true);
+      expect(railBucket.dataset.patternActive).toBe('true');
+
+      shapeBtn.dataset.shapeArmed = 'true';
+      syncDeskPopoverTriggers();
+      expect(railBucket.classList.contains('active')).toBe(false);
+      expect(railBucket.classList.contains('pattern-active')).toBe(false);
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    }
   });
 });

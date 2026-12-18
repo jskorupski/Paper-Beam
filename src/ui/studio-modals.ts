@@ -346,6 +346,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       p.activeTool = resolveToolAfterPatternCommit(p.activeTool);
       savePreferences(p);
       ctx.syncToolUi();
+      ctx.renderSwatches();
       bucketPop();
     },
     onTapFeedback: tap,

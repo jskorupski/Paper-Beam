@@ -187,6 +187,9 @@ export function syncDeskPopoverTriggers(): void {
     const isSel = !shapeArmed && railTool.dataset.tool === selectedBrushTool;
     toggleClassIfChanged(railTool, 'active', isSel);
     setAttrIfChanged(railTool, 'aria-pressed', isSel ? 'true' : 'false');
+    if (railTool.dataset.tool === 'bucket' && !isSel) {
+      toggleClassIfChanged(railTool, 'pattern-active', false);
+    }
   }
   for (const [btnId, popId] of map) {
     const pop = document.getElementById(popId);
@@ -333,9 +336,10 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
     );
   }
 
-  const nextPat = patternActive ? 'true' : 'false';
+  const bucketPatternActive = !shapeArmed && activeTool === 'bucket' && patternActive;
+  const nextPat = bucketPatternActive ? 'true' : 'false';
   for (const bucketBtn of document.querySelectorAll<HTMLButtonElement>('.tool-btn[data-tool="bucket"]')) {
-    toggleClassIfChanged(bucketBtn, 'pattern-active', patternActive);
+    toggleClassIfChanged(bucketBtn, 'pattern-active', bucketPatternActive);
     if (bucketBtn.dataset.patternActive !== nextPat) bucketBtn.dataset.patternActive = nextPat;
   }
   syncDeskPopoverTriggers();
@@ -552,6 +556,18 @@ function appendSwatchButton(
   return btn;
 }
 
+/** Returns true when a solid swatch in `#crayon-rack` should display its active ring. */
+export function shouldHighlightSolidSwatch(
+  activeTool: BrushToolId,
+  rainbowSubMode: RainbowSubMode,
+  hasActivePattern: boolean
+): boolean {
+  if (activeTool === 'rainbow_glitter' && rainbowSubMode === 'rainbow') return false;
+  if (activeTool === 'pattern_brush') return false;
+  if (activeTool === 'bucket' && hasActivePattern) return false;
+  return true;
+}
+
 /** Renders the desktop/mobile swatch strip for Brights (with Rainbow Swirl) or Softs + recent colors. */
 export function renderDeskSwatches(
   rack: HTMLElement,
@@ -560,6 +576,7 @@ export function renderDeskSwatches(
   opts: {
     paletteTab: PaletteTabId;
     recentColors: readonly string[];
+    hasActivePattern?: boolean;
     onSelectColor: (hex: string) => void;
     onSelectRainbowSwirl: () => void;
   }
@@ -569,7 +586,11 @@ export function renderDeskSwatches(
   const effectiveTab: PaletteTabId =
     opts.paletteTab === 'mix' && prefs.tier !== 'studio' ? 'brights' : opts.paletteTab;
 
-  const allowSolidActive = prefs.activeTool !== 'rainbow_glitter' || prefs.rainbowSubMode === 'glitter';
+  const allowSolidActive = shouldHighlightSolidSwatch(
+    prefs.activeTool,
+    prefs.rainbowSubMode,
+    Boolean(opts.hasActivePattern)
+  );
 
   if (effectiveTab === 'softs') {
     const softList = SWATCH_PALETTE.filter((s) => s.tab === 'pastel' || s.tab === 'nature');

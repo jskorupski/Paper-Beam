@@ -15,6 +15,7 @@ import {
   type PaletteTabId,
   scheduleContainerScrollCue,
   setElementHidden,
+  shouldHighlightSolidSwatch,
   syncActiveColorVar,
   syncDeskPopoverTriggers,
   syncFolioHeaderUi,
@@ -22,6 +23,8 @@ import {
 import { hasUserSheetMarks } from './notebook-controller';
 import type { ParentGateModal } from './parent-gate-modal';
 import { applyThemePreference } from './theme-controller';
+
+export { shouldHighlightSolidSwatch };
 
 const PLAY_TOOLS = new Set<BrushToolId>([
   'crayon',
@@ -137,10 +140,46 @@ export function resolveFreshSheetTool(
   return resolveToolForTier(tier, candidate);
 }
 
+/** Updates prefs + stack pattern state for a solid swatch or Mixer color selection. */
+export function applySelectedColorToPrefs(
+  prefs: StudioPreferences,
+  stack: CanvasStack,
+  hex: string,
+  previousDrawingTool: BrushToolId,
+  recentColors: string[],
+  continuous: boolean
+): { recentColors: string[]; uiChanged: boolean } {
+  prefs.activeColor = hex;
+  const hadPattern = stack.getActivePatternId() !== null;
+  if (hadPattern) stack.setActivePattern(null);
+  const nextTool = resolveToolOnColorSelect(
+    prefs.tier,
+    prefs.activeTool,
+    prefs.rainbowSubMode,
+    previousDrawingTool
+  );
+  const toolChanged = nextTool !== prefs.activeTool;
+  prefs.activeTool = nextTool;
+  if (continuous) {
+    return { recentColors, uiChanged: hadPattern || toolChanged };
+  }
+  const nextRecent = [hex, ...recentColors.filter((c) => c.toUpperCase() !== hex.toUpperCase())].slice(0, 6);
+  return { recentColors: nextRecent, uiChanged: true };
+}
+
 /** Highlights the matching solid swatch or Rainbow Swirl pill in the active swatch rack. */
-export function syncBrightsRackSelection(rack: HTMLElement, hex: string, prefs: StudioPreferences): void {
+export function syncBrightsRackSelection(
+  rack: HTMLElement,
+  hex: string,
+  prefs: StudioPreferences,
+  hasActivePattern = false
+): void {
   const targetHex = hex.toUpperCase();
-  const allowColorActive = prefs.activeTool !== 'rainbow_glitter' || prefs.rainbowSubMode === 'glitter';
+  const allowColorActive = shouldHighlightSolidSwatch(
+    prefs.activeTool,
+    prefs.rainbowSubMode,
+    hasActivePattern
+  );
   const rainbowSwirlActive = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
   for (const btn of rack.querySelectorAll<HTMLButtonElement>('.swatch-btn')) {
     const active =

@@ -320,4 +320,83 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
       }
     }
   });
+
+  test('prevents sticky Fill highlight across tool switches, Shapes, color swatch sync, and fresh sheets', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 412, height: 915 });
+    await waitForStudioReady(page);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await waitForLayoutSettle(page);
+
+    // 1. Selecting Pattern Brush on phone then switching to Crayon:
+    // Fill must NOT show .pattern-active or data-pattern-armed, and only 1 grid tool is active
+    await selectToolIfInactive(page, 'pattern_brush');
+    await page.locator('#btn-active-brush').click();
+    await expect(page.locator('#brush-pattern-picker')).toBeVisible();
+    await page.locator('#brush-picker-grid .tool-btn[data-tool="crayon"]').click();
+    await expect(page.locator('#btn-active-brush')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#btn-active-brush').click();
+
+    const gridBucket = page.locator('#brush-picker-grid .tool-btn[data-tool="bucket"]');
+    await expect(gridBucket).not.toHaveClass(/pattern-active/);
+    await expect(gridBucket).not.toHaveClass(/active/);
+    await expect(gridBucket).not.toHaveAttribute('data-pattern-armed', 'true');
+    await expect(page.locator('#brush-picker-grid .tool-btn.active')).toHaveCount(1);
+
+    // 2. Arming Fill with a pattern clears solid color swatch .active, and switching to Crayon drops Fill pattern state
+    await gridBucket.click();
+    await page.locator('#btn-active-brush').click();
+    await page.locator('#brush-pattern-grid [data-pattern-id="pat-stars"]').click();
+    await expect(gridBucket).toHaveClass(/pattern-active/);
+    await expect(gridBucket).toHaveAttribute('data-pattern-armed', 'true');
+    await page.locator('#btn-close-brush-popover').click();
+
+    await selectSwatch(page, 'vermilion');
+    await page.locator('#btn-color-pot').click();
+    await expect(page.locator('#crayon-rack [data-swatch-id="vermilion"]')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await page.locator('#btn-close-color-tray').click();
+    await page.locator('#btn-active-brush').click();
+    await expect(gridBucket).toHaveClass(/active/);
+    await expect(gridBucket).not.toHaveClass(/pattern-active/);
+    await page.locator('#brush-pattern-grid [data-pattern-id="pat-stars"]').click();
+    await page.locator('#brush-picker-grid .tool-btn[data-tool="crayon"]').click();
+    await expect(page.locator('#brush-popover')).toBeHidden();
+    await page.locator('#btn-active-brush').click();
+    await expect(gridBucket).not.toHaveClass(/pattern-active/);
+    await expect(gridBucket).not.toHaveAttribute('data-pattern-armed', 'true');
+
+    // Re-entering Fill after switching away starts clean in Solid Color
+    await gridBucket.click();
+    await page.locator('#btn-active-brush').click();
+    await expect(page.locator('#brush-pattern-title')).toHaveText('Fill · Solid Color');
+    await page.locator('#brush-pattern-grid [data-pattern-id="pat-polka"]').click();
+    await page.locator('#btn-close-brush-popover').click();
+
+    // 3. + New Blank sheet clears Pattern Fill and starts cleanly
+    await page.locator('#btn-quick-new-sheet').click();
+    await page.locator('[data-sheet-choice="blank"]').click();
+    await page.locator('#btn-active-brush').click();
+    await expect(gridBucket).not.toHaveClass(/pattern-active/);
+    await page.locator('#btn-close-brush-popover').click();
+
+    // 4. Desktop wide-rail: arming Fill pattern then arming Shapes drops Fill .pattern-active cleanly
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await waitForLayoutSettle(page);
+    const railBucket = page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
+    await railBucket.click();
+    if (!(await page.locator('#brush-pattern-picker').isVisible())) {
+      await railBucket.click();
+    }
+    await page.locator('#brush-pattern-grid [data-pattern-id="pat-stars"]').click();
+    await expect(railBucket).toHaveClass(/pattern-active/);
+    await expect(page.locator('#crayon-rack .swatch-btn.active')).toHaveCount(0);
+    await page.locator('#btn-tablet-shapes').click();
+    await page.locator('#shapes-popover [data-shape-stamp="star"]').first().click();
+    await expect(railBucket).not.toHaveClass(/pattern-active/);
+    await expect(railBucket).not.toHaveClass(/active/);
+  });
 });

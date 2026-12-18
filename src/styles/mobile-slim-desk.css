@@ -42,7 +42,7 @@
   flex-shrink: 0;
 }
 
-.tool-btn.pattern-active {
+.tool-btn.active.pattern-active {
   border-color: var(--indigo-studio);
   box-shadow:
     0 0 0 2px var(--indigo-studio),
@@ -736,7 +736,7 @@ body.high-contrast #fold-live-unfolded-canvas {
   border: 2.5px solid var(--walnut-outline);
 }
 
-body.high-contrast .tool-btn.pattern-active {
+body.high-contrast .tool-btn.active.pattern-active {
   border-color: var(--terracotta);
   box-shadow:
     0 0 0 2.5px var(--terracotta),

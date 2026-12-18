@@ -21,7 +21,7 @@ import type { PatternPickerPopover } from './pattern-picker-popover';
 import { getPwaInstallController } from './pwa-install-controller';
 import type { StickerInteractionController } from './sticker-interaction';
 import type { StickerStudioModal } from './sticker-maker-ui';
-import { resolveToolForTier } from './studio-viewport-sync';
+import { resolveFreshSheetTool, resolveToolForTier } from './studio-viewport-sync';
 import type { SymmetryPopover } from './symmetry-popover';
 import type { TierController } from './tier-controller';
 
@@ -175,6 +175,37 @@ export function activateRainbowSwirlOp(
   syncToolUi();
 }
 
+/** Returns true when changing tools should clear `stack.activePatternId` back to solid mode. */
+export function shouldClearActivePatternOnToolChange(prevTool: BrushToolId, nextTool: BrushToolId): boolean {
+  return nextTool !== 'pattern_brush' && !(prevTool === 'bucket' && nextTool === 'bucket');
+}
+
+/** Disarms Shapes, clears stale Pattern Fill, and reverts non-marking tools on sheet switches. */
+export function prepareFreshSheetToolStateOp(opts: {
+  prefs: StudioPreferences;
+  stack: CanvasStack;
+  previousDrawingTool: BrushToolId;
+  disarmShapes: () => void;
+  syncToolUi: () => void;
+  renderSwatches: () => void;
+}): void {
+  opts.disarmShapes();
+  const next = resolveFreshSheetTool(opts.prefs.tier, opts.prefs.activeTool, opts.previousDrawingTool);
+  const toolChanged = next !== opts.prefs.activeTool;
+  const clearedPattern = next !== 'pattern_brush' && opts.stack.getActivePatternId() !== null;
+  if (clearedPattern) {
+    opts.stack.setActivePattern(null);
+  }
+  if (toolChanged) {
+    opts.prefs.activeTool = next;
+    savePreferences(opts.prefs);
+  }
+  if (toolChanged || clearedPattern) {
+    opts.syncToolUi();
+    opts.renderSwatches();
+  }
+}
+
 export function ensurePatternBrushArmedOp(
   prefs: StudioPreferences,
   stack: CanvasStack,
@@ -235,7 +266,14 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       });
       const resolvedTool = resolveToolForTier(prefs.tier, picked);
       if (prefs.activeTool !== resolvedTool) {
+        const prevTool = prefs.activeTool;
         prefs.activeTool = resolvedTool;
+        if (
+          shouldClearActivePatternOnToolChange(prevTool, resolvedTool) &&
+          h.stack.getActivePatternId() !== null
+        ) {
+          h.stack.setActivePattern(null);
+        }
         savePreferences(prefs);
         h.syncToolUi();
         h.renderSwatches();
@@ -278,7 +316,11 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       } else if (toolId !== 'rainbow_glitter' && toolId !== 'pattern_brush') {
         h.setPreviousDrawingTool(toolId);
       }
+      const prevTool = prefs.activeTool;
       prefs.activeTool = toolId;
+      if (shouldClearActivePatternOnToolChange(prevTool, toolId) && h.stack.getActivePatternId() !== null) {
+        h.stack.setActivePattern(null);
+      }
       ensurePatternBrushArmedOp(prefs, h.stack, h.patternPicker, h.session);
       savePreferences(prefs);
       h.syncToolUi();

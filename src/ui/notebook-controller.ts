@@ -495,6 +495,7 @@ export class NotebookController {
     const isColor = this.host.stack.getActiveColoringPageId() !== null;
     this.host.setMode(isColor ? 'color' : 'draw');
     this.host.shell.dataset.mode = this.host.getMode();
+    this.host.prepareToolForFreshSheet();
     this.host.applySmartInitialCamera();
     this.rememberActivePointer();
     this.host.syncAllUi();
@@ -599,6 +600,7 @@ export class NotebookController {
     try {
       const epoch = ++this.switchEpoch;
       this.host.closeStickerDrawer();
+      this.host.prepareToolForFreshSheet();
       const activeId = this.host.getActiveArtworkId();
       this.host.session.cancelPendingSnapshot();
       this.host.session.warmCache.invalidate(activeId);
