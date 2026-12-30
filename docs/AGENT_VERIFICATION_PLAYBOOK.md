@@ -10,10 +10,10 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 
 | Layer | Command | Mode | Port | Coverage |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Preflight** | `npm run verify:fast` | Offline | — | `biome check` + 23 Vitest unit suites + `tsc --noEmit` + `vite build` |
-| **2. Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | Loopback Browser | `4180` | 15 viewports × 10+ states: geometry, hitboxes, `BEZEL-GUARD-01`, `MOBILE-CHROME-BUDGET-01`, `CLIP-GUARD-01`, contrast & concentric radii |
+| **1. Preflight** | `npm run verify:fast` | Offline | — | `biome check` + 25 Vitest unit suites + `tsc --noEmit` + `vite build` |
+| **2. Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | Loopback Browser | `4180` | 20 viewports × 10+ states: geometry, hitboxes, `SHEET-FILL-01`, `BACKING-AR-01`, `ASPECT-RESIZE-01` (`ui-probe-aspect-checks.ts`), `BEZEL-GUARD-01`, `MOBILE-CHROME-BUDGET-01`, `CLIP-GUARD-01`, contrast & concentric radii |
 | **3. UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | Loopback Browser | `4181` | 17 real CDP touch/pen/hold/pinch/keyboard flows (`FLICKER-ZERO-01`, `INTERACT-01..14`, `<= 1.4 MB` filmstrips) |
-| **4. Artwork Audit** | `npm run audit:artwork` | Loopback Browser | `4182` | `ARTWORK-AUDIT-01`: 36 curated + 40 procedural pages (`1600×1200` & `1200×1600`), 24 stamps, UI icons, 6 folds, 72 stickers, 12 patterns |
+| **4. Artwork Audit** | `npm run audit:artwork` | Loopback Browser | `4182` | `ARTWORK-AUDIT-01`: 36 curated + 40 procedural pages (`1600×1200` & `1200×1600`), 42 adaptive full-bleed checks (`960×1984`, `2112×912`, `2304×816` sky/ground separation), 24 stamps, UI icons, 6 folds, 72 stickers, 12 patterns |
 | **5. Unified Self-Audit** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | Loopback Browser | `4178–4182` | Orchestrates `--mode quick \| milestone \| full` (`milestone`/`full` auto-run `artwork-audit`) |
 | **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | Loopback Browser | `4178` | SwiftShader deterministic goldens (never concurrent with E2E) |
 | **7. E2E Suite** | `./node_modules/.bin/playwright test` | Loopback Browser | `4178` | 10 specs (`studio-core`, `responsive-cross-platform`, `offline-and-backup`, `procedural-coloring`, `replay-parity`, `sizing-rotation-zoom`, `state-sync-persistence`, `layer-selection-polish`, `pattern-swatch-and-picker`, `webkit-smoke`) |
@@ -32,7 +32,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 
 ---
 
-## 3. 15-Viewport Matrix (`VIEWPORT-MATRIX-01`, `scripts/lib/viewport-matrix.ts`)
+## 3. 20-Viewport Matrix (`VIEWPORT-MATRIX-01`, `scripts/lib/viewport-matrix.ts`)
 
 | Preset | Dimensions | DPR | Safe-Area Sim | Target Class |
 | :--- | :--- | :---: | :--- | :--- |
@@ -51,6 +51,11 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | `ipad-pro-landscape` | `1366×1024` | 2 | `24px` T / `20px` B | iPad Pro 12.9" landscape |
 | `android-tablet` | `1280×800` | 2 | `24px` T / `24px` B | Primary Android tablet |
 | `desktop` | `1280×800` | 2 | `0` | Desktop Chrome / Safari |
+| `desktop-fhd` | `1920×1080` | 1 | `0` | Full HD desktop widescreen |
+| `desktop-ultrawide` | `2560×1080` | 1 | `0` | Ultrawide desktop (`< 1` DPR cap test) |
+| `square-split` | `800×800` | 2 | `0` | Square split-screen window |
+| `ipad-split-half` | `507×768` | 2 | `0` | iPad Split View half pane |
+| `narrow-tall` | `375×1024` | 2 | `0` | Extreme tall portrait edge case |
 
 - `scripts/ui-probe.ts --viewports matrix --all-states` verifies states `1`–`11` (Play default, Undo/Redo, Coloring `No Spill`, Magic Re-Roll CTA, Color/Brush/Desk/Unified `My Art` Browser + `Drawings`/`Coloring` filters, Confirm Clear, Tier Switcher, Create + `Softs`, Studio + `Mix`/`Layers`/`Symmetry`/`Shapes`, `8h-pattern-picker` inline `#brush-pattern-picker` inside `#brush-popover`, all modals & Sticker Drawer, Left-Handed + High-Contrast + Reduced Motion, Dark/Light) alongside `TOPBAR-STABILITY-01`, `PANEL-OVERFLOW-01`, `CLIP-GUARD-01` (`scripts/lib/panel-radius-audit.ts`), and `SCROLL-THEME-01`.
 
@@ -62,7 +67,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 # Quick dev loop: ui-probe quick + UX flows
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>
 
-# Milestone gate: 15-viewport probe + UX flows + artwork-audit
+# Milestone gate: 20-viewport probe + UX flows + artwork-audit
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode milestone --out-dir <artifact-dir>
 ```
 

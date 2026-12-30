@@ -227,19 +227,41 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     expect(procPortraitDims?.height ?? 0).toBeGreaterThan(procPortraitDims?.width ?? 9999);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
 
-    // 3. Draw on the portrait coloring page, then rotate mid-drawing to landscape -> non-destructive expansion
+    // 3. On the unrotated adaptive portrait page, verify Magic Bucket stays bounded inside sky without leaking into bottom ground
+    const pSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(pSheet).not.toBeNull();
+    if (!pSheet) return;
+    const beforeFillBot = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return [255, 255, 255, 255];
+      const { width, height } = dbg.getDimensions();
+      return dbg.readCanvasPixel(Math.round(width * 0.92), Math.round(height * 0.95));
+    });
+    await selectToolQuick(page, 'bucket');
+    await selectColorQuick(page, 'cobalt');
+    await page.mouse.click(pSheet.left + pSheet.width * 0.08, pSheet.top + pSheet.height * 0.06);
+    await page.waitForTimeout(120);
+    const afterFill = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return { top: [0, 0, 0, 0], bot: [0, 0, 0, 0] };
+      const { width, height } = dbg.getDimensions();
+      return {
+        top: dbg.readCanvasPixel(Math.round(width * 0.08), Math.round(height * 0.06)),
+        bot: dbg.readCanvasPixel(Math.round(width * 0.92), Math.round(height * 0.95)),
+      };
+    });
+    expect(afterFill.top[2], 'sky bucket fill blue').toBeGreaterThan(afterFill.top[0] + 30);
+    expect(Math.abs(afterFill.bot[2] - beforeFillBot[2]), 'ground unaffected by sky fill').toBeLessThan(25);
+    await selectToolQuick(page, 'crayon');
     await selectColorQuick(page, 'vermilion');
+
+    // 4. Draw on the portrait coloring page, then rotate mid-drawing to landscape -> non-destructive expansion
     const portraitBox = await page.locator('#studio-canvas').boundingBox();
     expect(portraitBox).not.toBeNull();
     if (!portraitBox) return;
-
-    await page.mouse.move(portraitBox.x + portraitBox.width * 0.5, portraitBox.y + portraitBox.height * 0.52);
+    await page.mouse.move(pSheet.left + pSheet.width * 0.5, pSheet.top + pSheet.height * 0.52);
     await page.mouse.down();
-    await page.mouse.move(
-      portraitBox.x + portraitBox.width * 0.56,
-      portraitBox.y + portraitBox.height * 0.56,
-      { steps: 5 }
-    );
+    await page.mouse.move(pSheet.left + pSheet.width * 0.56, pSheet.top + pSheet.height * 0.56, { steps: 5 });
     await page.mouse.up();
     await page.waitForTimeout(80);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(1);
@@ -252,20 +274,30 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
     await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
 
-    // 4. Newly expanded outer whitespace margin on the left is freely paintable even with No Spill ON
-    const expandedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    const landBox = await page.locator('#studio-canvas').boundingBox();
-    expect(landBox).not.toBeNull();
-    if (!landBox) return;
+    const lSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(lSheet).not.toBeNull();
+    if (!lSheet) return;
 
-    await page.mouse.move(landBox.x + landBox.width * 0.08, landBox.y + landBox.height * 0.45);
+    // 5. Newly expanded outer whitespace margin on the left is freely paintable even with No Spill ON
+    const expandedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    await page.mouse.move(lSheet.left + lSheet.width * 0.08, lSheet.top + lSheet.height * 0.45);
     await page.mouse.down();
-    await page.mouse.move(landBox.x + landBox.width * 0.14, landBox.y + landBox.height * 0.58, { steps: 5 });
+    await page.mouse.move(lSheet.left + lSheet.width * 0.14, lSheet.top + lSheet.height * 0.58, { steps: 5 });
     await page.mouse.up();
     await page.waitForTimeout(80);
-
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
       expandedHash
+    );
+    // 6. Post-rotation reload parity keeps adaptive landscape page dimensions intact
+    const hashBeforeReload = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    await page.waitForTimeout(200);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await page.waitForTimeout(140);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual(rotatedDims);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(
+      hashBeforeReload
     );
   });
 
@@ -329,6 +361,7 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
         const dbg = window.__STUDIO_DEBUG__;
         if (!c || !dbg) return { w: 0, h: 0 };
         const rect = dbg.getSheetClientRect?.();
+        const cRect = c.getBoundingClientRect();
         const tmp = document.createElement('canvas');
         const tw = 320;
         const th = Math.max(120, Math.round((c.height / Math.max(1, c.width)) * tw));
@@ -337,15 +370,14 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
         const ctx = tmp.getContext('2d', { willReadFrequently: true });
         if (!ctx || !rect) return { w: 0, h: 0 };
         ctx.drawImage(c, 0, 0, tw, th);
-        const sx0 = Math.max(0, Math.floor((rect.left / Math.max(1, c.clientWidth)) * tw) + 4);
-        const sx1 = Math.min(
-          tw - 1,
-          Math.ceil(((rect.left + rect.width) / Math.max(1, c.clientWidth)) * tw) - 4
-        );
-        const sy0 = Math.max(0, Math.floor((rect.top / Math.max(1, c.clientHeight)) * th) + 4);
+        const relL = rect.left - cRect.left;
+        const relT = rect.top - cRect.top;
+        const sx0 = Math.max(0, Math.floor((relL / Math.max(1, c.clientWidth)) * tw) + 4);
+        const sx1 = Math.min(tw - 1, Math.ceil(((relL + rect.width) / Math.max(1, c.clientWidth)) * tw) - 4);
+        const sy0 = Math.max(0, Math.floor((relT / Math.max(1, c.clientHeight)) * th) + 4);
         const sy1 = Math.min(
           th - 1,
-          Math.ceil(((rect.top + rect.height) / Math.max(1, c.clientHeight)) * th) - 4
+          Math.ceil(((relT + rect.height) / Math.max(1, c.clientHeight)) * th) - 4
         );
         const d = ctx.getImageData(0, 0, tw, th).data;
         let minX = tw;
@@ -388,6 +420,16 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
       await page.waitForTimeout(140);
     }
 
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const d = window.__STUDIO_DEBUG__?.getDimensions();
+            return (d?.width ?? 0) > (d?.height ?? 9999);
+          }),
+        { timeout: 2500 }
+      )
+      .toBe(true);
     const afterLoopDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     const afterLoopExtent = await measureContentExtent();
     expect(afterLoopDims?.width ?? 0).toBeGreaterThan(afterLoopDims?.height ?? 9999);

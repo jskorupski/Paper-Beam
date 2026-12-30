@@ -216,7 +216,98 @@ test.describe('Movie Replay & Persistence Parity', () => {
     expect(Math.abs(replaySamples.r2[0] - liveSamples.live2[0])).toBeLessThanOrEqual(24);
     expect(Math.abs(replaySamples.r2[1] - liveSamples.live2[1])).toBeLessThanOrEqual(24);
     expect(Math.abs(replaySamples.r2[2] - liveSamples.live2[2])).toBeLessThanOrEqual(24);
+    const replayAr = await page.evaluate(() => {
+      const rc = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!rc || !dbg || rc.height <= 0) return 1;
+      const { width, height } = dbg.getDimensions();
+      const target = width / Math.max(1, height);
+      const actual = rc.width / rc.height;
+      return Math.abs(actual - target) / Math.max(actual, target);
+    });
+    expect(replayAr, 'replay canvas AR matches active sheet AR').toBeLessThanOrEqual(0.03);
 
+    await page.locator('#btn-close-replay').click();
+  });
+
+  test('maintains 5x5 grid parity and AR lock in Movie Replay after mid-drawing rotation', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitForStudioReady(page);
+    const pSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    if (!pSheet) return;
+    await selectToolIfInactive(page, 'marker');
+    await selectSwatch(page, 'cobalt');
+    await dragStroke(
+      page,
+      pSheet.left + pSheet.width * 0.2,
+      pSheet.top + pSheet.height * 0.5,
+      pSheet.left + pSheet.width * 0.8,
+      pSheet.top + pSheet.height * 0.5,
+      8
+    );
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(200);
+    const lSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    if (!lSheet) return;
+    await selectSwatch(page, 'vermilion');
+    await dragStroke(
+      page,
+      lSheet.left + lSheet.width * 0.5,
+      lSheet.top + lSheet.height * 0.2,
+      lSheet.left + lSheet.width * 0.5,
+      lSheet.top + lSheet.height * 0.8,
+      8
+    );
+    await waitForLayoutSettle(page);
+    await openCurrentReplay(page);
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    await page.locator('[data-replay-speed="4"]').click();
+    await page.waitForFunction(() => {
+      const scrub = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+      const playBtn = document.getElementById('btn-replay-playpause');
+      return (
+        Boolean(scrub) &&
+        Number(scrub?.max ?? '0') >= 2 &&
+        scrub?.value === scrub?.max &&
+        playBtn?.getAttribute('aria-pressed') === 'false'
+      );
+    });
+    const gridResult = await page.evaluate(() => {
+      const rc = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+      const ctx = rc?.getContext('2d');
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!rc || !ctx || !dbg || rc.height <= 0) return { arDrift: 1, maxDiff: 255, matched: 0 };
+      const { width, height } = dbg.getDimensions();
+      const target = width / Math.max(1, height);
+      const actual = rc.width / rc.height;
+      const arDrift = Math.abs(actual - target) / Math.max(actual, target);
+      let matched = 0;
+      let maxDiff = 0;
+      for (const yf of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+        for (const xf of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+          const lx = Math.round(width * xf);
+          const ly = Math.round(height * yf);
+          const live = dbg.readCanvasPixel(lx, ly);
+          const rx = Math.max(0, Math.min(rc.width - 1, Math.round(rc.width * xf)));
+          const ry = Math.max(0, Math.min(rc.height - 1, Math.round(rc.height * yf)));
+          const rpx = ctx.getImageData(rx, ry, 1, 1).data;
+          const diff = Math.max(
+            Math.abs(live[0] - rpx[0]),
+            Math.abs(live[1] - rpx[1]),
+            Math.abs(live[2] - rpx[2])
+          );
+          if (diff > maxDiff) maxDiff = diff;
+          if (diff <= 30) matched++;
+        }
+      }
+      return { arDrift, maxDiff, matched };
+    });
+    expect(gridResult.arDrift).toBeLessThanOrEqual(0.03);
+    expect(gridResult.matched, `5x5 replay parity (maxDiff=${gridResult.maxDiff})`).toBeGreaterThanOrEqual(
+      23
+    );
     await page.locator('#btn-close-replay').click();
   });
 

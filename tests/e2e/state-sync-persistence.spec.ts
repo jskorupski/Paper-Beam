@@ -172,22 +172,32 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await waitForReady(page);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
 
-    await drawOnCanvas(page, 0.25, 0.35, 0.42, 0.65);
+    await selectSwatch(page, 'cobalt');
+    await drawOnCanvas(page, 0.3, 0.5, 0.7, 0.5);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(1));
-    await drawOnCanvas(page, 0.58, 0.35, 0.75, 0.65);
+    await selectSwatch(page, 'vermilion');
+    await drawOnCanvas(page, 0.5, 0.3, 0.5, 0.7);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.reorderLayer(0, 1));
     await page.waitForTimeout(120);
-
-    // Flip orientation to portrait -> neither swapped layer may be wiped by resize aliasing
+    // After swapping L0 (cobalt) above L1 (vermilion), center pixel must be blue-dominant
     await page.setViewportSize({ width: 412, height: 915 });
     await page.waitForTimeout(250);
-    const marksAfterRotate = await countNonPaperPixels(page);
-    expect(marksAfterRotate).toBeGreaterThanOrEqual(4);
-
+    expect(await countNonPaperPixels(page)).toBeGreaterThanOrEqual(4);
+    const readCenter = () =>
+      page.evaluate(() => {
+        const dbg = window.__STUDIO_DEBUG__;
+        if (!dbg) return [0, 0, 0, 0];
+        const { width, height } = dbg.getDimensions();
+        return dbg.readCanvasPixel(Math.round(width * 0.5), Math.round(height * 0.5));
+      });
+    const rotPx = await readCenter();
+    expect(rotPx[2], 'swapped cobalt layer stays on top after rotation').toBeGreaterThan(rotPx[0] + 30);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
     expect(await countNonPaperPixels(page)).toBeGreaterThanOrEqual(4);
+    const reloadPx = await readCenter();
+    expect(reloadPx[2], 'swapped cobalt layer stays on top after reload').toBeGreaterThan(reloadPx[0] + 30);
   });
 
   test('preserves upper layers across Play tier downgrade and reload (TIER-ISOLATION-01)', async ({
@@ -764,18 +774,15 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
         };
       });
     });
-
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
     await waitForLayoutSettle(page);
-
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(1);
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'vermilion');
     await drawOnCanvas(page, 0.3, 0.5, 0.7, 0.5);
     await waitForLayoutSettle(page);
-
     const centerPx = await page.evaluate(() => {
       const dbg = window.__STUDIO_DEBUG__;
       if (!dbg) return [0, 0, 0, 0];

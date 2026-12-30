@@ -1,5 +1,5 @@
 /**
- * Canonical 15-preset viewport matrix (`VIEWPORT-MATRIX-01`), parser, and `<= 1.4 MB`
+ * Canonical 20-preset viewport matrix (`VIEWPORT-MATRIX-01`), parser, and `<= 1.4 MB`
  * JPEG contact-sheet / filmstrip renderers for PaperBeam (`AGENT-HARNESS-01`).
  */
 
@@ -100,7 +100,7 @@ const vp = (
 });
 
 /**
- * Canonical 15-preset `VIEWPORT-MATRIX-01` across iOS & Android phones and tablets + desktop,
+ * Canonical 20-preset `VIEWPORT-MATRIX-01` across iOS & Android phones and tablets + desktop,
  * plus legacy aliases (`iphone-pro`, `ipad-portrait`, `ipad-air`, `android-phone-landscape`).
  */
 export const VIEWPORT_PRESETS: Record<string, ViewportPreset> = {
@@ -123,6 +123,11 @@ export const VIEWPORT_PRESETS: Record<string, ViewportPreset> = {
   'android-phone-landscape': vp('android-phone-landscape', 800, 360, 2, [0, 24, 16, 24]),
   'ipad-portrait': vp('ipad-portrait', 768, 1024, 2, [24, 0, 20, 0]),
   'ipad-air': vp('ipad-air', 1180, 820, 2, [24, 0, 20, 0]),
+  'desktop-fhd': vp('desktop-fhd', 1920, 1080, 1, [0, 0, 0, 0], false),
+  'desktop-ultrawide': vp('desktop-ultrawide', 2560, 1080, 1, [0, 0, 0, 0], false),
+  'square-split': vp('square-split', 800, 800, 2, [0, 0, 0, 0], false),
+  'ipad-split-half': vp('ipad-split-half', 507, 768, 2, [0, 0, 0, 0]),
+  'narrow-tall': vp('narrow-tall', 375, 1024, 2, [0, 0, 0, 0]),
 };
 
 export const MATRIX_VIEWPORT_KEYS = [
@@ -141,6 +146,11 @@ export const MATRIX_VIEWPORT_KEYS = [
   'ipad-pro-landscape',
   'android-tablet',
   'desktop',
+  'desktop-fhd',
+  'desktop-ultrawide',
+  'square-split',
+  'ipad-split-half',
+  'narrow-tall',
 ] as const;
 
 export const QUICK_VIEWPORT_KEYS = [

@@ -123,17 +123,33 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.mouse.up();
     await page.waitForTimeout(150);
 
-    const placementRatio = await page.evaluate(async () => {
+    const placementCheck = await page.evaluate(async () => {
+      const dims = window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 1, height: 1 };
       const json = (await window.__STUDIO_DEBUG__?.exportBackupJson()) ?? '{}';
       const parsed = JSON.parse(json) as {
-        artworks?: Array<{ coloringLayout?: { drawW: number; drawH: number } }>;
+        artworks?: Array<{
+          coloringLayout?: {
+            drawW: number;
+            drawH: number;
+            framing?: string;
+            sourceWidth?: number;
+            sourceHeight?: number;
+          };
+        }>;
       };
       const p = parsed.artworks?.[0]?.coloringLayout;
-      return p ? p.drawW / Math.max(1, p.drawH) : 0;
+      if (!p) return null;
+      return {
+        framing: p.framing,
+        sourceMatchesDraw: p.sourceWidth === p.drawW && p.sourceHeight === p.drawH,
+        placementAr: p.drawW / Math.max(1, p.drawH),
+        sheetAr: dims.width / Math.max(1, dims.height),
+      };
     });
-    // Native portrait puppy SVG is 1200x1600 (0.75); stretched cache bug produced ~0.525
-    expect(placementRatio).toBeGreaterThan(0.72);
-    expect(placementRatio).toBeLessThan(0.78);
+    // Decision 2: adaptive full-bleed coloring matches active sheet aspect ratio with zero stretch
+    expect(placementCheck?.framing).toBe('adaptive');
+    expect(placementCheck?.sourceMatchesDraw).toBe(true);
+    expect(Math.abs((placementCheck?.placementAr ?? 0) - (placementCheck?.sheetAr ?? 1))).toBeLessThan(0.03);
 
     // Rotate P -> L -> P, then rotate while Gallery dialog is open and close it
 
@@ -385,7 +401,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.waitForTimeout(200);
 
     const originDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
-    expect(originDims).toEqual({ width: 960, height: 1984 });
+    expect(originDims).toEqual({ width: 960, height: 2000 });
 
     // Rotate to landscape WITHOUT drawing, switch to Layer 2 (persistSceneMetaOnly), and trigger visibilitychange
     await page.setViewportSize({ width: 915, height: 412 });
@@ -470,7 +486,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
       await expect(page.locator('#btn-phone-zoom')).toBeHidden();
       expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual({
         width: 960,
-        height: 1984,
+        height: 2000,
       });
     };
 
@@ -478,5 +494,82 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await zoomTo2xAndOpenBlank(false);
     // Path B: marked sheet while zoomed 2x -> fresh blank sheet
     await zoomTo2xAndOpenBlank(true);
+  });
+
+  test('Clear->Rotate->Undo, 2xZoom->Rotate->FitAll, floating phone sticker drawer, and 744x820 auto-fill stay intact', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitForReady(page);
+    await page.locator('#btn-color-pot').click();
+    await page.locator('[data-swatch-id="vermilion"]').first().click();
+    const s0 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    if (!s0) return;
+    await page.mouse.move(s0.left + s0.width * 0.3, s0.top + s0.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(s0.left + s0.width * 0.7, s0.top + s0.height * 0.5, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(80);
+    // Clear -> Rotate -> Undo restores vermilion mark across landscape sheet
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(200);
+    await page.locator('#btn-undo').click();
+    await page.waitForTimeout(140);
+    const restoredPx = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return [0, 0, 0, 0];
+      const { width, height } = dbg.getDimensions();
+      return dbg.readCanvasPixel(Math.round(width * 0.5), Math.round(height * 0.5));
+    });
+    expect(restoredPx[0], 'Undo after Clear+Rotate restores red stroke').toBeGreaterThan(restoredPx[2] + 40);
+
+    // Phone portrait floating sticker drawer must NOT resize #studio-canvas backing height
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(180);
+    const beforeDrawer = await page.evaluate(() => {
+      const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      return c ? { w: c.width, h: c.height } : null;
+    });
+    await page.locator('#btn-dock-addons').click();
+    await page.locator('#btn-mode-stickers').click();
+    await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
+    await page.waitForTimeout(120);
+    const duringDrawer = await page.evaluate(() => {
+      const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      return c ? { w: c.width, h: c.height } : null;
+    });
+    expect(duringDrawer).toEqual(beforeDrawer);
+    await page.locator('#btn-close-sticker-studio').click();
+
+    // 2x Zoom -> Rotate -> Fit All returns to 1x and auto-fills viewport
+    await page.locator('#btn-desk-menu').click();
+    await page.locator('#btn-desk-zoom').click();
+    await page.locator('#btn-close-desk-menu').click();
+    await page.waitForTimeout(120);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(180);
+    if (await page.locator('#btn-phone-zoom').isVisible()) {
+      await page.locator('#btn-phone-zoom').click();
+      await page.waitForTimeout(120);
+    }
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 9)).toBeLessThanOrEqual(1.01);
+
+    // Compact split tablet (744x820) auto-fills with zero stretch
+    await page.setViewportSize({ width: 744, height: 820 });
+    await page.waitForTimeout(180);
+    const splitMetrics = await page.evaluate(() => {
+      const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      const sheet = window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null;
+      if (!c || !sheet || c.height <= 0 || c.clientHeight <= 0) return { fill: 0, drift: 1 };
+      const cr = c.getBoundingClientRect();
+      return {
+        fill: Math.min(sheet.width / Math.max(1, cr.width), sheet.height / Math.max(1, cr.height)),
+        drift:
+          Math.abs(c.clientWidth / c.clientHeight - c.width / c.height) / Math.max(0.01, c.width / c.height),
+      };
+    });
+    expect(splitMetrics.fill).toBeGreaterThanOrEqual(0.94);
+    expect(splitMetrics.drift).toBeLessThanOrEqual(0.025);
   });
 });

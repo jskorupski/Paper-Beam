@@ -63,7 +63,7 @@ flowchart TD
 
 ## 4. Smart Coloring, Symmetry & Craft Studios
 
-- **Curated + Procedural `proc:v1` SVGs:** Both the 36 curated pages and the 4 procedural themes (**40 base subjects**, **12 habitats**, expressive eyes, poses, and props) provide native `1600×1200` landscape and `1200×1600` portrait layouts chosen automatically to match device orientation. Procedural pages serialize as ~50-byte `proc:v1:...` recipe IDs and compile lazily into `coloring_cache` (`24` LRU entries) on first mark.
+- **Curated + Procedural `proc:v1` SVGs:** Both the 36 curated pages and the 4 procedural themes (**40 base subjects**, **12 habitats**, expressive eyes, poses, and props) provide native `1600×1200` landscape, `1200×1600` portrait, and adaptive full-bleed `composeAdaptiveSvg(w, h)` layouts with edge-bleeding horizons and uniformly scaled hero artwork. Procedural pages serialize as ~50-byte `proc:v1:...` recipe IDs and compile lazily into `coloring_cache` (`24` LRU entries) on first mark.
 - **Magic Bucket & No Spill (`No Spill: ON`):** Barrier ink (`alpha >= 96`) with `8px` spiral outline snapping and **2px wall-only dilation** eliminates white halo rings without bleeding across walls. Freehand bucket fill composites L1 over opaque white before span filling (`1px` gap closer) so transparent edges never leak across fills.
 - **Outline Page (`coloring-converter.ts`):** Studio converts freehand drawings into new coloring sheets using multi-channel RGBA Sobel edge detection (`EDGE_GRADIENT_THRESHOLD = 28`) and morphological closing onto L2.
 - **Folded Paper Cutouts (`fold-math.ts`, `fold-renderer.ts`):** Canonical `768×768` folded wedge zoomed cleanly in the dialog with `Punch` shapes, `Snip` safety scissors, spine-connectivity pruning (`>= 12%` component check + falling confetti), and Studio Solid/Glitter/Foil finishes before converting into movable L3 cutouts.
@@ -78,7 +78,7 @@ flowchart TD
 - **Clean Multi-Touch Age Split:**
   - **Play (`5–6`):** Supports up to 5 simultaneous drawing fingers with accidental pinch-zoom disabled (`1×` fit-all).
   - **Create & Studio (`6–9`):** Buffers single touches briefly (`44ms` / `9px`) and upgrades cleanly into locked 2-finger anchored pinch-zoom/pan (`solveAnchoredPinchPan`) if a second finger arrives before `220ms` / `44px` of travel, snapping back to `1×` below `1.04×`.
-- **Non-Destructive Orientation Expansion (`rotation-expansion.ts`):** Rotating an unmarked sheet re-orients natively in place. Rotating a painted sheet expands the artboard up to `2.4 MP` (`computeExpandedArtboardForViewport`) with centered paintable margins while storing a compressed `RotationOriginSnapshot` so tilting back before marking restores the original resolution losslessly—preventing repeated rotation shrink drift.
+- **Unified Auto-Fill & Orientation Expansion (`rotation-expansion.ts`):** Every viewport auto-fills edge-to-edge with zero pillarbox or letterbox dead space (`576..2304`, AR `0.35..3.25`, `<= 2.4 MP`). Rotating an unmarked sheet re-orients natively in place; rotating or reloading a painted sheet expands/auto-fits non-destructively while storing a compressed `RotationOriginSnapshot` so IDB stays untouched until edited and tilting back restores the original resolution losslessly.
 
 ---
 
@@ -95,8 +95,8 @@ flowchart TD
 
 PaperBeam enforces correctness across five automated layers (see [`docs/AGENT_VERIFICATION_PLAYBOOK.md`](AGENT_VERIFICATION_PLAYBOOK.md)):
 
-1. **Static & Unit Guardrails (`npm run verify:fast`):** Biome lint, 23 Vitest unit suites (codecs, flood fill, tile undo, procedural coloring, state sync, doc/architecture integrity), TypeScript typecheck, and single-bundle production build (`<= 1,000 kB`).
-2. **15-Viewport Matrix Probe (`scripts/ui-probe.ts`):** Automated DOM geometry, hitbox floors, top-bar stability, overflow/clipping (`CLIP-GUARD-01`), contrast, and concentric corner radii across phones, compact tablets, iPad Pro, Android tablets, and desktop.
+1. **Static & Unit Guardrails (`npm run verify:fast`):** Biome lint, 25 Vitest unit suites (codecs, flood fill, tile undo, procedural coloring, viewport sync, state sync, doc/architecture integrity), TypeScript typecheck, and single-bundle production build (`<= 1,000 kB`).
+2. **20-Viewport Matrix Probe (`scripts/ui-probe.ts`):** Automated DOM geometry, hitbox floors, `SHEET-FILL-01`, `BACKING-AR-01`, live resize/URL-bar checks, top-bar stability, overflow/clipping (`CLIP-GUARD-01`), contrast, and concentric corner radii across phones, compact tablets, iPad Pro, Android tablets, split windows, and FHD/ultrawide desktop.
 3. **Real-Gesture CDP Audit (`scripts/ux-interaction-audit.ts`):** 17 end-to-end pointer/touch flows checking pixel hashes, zero live-vs-committed flicker, audio/haptics triggers, `0` external requests, and JPEG filmstrips.
-4. **Artwork Audit (`scripts/artwork-audit.ts`):** Validates all 36 curated and 40 procedural coloring sheets (both landscape and portrait), 24 stamps, 72 stickers, 12 patterns, 6 folds, and SVG icon symbols.
+4. **Artwork Audit (`scripts/artwork-audit.ts`):** Validates all 36 curated and 40 procedural coloring sheets (landscape, portrait, and adaptive `960×1984` / `2112×912` / `2304×816` sky/ground separation), 24 stamps, 72 stickers, 12 patterns, 6 folds, and SVG icon symbols.
 5. **Cross-Browser Suites & Device QA (`tests/e2e/`, `npm run audit:safari`, `:8443` LAN HTTPS):** Playwright E2E + SwiftShader visual goldens, real macOS `safaridriver` touch tests, and local HTTPS testing on iPads/phones.

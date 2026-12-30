@@ -708,21 +708,19 @@ async function main(): Promise<void> {
     const sheetPage = await session.browser.newPage();
     const sheets: Array<{ name: string; path: string; bytes: number }> = [];
     try {
-      const s1 = await saveGridContactSheet(
-        sheetPage,
-        tileEntries.slice(0, 10),
-        3,
-        join(opts.outDir, 'visual-goldens-1.jpg'),
-        'PaperBeam Visual Goldens 1–10 (iPad Landscape & Portrait, Android Tablet)'
-      );
-      const s2 = await saveGridContactSheet(
-        sheetPage,
-        tileEntries.slice(10, 20),
-        3,
-        join(opts.outDir, 'visual-goldens-2.jpg'),
-        'PaperBeam Visual Goldens 11–20 (iPhone Pro/Landscape, Android Phone, Desktop & Dark Atelier)'
-      );
-      sheets.push({ name: basename(s1.path), ...s1 }, { name: basename(s2.path), ...s2 });
+      const pageSize = 10;
+      for (let i = 0; i < tileEntries.length; i += pageSize) {
+        const idx = Math.floor(i / pageSize) + 1;
+        const slice = tileEntries.slice(i, i + pageSize);
+        const s = await saveGridContactSheet(
+          sheetPage,
+          slice,
+          3,
+          join(opts.outDir, `visual-goldens-${idx}.jpg`),
+          `PaperBeam Visual Goldens ${i + 1}–${i + slice.length} of ${tileEntries.length}`
+        );
+        sheets.push({ name: basename(s.path), ...s });
+      }
     } finally {
       await sheetPage.close();
     }

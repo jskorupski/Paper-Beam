@@ -25,6 +25,7 @@ import {
   auditCompactPortraitPaperPin,
   auditLeftHandedLayersClearance,
 } from './lib/panel-radius-audit';
+import { auditAspectResizeAndUrlBar } from './lib/ui-probe-aspect-checks';
 
 interface ProbeOptions {
   viewports: ViewportPreset[];
@@ -691,7 +692,7 @@ async function runAllStatesForViewport(
     dbg.setHighContrast(false);
     dbg.setThemePreference('system');
   });
-
+  extraFailures.push(...(await auditAspectResizeAndUrlBar(page, preset)));
   return { reports, frames, extraFailures };
 }
 
@@ -780,10 +781,10 @@ async function main(): Promise<void> {
     const failed = reports.filter((r) => !r.passed);
     if (
       opts.strictAudit &&
-      (failed.length > 0 ||
-        extraFailures.length > 0 ||
-        session.runtimeErrors.length > 0 ||
-        session.externalRequests.length > 0)
+      (failed.length ||
+        extraFailures.length ||
+        session.runtimeErrors.length ||
+        session.externalRequests.length)
     ) {
       throw new Error(
         `ui-probe failed (${failed.length} geometry failures, ${extraFailures.length} extra failures, ${session.runtimeErrors.length} errors): ${JSON.stringify({ extraFailures, failed: failed.slice(0, 6) })}`

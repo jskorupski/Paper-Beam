@@ -86,6 +86,17 @@ async function main(): Promise<void> {
     await wd(driverUrl, `/session/${sessionId}/url`, 'POST', { url: `${server.baseUrl}/` });
 
     // Wait for Studio boot & restoration
+    for (let i = 0; i < 40; i++) {
+      const ok = await wd<boolean>(driverUrl, `/session/${sessionId}/execute/sync`, 'POST', {
+        script:
+          "return document.getElementById('app-shell')?.dataset.restored === 'true' && Boolean(window.__STUDIO_DEBUG__);",
+        args: [],
+      });
+      if (ok) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    await new Promise((r) => setTimeout(r, 200));
+
     const bootState = await wd<Record<string, unknown>>(
       driverUrl,
       `/session/${sessionId}/execute/sync`,
@@ -103,14 +114,6 @@ async function main(): Promise<void> {
         args: [],
       }
     );
-    for (let i = 0; i < 40; i++) {
-      const ok = await wd<boolean>(driverUrl, `/session/${sessionId}/execute/sync`, 'POST', {
-        script: "return document.getElementById('app-shell')?.dataset.restored === 'true';",
-        args: [],
-      });
-      if (ok) break;
-      await new Promise((r) => setTimeout(r, 150));
-    }
 
     // 1. Real WebDriver mouse stroke + all brushes with iOS finger geometry (52px & 68px)
     const box = await wd<{ left: number; top: number; width: number; height: number }>(
@@ -133,10 +136,10 @@ async function main(): Promise<void> {
           id: 'mouse',
           parameters: { pointerType: 'mouse' },
           actions: [
-            { type: 'pointerMove', duration: 0, x: box.left + 120, y: box.top + 120 },
+            { type: 'pointerMove', origin: 'viewport', duration: 0, x: box.left + 120, y: box.top + 120 },
             { type: 'pointerDown', button: 0 },
-            { type: 'pointerMove', duration: 120, x: box.left + 280, y: box.top + 180 },
-            { type: 'pointerMove', duration: 120, x: box.left + 180, y: box.top + 260 },
+            { type: 'pointerMove', origin: 'viewport', duration: 120, x: box.left + 280, y: box.top + 180 },
+            { type: 'pointerMove', origin: 'viewport', duration: 120, x: box.left + 180, y: box.top + 260 },
             { type: 'pointerUp', button: 0 },
           ],
         },
@@ -253,13 +256,35 @@ async function main(): Promise<void> {
       args: [],
     });
 
-    // Reload persistence & compact portrait layout check
+    // Live resize check before reload, then reload persistence & compact portrait layout check
     await wd(driverUrl, `/session/${sessionId}/window/rect`, 'POST', {
       x: 20,
       y: 25,
       width: 744,
       height: 1080,
     });
+    await new Promise((r) => setTimeout(r, 320));
+    const liveResizeMetrics = await wd<Record<string, number>>(
+      driverUrl,
+      `/session/${sessionId}/execute/sync`,
+      'POST',
+      {
+        script: `
+          const dbg = window.__STUDIO_DEBUG__;
+          const cv = document.getElementById('studio-canvas').getBoundingClientRect();
+          const el = document.getElementById('studio-canvas');
+          const sh = dbg.getSheetClientRect?.() || cv;
+          const cssAr = cv.width / Math.max(1, cv.height);
+          const backAr = el.width / Math.max(1, el.height);
+          return {
+            sheetFillRatio: Number(Math.max(sh.width / Math.max(1, cv.width), sh.height / Math.max(1, cv.height)).toFixed(3)),
+            backingArDrift: Number((Math.max(cssAr / backAr, backAr / cssAr) - 1).toFixed(4)),
+            canvasAreaRatio: Number(((cv.width * cv.height) / (window.innerWidth * window.innerHeight)).toFixed(3)),
+          };
+        `,
+        args: [],
+      }
+    );
     await wd(driverUrl, `/session/${sessionId}/refresh`, 'POST', {});
     for (let i = 0; i < 40; i++) {
       const ok = await wd<boolean>(driverUrl, `/session/${sessionId}/execute/sync`, 'POST', {
@@ -278,12 +303,18 @@ async function main(): Promise<void> {
         script: `
           const dbg = window.__STUDIO_DEBUG__;
           const cv = document.getElementById('studio-canvas').getBoundingClientRect();
+          const el = document.getElementById('studio-canvas');
+          const sh = dbg.getSheetClientRect?.() || cv;
+          const cssAr = cv.width / Math.max(1, cv.height);
+          const backAr = el.width / Math.max(1, el.height);
           const stickVisible = getComputedStyle(document.getElementById('btn-compact-stickers')).display !== 'none';
           return {
             restoredWithUndoOrColoring: dbg.getActiveColoringPageId() === 'animals-puppy',
             innerW: window.innerWidth,
             innerH: window.innerHeight,
             canvasAreaRatio: Number(((cv.width * cv.height) / (window.innerWidth * window.innerHeight)).toFixed(3)),
+            sheetFillRatio: Number(Math.max(sh.width / Math.max(1, cv.width), sh.height / Math.max(1, cv.height)).toFixed(3)),
+            backingArDrift: Number((Math.max(cssAr / backAr, backAr / cssAr) - 1).toFixed(4)),
             compactStickersVisible: stickVisible,
           };
         `,
@@ -298,6 +329,14 @@ async function main(): Promise<void> {
     }
 
     const allBrushesOk = Object.values(brushAndTouchCheck.brushResults).every(Boolean);
+    const liveOk =
+      (liveResizeMetrics.sheetFillRatio ?? 0) >= 0.94 &&
+      (liveResizeMetrics.backingArDrift ?? 1) <= 0.025 &&
+      (liveResizeMetrics.canvasAreaRatio ?? 0) >= 0.52;
+    const reloadGeomOk =
+      Number(layoutAfterReload.sheetFillRatio ?? 0) >= 0.94 &&
+      Number(layoutAfterReload.backingArDrift ?? 1) <= 0.025 &&
+      Number(layoutAfterReload.canvasAreaRatio ?? 0) >= 0.52;
     overallPassed =
       brushAndTouchCheck.mouseChanged &&
       allBrushesOk &&
@@ -307,7 +346,9 @@ async function main(): Promise<void> {
       brushAndTouchCheck.redoChanged &&
       brushAndTouchCheck.coloringChanged &&
       Boolean(layoutAfterReload.restoredWithUndoOrColoring) &&
-      Boolean(layoutAfterReload.compactStickersVisible);
+      Boolean(layoutAfterReload.compactStickersVisible) &&
+      liveOk &&
+      reloadGeomOk;
 
     console.log(
       JSON.stringify(
@@ -315,6 +356,7 @@ async function main(): Promise<void> {
           passed: overallPassed,
           bootState,
           brushAndTouchCheck,
+          liveResizeMetrics,
           layoutAfterReload,
         },
         null,

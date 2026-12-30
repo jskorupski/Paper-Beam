@@ -12,15 +12,31 @@ export interface ColoringBatchItem {
   svgBody: string;
 }
 
+export interface AdaptiveAuditSpec {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  canvasW: number;
+  canvasH: number;
+  thumbW: number;
+  thumbH: number;
+  cols: number;
+  aspectRatio: string;
+  items: ColoringBatchItem[];
+}
+
 /**
- * Builds curated + procedural coloring page batches in both canonical landscape
- * (`1600x1200`) and dedicated portrait (`1200x1600`) compositions for `artwork-audit.ts`.
+ * Builds curated + procedural coloring page batches in canonical landscape (`1600x1200`),
+ * dedicated portrait (`1200x1600`), and adaptive full-bleed aspect ratios (`960x1984`,
+ * `2112x912`, `2304x816`) for `artwork-audit.ts`.
  */
 export function buildColoringAuditBatches(): {
   curatedLandscape: ColoringBatchItem[];
   curatedPortrait: ColoringBatchItem[];
   proceduralLandscape: ColoringBatchItem[];
   proceduralPortrait: ColoringBatchItem[];
+  adaptiveSpecs: AdaptiveAuditSpec[];
 } {
   const curatedLandscape: ColoringBatchItem[] = ALL_COLORING_PAGES.map((p) => ({
     id: p.id,
@@ -69,10 +85,76 @@ export function buildColoringAuditBatches(): {
     svgBody: p.portraitSvgBody ?? p.svgBody,
   }));
 
+  // Sample 1 curated page per theme (6) + 2 procedural pages per theme (8) = 14 adaptive pages per AR
+  const curatedSample = [
+    ALL_COLORING_PAGES.find((p) => p.theme === 'animals'),
+    ALL_COLORING_PAGES.find((p) => p.theme === 'fantasy'),
+    ALL_COLORING_PAGES.find((p) => p.theme === 'nature'),
+    ALL_COLORING_PAGES.find((p) => p.theme === 'space'),
+    ALL_COLORING_PAGES.find((p) => p.theme === 'dinos_ocean'),
+    ALL_COLORING_PAGES.find((p) => p.theme === 'everyday'),
+  ].filter((p): p is (typeof ALL_COLORING_PAGES)[number] => Boolean(p));
+
+  const procSample = PROCEDURAL_THEMES.flatMap((t) =>
+    proceduralDefs.filter((p) => p.theme === t.id).slice(0, 2)
+  );
+  const adaptiveSource = [...curatedSample, ...procSample];
+
+  const buildAdaptive = (width: number, height: number, tag: string): ColoringBatchItem[] =>
+    adaptiveSource.map((p) => ({
+      id: `${p.id}--${tag}`,
+      theme: p.theme,
+      title: p.title,
+      svgBody: p.composeAdaptiveSvg ? p.composeAdaptiveSvg(width, height) : p.svgBody,
+    }));
+
+  const adaptiveSpecs: AdaptiveAuditSpec[] = [
+    {
+      id: 'adaptive-tall',
+      label: 'Adaptive Tall Phone (960×1984)',
+      width: 960,
+      height: 1984,
+      canvasW: 480,
+      canvasH: 992,
+      thumbW: 168,
+      thumbH: 347,
+      cols: 7,
+      aspectRatio: '960/1984',
+      items: buildAdaptive(960, 1984, '960x1984'),
+    },
+    {
+      id: 'adaptive-wide',
+      label: 'Adaptive Wide Landscape (2112×912)',
+      width: 2112,
+      height: 912,
+      canvasW: 960,
+      canvasH: 414,
+      thumbW: 360,
+      thumbH: 155,
+      cols: 4,
+      aspectRatio: '2112/912',
+      items: buildAdaptive(2112, 912, '2112x912'),
+    },
+    {
+      id: 'adaptive-ultrawide',
+      label: 'Adaptive Ultrawide (2304×816)',
+      width: 2304,
+      height: 816,
+      canvasW: 960,
+      canvasH: 340,
+      thumbW: 360,
+      thumbH: 128,
+      cols: 4,
+      aspectRatio: '2304/816',
+      items: buildAdaptive(2304, 816, '2304x816'),
+    },
+  ];
+
   return {
     curatedLandscape,
     curatedPortrait,
     proceduralLandscape,
     proceduralPortrait,
+    adaptiveSpecs,
   };
 }

@@ -21,7 +21,11 @@ import {
   startPreviewServer,
   VIEWPORT_PRESETS,
 } from './lib/agent-harness';
-import { buildColoringAuditBatches, type ColoringBatchItem } from './lib/artwork-audit-batches';
+import {
+  type AdaptiveAuditSpec,
+  buildColoringAuditBatches,
+  type ColoringBatchItem,
+} from './lib/artwork-audit-batches';
 
 export interface ColoringAuditEntry {
   id: string;
@@ -61,10 +65,11 @@ async function evaluateColoringBatch(
     thumbH: number;
     viewBoxW: number;
     viewBoxH: number;
+    adaptive?: boolean;
   }
 ): Promise<ColoringAuditEntry[]> {
   return page.evaluate(
-    async ({ items, canvasW, canvasH, thumbW, thumbH, viewBoxW, viewBoxH }) => {
+    async ({ items, canvasW, canvasH, thumbW, thumbH, viewBoxW, viewBoxH, adaptive }) => {
       const canvas = document.createElement('canvas');
       canvas.width = canvasW;
       canvas.height = canvasH;
@@ -174,8 +179,60 @@ async function evaluateColoringBatch(
         const edgeClipFraction = edgeClipPixels / Math.max(1, inkPixels);
         const reasons: string[] = [];
         if (inkFraction < 0.006 || inkFraction > 0.25) reasons.push(`ink=${inkFraction.toFixed(3)}`);
-        if (edgeClipFraction > 0.005) reasons.push(`clip=${(edgeClipFraction * 100).toFixed(1)}%`);
+        if (!adaptive && edgeClipFraction > 0.005)
+          reasons.push(`clip=${(edgeClipFraction * 100).toFixed(1)}%`);
         if (regionCount < 4) reasons.push(`regions=${regionCount}`);
+        if (adaptive) {
+          // Verify sky (top row interior) and ground (bottom row interior) do not flood-leak across the horizon
+          const isInk = (x: number, y: number) => d[(y * canvasW + x) * 4 + 3] >= 96;
+          const findSeed = (ys: number[], xs: number[]): number => {
+            for (const y of ys) {
+              for (const x of xs) {
+                if (!isInk(x, y)) return y * canvasW + x;
+              }
+            }
+            return -1;
+          };
+          const topY = Math.max(6, Math.round(canvasH * 0.04));
+          const botY = Math.min(canvasH - 7, Math.round(canvasH * 0.96));
+          const sampleXs = [
+            Math.round(canvasW * 0.06),
+            Math.round(canvasW * 0.94),
+            Math.round(canvasW * 0.14),
+            Math.round(canvasW * 0.86),
+          ];
+          const topSeed = findSeed([topY, topY + 6], sampleXs);
+          const botSeed = findSeed([botY, botY - 6], sampleXs);
+          if (topSeed >= 0 && botSeed >= 0) {
+            labels.fill(0);
+            let sp = 0;
+            labels[topSeed] = 2;
+            stack[sp++] = topSeed;
+            while (sp > 0) {
+              const cur = stack[--sp];
+              if (cur === botSeed) break;
+              const cx = cur % canvasW;
+              const cy = (cur / canvasW) | 0;
+              if (cx > 0 && labels[cur - 1] === 0 && d[(cur - 1) * 4 + 3] < 96) {
+                labels[cur - 1] = 2;
+                stack[sp++] = cur - 1;
+              }
+              if (cx + 1 < canvasW && labels[cur + 1] === 0 && d[(cur + 1) * 4 + 3] < 96) {
+                labels[cur + 1] = 2;
+                stack[sp++] = cur + 1;
+              }
+              if (cy > 0 && labels[cur - canvasW] === 0 && d[(cur - canvasW) * 4 + 3] < 96) {
+                labels[cur - canvasW] = 2;
+                stack[sp++] = cur - canvasW;
+              }
+              if (cy + 1 < canvasH && labels[cur + canvasW] === 0 && d[(cur + canvasW) * 4 + 3] < 96) {
+                labels[cur + canvasW] = 2;
+                stack[sp++] = cur + canvasW;
+              }
+            }
+            if (labels[botSeed] === 2) reasons.push('sky-ground-leak');
+          }
+        }
 
         results.push({
           id: p.id,
@@ -242,6 +299,7 @@ async function main(): Promise<void> {
       viewport: { width: VIEWPORT_PRESETS.desktop.width, height: VIEWPORT_PRESETS.desktop.height },
       deviceScaleFactor: 1,
     });
+    await context.addInitScript('globalThis.__name = function(target) { return target; };');
     const page = await context.newPage();
     const externalRequests: string[] = [];
     await page.route('**/*', (route) => {
@@ -296,6 +354,21 @@ async function main(): Promise<void> {
       viewBoxW: ARTBOARD_PORTRAIT.width,
       viewBoxH: ARTBOARD_PORTRAIT.height,
     });
+
+    // 1c. Audit adaptive full-bleed coloring compositions (tall phone, wide, ultrawide)
+    const adaptiveBatches: Array<{ spec: AdaptiveAuditSpec; results: ColoringAuditEntry[] }> = [];
+    for (const spec of batches.adaptiveSpecs) {
+      const results = await evaluateColoringBatch(page, spec.items, {
+        canvasW: spec.canvasW,
+        canvasH: spec.canvasH,
+        thumbW: spec.thumbW,
+        thumbH: spec.thumbH,
+        viewBoxW: spec.width,
+        viewBoxH: spec.height,
+        adaptive: true,
+      });
+      adaptiveBatches.push({ spec, results });
+    }
 
     // 2. Audit all 24 Scene Stamps + UI SVG symbols + all 6 Fold-Cut Modes
     const stampIconResults = await page.evaluate(
@@ -618,6 +691,22 @@ async function main(): Promise<void> {
         { name: basename(s9.path), ...s9 },
         { name: basename(s10.path), ...s10 }
       );
+      for (const { spec, results } of adaptiveBatches) {
+        const sa = await saveGridContactSheet(
+          sheetPage,
+          results.map((r) => ({
+            label: r.title,
+            sublabel: r.reason,
+            dataUrl: r.thumbDataUrl,
+            badgeOk: r.passed,
+          })),
+          spec.cols,
+          join(outDir, `artwork-${spec.id}.jpg`),
+          `PaperBeam Artwork Audit — ${spec.label}`,
+          spec.aspectRatio
+        );
+        sheets.push({ name: basename(sa.path), ...sa });
+      }
     } finally {
       await sheetPage.close();
     }
@@ -626,6 +715,9 @@ async function main(): Promise<void> {
     const failedColoringPortrait = coloringPortraitResults.filter((r) => !r.passed);
     const failedProcedural = proceduralResults.filter((r) => !r.passed);
     const failedProceduralPortrait = proceduralPortraitResults.filter((r) => !r.passed);
+    const failedAdaptive = adaptiveBatches.flatMap(({ spec, results }) =>
+      results.filter((r) => !r.passed).map((c) => ({ spec: spec.id, id: c.id, reason: c.reason }))
+    );
     const failedStamps = stampIconResults.stampEntries.filter((s) => !s.badgeOk);
     const failedStickers = stickerEntries.filter((s) => !s.badgeOk);
     const failedPatterns = patternEntries.filter((p) => !p.badgeOk);
@@ -635,6 +727,7 @@ async function main(): Promise<void> {
       failedColoringPortrait.length === 0 &&
       failedProcedural.length === 0 &&
       failedProceduralPortrait.length === 0 &&
+      failedAdaptive.length === 0 &&
       failedStamps.length === 0 &&
       failedStickers.length === 0 &&
       failedPatterns.length === 0 &&
@@ -652,6 +745,8 @@ async function main(): Promise<void> {
       failedProcedural: failedProcedural.map((c) => ({ id: c.id, reason: c.reason })),
       proceduralPortraitCount: proceduralPortraitResults.length,
       failedProceduralPortrait: failedProceduralPortrait.map((c) => ({ id: c.id, reason: c.reason })),
+      adaptiveCount: adaptiveBatches.reduce((sum, b) => sum + b.results.length, 0),
+      failedAdaptive,
       stampCount: stampIconResults.stampEntries.length,
       failedStamps: failedStamps.map((s) => s.label),
       stickerCount: stickerEntries.length,
@@ -670,7 +765,7 @@ async function main(): Promise<void> {
     );
 
     process.stdout.write(
-      `[artwork-audit] coloring=${coloringResults.length - failedColoring.length}/${coloringResults.length}, coloringPortrait=${coloringPortraitResults.length - failedColoringPortrait.length}/${coloringPortraitResults.length}, procedural=${proceduralResults.length - failedProcedural.length}/${proceduralResults.length}, proceduralPortrait=${proceduralPortraitResults.length - failedProceduralPortrait.length}/${proceduralPortraitResults.length}, stamps=${stampIconResults.stampEntries.length - failedStamps.length}/${stampIconResults.stampEntries.length}, stickers=${stickerEntries.length - failedStickers.length}/${stickerEntries.length}, patterns=${patternEntries.length - failedPatterns.length}/${patternEntries.length}, icons=${stampIconResults.iconEntries.length}, folds=${foldEntries.length}, passed=${passed}\n`
+      `[artwork-audit] coloring=${coloringResults.length - failedColoring.length}/${coloringResults.length}, coloringPortrait=${coloringPortraitResults.length - failedColoringPortrait.length}/${coloringPortraitResults.length}, procedural=${proceduralResults.length - failedProcedural.length}/${proceduralResults.length}, proceduralPortrait=${proceduralPortraitResults.length - failedProceduralPortrait.length}/${proceduralPortraitResults.length}, adaptive=${summaryReport.adaptiveCount - failedAdaptive.length}/${summaryReport.adaptiveCount}, stamps=${stampIconResults.stampEntries.length - failedStamps.length}/${stampIconResults.stampEntries.length}, stickers=${stickerEntries.length - failedStickers.length}/${stickerEntries.length}, patterns=${patternEntries.length - failedPatterns.length}/${patternEntries.length}, icons=${stampIconResults.iconEntries.length}, folds=${foldEntries.length}, passed=${passed}\n`
     );
     if (!passed) {
       throw new Error(
@@ -679,6 +774,7 @@ async function main(): Promise<void> {
           failedColoringPortrait: summaryReport.failedColoringPortrait,
           failedProcedural: summaryReport.failedProcedural,
           failedProceduralPortrait: summaryReport.failedProceduralPortrait,
+          failedAdaptive: summaryReport.failedAdaptive,
         })}`
       );
     }

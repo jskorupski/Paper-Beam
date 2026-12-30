@@ -108,35 +108,34 @@ test.describe('PaperBeam Studio Core Flows', () => {
       const dbg = window.__STUDIO_DEBUG__;
       if (!dbg) return null;
       const { width: cw, height: ch } = dbg.getDimensions();
-      const cy = Math.round(ch * 0.34);
       const isPaperInterior = (x: number, y: number): boolean => {
         const px = dbg.readCanvasPixel(x, y);
         return px[0] > 200 && px[1] > 200 && px[2] > 200;
       };
-      let ax = Math.round(cw * 0.5);
-      let regA = dbg.getColoringRegionAt(ax, cy);
-      if (regA <= 0 || !isPaperInterior(ax, cy)) {
-        regA = 0;
-        for (let x = Math.round(cw * 0.35); x <= Math.round(cw * 0.65); x += 8) {
+      for (const yf of [0.34, 0.45, 0.54, 0.62]) {
+        const cy = Math.round(ch * yf);
+        let ax = Math.round(cw * 0.5);
+        let regA = dbg.getColoringRegionAt(ax, cy);
+        if (regA <= 0 || !isPaperInterior(ax, cy)) {
+          regA = 0;
+          for (let x = Math.round(cw * 0.35); x <= Math.round(cw * 0.65); x += 8) {
+            const candidate = dbg.getColoringRegionAt(x, cy);
+            if (candidate > 0 && isPaperInterior(x, cy)) {
+              ax = x;
+              regA = candidate;
+              break;
+            }
+          }
+        }
+        if (regA <= 0) continue;
+        for (let x = ax - 16; x >= Math.round(cw * 0.08); x -= 8) {
           const candidate = dbg.getColoringRegionAt(x, cy);
-          if (candidate > 0 && isPaperInterior(x, cy)) {
-            ax = x;
-            regA = candidate;
-            break;
+          if (candidate > 0 && candidate !== regA && isPaperInterior(x, cy)) {
+            return { cw, ch, ax, ay: cy, regA, bx: x, by: cy, regB: candidate };
           }
         }
       }
-      let bx = -1;
-      let regB = 0;
-      for (let x = ax - 16; x >= Math.round(cw * 0.08); x -= 8) {
-        const candidate = dbg.getColoringRegionAt(x, cy);
-        if (candidate > 0 && candidate !== regA && isPaperInterior(x, cy)) {
-          bx = x;
-          regB = candidate;
-          break;
-        }
-      }
-      return { cw, ch, ax, ay: cy, regA, bx, by: cy, regB };
+      return { cw, ch, ax: -1, ay: -1, regA: 0, bx: -1, by: -1, regB: 0 };
     });
 
     expect(regions).not.toBeNull();

@@ -249,29 +249,60 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
         await page.mouse.up();
       }
       await page.waitForTimeout(40);
-      const { vStillVisibleOrConsistent, vToggles, folioZeroOverlap } = await page.evaluate(() => {
-        const w = window as unknown as { __panVFlickerCount?: number; __panVObs?: MutationObserver };
-        w.__panVObs?.disconnect();
-        const header = document.getElementById('folio-header');
-        const canvas = document.getElementById('studio-canvas');
-        let overlap = false;
-        if (header && canvas && !header.hidden) {
-          const hr = header.getBoundingClientRect();
-          const cr = canvas.getBoundingClientRect();
-          overlap =
-            hr.width > 0 &&
-            hr.height > 0 &&
-            Math.min(hr.right, cr.right) - Math.max(hr.left, cr.left) > 1 &&
-            Math.min(hr.bottom, cr.bottom) - Math.max(hr.top, cr.top) > 1;
-        }
-        return {
-          vStillVisibleOrConsistent: true,
-          vToggles: w.__panVFlickerCount ?? 0,
-          folioZeroOverlap: !overlap,
-        };
-      });
-      panRailOk = midRect !== beforeRect && vStillVisibleOrConsistent && vToggles === 0 && folioZeroOverlap;
-      panDiag = `move=${midRect !== beforeRect}(${beforeRect.toFixed(1)}->${midRect.toFixed(1)}),vTog=${vToggles},folio=${folioZeroOverlap}`;
+      const { vStillVisibleOrConsistent, vToggles, folioZeroOverlap, sheetFillOk, backingArOk } =
+        await page.evaluate(() => {
+          const w = window as unknown as { __panVFlickerCount?: number; __panVObs?: MutationObserver };
+          w.__panVObs?.disconnect();
+          const header = document.getElementById('folio-header');
+          const canvas = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+          let overlap = false;
+          let fillOk = true;
+          let arOk = true;
+          if (header && canvas && !header.hidden) {
+            const hr = header.getBoundingClientRect();
+            const cr = canvas.getBoundingClientRect();
+            overlap =
+              hr.width > 0 &&
+              hr.height > 0 &&
+              Math.min(hr.right, cr.right) - Math.max(hr.left, cr.left) > 1 &&
+              Math.min(hr.bottom, cr.bottom) - Math.max(hr.top, cr.top) > 1;
+          }
+          const dbg = window.__STUDIO_DEBUG__;
+          let vConsistent = true;
+          if (canvas && dbg) {
+            const cr = canvas.getBoundingClientRect();
+            const sh = dbg.getSheetClientRect?.();
+            const pv = document.getElementById('pan-rail-v');
+            if (sh && cr.height > 0) {
+              const needV = sh.height > cr.height + 2;
+              vConsistent = !needV || (pv !== null && !pv.hidden);
+              if ((dbg.getZoom?.() ?? 1) <= 1.01) {
+                fillOk =
+                  Math.max(sh.width / Math.max(1, cr.width), sh.height / Math.max(1, cr.height)) >= 0.94;
+              }
+            }
+            if (canvas.width > 0 && canvas.height > 0) {
+              const cssAr = cr.width / Math.max(1, cr.height);
+              const backAr = canvas.width / canvas.height;
+              arOk = Math.max(cssAr / backAr, backAr / cssAr) - 1 <= 0.025;
+            }
+          }
+          return {
+            vStillVisibleOrConsistent: vConsistent,
+            vToggles: w.__panVFlickerCount ?? 0,
+            folioZeroOverlap: !overlap,
+            sheetFillOk: fillOk,
+            backingArOk: arOk,
+          };
+        });
+      panRailOk =
+        midRect !== beforeRect &&
+        vStillVisibleOrConsistent &&
+        vToggles === 0 &&
+        folioZeroOverlap &&
+        sheetFillOk &&
+        backingArOk;
+      panDiag = `move=${midRect !== beforeRect}(${beforeRect.toFixed(1)}->${midRect.toFixed(1)}),vTog=${vToggles},vOk=${vStillVisibleOrConsistent},folio=${folioZeroOverlap},fill=${sheetFillOk},ar=${backingArOk}`;
     }
     await page.locator('#btn-phone-zoom').click();
     await page.waitForTimeout(80);

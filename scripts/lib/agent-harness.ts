@@ -206,6 +206,8 @@ export interface ViewportAuditReport {
   docOverflowPx: number;
   canvasAreaRatio: number;
   canvasAreaFloor: number;
+  sheetFillRatio: number;
+  backingArDrift: number;
   smallHitboxes: string[];
   bezelViolations: string[];
   outOfBoundsControls: string[];
@@ -292,27 +294,49 @@ export async function auditViewportGeometry(
       const stageAreaRatio = stageRect
         ? Number(((stageRect.width * stageRect.height) / (width * appHeight)).toFixed(3))
         : 0;
-      const isPortraitCanvas = Boolean(canvasEl && canvasEl.height > canvasEl.width);
+      const isPortraitCanvas = Boolean((canvasEl && canvasEl.height > canvasEl.width) || appHeight > width);
       const canvasAreaFloor =
         stateKind === 'clean'
           ? isPhoneLandscape
-            ? 0.4
+            ? 0.42
             : isPhone
               ? isPortraitCanvas
                 ? width <= 320
-                  ? 0.5
-                  : 0.58
+                  ? 0.56
+                  : 0.62
                 : width <= 320
-                  ? 0.45
-                  : 0.5
+                  ? 0.48
+                  : 0.52
               : isCompactTablet
                 ? appHeight > width
                   ? 0.62
                   : 0.56
                 : width < appHeight
-                  ? 0.25
-                  : 0.23
+                  ? 0.5
+                  : 0.44
           : 0;
+      let sheetFillRatio = 1;
+      let backingArDrift = 0;
+      if (stateKind === 'clean' && canvasRect && canvasRect.width > 40 && canvasRect.height > 40) {
+        const dbg = window.__STUDIO_DEBUG__;
+        const sheet = dbg?.getSheetClientRect?.();
+        if (sheet && sheet.width > 20 && sheet.height > 20) {
+          sheetFillRatio = Number(
+            Math.max(sheet.width / canvasRect.width, sheet.height / canvasRect.height).toFixed(3)
+          );
+          if (dbg && (dbg.getZoom?.() ?? 1) <= 1.01 && sheetFillRatio < 0.94) {
+            outOfBoundsControls.push(`SHEET-FILL-01(${sheetFillRatio.toFixed(3)}<0.94)`);
+          }
+        }
+        if (canvasEl && canvasEl.width > 0 && canvasEl.height > 0) {
+          const cssAr = canvasRect.width / canvasRect.height;
+          const backAr = canvasEl.width / canvasEl.height;
+          backingArDrift = Number((Math.max(cssAr / backAr, backAr / cssAr) - 1).toFixed(4));
+          if (backingArDrift > 0.025) {
+            outOfBoundsControls.push(`BACKING-AR-01(${backingArDrift.toFixed(4)}>0.025)`);
+          }
+        }
+      }
       const stageAreaFloor =
         stateKind === 'clean'
           ? isTabletOrDesktop || isCompactTablet
@@ -646,6 +670,8 @@ export async function auditViewportGeometry(
         docOverflowPx,
         canvasAreaRatio,
         canvasAreaFloor,
+        sheetFillRatio,
+        backingArDrift,
         smallHitboxes,
         bezelViolations,
         outOfBoundsControls,
@@ -740,7 +766,6 @@ export async function withHarnessSession<T>(
       });
       return { context, page };
     };
-
     const saveScreenshot = async (page: Page, filename: string): Promise<string> => {
       const cleanName = filename.endsWith('.jpg') ? filename : `${filename.replace(/\.png$/, '')}.jpg`;
       const fullPath = resolve(outDir, cleanName);
@@ -754,7 +779,6 @@ export async function withHarnessSession<T>(
       writeFileSync(fullPath, buf);
       return fullPath;
     };
-
     return await fn({
       browser,
       baseUrl,
