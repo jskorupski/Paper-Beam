@@ -5,7 +5,7 @@ import {
   type ProceduralTheme,
   tierToComplexity,
 } from '../content/procedural-coloring';
-import { ARTBOARD_LANDSCAPE } from '../core/constants';
+import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
 import type { ColoringPageDef, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 
@@ -254,11 +254,14 @@ export class ColoringPickerModal {
       card.dataset.pageId = page.id;
       card.setAttribute('aria-label', `Coloring sheet: ${page.title}`);
 
+      const isPortraitVp = typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
+      const usePortrait = isPortraitVp && Boolean(page.portraitSvgBody);
+      const vb = usePortrait ? ARTBOARD_PORTRAIT : ARTBOARD_LANDSCAPE;
       const thumbSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      thumbSvg.setAttribute('viewBox', `0 0 ${ARTBOARD_LANDSCAPE.width} ${ARTBOARD_LANDSCAPE.height}`);
+      thumbSvg.setAttribute('viewBox', `0 0 ${vb.width} ${vb.height}`);
       thumbSvg.setAttribute('class', 'coloring-thumb-svg');
       thumbSvg.setAttribute('aria-hidden', 'true');
-      thumbSvg.innerHTML = page.svgBody;
+      thumbSvg.innerHTML = usePortrait && page.portraitSvgBody ? page.portraitSvgBody : page.svgBody;
       card.appendChild(thumbSvg);
 
       const dots = document.createElement('span');

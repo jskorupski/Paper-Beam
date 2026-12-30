@@ -13,7 +13,7 @@ import {
   svgToadstool,
 } from '../procedural-coloring/svg-primitives';
 
-type SkyStyle =
+export type SkyStyle =
   | 'sunny'
   | 'clouds_only'
   | 'night_magic'
@@ -25,7 +25,7 @@ type SkyStyle =
   | 'party_bunting'
   | 'rainbow_sparkle';
 
-type GroundStyle =
+export type GroundStyle =
   | 'meadow_flowers'
   | 'hills_stars'
   | 'seabed_shells'
@@ -35,11 +35,15 @@ type GroundStyle =
   | 'clouds'
   | 'none';
 
-interface PortraitSpec {
+export interface PortraitSpec {
   scale: number;
   centerY: number;
   sky: SkyStyle;
   ground: GroundStyle;
+}
+
+export function getCuratedLayoutSpec(pageId: string): PortraitSpec {
+  return PORTRAIT_SPECS[pageId] ?? DEFAULT_PORTRAIT_SPEC;
 }
 
 const DEFAULT_PORTRAIT_SPEC: PortraitSpec = {

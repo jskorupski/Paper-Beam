@@ -101,6 +101,7 @@ export class CanvasStack {
     this.displayCtx = ctx;
     const clipCanvas = this.registry.allocateCanvas('l4-clip-preview', WET_TILE_SIZE, WET_TILE_SIZE);
     this.previewClipTile = { canvas: clipCanvas, ctx: clipCanvas.getContext('2d') };
+    this.coloring.setOnCrispRefresh(() => this.redraw(true));
     const dims = HostBuild.resolveInitialArtboardDimsOp(initialSizeOrPortrait);
     [this.initialWidth, this.initialHeight] = [dims.width, dims.height];
     this.resizeArtboard(dims.width, dims.height, 'play');

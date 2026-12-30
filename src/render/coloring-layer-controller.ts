@@ -79,9 +79,14 @@ export class ColoringLayerController {
   private cacheStore: ColoringCacheStore | null = null;
   private pendingProceduralCache: { pageId: string; row: CompiledColoringCacheRow } | null = null;
   private loadEpoch = 0;
+  private onCrispRefresh?: () => void;
 
   setCacheStore(store: ColoringCacheStore | null): void {
     this.cacheStore = store;
+  }
+
+  setOnCrispRefresh(cb: (() => void) | undefined): void {
+    this.onCrispRefresh = cb;
   }
 
   getActivePageId(): string | null {
@@ -221,9 +226,13 @@ export class ColoringLayerController {
       return { loadedPageId: this.activePageId };
     }
 
-    const selected = selectColoringSvgForDimensions(page, w, h, resolvedPlace.orientation);
-    const idbSuffix = placement ? `:${placementKey}` : '';
-    const pageKey = `${page.id}:${w}x${h}${idbSuffix}:${hashSvgBody(selected.svgBody)}`;
+    const selected =
+      resolvedPlace.framing === 'adaptive' && page.composeAdaptiveSvg
+        ? {
+            svgBody: page.composeAdaptiveSvg(resolvedPlace.sourceWidth ?? w, resolvedPlace.sourceHeight ?? h),
+          }
+        : selectColoringSvgForDimensions(page, w, h, resolvedPlace.orientation);
+    const pageKey = `${page.id}:${w}x${h}:${placementKey}:${hashSvgBody(selected.svgBody)}`;
     const memCacheKey = `${pageId}:${w}x${h}:${placementKey}`;
     if (this.cacheStore) {
       try {
@@ -515,28 +524,103 @@ export class ColoringLayerController {
       sCtx.clearRect(0, 0, newW, newH);
       sCtx.drawImage(this.lineArtCanvas, sx, sy, sw, sh, layout.dx, layout.dy, layout.drawW, layout.drawH);
       const imgData = sCtx.getImageData(0, 0, newW, newH);
+      // Harden bilinear anti-aliased ink barriers so post-rotation flood fill never leaks
+      for (let i = 3; i < imgData.data.length; i += 4) {
+        if (imgData.data[i] >= 44) imgData.data[i] = Math.min(255, Math.round(imgData.data[i] * 1.65));
+      }
       this.clearRegionMaskCache(registry);
       const nextCanvas = registry.allocateCanvas('l2-coloring-lines', newW, newH);
       nextCanvas.getContext('2d')?.putImageData(imgData, 0, 0);
       this.lineArtCanvas = nextCanvas;
       this.regionMap = buildRegionIdMap(imgData.data, newW, newH);
       const prev = this.placementLayout;
-      if (prev) {
-        this.placementLayout = {
-          orientation: prev.orientation,
-          dx: Math.round(layout.dx + (prev.dx - sx) * layout.scale),
-          dy: Math.round(layout.dy + (prev.dy - sy) * layout.scale),
-          drawW: Math.round(prev.drawW * layout.scale),
-          drawH: Math.round(prev.drawH * layout.scale),
-        };
-      }
-      const cacheKey = this.placementLayout
-        ? `${this.activePageId}:${newW}x${newH}:${formatColoringPlacementKey(this.placementLayout)}`
-        : `${this.activePageId}:${newW}x${newH}`;
+      this.placementLayout = prev
+        ? {
+            orientation: prev.orientation,
+            dx: Math.round(layout.dx + (prev.dx - sx) * layout.scale),
+            dy: Math.round(layout.dy + (prev.dy - sy) * layout.scale),
+            drawW: Math.round(prev.drawW * layout.scale),
+            drawH: Math.round(prev.drawH * layout.scale),
+            ...(prev.framing ? { framing: prev.framing } : {}),
+            ...(prev.sourceWidth ? { sourceWidth: prev.sourceWidth } : {}),
+            ...(prev.sourceHeight ? { sourceHeight: prev.sourceHeight } : {}),
+          }
+        : {
+            orientation: oldH > oldW ? 'portrait' : 'landscape',
+            dx: Math.round(layout.dx - sx * layout.scale),
+            dy: Math.round(layout.dy - sy * layout.scale),
+            drawW: Math.round(oldW * layout.scale),
+            drawH: Math.round(oldH * layout.scale),
+          };
+      const cacheKey = `${this.activePageId}:${newW}x${newH}:${formatColoringPlacementKey(this.placementLayout)}`;
       this.cachePageSnapshot(cacheKey, nextCanvas, this.regionMap, imgData.data, this.placementLayout);
+      if (!this.activePageId.startsWith('custom-coloring-') && typeof Image !== 'undefined') {
+        void this.refreshCrispVectorAfterRemap(
+          this.activePageId,
+          newW,
+          newH,
+          { ...this.placementLayout },
+          registry
+        );
+      }
     } finally {
       staging.width = 0;
       staging.height = 0;
+    }
+  }
+
+  private async refreshCrispVectorAfterRemap(
+    targetPageId: string,
+    newW: number,
+    newH: number,
+    targetPlace: ColoringPlacementLayout,
+    registry: CanvasSurfaceRegistry
+  ): Promise<void> {
+    const epoch = ++this.loadEpoch;
+    const page = getColoringPageById(targetPageId);
+    if (!page) return;
+    const tempReg = {
+      allocateCanvas: (_id: string, w: number, h: number) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        return c;
+      },
+    } as unknown as CanvasSurfaceRegistry;
+    let scratch: HTMLCanvasElement | null = null;
+    try {
+      const crisp = await rasterizeColoringPage(page, tempReg, newW, newH, targetPlace);
+      scratch = crisp.lineArtCanvas;
+      if (
+        epoch !== this.loadEpoch ||
+        this.activePageId !== targetPageId ||
+        !this.lineArtCanvas ||
+        this.lineArtCanvas.width !== newW ||
+        this.lineArtCanvas.height !== newH
+      ) {
+        return;
+      }
+      const ctx = this.lineArtCanvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, newW, newH);
+      ctx.drawImage(scratch, 0, 0);
+      this.clearRegionMaskCache(registry);
+      this.regionMap = crisp.regionMap;
+      const rawView = new Uint8ClampedArray(
+        crisp.rgbaBytes.buffer,
+        crisp.rgbaBytes.byteOffset,
+        crisp.rgbaBytes.byteLength
+      );
+      const cacheKey = `${targetPageId}:${newW}x${newH}:${formatColoringPlacementKey(targetPlace)}`;
+      this.cachePageSnapshot(cacheKey, this.lineArtCanvas, this.regionMap, rawView, targetPlace);
+      this.onCrispRefresh?.();
+    } catch {
+      // Keep hardened bilinear fallback on SVG load cancellation
+    } finally {
+      if (scratch) {
+        scratch.width = 0;
+        scratch.height = 0;
+      }
     }
   }
 

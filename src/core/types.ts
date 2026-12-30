@@ -55,6 +55,8 @@ export interface ColoringPageDef {
   svgBody: string;
   /** Optional portrait SVG inner paths rendered inside canonical `viewBox="0 0 1200 1600"` */
   portraitSvgBody?: string;
+  /** Optional adaptive full-bleed SVG composer for arbitrary viewport artboard dimensions. */
+  composeAdaptiveSvg?: (targetWidth: number, targetHeight: number) => string;
 }
 
 export type ShapeKind =
@@ -453,6 +455,9 @@ export interface ColoringPlacementLayout {
   dy: number;
   drawW: number;
   drawH: number;
+  framing?: 'adaptive' | 'legacy';
+  sourceWidth?: number;
+  sourceHeight?: number;
 }
 
 export interface StoredArtworkMeta {

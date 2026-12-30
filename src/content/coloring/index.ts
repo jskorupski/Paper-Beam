@@ -1,5 +1,6 @@
 import type { ColoringPageDef, ThemeId } from '../../core/types';
 import { isProceduralColoringId, resolveProceduralColoringPage } from '../procedural-coloring';
+import { composeAdaptiveCuratedSvg } from './adaptive-composer';
 import { ANIMALS_COLORING_PAGES } from './animals';
 import { DINOS_OCEAN_COLORING_PAGES } from './dinos-ocean';
 import { EVERYDAY_COLORING_PAGES } from './everyday';
@@ -33,6 +34,7 @@ export const ALL_COLORING_PAGES: readonly ColoringPageDef[] = [
 ].map((page) => ({
   ...page,
   portraitSvgBody: page.portraitSvgBody ?? buildCuratedPortraitSvgBody(page),
+  composeAdaptiveSvg: (w, h) => composeAdaptiveCuratedSvg(page, w, h),
 }));
 
 export function getColoringPageById(pageId: string): ColoringPageDef | undefined {

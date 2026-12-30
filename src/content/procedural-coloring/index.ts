@@ -1,5 +1,6 @@
 import { createPrng } from '../../core/prng';
 import type { ColoringComplexity, ColoringPageDef } from '../../core/types';
+import { composeAdaptiveProceduralSvg } from './adaptive-backdrop';
 import { renderPortraitBackdrop } from './backdrops-portrait';
 import { buildCreaturesPage } from './creatures-builder';
 import { buildFantasyPage } from './fantasy-builder';
@@ -73,6 +74,7 @@ export function generateProceduralColoringPage(recipe: ProceduralRecipeV1): Colo
     complexity: recipe.complexity,
     svgBody: built.svgBody,
     portraitSvgBody,
+    composeAdaptiveSvg: (w, h) => composeAdaptiveProceduralSvg({ recipe, built, width: w, height: h }),
   };
 }
 

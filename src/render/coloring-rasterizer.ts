@@ -43,7 +43,7 @@ export function selectColoringSvgForDimensions(
   };
 }
 
-/** Computes uniform aspect-fitted centered placement inside `(targetWidth, targetHeight)`. */
+/** Computes uniform aspect-fitted centered placement (or adaptive full-bleed when supported). */
 export function computeDefaultColoringPlacement(
   page: ColoringPageDef,
   targetWidth: number,
@@ -52,16 +52,28 @@ export function computeDefaultColoringPlacement(
 ): ColoringPlacementLayout {
   const width = Math.max(1, Math.round(targetWidth));
   const height = Math.max(1, Math.round(targetHeight));
+  if (page.composeAdaptiveSvg && !forcedOrientation) {
+    return {
+      orientation: height > width ? 'portrait' : 'landscape',
+      dx: 0,
+      dy: 0,
+      drawW: width,
+      drawH: height,
+      framing: 'adaptive',
+      sourceWidth: width,
+      sourceHeight: height,
+    };
+  }
   const { srcW, srcH, orientation } = selectColoringSvgForDimensions(page, width, height, forcedOrientation);
   const scale = Math.min(width / srcW, height / srcH);
   const drawW = Math.max(1, Math.round(srcW * scale));
   const drawH = Math.max(1, Math.round(srcH * scale));
   const dx = Math.round((width - drawW) / 2);
   const dy = Math.round((height - drawH) / 2);
-  return { orientation, dx, dy, drawW, drawH };
+  return { orientation, dx, dy, drawW, drawH, framing: 'legacy' };
 }
 
-/** Validates a restored `placement` against SVG proportions (<= 3% aspect drift), healing stretched boxes. */
+/** Validates a restored `placement` against SVG proportions (<= 3% aspect drift), preserving legacy parity. */
 export function sanitizeColoringPlacement(
   page: ColoringPageDef,
   targetWidth: number,
@@ -73,14 +85,33 @@ export function sanitizeColoringPlacement(
   }
   const width = Math.max(1, Math.round(targetWidth));
   const height = Math.max(1, Math.round(targetHeight));
-  const { srcW, srcH } = selectColoringSvgForDimensions(page, width, height, placement.orientation);
-  const sAr = srcW / srcH;
-  const pAr = placement.drawW / placement.drawH;
   const intersects =
     placement.dx < width &&
     placement.dy < height &&
     placement.dx + placement.drawW > 0 &&
     placement.dy + placement.drawH > 0;
+  if (placement.framing === 'adaptive' && page.composeAdaptiveSvg) {
+    const srcW = Math.max(1, Math.round(placement.sourceWidth ?? width));
+    const srcH = Math.max(1, Math.round(placement.sourceHeight ?? height));
+    const sAr = srcW / srcH;
+    const pAr = placement.drawW / placement.drawH;
+    if (!intersects || Math.max(pAr / sAr, sAr / pAr) > 1.03) {
+      return computeDefaultColoringPlacement(page, width, height);
+    }
+    return {
+      orientation: placement.orientation,
+      dx: Math.round(placement.dx),
+      dy: Math.round(placement.dy),
+      drawW: Math.round(placement.drawW),
+      drawH: Math.round(placement.drawH),
+      framing: 'adaptive',
+      sourceWidth: srcW,
+      sourceHeight: srcH,
+    };
+  }
+  const { srcW, srcH } = selectColoringSvgForDimensions(page, width, height, placement.orientation);
+  const sAr = srcW / srcH;
+  const pAr = placement.drawW / placement.drawH;
   if (!intersects || Math.max(pAr / sAr, sAr / pAr) > 1.03) {
     return computeDefaultColoringPlacement(page, width, height, placement.orientation);
   }
@@ -90,15 +121,19 @@ export function sanitizeColoringPlacement(
     dy: Math.round(placement.dy),
     drawW: Math.round(placement.drawW),
     drawH: Math.round(placement.drawH),
+    ...(placement.framing === 'legacy' ? { framing: 'legacy' as const } : {}),
   };
 }
 
 /** Formats a placement layout into a deterministic cache key segment. */
 export function formatColoringPlacementKey(placement: ColoringPlacementLayout): string {
-  return `${placement.orientation}:${placement.dx},${placement.dy},${placement.drawW}x${placement.drawH}`;
+  const base = `${placement.orientation}:${placement.dx},${placement.dy},${placement.drawW}x${placement.drawH}`;
+  return placement.framing === 'adaptive'
+    ? `${base}:adaptive:${placement.sourceWidth ?? 0}x${placement.sourceHeight ?? 0}`
+    : base;
 }
 
-/** Compares two optional placement layouts for exact coordinate equality. */
+/** Compares two optional placement layouts for exact coordinate and framing equality. */
 export function coloringPlacementsEqual(
   a?: ColoringPlacementLayout | null,
   b?: ColoringPlacementLayout | null
@@ -110,7 +145,10 @@ export function coloringPlacementsEqual(
     a.dx === b.dx &&
     a.dy === b.dy &&
     a.drawW === b.drawW &&
-    a.drawH === b.drawH
+    a.drawH === b.drawH &&
+    (a.framing ?? 'legacy') === (b.framing ?? 'legacy') &&
+    (a.sourceWidth ?? 0) === (b.sourceWidth ?? 0) &&
+    (a.sourceHeight ?? 0) === (b.sourceHeight ?? 0)
   );
 }
 
@@ -296,12 +334,21 @@ export async function rasterizeColoringPage(
   const width = Math.max(1, Math.round(targetWidth));
   const height = Math.max(1, Math.round(targetHeight));
   const resolvedPlacement = sanitizeColoringPlacement(page, width, height, placement);
-  const { svgBody, srcW, srcH } = selectColoringSvgForDimensions(
-    page,
-    width,
-    height,
-    resolvedPlacement.orientation
-  );
+  const isAdaptive =
+    resolvedPlacement.framing === 'adaptive' && typeof page.composeAdaptiveSvg === 'function';
+  const selected = isAdaptive
+    ? null
+    : selectColoringSvgForDimensions(page, width, height, resolvedPlacement.orientation);
+  const srcW = isAdaptive
+    ? Math.max(1, Math.round(resolvedPlacement.sourceWidth ?? width))
+    : (selected?.srcW ?? width);
+  const srcH = isAdaptive
+    ? Math.max(1, Math.round(resolvedPlacement.sourceHeight ?? height))
+    : (selected?.srcH ?? height);
+  const svgBody =
+    isAdaptive && page.composeAdaptiveSvg
+      ? page.composeAdaptiveSvg(srcW, srcH)
+      : (selected?.svgBody ?? page.svgBody);
   const { dx, dy, drawW, drawH } = resolvedPlacement;
 
   const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', width, height);
