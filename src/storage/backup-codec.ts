@@ -5,6 +5,7 @@ import type {
   BackupSerializedArtwork,
   BackupSerializedPattern,
   BackupSerializedSticker,
+  ColoringPlacementLayout,
   LayerBlendMode,
   LayerMetaSnapshot,
   PaperId,
@@ -398,7 +399,7 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
     compositeBytes,
   };
   if (typeof raw.coloringSheetId === 'string') meta.coloringSheetId = raw.coloringSheetId;
-  const parseLayout = (val: unknown) => {
+  const parseLayout = (val: unknown): ColoringPlacementLayout | undefined => {
     if (!isPlainObject(val)) return undefined;
     if (
       (val.orientation === 'portrait' || val.orientation === 'landscape') &&
@@ -409,13 +410,20 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
       isFiniteNum(val.drawH) &&
       val.drawH > 0
     ) {
+      const framing: ColoringPlacementLayout['framing'] =
+        val.framing === 'adaptive' || val.framing === 'legacy' ? val.framing : undefined;
+      const sourceWidth = isValidDim(val.sourceWidth) ? val.sourceWidth : undefined;
+      const sourceHeight = isValidDim(val.sourceHeight) ? val.sourceHeight : undefined;
       return {
         orientation: val.orientation,
         dx: val.dx,
         dy: val.dy,
         drawW: val.drawW,
         drawH: val.drawH,
-      } as const;
+        ...(framing ? { framing } : {}),
+        ...(sourceWidth !== undefined ? { sourceWidth } : {}),
+        ...(sourceHeight !== undefined ? { sourceHeight } : {}),
+      };
     }
     return undefined;
   };

@@ -162,9 +162,8 @@
   }
 
   #app-shell[data-tier="studio"] .color-tray-popover #palette-tabs {
-    border: 0;
+    border-color: transparent;
     background: transparent;
-    padding: 0;
   }
 
   #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-mix {

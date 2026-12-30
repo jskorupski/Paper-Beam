@@ -153,6 +153,33 @@
     z-index: 28;
   }
 
+  @media (min-aspect-ratio: 9 / 10) and (max-height: 880px) {
+    #app-shell #sticker-studio-drawer {
+      top: 6px;
+      bottom: calc(var(--paint-dish-height, 56px) + 72px);
+      left: auto;
+      right: 0;
+      width: min(376px, 47%);
+      padding: 8px;
+      max-height: calc(100% - var(--paint-dish-height, 56px) - 80px);
+    }
+
+    #app-shell #sticker-studio-drawer .sticker-pack-pane > .coloring-theme-tabs > .theme-tab-btn {
+      flex: 0 0 46px;
+      min-width: 46px;
+      padding: 0 4px;
+    }
+
+    #app-shell #sticker-studio-drawer .sticker-drawer-head {
+      flex-wrap: wrap;
+    }
+
+    #app-shell #sticker-studio-drawer .sticker-finish-strip {
+      order: 3;
+      flex-basis: 100%;
+    }
+  }
+
   #app-shell .layers-popover,
   #app-shell .layers-popover,
   body.left-handed #app-shell .layers-popover {
@@ -240,7 +267,9 @@
 /* 5. Compact 320px-359px Live Stickers Drawer & Color Tray Head (0px horizontal clip, >= 6px sibling gaps) */
 @media (max-width: 359px) {
   #sticker-studio-drawer {
-    max-height: min(50dvh, 280px);
+    left: -4px;
+    right: -4px;
+    max-height: min(calc(50% + 22px), 278px);
     padding: 6px 2px;
     gap: 6px;
   }

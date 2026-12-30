@@ -550,29 +550,48 @@
 
   .sticker-drawer {
     position: absolute;
-    left: 4px;
-    right: 4px;
-    bottom: 52px;
+    left: 2px;
+    right: 2px;
+    bottom: 2px;
     z-index: 28;
     overflow: hidden;
-    padding: 8px 10px;
+    padding: 6px 6px;
+    gap: 6px;
     border-radius: 18px;
-    max-height: min(44dvh, 320px);
+    max-height: min(calc(50% + 16px), 368px);
   }
 
   .sticker-drawer-head {
+    flex-wrap: nowrap;
     gap: 6px;
   }
 
+  .sticker-drawer #sticker-mode-switch,
+  .sticker-drawer .sticker-finish-strip {
+    order: 0;
+    flex-basis: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    gap: 6px;
+  }
+
+  .sticker-drawer .sticker-drawer-head .cta-label {
+    display: none;
+  }
+
+  .sticker-drawer .finish-chip,
   .sticker-drawer .palette-tab {
+    width: 44px;
+    min-width: 44px;
     height: 44px;
     min-height: 44px;
-    padding: 0 8px;
+    padding: 0;
   }
 
   .sticker-drawer #sticker-draw-canvas {
-    width: clamp(120px, 22dvh, 168px);
-    height: clamp(120px, 22dvh, 168px);
+    width: clamp(120px, 16dvh, 136px);
+    height: clamp(120px, 16dvh, 136px);
   }
 
   .tool-rail {
