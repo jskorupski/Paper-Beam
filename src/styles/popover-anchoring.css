@@ -240,7 +240,7 @@
 /* 5. Compact 320px-359px Live Stickers Drawer & Color Tray Head (0px horizontal clip, >= 6px sibling gaps) */
 @media (max-width: 359px) {
   #sticker-studio-drawer {
-    max-height: min(54dvh, 304px);
+    max-height: min(50dvh, 280px);
     padding: 6px 2px;
     gap: 6px;
   }

@@ -2,6 +2,7 @@ import { getSymmetryGuideLines } from '../core/fold-math';
 import { renderShapeCommand } from '../core/shapes';
 import type { LayerBlendMode, PaperId, ShapeCommand, SymmetryMode } from '../core/types';
 import { computeSheetCameraTransform } from '../core/viewport-canvas-math';
+import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { getPaperEmbossPattern, getPaperTileCanvas } from './paper-textures';
 import { mergeDisjointDirtyRects } from './stack-dirty-rect';
 import type { StickerLayerManager } from './sticker-layer';
@@ -35,6 +36,7 @@ export interface DisplayCompositeInput {
   matBgColor?: string;
   isDarkTheme?: boolean;
   displayScale?: number;
+  registry?: CanvasSurfaceRegistry;
   outputWidth?: number;
   outputHeight?: number;
   activePaper: PaperId;
@@ -73,6 +75,7 @@ interface CachedPaperPattern {
 }
 
 const patternCache = new WeakMap<CanvasRenderingContext2D, Map<PaperId, CachedPaperPattern>>();
+const STARRY_TINT_SURFACE_ID = 'l2-starry-tint';
 let starryLineArtCacheCanvas: HTMLCanvasElement | null = null;
 let starryLineArtCacheSrc: HTMLCanvasElement | null = null;
 let starryLineArtCacheW = 0;
@@ -81,7 +84,8 @@ let starryLineArtCacheH = 0;
 /**
  * Releases the cached offscreen tint buffer used when inverting line art onto Midnight Paper.
  */
-export function disposeStarryInkTintCache(): void {
+export function disposeStarryInkTintCache(registry?: CanvasSurfaceRegistry): void {
+  if (registry) registry.releaseCanvas(STARRY_TINT_SURFACE_ID);
   if (starryLineArtCacheCanvas) {
     starryLineArtCacheCanvas.width = 0;
     starryLineArtCacheCanvas.height = 0;
@@ -95,7 +99,8 @@ export function disposeStarryInkTintCache(): void {
 function getStarryTintedLineArt(
   src: HTMLCanvasElement,
   logicalWidth: number,
-  logicalHeight: number
+  logicalHeight: number,
+  registry?: CanvasSurfaceRegistry
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   if (
@@ -106,11 +111,15 @@ function getStarryTintedLineArt(
   ) {
     return starryLineArtCacheCanvas;
   }
-  if (!starryLineArtCacheCanvas) {
-    starryLineArtCacheCanvas = document.createElement('canvas');
+  if (registry) {
+    starryLineArtCacheCanvas = registry.allocateCanvas(STARRY_TINT_SURFACE_ID, logicalWidth, logicalHeight);
+  } else {
+    if (!starryLineArtCacheCanvas) {
+      starryLineArtCacheCanvas = document.createElement('canvas');
+    }
+    starryLineArtCacheCanvas.width = logicalWidth;
+    starryLineArtCacheCanvas.height = logicalHeight;
   }
-  starryLineArtCacheCanvas.width = logicalWidth;
-  starryLineArtCacheCanvas.height = logicalHeight;
   const tctx = starryLineArtCacheCanvas.getContext('2d');
   if (!tctx) return null;
   tctx.clearRect(0, 0, logicalWidth, logicalHeight);
@@ -257,10 +266,11 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   const scaleY = samplePt ? 1 : cam ? cam.scale : targetH / logicalHeight;
   const tx = samplePt ? -samplePt.x : cam ? cam.sheetLeft : 0;
   const ty = samplePt ? -samplePt.y : cam ? cam.sheetTop : 0;
-  const displayScale = Math.max(1, Math.min(2, input.displayScale ?? 1));
+  const rawBackingScale = Math.max(0.25, input.displayScale ?? 1);
+  const displayScale = Math.max(1, Math.min(2, rawBackingScale));
   const insetRadius = Math.round(10 * displayScale);
   const isDarkTheme = Boolean(input.isDarkTheme);
-  const insetEdgeThreshold = Math.max(6, Math.round(4 * displayScale));
+  const insetEdgeThreshold = Math.max(8, Math.round(6 * displayScale));
   const isInset =
     Boolean(cam) &&
     cam !== null &&
@@ -526,12 +536,12 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   }
 
   if (starryLineArtCacheCanvas && (input.activePaper !== 'starry_midnight' || !input.lineArtCanvas)) {
-    disposeStarryInkTintCache();
+    disposeStarryInkTintCache(input.registry);
   }
   if (input.lineArtCanvas && input.showLineArt !== false) {
     const tinted =
       input.activePaper === 'starry_midnight'
-        ? getStarryTintedLineArt(input.lineArtCanvas, logicalWidth, logicalHeight)
+        ? getStarryTintedLineArt(input.lineArtCanvas, logicalWidth, logicalHeight, input.registry)
         : null;
     for (const rc of drawRegions) {
       const rw = Math.max(1, rc.maxX - rc.minX);
@@ -540,8 +550,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     }
   }
 
-  const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
-  const cssScale = cam ? cam.scale / dpr : 1;
+  const cssScale = cam ? cam.scale / rawBackingScale : 1;
   input.stickers.renderToContext(
     ctx,
     showOverlays ? input.selectedStickerId : null,

@@ -319,9 +319,18 @@ export async function captureCleanSnapshotBuffersOp(
     | 'includeTransientOverlays'
   > & { showLineArt?: boolean }
 ): Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null> {
-  const ratio = Math.min(1, 360 / Math.max(1, input.logicalWidth));
-  const tw = Math.max(64, Math.round(input.logicalWidth * ratio));
-  const th = Math.max(48, Math.round(input.logicalHeight * ratio));
+  const srcW = Math.max(1, input.logicalWidth);
+  const srcH = Math.max(1, input.logicalHeight);
+  const rawRatio = Math.min(1, Math.sqrt(97_200 / (srcW * srcH)), 440 / Math.max(srcW, srcH));
+  let tw = Math.max(1, Math.round(srcW * rawRatio));
+  let th = Math.max(1, Math.round(srcH * rawRatio));
+  const minEdge = Math.min(tw, th);
+  const minAllowed = Math.min(120, srcW, srcH);
+  if (minEdge < minAllowed && minEdge > 0) {
+    const boost = Math.min(440 / Math.max(tw, th), minAllowed / minEdge);
+    tw = Math.max(1, Math.round(tw * boost));
+    th = Math.max(1, Math.round(th * boost));
+  }
   const thumbCanvas = document.createElement('canvas');
   thumbCanvas.width = tw;
   thumbCanvas.height = th;

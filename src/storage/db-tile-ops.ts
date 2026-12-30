@@ -41,6 +41,7 @@ export interface CommitArtworkDeltaParams {
   upserts: StoredTileRecord[];
   deletes: TileCoord[];
   replaceAllTiles?: boolean;
+  preserveUpdatedAt?: boolean;
   truncateFromSeq?: number;
   appendCmd?: { seq: number; seed: number; cmd: StudioCommand };
   appendCmds?: Array<{ seq: number; seed: number; cmd: StudioCommand }>;
@@ -71,6 +72,7 @@ export interface CommitUndoDeltaParams {
   upserts: StoredTileRecord[];
   deletes: TileCoord[];
   replaceAllTiles?: boolean;
+  preserveUpdatedAt?: boolean;
 }
 
 /** Inclusive composite key range matching all `256x256` tiles for `artworkId`. */
@@ -180,7 +182,7 @@ function applyDeltaMetaOnStore(
     const next: StoredArtworkMeta = {
       id: p.artworkId,
       createdAt: existing?.createdAt ?? now,
-      updatedAt: now,
+      updatedAt: p.preserveUpdatedAt && existing?.updatedAt ? existing.updatedAt : now,
       width: p.width,
       height: p.height,
       layerCount: p.layerCount,

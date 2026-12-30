@@ -1,4 +1,5 @@
 import type { CommandHistory } from '../core/command-log';
+import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
 import type * as T from '../core/types';
 import type { ExpandedArtboardLayout } from '../core/viewport-canvas-math';
 import type { CommandRunnerHost } from './command-runner';
@@ -12,7 +13,7 @@ import {
   restoreRotationOriginSnapshot,
   syncRotatedArtboardOp,
 } from './rotation-expansion';
-import type { StackInternalState } from './stack-host-builders';
+import { createStackInternalStateBase, type StackInternalState } from './stack-host-builders';
 import {
   type StackMutationCtx,
   stackPerformRedoWithFallback,
@@ -303,3 +304,187 @@ export function resolveRestoredInitialColoringLayout(
 
 /** Builds `StackInternalState` field updates and clears `rotationOrigin` safely. */
 export { clearRotationStateStore };
+
+export interface HibernatedL1State {
+  width: number;
+  height: number;
+  layerCount: number;
+  layersRle: Array<Uint8Array | null>;
+}
+
+/** RLE-compresses L1 paint layers and releases their IOSurface backing stores during Movie Replay (`CANVAS-MEM-01 <= 96 MB`). */
+export function hibernateStackL1Op(
+  s: StackInternalState,
+  releaseTransientCaches: () => void
+): HibernatedL1State | null {
+  if (typeof document === 'undefined' || s.layers.length === 0) return null;
+  releaseTransientCaches();
+  const w = s.logicalWidth;
+  const h = s.logicalHeight;
+  const layersRle: Array<Uint8Array | null> = [];
+  const staging = document.createElement('canvas');
+  staging.width = w;
+  staging.height = h;
+  try {
+    const sCtx = staging.getContext('2d', { willReadFrequently: true });
+    if (!sCtx) return null;
+    for (let i = 0; i < s.layers.length; i++) {
+      if (!s.layerHasPixels[i] || !s.layers[i] || s.layers[i].width <= 0) {
+        layersRle.push(null);
+        continue;
+      }
+      sCtx.clearRect(0, 0, w, h);
+      sCtx.drawImage(s.layers[i], 0, 0, w, h);
+      const raw = sCtx.getImageData(0, 0, w, h).data;
+      layersRle.push(compressRgba32(new Uint32Array(raw.buffer, raw.byteOffset, w * h)));
+    }
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
+  }
+  for (let i = 0; i < s.layers.length; i++) {
+    s.registry.releaseCanvas(`layer-${i}`);
+  }
+  return { width: w, height: h, layerCount: s.layers.length, layersRle };
+}
+
+/** Restores hibernated L1 paint layers back into `CanvasSurfaceRegistry` after Movie Replay closes. */
+export function wakeStackL1Op(
+  hibernated: HibernatedL1State | null,
+  s: StackInternalState,
+  ensureLayerCount: (count: number, preservePixels: boolean) => void
+): void {
+  if (!hibernated) return;
+  const { width, height, layerCount, layersRle } = hibernated;
+  s.layers.length = 0;
+  s.layerCtxs.length = 0;
+  ensureLayerCount(layerCount, false);
+  const staging = document.createElement('canvas');
+  staging.width = width;
+  staging.height = height;
+  try {
+    const sCtx = staging.getContext('2d', { willReadFrequently: true });
+    for (let i = 0; i < layersRle.length; i++) {
+      const rle = layersRle[i];
+      const ctx = s.layerCtxs[i];
+      if (!rle || !ctx || !sCtx) continue;
+      const img = sCtx.createImageData(width, height);
+      decompressRgba32Into(rle, new Uint32Array(img.data.buffer));
+      sCtx.putImageData(img, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(staging, 0, 0);
+    }
+  } finally {
+    staging.width = 0;
+    staging.height = 0;
+  }
+}
+
+export interface L1HibernationSlot {
+  state: HibernatedL1State | null;
+}
+
+export function performStackHibernateSlotOp(
+  slot: L1HibernationSlot,
+  s: StackInternalState,
+  releaseTransientCaches: () => void
+): void {
+  if (!slot.state) slot.state = hibernateStackL1Op(s, releaseTransientCaches);
+}
+
+export function performStackWakeSlotOp(
+  slot: L1HibernationSlot,
+  s: StackInternalState,
+  ensureLayerCount: (count: number, preservePixels: boolean) => void,
+  redraw: () => void
+): void {
+  if (!slot.state) return;
+  const h = slot.state;
+  slot.state = null;
+  wakeStackL1Op(h, s, ensureLayerCount);
+  redraw();
+}
+
+export function performStackResetAndMetaOp(
+  s: StackInternalState,
+  meta: {
+    width: number;
+    height: number;
+    paperId: T.PaperId;
+    coloringLayout: T.ColoringPlacementLayout | null;
+  }
+): {
+  initialWidth: number;
+  initialHeight: number;
+  initialPaper: T.PaperId;
+  initialColoringLayout: T.ColoringPlacementLayout | null;
+} {
+  s.symmetryMode = 'none';
+  s.transientShapePreview = null;
+  s.activePatternId = null;
+  s.wetPool.setSymmetryWarmReserve(false);
+  return {
+    initialWidth: meta.width,
+    initialHeight: meta.height,
+    initialPaper: meta.paperId,
+    initialColoringLayout: meta.coloringLayout,
+  };
+}
+
+export function buildStackReplayArgsOp(
+  runnerHost: CommandRunnerHost,
+  history: CommandHistory,
+  layerHasPixels: boolean[],
+  commands: readonly T.StudioCommand[],
+  tier: T.StudioTier,
+  initialColoringPageId: string | null,
+  initialColoringLayout: T.ColoringPlacementLayout | undefined,
+  cbs: {
+    resetBlank: (t: T.StudioTier) => void;
+    setInitialColoring: (p: string | null, t: T.StudioTier, l?: T.ColoringPlacementLayout) => Promise<void>;
+    ensureLayers: (c: number) => void;
+    loadColoring: (p: string | null, t: T.StudioTier, rec: boolean) => Promise<void>;
+    renderImmediate: () => void;
+  },
+  isCancelled?: () => boolean
+) {
+  return {
+    runnerHost,
+    history,
+    layerHasPixels,
+    commands,
+    tier,
+    initialColoringPageId,
+    initialColoringLayout,
+    ...cbs,
+    isCancelled,
+  };
+}
+
+/** Lazily constructs and syncs `StackInternalState` outside `CanvasStack` (`ARCH-ERGONOMICS-01`). */
+export function resolveStackInternalStateOp(
+  cached: StackInternalState | null,
+  src: Parameters<typeof createStackInternalStateBase>[0] & Partial<StackInternalState>,
+  overrides: Partial<StackInternalState>
+): StackInternalState {
+  const s = cached ?? createStackInternalStateBase(src);
+  return syncInternalStateFieldsOp(s, {
+    activeLayerIndex: src.activeLayerIndex,
+    initialPaper: src.initialPaper,
+    activePaper: src.activePaper,
+    initialColoringPageId: src.initialColoringPageId,
+    lineArtVisible: src.lineArtVisible,
+    logicalWidth: src.logicalWidth,
+    logicalHeight: src.logicalHeight,
+    baseSeed: src.baseSeed,
+    zoom: src.zoom,
+    panX: src.panX,
+    panY: src.panY,
+    symmetryMode: src.symmetryMode,
+    currentTier: src.currentTier,
+    selectedStickerId: src.selectedStickerId,
+    activePatternId: src.activePatternId,
+    transientShapePreview: src.transientShapePreview,
+    ...overrides,
+  });
+}

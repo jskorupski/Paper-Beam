@@ -639,6 +639,7 @@ export function renderReplayDisplayFrameOp(params: {
   let nextScratchCtx = params.scratchCtx;
   compositeDisplayFrame({
     ctx: params.ctx,
+    registry: params.registry,
     logicalWidth: params.logicalWidth,
     logicalHeight: params.logicalHeight,
     outputWidth: params.displayWidth,

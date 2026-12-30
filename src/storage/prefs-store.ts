@@ -7,6 +7,11 @@ import {
 } from '../core/brush-math';
 import { PREFS_STORAGE_KEY } from '../core/constants';
 import type { BrushEdgeMode, BrushToolId, StudioPreferences } from '../core/types';
+import {
+  EXPANDED_ARTBOARD_MAX_PIXELS,
+  MAX_ARTBOARD_DIM,
+  MIN_ARTBOARD_DIM,
+} from '../core/viewport-canvas-math';
 
 /** Returns baseline child-safe preferences, inheriting OS `prefers-reduced-motion`. */
 export function createDefaultPreferences(): StudioPreferences {
@@ -59,13 +64,13 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
   const rawLastW = typeof obj.lastActiveWidth === 'number' ? Math.round(obj.lastActiveWidth) : 0;
   const rawLastH = typeof obj.lastActiveHeight === 'number' ? Math.round(obj.lastActiveHeight) : 0;
   const lastDimsValid =
-    rawLastW >= 640 &&
-    rawLastW <= 2304 &&
-    rawLastH >= 640 &&
-    rawLastH <= 2304 &&
-    rawLastW * rawLastH <= 2_400_000 &&
-    rawLastW / rawLastH >= 0.42 &&
-    rawLastW / rawLastH <= 2.75;
+    rawLastW >= MIN_ARTBOARD_DIM &&
+    rawLastW <= MAX_ARTBOARD_DIM &&
+    rawLastH >= MIN_ARTBOARD_DIM &&
+    rawLastH <= MAX_ARTBOARD_DIM &&
+    rawLastW * rawLastH <= EXPANDED_ARTBOARD_MAX_PIXELS &&
+    rawLastW / rawLastH >= 0.34 &&
+    rawLastW / rawLastH <= 3.3;
 
   const activeTool =
     typeof obj.activeTool === 'string' && Object.hasOwn(BRUSH_SPECS, obj.activeTool)

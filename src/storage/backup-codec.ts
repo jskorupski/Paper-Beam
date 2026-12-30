@@ -175,12 +175,17 @@ function isValidStudioCommand(raw: unknown): raw is StudioCommand {
         isFiniteNum(raw.sx) &&
         isFiniteNum(raw.sy) &&
         isFiniteNum(raw.sw) &&
+        raw.sw > 0 &&
         isFiniteNum(raw.sh) &&
+        raw.sh > 0 &&
         isFiniteNum(raw.dx) &&
         isFiniteNum(raw.dy) &&
         isFiniteNum(raw.drawW) &&
+        raw.drawW > 0 &&
         isFiniteNum(raw.drawH) &&
-        isFiniteNum(raw.scale)
+        raw.drawH > 0 &&
+        isFiniteNum(raw.scale) &&
+        raw.scale > 0
       );
     default:
       return false;

@@ -71,12 +71,13 @@ export function getCameraTransformOp(
 
 /** Computes minimum zoom needed so the sheet fills the stage minus rail margin (`COVER_FILL`). */
 export function getCoverFillZoomOp(h: ViewportCameraHost, railSlotPx = 0): number {
+  const scaledRail = railSlotPx > 0 ? railSlotPx * resolveDisplayBackingScale(h) : 0;
   return computeCoverFillZoom(
     h.vp.width || h.logicalWidth,
     h.vp.height || h.logicalHeight,
     h.logicalWidth,
     h.logicalHeight,
-    railSlotPx
+    scaledRail
   );
 }
 
@@ -197,7 +198,7 @@ function resolveDisplayBackingScale(h: ViewportCameraHost): number {
       ? h.cachedCanvasRect.width
       : h.displayCanvas.clientWidth;
   if (cw > 0 && h.vp.width > 0) {
-    return Math.max(1, Math.min(2, h.vp.width / cw));
+    return Math.min(2, h.vp.width / cw);
   }
   return 1;
 }
@@ -264,6 +265,7 @@ export function renderViewportCompositeOp(
   const result = compositeDisplayFrame({
     ...activeBaseInput,
     ctx: h.displayCtx,
+    registry: h.registry,
     displayWidth: h.vp.width || undefined,
     displayHeight: h.vp.height || undefined,
     matBgColor: isDarkTheme ? MAT_BG_DARK : MAT_BG_LIGHT,

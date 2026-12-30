@@ -51,7 +51,12 @@ function createLayerMiniThumb(
     tctx.fillStyle = PAPER_STOCKS[paperId]?.baseHex ?? '#FCF9F2';
     tctx.fillRect(0, 0, thumb.width, thumb.height);
     if (layerCanvas && layerCanvas.width > 0 && layerCanvas.height > 0) {
-      tctx.drawImage(layerCanvas, 0, 0, thumb.width, thumb.height);
+      const scale = Math.min(thumb.width / layerCanvas.width, thumb.height / layerCanvas.height);
+      const dw = Math.max(1, Math.round(layerCanvas.width * scale));
+      const dh = Math.max(1, Math.round(layerCanvas.height * scale));
+      const dx = Math.round((thumb.width - dw) * 0.5);
+      const dy = Math.round((thumb.height - dh) * 0.5);
+      tctx.drawImage(layerCanvas, dx, dy, dw, dh);
     }
   }
   return thumb;

@@ -508,6 +508,7 @@ export async function materializeTilesOp(params: {
     await db.commitUndoDelta({
       artworkId,
       revision: 1,
+      preserveUpdatedAt: true,
       commandCursor: commandCount,
       replayVersion,
       width: dims.width,

@@ -81,12 +81,20 @@ export function resolveShapeStampRadius(
 export function resolveShapeTrailBaseRadius(
   tier: StudioTier,
   sizePreset: ShapeSizePreset,
-  brushSizePx: number
+  brushSizePx: number,
+  dims?: { width: number; height: number }
 ): number {
-  if (tier === 'play') {
-    return sizePreset === 's' ? 22 : sizePreset === 'l' ? 50 : 34;
-  }
-  return Math.max(18, Math.min(58, Math.round(brushSizePx * 1.25)));
+  const base =
+    tier === 'play'
+      ? sizePreset === 's'
+        ? 22
+        : sizePreset === 'l'
+          ? 50
+          : 34
+      : Math.max(18, Math.min(58, Math.round(brushSizePx * 1.25)));
+  if (!dims || dims.width <= 0 || dims.height <= 0) return base;
+  const scale = Math.max(0.72, Math.min(1.15, Math.min(dims.width, dims.height) / 1200));
+  return Math.max(16, Math.round(base * scale));
 }
 
 /**
@@ -280,7 +288,12 @@ export class ShapeInteractionController {
 
   private getTrailBaseRadius(): number {
     const prefs = this.getPrefs();
-    return resolveShapeTrailBaseRadius(prefs.tier, this.sizePreset, prefs.brushSizePx);
+    return resolveShapeTrailBaseRadius(
+      prefs.tier,
+      this.sizePreset,
+      prefs.brushSizePx,
+      this.stack.getDimensions()
+    );
   }
 
   private buildPreviewCommand(cx: number, cy: number, rx: number, ry: number): ShapeCommand | null {

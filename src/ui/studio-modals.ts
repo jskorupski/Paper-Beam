@@ -109,7 +109,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   let stickerStudioRef: StickerStudioModal | null = null;
   const closeFloatingDrawers = () => stickerStudioRef?.close();
 
-  const replayPlayer = new ReplayPlayer(ctx.shell, { onTapFeedback: tap });
+  const replayPlayer = new ReplayPlayer(ctx.shell, {
+    onTapFeedback: tap,
+    onClose: () => ctx.stack.wakeL1FromReplay?.(),
+  });
   replayPlayer.setColoringCacheStore(ctx.db);
 
   const galleryView = new GalleryView(ctx.shell, {

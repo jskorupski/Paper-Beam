@@ -539,22 +539,25 @@
   }
 }
 
-/* --- Phone Portrait (<= 699px portrait): 1-Row 5-Button Slim Dock & Live Drawer --- */
+/* --- Phone Portrait (<= 699px portrait): 1-Row 5-Button Slim Dock & Floating Live Drawer --- */
 @media (max-width: 699px) and (orientation: portrait) {
   .desk-workspace {
-    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-rows: minmax(0, 1fr) auto;
     grid-template-areas:
       "stage"
-      "drawer"
       "tools";
   }
 
   .sticker-drawer {
-    grid-area: drawer;
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    bottom: 52px;
+    z-index: 28;
     overflow: hidden;
     padding: 8px 10px;
     border-radius: 18px;
-    max-height: min(64dvh, 520px);
+    max-height: min(44dvh, 320px);
   }
 
   .sticker-drawer-head {

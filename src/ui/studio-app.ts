@@ -739,6 +739,9 @@ export class StudioApp {
       this.activePaletteTab = 'brights';
       this.syncPaletteTabsUi();
       this.renderSwatches();
+      VpSync.syncPaintDishHeightVar(this.shell);
+      this.stack.invalidateCachedRect();
+      VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
     }
   }
 

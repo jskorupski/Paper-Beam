@@ -105,10 +105,71 @@
   }
 }
 
-/* Hide redundant dish quick actions below 1240px so 1024-1133px tablets keep 1-row Paint Dish */
-@media (max-width: 1239px) {
+/* Hide redundant dish quick actions below 1340px so 1024-1339px tablets/laptops keep 1-row Paint Dish */
+@media (max-width: 1339px) {
   .dish-quick-actions {
     display: none;
+  }
+}
+
+/* 921-1180px tablets (e.g. 1024x768, 1133x744): compact icon-only tabs to keep 1-row dish with full >= 56px targets & --touch-gap */
+@media (min-width: 921px) and (max-width: 1180px) and (min-height: 451px) {
+  .color-tray-popover {
+    gap: 8px;
+    padding: 4px 10px;
+  }
+
+  .color-tray-popover .crayon-rack {
+    gap: var(--touch-gap);
+    padding: 2px 0;
+  }
+
+  .color-tray-popover .palette-tabs {
+    gap: var(--touch-gap);
+    padding: 2px;
+  }
+
+  .color-tray-popover .palette-tab {
+    min-width: 56px;
+    padding: 0 6px;
+  }
+
+  .color-tray-popover .palette-tab > span:not(.palette-dots) {
+    display: none;
+  }
+}
+
+/* 921-1080px Studio tablets (e.g. 1024x768 Studio): pair #btn-palette-cycle + #btn-palette-mix to fit 1 row with 12px gaps */
+@media (min-width: 921px) and (max-width: 1080px) and (min-height: 451px) {
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-brights,
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-softs {
+    display: none;
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-cycle {
+    display: inline-flex;
+    width: 56px;
+    min-width: 56px;
+    height: 56px;
+    min-height: 56px;
+    padding: 0;
+    border-color: var(--walnut-outline);
+    background: var(--ceramic-cream);
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #palette-cycle-label {
+    display: none;
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #palette-tabs {
+    border: 0;
+    background: transparent;
+    padding: 0;
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-mix {
+    border-color: var(--walnut-outline);
+    background: var(--ceramic-cream);
   }
 }
 
@@ -122,10 +183,6 @@
 
   .desk-workspace {
     gap: 6px;
-  }
-
-  .paper-mat {
-    padding: 3px;
   }
 
   .color-tray-popover {

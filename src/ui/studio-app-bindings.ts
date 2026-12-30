@@ -122,7 +122,13 @@ export async function openStudioReplayOp(opts: {
     showInfoToast(opts.shell, 'Draw something first to watch a movie!');
     return;
   }
-  await opts.replayPlayer.open(payload.replay, payload.meta, { speed: opts.speed, autoPlay: true });
+  opts.stack.hibernateL1ForReplay?.();
+  try {
+    await opts.replayPlayer.open(payload.replay, payload.meta, { speed: opts.speed, autoPlay: true });
+  } catch (err) {
+    opts.stack.wakeL1FromReplay?.();
+    throw err;
+  }
 }
 
 const COMPACT_DOCK_NON_BRUSH_TOOLS = new Set<BrushToolId>(['bucket', 'eraser']);

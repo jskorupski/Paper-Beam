@@ -416,7 +416,7 @@ export function performStackResizeArtboard(
 
 /** Resets layer styles, pixel flags, wet tiles, coloring ink, and stickers to a blank sheet. */
 export function performStackResetBlank(s: StackInternalState): void {
-  disposeStarryInkTintCache();
+  disposeStarryInkTintCache(s.registry);
   resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode);
   for (let i = 0; i < s.layerHasPixels.length; i++) s.layerHasPixels[i] = false;
   s.activeStrokes.clear();
@@ -574,6 +574,16 @@ export function createEmptyMutationDeltaOp(): StackTileMutationDelta {
 }
 
 /** Releases transient offscreen caches and backup surfaces held on the stack. */
+let tempCleanExportCanvas: HTMLCanvasElement | null = null;
+
+function disposeTempCleanExportCanvas(): void {
+  if (tempCleanExportCanvas) {
+    tempCleanExportCanvas.width = 0;
+    tempCleanExportCanvas.height = 0;
+    tempCleanExportCanvas = null;
+  }
+}
+
 export function performStackReleaseTransientCaches(
   s: StackInternalState,
   releasePreviewScratch: () => void
@@ -584,6 +594,7 @@ export function performStackReleaseTransientCaches(
   s.wetPool.disposeAll();
   for (let i = 0; i < s.layers.length; i++) s.registry.releaseCanvas(`l1-dry-backup-${i}`);
   releasePreviewScratch();
+  disposeTempCleanExportCanvas();
   disposeAllTransientRenderCaches();
 }
 
@@ -627,10 +638,24 @@ export const sampleStackDisplayColorOp = (s: StackInternalState, x: number, y: n
     s.logicalHeight
   );
 
-/** Renders a clean unzoomed export canvas from active stack state. */
+/** Renders a clean unzoomed export canvas from active stack state (reusing tracked temp surface if scratch is null). */
 export const renderStackCleanExportOp = (s: StackInternalState): HTMLCanvasElement => {
   const scratch = s.getPreviewScratch();
-  return scratch ? renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), scratch) : s.displayCanvas;
+  if (scratch) return renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), scratch);
+  if (!tempCleanExportCanvas) tempCleanExportCanvas = document.createElement('canvas');
+  if (tempCleanExportCanvas.width !== s.logicalWidth || tempCleanExportCanvas.height !== s.logicalHeight) {
+    tempCleanExportCanvas.width = s.logicalWidth;
+    tempCleanExportCanvas.height = s.logicalHeight;
+  }
+  const ctx = tempCleanExportCanvas.getContext('2d');
+  if (!ctx) {
+    disposeTempCleanExportCanvas();
+    return s.displayCanvas;
+  }
+  return renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), {
+    canvas: tempCleanExportCanvas,
+    ctx,
+  });
 };
 
 export type SetPaperOutcome = 'none' | 'initial' | 'pushed' | 'coalesced' | 'popped';
@@ -639,6 +664,7 @@ export type SetPaperOutcome = 'none' | 'initial' | 'pushed' | 'coalesced' | 'pop
 export function stackSetPaperOp(opts: {
   paperId: PaperId;
   activePaper: PaperId;
+  registry?: CanvasSurfaceRegistry;
   recordCommand: boolean;
   tileUndo: TileUndoManager;
   history: CommandHistory;
@@ -652,7 +678,7 @@ export function stackSetPaperOp(opts: {
 }): SetPaperOutcome {
   if (opts.recordCommand && opts.paperId === opts.activePaper) return 'none';
   if (opts.activePaper === 'starry_midnight' && opts.paperId !== 'starry_midnight') {
-    disposeStarryInkTintCache();
+    disposeStarryInkTintCache(opts.registry);
   }
   if (opts.recordCommand) opts.commitRotation();
   if (opts.recordCommand && opts.tileUndo.canCoalesceTopSetPaper()) {

@@ -172,12 +172,19 @@ export function captureRotationOriginSnapshot(params: {
   layerHasPixels: readonly boolean[];
   coloring: ColoringLayerController;
   stickers: StickerLayerManager;
+  registry?: CanvasSurfaceRegistry;
 }): RotationOriginSnapshot {
-  const { width, height, layers, layerHasPixels, coloring, stickers } = params;
+  const { width, height, layers, layerHasPixels, coloring, stickers, registry } = params;
   const layersRle: Array<Uint8Array | null> = [];
   const lineArt = coloring.getLineArtCanvas();
   let lineArtAlphaRle: Uint8Array | null = null;
 
+  if (registry && typeof registry.releaseCanvas === 'function') {
+    registry.releaseCanvas('l1-preview-scratch');
+    if (typeof coloring.clearRegionMaskCache === 'function') {
+      coloring.clearRegionMaskCache(registry);
+    }
+  }
   const staging = createStagingCanvas(width, height);
   if (staging) {
     try {
@@ -438,6 +445,7 @@ export function syncRotatedArtboardOp(
     layerHasPixels: s.layerHasPixels,
     coloring: s.coloring,
     stickers: s.stickers,
+    registry: s.registry,
   });
   capturedOrigin.appliedLayout = { ...layout };
   if (minAspectRatio < 1.15) {

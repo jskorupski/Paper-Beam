@@ -144,18 +144,26 @@ export function printCurrentArtworkSheet(sourceCanvas?: HTMLCanvasElement, paper
   body.classList.add('is-printing-sheet');
 
   let cleanedUp = false;
+  const printMql = typeof window.matchMedia === 'function' ? window.matchMedia('print') : null;
+  let fallbackTimer = 0;
+  const onMqlChange = (e: MediaQueryListEvent) => {
+    if (!e.matches) cleanup();
+  };
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
+    window.clearTimeout(fallbackTimer);
     body.classList.remove('is-printing-sheet', 'has-clean-print-sheet');
     printContainer?.remove();
     window.removeEventListener('afterprint', cleanup);
+    printMql?.removeEventListener?.('change', onMqlChange);
   };
 
   window.addEventListener('afterprint', cleanup, { once: true });
+  printMql?.addEventListener?.('change', onMqlChange);
   try {
     window.print();
   } finally {
-    window.setTimeout(cleanup, 1500);
+    fallbackTimer = window.setTimeout(cleanup, 30_000);
   }
 }

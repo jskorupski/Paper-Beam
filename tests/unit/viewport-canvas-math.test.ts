@@ -74,7 +74,7 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
     const matchedZoom = computeCoverFillZoom(800, 600, 1600, 1200);
     expect(matchedZoom).toBe(2);
 
-    // Letterboxed sheets center symmetrically with >= 8px mat margin on all 4 sides (S24 Ultra + iPad mini)
+    // Sheets fit edge-to-edge on their constraining axis (centered symmetrically, zero 4-side pad shrink)
     for (const box of [
       { dispW: 412, dispH: 783, logW: 1600, logH: 1200 },
       { dispW: 744, dispH: 1133, logW: 1600, logH: 1200 },
@@ -87,7 +87,7 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
       const bottom = box.dispH - (cam.sheetTop + cam.sheetHeight);
       expect(Math.abs(left - right)).toBeLessThanOrEqual(0.5);
       expect(Math.abs(top - bottom)).toBeLessThanOrEqual(0.5);
-      expect(Math.min(left, right, top, bottom)).toBeGreaterThanOrEqual(8);
+      expect(Math.min(left, right, top, bottom)).toBeCloseTo(0, 3);
     }
 
     const ov = computePanOverflowAxes(390, 660, 1600, 1200, coverZoom, 0, 0);
@@ -198,18 +198,16 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
     }
   });
 
-  it('keeps tight unclipped craft-paper margins on letterboxed sheets while keeping matched blank sheets full-bleed', () => {
-    const desktopInset = computeSheetCameraTransform(1080, 545, 1600, 1200, 1, 0, 0);
-    expect(desktopInset.sheetLeft).toBeGreaterThanOrEqual(6);
-    expect(desktopInset.sheetTop).toBeGreaterThanOrEqual(6);
-    expect(desktopInset.sheetLeft + desktopInset.sheetWidth).toBeLessThanOrEqual(1080 - 6);
-    expect(desktopInset.sheetTop + desktopInset.sheetHeight).toBeLessThanOrEqual(545 - 8);
+  it('fits sheets flush edge-to-edge on their constraining axis without 4-side pad shrink', () => {
+    const desktopFit = computeSheetCameraTransform(1080, 545, 1600, 1200, 1, 0, 0);
+    expect(desktopFit.sheetTop).toBeCloseTo(0, 3);
+    expect(desktopFit.sheetHeight).toBeCloseTo(545, 3);
+    expect(desktopFit.sheetLeft).toBeGreaterThan(0);
 
-    const phoneInset = computeSheetCameraTransform(760, 1240, 1600, 1200, 1, 0, 0);
-    expect(phoneInset.sheetLeft).toBeGreaterThanOrEqual(6);
-    expect(phoneInset.sheetTop).toBeGreaterThanOrEqual(6);
-    expect(phoneInset.sheetLeft + phoneInset.sheetWidth).toBeLessThanOrEqual(760 - 6);
-    expect(phoneInset.sheetTop + phoneInset.sheetHeight).toBeLessThanOrEqual(1240 - 8);
+    const phoneFit = computeSheetCameraTransform(760, 1240, 1600, 1200, 1, 0, 0);
+    expect(phoneFit.sheetLeft).toBeCloseTo(0, 3);
+    expect(phoneFit.sheetWidth).toBeCloseTo(760, 3);
+    expect(phoneFit.sheetTop).toBeGreaterThan(0);
 
     const matched = computeScreenMatchedArtboard(1080, 545);
     const fullBleed = computeSheetCameraTransform(1080, 545, matched.width, matched.height, 1, 0, 0);
