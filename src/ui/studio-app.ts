@@ -121,6 +121,10 @@ export class StudioApp {
         ? { width: this.prefs.lastActiveWidth, height: this.prefs.lastActiveHeight }
         : resolveScreenMatchedSheetDims();
     this.stack = new CanvasStack(canvas, initialDims);
+    this.stack.getStageInnerSize = () => {
+      const m = VpSync.measureViewportGridMetrics(this.viewportGrid, this.stack);
+      return { width: m.innerWidth, height: m.innerHeight };
+    };
     this.stack.setColoringCacheStore(this.db);
     this.stack.setPaper(this.prefs.activePaper, false);
     this.stack.setStayInsideLines(this.prefs.stayInsideLines);
@@ -372,6 +376,7 @@ export class StudioApp {
         lastActiveArtworkId: this.prefs.lastActiveArtworkId,
         stickerStudioOpen: this.modals.stickerStudio.isOpen(),
         hasUserMarks: hasUserSheetMarks(this.stack),
+        hasUndoHistory: this.stack.canUndo() || this.stack.canRedo() || this.storedCommandCount > 0,
         isSheetLoading: this.notebooks.isLoadingSheet(),
         allowRotationExpand,
         allowSameOrientationFit,

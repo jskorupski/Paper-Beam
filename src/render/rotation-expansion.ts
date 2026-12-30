@@ -4,7 +4,10 @@ import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
 import type { ColoringPlacementLayout, StickerInstance, StoredTileRecord, StudioTier } from '../core/types';
 import {
   computeExpandedArtboardForViewport,
+  computeScreenMatchedArtboard,
   type ExpandedArtboardLayout,
+  MAX_ARTBOARD_AR,
+  MIN_ARTBOARD_AR,
 } from '../core/viewport-canvas-math';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
@@ -107,7 +110,7 @@ export function computeOccupiedContentRect(params: {
   height: number;
   padPx?: number;
 }): ContentBoundsRect | null {
-  const { layers, layerHasPixels, coloring, stickers, width, height, padPx = 4 } = params;
+  const { layers, layerHasPixels, coloring, stickers, width, height, padPx = 0 } = params;
   const bounds = { minX: width, minY: height, maxX: -1, maxY: -1 };
   const lineArt = coloring.getLineArtCanvas();
   const needCanvasScan = Boolean(lineArt) || layerHasPixels.some(Boolean);
@@ -283,13 +286,21 @@ export interface RotationSyncHost {
     tier: StudioTier,
     preservePixels: boolean,
     remap?: ExpandedArtboardLayout,
-    preserveInitialDims?: boolean
+    preserveInitialDims?: boolean,
+    skipRedraw?: boolean
   ) => void;
   setZoomOne: () => void;
   markReplaceAllTilesDelta: () => void;
+  isShapeTrailActive?: () => boolean;
+  getMaxRecoveryScale?: () => number;
 }
 
-function restoreHostOrigin(host: RotationSyncHost, origin: RotationOriginSnapshot, tier: StudioTier): void {
+function restoreHostOrigin(
+  host: RotationSyncHost,
+  origin: RotationOriginSnapshot,
+  tier: StudioTier,
+  skipRedraw = false
+): void {
   const s = host.state;
   restoreRotationOriginSnapshot({
     snapshot: origin,
@@ -300,7 +311,8 @@ function restoreHostOrigin(host: RotationSyncHost, origin: RotationOriginSnapsho
     coloring: s.coloring,
     stickers: s.stickers,
     registry: s.registry,
-    resizeArtboardNoPreserve: (w, h, t) => host.resizeArtboardWithRemap(w, h, t, false, undefined, true),
+    resizeArtboardNoPreserve: (w, h, t) =>
+      host.resizeArtboardWithRemap(w, h, t, false, undefined, true, skipRedraw),
   });
   s.logicalWidth = origin.width;
   s.logicalHeight = origin.height;
@@ -309,6 +321,23 @@ function restoreHostOrigin(host: RotationSyncHost, origin: RotationOriginSnapsho
 
 const SAME_ORIENTATION_FIT_MIN_AR = 1.035;
 const SAME_ORIENTATION_FIT_MAX_AR = 1.38;
+
+/** Expands a content bounding rect symmetrically around `(curW / 2, curH / 2)` so symmetry axes never drift. */
+export function symmetrizeContentRect(
+  rect: ContentBoundsRect,
+  curW: number,
+  curH: number
+): ContentBoundsRect {
+  const cx = curW * 0.5;
+  const cy = curH * 0.5;
+  const halfW = Math.min(cx, Math.max(cx - rect.sx, rect.sx + rect.sw - cx));
+  const halfH = Math.min(cy, Math.max(cy - rect.sy, rect.sy + rect.sh - cy));
+  const sx = Math.max(0, Math.floor(cx - halfW));
+  const sy = Math.max(0, Math.floor(cy - halfH));
+  const ex = Math.min(curW, Math.ceil(cx + halfW));
+  const ey = Math.min(curH, Math.ceil(cy + halfH));
+  return { sx, sy, sw: Math.max(1, ex - sx), sh: Math.max(1, ey - sy) };
+}
 
 /**
  * Synchronizes rotated sheets reversibly: restores saved origin snapshot if rotating back
@@ -320,14 +349,21 @@ export function syncRotatedArtboardOp(
   stageW: number,
   stageH: number,
   tier: StudioTier,
-  preserveMutationDelta = false,
+  preserveMutationDelta = true,
   ignoreZoom = false,
   minAspectRatio = 1.15
 ): boolean {
   const s = host.state;
-  if (s.activeStrokes.size > 0 || (!ignoreZoom && s.zoom > 1.01) || stageW <= 20 || stageH <= 20)
+  if (
+    s.activeStrokes.size > 0 ||
+    host.isShapeTrailActive?.() ||
+    (!ignoreZoom && s.zoom > 1.01) ||
+    stageW <= 20 ||
+    stageH <= 20
+  ) {
     return false;
-  const dispAr = Math.max(0.42, Math.min(2.75, stageW / stageH));
+  }
+  const dispAr = Math.max(MIN_ARTBOARD_AR, Math.min(MAX_ARTBOARD_AR, stageW / stageH));
   const origin = host.getRotationOrigin();
 
   if (origin) {
@@ -345,7 +381,7 @@ export function syncRotatedArtboardOp(
     const curTol =
       origin.fitThreshold !== undefined ? Math.min(minAspectRatio, origin.fitThreshold) : minAspectRatio;
     if (Math.max(dispAr / curAr, curAr / dispAr) <= curTol) return false;
-    restoreHostOrigin(host, origin, tier);
+    restoreHostOrigin(host, origin, tier, true);
   }
 
   const curW = s.logicalWidth;
@@ -353,22 +389,50 @@ export function syncRotatedArtboardOp(
   const curAr = curW / curH;
   if (Math.max(dispAr / curAr, curAr / dispAr) <= minAspectRatio) return false;
 
-  const contentRect = computeOccupiedContentRect({
-    layers: s.layers,
-    layerHasPixels: s.layerHasPixels,
-    coloring: s.coloring,
-    stickers: s.stickers,
-    width: curW,
-    height: curH,
-  });
-  const layout = computeExpandedArtboardForViewport(
-    curW,
-    curH,
-    stageW,
-    stageH,
-    contentRect ?? undefined,
-    minAspectRatio
-  );
+  const isBlankWithHistory =
+    !s.layerHasPixels.some(Boolean) &&
+    s.stickers.getInstances().length === 0 &&
+    s.coloring.getActivePageId() === null;
+  let layout: ExpandedArtboardLayout | null;
+  if (isBlankWithHistory) {
+    const target = computeScreenMatchedArtboard(stageW, stageH);
+    if (target.width === curW && target.height === curH) return false;
+    layout = {
+      sx: 0,
+      sy: 0,
+      sw: curW,
+      sh: curH,
+      width: target.width,
+      height: target.height,
+      dx: 0,
+      dy: 0,
+      drawW: target.width,
+      drawH: target.height,
+      scale: 1,
+    };
+  } else {
+    let contentRect = computeOccupiedContentRect({
+      layers: s.layers,
+      layerHasPixels: s.layerHasPixels,
+      coloring: s.coloring,
+      stickers: s.stickers,
+      width: curW,
+      height: curH,
+    });
+    if (contentRect && s.symmetryMode !== 'none') {
+      contentRect = symmetrizeContentRect(contentRect, curW, curH);
+    }
+    const maxScale = host.getMaxRecoveryScale?.() ?? 1;
+    layout = computeExpandedArtboardForViewport(
+      curW,
+      curH,
+      stageW,
+      stageH,
+      contentRect ?? undefined,
+      minAspectRatio,
+      maxScale
+    );
+  }
   if (!layout) return false;
 
   const capturedOrigin = captureRotationOriginSnapshot({
@@ -442,9 +506,15 @@ export function commitRotationOriginOp(params: {
   tier: StudioTier;
   pendingPrepend: import('../core/types').StudioCommand[];
   clearTileUndoAndMarkBundle: () => void;
-}): { origin: null; pendingUndo: false } {
+  pushRemapUndoTransition?: (
+    beforeOrigin: RotationOriginSnapshot,
+    afterLayout: ExpandedArtboardLayout
+  ) => void;
+}): { origin: null; pendingUndo: false; appliedScale: number } {
   const layout = params.origin?.appliedLayout;
-  if (layout) {
+  let appliedScale = 1;
+  if (layout && params.origin) {
+    appliedScale = layout.scale;
     const cmd: import('../core/types').RemapArtboardCommand = {
       kind: 'remap_artboard',
       id: params.history.allocateCommandId(),
@@ -452,19 +522,27 @@ export function commitRotationOriginOp(params: {
     };
     params.history.pushCommand(cmd, params.tier);
     params.pendingPrepend.push(cmd);
-  }
-  if (params.pendingUndo) {
+    if (params.pendingUndo && params.pushRemapUndoTransition) {
+      params.pushRemapUndoTransition(params.origin, layout);
+    } else if (params.pendingUndo) {
+      params.clearTileUndoAndMarkBundle();
+    }
+  } else if (params.pendingUndo) {
     params.clearTileUndoAndMarkBundle();
   }
-  return { origin: null, pendingUndo: false };
+  return { origin: null, pendingUndo: false, appliedScale };
 }
 
 /** Restores a pending unmarked rotation back to its lossless pre-rotation origin snapshot. */
-export function revertPendingRotationOriginOp(host: RotationSyncHost, tier: StudioTier): boolean {
+export function revertPendingRotationOriginOp(
+  host: RotationSyncHost,
+  tier: StudioTier,
+  skipRedraw = false
+): boolean {
   const origin = host.getRotationOrigin();
   if (!origin) return false;
-  restoreHostOrigin(host, origin, tier);
-  host.setZoomOne();
+  restoreHostOrigin(host, origin, tier, skipRedraw);
+  if (!skipRedraw) host.setZoomOne();
   return true;
 }
 
@@ -499,6 +577,16 @@ export interface OriginPersistSource {
     dirtyCoords: readonly TileCoord[],
     replaceAll: boolean
   ) => Promise<{ upserts: StoredTileRecord[]; deletes: TileCoord[] }>;
+  captureOriginSnapshotMeta?: () => {
+    width: number;
+    height: number;
+    coloringLayout?: ColoringPlacementLayout;
+    layersRle: Array<Uint8Array | null>;
+    layerHasPixels: boolean[];
+    lineArtAlphaRle: Uint8Array | null;
+    coloringPageId: string | null;
+    stickers: StickerInstance[];
+  };
 }
 
 export interface RotationStateStore {
@@ -506,6 +594,7 @@ export interface RotationStateStore {
   modifiedUndoPending: boolean;
   pendingReplaceAllTiles: boolean;
   pendingPrependCommands: import('../core/types').StudioCommand[];
+  committedDownscale: number;
 }
 
 /** Clears active rotation snapshot and pending tile/command latches. */
@@ -514,6 +603,7 @@ export function clearRotationStateStore(store: RotationStateStore): void {
   store.modifiedUndoPending = false;
   store.pendingReplaceAllTiles = false;
   store.pendingPrependCommands.length = 0;
+  store.committedDownscale = 1;
 }
 
 /** Commits pending rotation remap into history when `store.origin` is active. */
@@ -525,6 +615,10 @@ export function commitRotationStateStore(params: {
   };
   tier: StudioTier;
   clearTileUndoAndMarkBundle: () => void;
+  pushRemapUndoTransition?: (
+    beforeOrigin: RotationOriginSnapshot,
+    afterLayout: ExpandedArtboardLayout
+  ) => void;
 }): void {
   const { store } = params;
   if (!store.origin) return;
@@ -535,7 +629,9 @@ export function commitRotationStateStore(params: {
     tier: params.tier,
     pendingPrepend: store.pendingPrependCommands,
     clearTileUndoAndMarkBundle: params.clearTileUndoAndMarkBundle,
+    pushRemapUndoTransition: params.pushRemapUndoTransition,
   });
+  store.committedDownscale = Math.max(0.25, Math.min(1, store.committedDownscale * res.appliedScale));
   store.pendingReplaceAllTiles = true;
   store.origin = res.origin;
   store.modifiedUndoPending = res.pendingUndo;
@@ -547,6 +643,7 @@ export function buildRotationSyncHostOp(params: {
   resizeArtboardWithRemap: RotationSyncHost['resizeArtboardWithRemap'];
   setZoomOne: () => void;
   markReplaceAllTilesDelta: () => void;
+  isShapeTrailActive?: () => boolean;
 }): RotationSyncHost {
   const { state, store } = params;
   return {
@@ -559,6 +656,9 @@ export function buildRotationSyncHostOp(params: {
     resizeArtboardWithRemap: params.resizeArtboardWithRemap,
     setZoomOne: params.setZoomOne,
     markReplaceAllTilesDelta: params.markReplaceAllTilesDelta,
+    isShapeTrailActive: params.isShapeTrailActive,
+    getMaxRecoveryScale: () =>
+      store.committedDownscale < 0.99 ? Math.min(2.5, 1 / store.committedDownscale) : 1,
   };
 }
 
@@ -591,6 +691,16 @@ export function buildOriginPersistSourceOp(
     height: snap.height,
     coloringLayout: snap.coloringLayout ?? undefined,
     stickers: snap.stickers.map((s) => ({ ...s })),
+    captureOriginSnapshotMeta: () => ({
+      width: snap.width,
+      height: snap.height,
+      coloringLayout: snap.coloringLayout ?? undefined,
+      layersRle: snap.layersRle,
+      layerHasPixels: snap.layerHasPixels,
+      lineArtAlphaRle: snap.lineArtAlphaRle,
+      coloringPageId: snap.coloringPageId,
+      stickers: snap.stickers.map((s) => ({ ...s })),
+    }),
     captureTiles: async (artworkId, dirtyCoords, replaceAll) => {
       const tempCanvases: HTMLCanvasElement[] = [];
       try {

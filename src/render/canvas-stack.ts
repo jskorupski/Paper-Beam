@@ -12,6 +12,7 @@ import type { StackCommandOpsHost } from './stack-command-ops';
 import * as CraftUndo from './stack-craft-undo';
 import { DirtyRectTracker } from './stack-dirty-rect';
 import * as HostBuild from './stack-host-builders';
+import * as StackRot from './stack-rotation-ops';
 import type { ActiveStrokeUndoSession, StackTileMutationDelta } from './stack-tile-ops';
 import * as StackUndo from './stack-undo-wrappers';
 import { StickerLayerManager } from './sticker-layer';
@@ -72,6 +73,7 @@ export class CanvasStack {
   private selectedStickerId: string | null = null;
   private activePatternId: string | null = null;
   private restoredFromTileBundle = false;
+  getStageInnerSize?: () => { width: number; height: number } | null;
   private transientShapePreview: T.ShapeCommand | null = null;
   private shapeTrailSession: CraftUndo.ShapeTrailUndoSession | null = null;
   private previewClipTile: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D | null };
@@ -183,14 +185,11 @@ export class CanvasStack {
     this.wetPool.setSymmetryWarmReserve(mode !== 'none');
     this.redraw(true);
   }
-
   setTransientShapePreview(cmd: T.ShapeCommand | null): void {
     this.transientShapePreview = cmd;
     this.redraw();
   }
-
   registerCustomPattern = (asset: T.PatternAsset) => this.customPatternAssets.set(asset.id, asset);
-
   setActivePattern(patternId: string | null, customAsset?: T.PatternAsset): void {
     this.activePatternId = patternId;
     if (patternId && customAsset) {
@@ -199,12 +198,10 @@ export class CanvasStack {
     }
     this.redraw();
   }
-
   selectSticker(instanceId: string | null): void {
     this.selectedStickerId = instanceId;
     this.redraw();
   }
-
   selectStickerAt(x: number, y: number): string | null {
     const hit = this.stickers.hitTest(x, y);
     this.selectedStickerId = hit ? hit.instanceId : null;
@@ -256,20 +253,18 @@ export class CanvasStack {
       redraw: this.redraw,
     });
 
-  private getOrMeasureCanvasRect(): CamOps.CachedCanvasRect {
+  private getOrMeasureCanvasRect = () => {
     const res = HostBuild.measureStackCanvasRectOp(this.displayCanvas, this.cachedCanvasRect);
     this.cachedCanvasRect = res.cached;
     return res.rect;
-  }
-
-  private ensureDisplayBackingSynced(): boolean {
+  };
+  private ensureDisplayBackingSynced = () => {
     if (this.cachedCanvasRect && this.cachedCanvasRect.width > 0) return false;
     const res = HostBuild.syncStackDisplayBackingOp(this.getInternalState(false), this.dirtyTracker);
     if (res.rect) this.cachedCanvasRect = res.rect;
     if (res.resized) [this.panX, this.panY] = [res.panX, res.panY];
     return res.resized;
-  }
-
+  };
   private getCamHost = () =>
     (this.camHostCache = HostBuild.buildCamHostFromState(this.getInternalState(), this.camHostCache));
   private getOpsHost = () =>
@@ -311,27 +306,28 @@ export class CanvasStack {
       });
       this.internalStateCache = s;
     }
-    s.activeLayerIndex = this.activeLayerIndex;
-    s.initialPaper = this.initialPaper;
-    s.activePaper = this.activePaper;
-    s.initialColoringPageId = this.initialColoringPageId;
-    s.lineArtVisible = this.lineArtVisible;
-    s.logicalWidth = this.logicalWidth;
-    s.logicalHeight = this.logicalHeight;
-    s.previewClipTileCtx = this.previewClipTile.ctx;
-    s.previewClipTileCanvas = this.previewClipTile.canvas;
-    s.baseSeed = this.baseSeed;
-    s.zoom = this.zoom;
-    s.panX = this.panX;
-    s.panY = this.panY;
-    s.symmetryMode = this.symmetryMode;
-    s.symmetryGuideOpacity = this.symmetryGuideFade.getOpacity();
-    s.currentTier = this.currentTier;
-    s.selectedStickerId = this.selectedStickerId;
-    s.activePatternId = this.activePatternId;
-    s.cachedCanvasRect = measureRect ? this.getOrMeasureCanvasRect() : this.cachedCanvasRect;
-    s.transientShapePreview = this.transientShapePreview;
-    return s;
+    return StackRot.syncInternalStateFieldsOp(s, {
+      activeLayerIndex: this.activeLayerIndex,
+      initialPaper: this.initialPaper,
+      activePaper: this.activePaper,
+      initialColoringPageId: this.initialColoringPageId,
+      lineArtVisible: this.lineArtVisible,
+      logicalWidth: this.logicalWidth,
+      logicalHeight: this.logicalHeight,
+      previewClipTileCtx: this.previewClipTile.ctx,
+      previewClipTileCanvas: this.previewClipTile.canvas,
+      baseSeed: this.baseSeed,
+      zoom: this.zoom,
+      panX: this.panX,
+      panY: this.panY,
+      symmetryMode: this.symmetryMode,
+      symmetryGuideOpacity: this.symmetryGuideFade.getOpacity(),
+      currentTier: this.currentTier,
+      selectedStickerId: this.selectedStickerId,
+      activePatternId: this.activePatternId,
+      cachedCanvasRect: measureRect ? this.getOrMeasureCanvasRect() : this.cachedCanvasRect,
+      transientShapePreview: this.transientShapePreview,
+    });
   }
 
   setZoom(zoom: number, panX = 0, panY = 0): void {
@@ -361,49 +357,46 @@ export class CanvasStack {
     }
   }
 
+  /** Resizes L1/L2/L3 to logical dimensions, preserving or remapping pixels safely. */
   resizeArtboard(
-    width: number,
-    height: number,
+    w: number,
+    h: number,
     tier: T.StudioTier,
-    preservePixels = true,
+    keep = true,
     remap?: Parameters<typeof CmdRun.ensureResizedPaintLayers>[7] & { scale?: number },
-    preserveInitialDims = false
+    keepInit = false,
+    skipDraw = false
   ): void {
     if (this.activeStrokes.size > 0) return;
     if (!remap) {
       this.clearRotationOriginState();
-      if (!preserveInitialDims && (!preservePixels || !this.hasVisualMarks())) {
-        this.initialWidth = width;
-        this.initialHeight = height;
-      }
+      if (!keepInit && (!keep || !this.hasVisualMarks())) [this.initialWidth, this.initialHeight] = [w, h];
     }
     this.cachedCanvasRect = null;
-    this.logicalWidth = width;
-    this.logicalHeight = height;
+    [this.logicalWidth, this.logicalHeight] = [w, h];
     this.releasePreviewScratch();
     HostBuild.performStackResizeArtboard(
       this.getInternalState(),
-      width,
-      height,
+      w,
+      h,
       tier,
-      (c, keep = preservePixels, r = remap) => this.ensureLayerCount(c, keep, r),
-      preservePixels,
+      (c, p = keep, r = remap) => this.ensureLayerCount(c, p, r),
+      keep,
       remap ? { ...remap, scale: remap.scale ?? 1 } : undefined
     );
-    if (!preservePixels) {
-      for (let i = 0; i < this.layerHasPixels.length; i++) this.layerHasPixels[i] = false;
-    }
-    this.redraw(true);
+    if (!keep) this.layerHasPixels.fill(false);
+    if (!skipDraw) this.redraw(true);
   }
 
-  private clearRotationOriginState = () => RotExp.clearRotationStateStore(this.rotState);
+  private clearRotationOriginState = () => StackRot.clearRotationStateStore(this.rotState);
 
   private commitRotationOriginIfNeeded = () =>
-    RotExp.commitRotationStateStore({
+    StackRot.commitStackRotationOp({
       store: this.rotState,
-      history: this.history,
-      tier: this.currentTier,
-      clearTileUndoAndMarkBundle: () => {
+      state: this.getInternalState(false),
+      tileUndo: this.tileUndo,
+      captureScene: this.captureSceneSnapshot,
+      clearBundleUndo: () => {
         this.tileUndo.clear();
         this.restoredFromTileBundle = true;
       },
@@ -413,30 +406,24 @@ export class CanvasStack {
     RotExp.buildRotationSyncHostOp({
       state: this.getInternalState(),
       store: this.rotState,
-      resizeArtboardWithRemap: (w, h, t, keep, r, preserveInit) =>
-        this.resizeArtboard(w, h, t, keep, r, preserveInit),
+      resizeArtboardWithRemap: (w, h, t, k, r, pi, sr) => this.resizeArtboard(w, h, t, k, r, pi, sr),
       setZoomOne: () => this.setZoom(1, 0, 0),
-      markReplaceAllTilesDelta: () => {
-        this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: 0 };
-      },
+      markReplaceAllTilesDelta: () =>
+        (this.lastMutationDelta = { dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: 0 }),
+      isShapeTrailActive: () => this.shapeTrailSession !== null,
     });
-
-  syncRotatedArtboardForViewport = (stageW: number, stageH: number, tier: T.StudioTier): boolean =>
-    RotExp.syncRotatedArtboardOp(this.getRotationHost(), stageW, stageH, tier);
-  syncSameOrientationFreehandForViewport = (stageW: number, stageH: number, tier: T.StudioTier): boolean =>
-    RotExp.syncSameOrientationFreehandFitOp(this.getRotationHost(), stageW, stageH, tier);
-
-  revertPendingRotationOrigin = (): boolean =>
-    RotExp.revertPendingRotationOriginOp(this.getRotationHost(), this.currentTier);
-
+  syncRotatedArtboardForViewport = (sw: number, sh: number, t: T.StudioTier) =>
+    RotExp.syncRotatedArtboardOp(this.getRotationHost(), sw, sh, t);
+  syncSameOrientationFreehandForViewport = (sw: number, sh: number, t: T.StudioTier) =>
+    RotExp.syncSameOrientationFreehandFitOp(this.getRotationHost(), sw, sh, t);
+  revertPendingRotationOrigin = (skipRedraw = false) =>
+    RotExp.revertPendingRotationOriginOp(this.getRotationHost(), this.currentTier, skipRedraw);
   releaseTransientCaches = () =>
     HostBuild.performStackReleaseTransientCaches(this.getInternalState(), this.releasePreviewScratch);
-
   private releasePreviewScratch = () => {
     this.previewScratch = null;
     this.registry.releaseCanvas('l1-preview-scratch');
   };
-
   private getOrAllocPreviewScratch = () => {
     const alloc = LayerOps.ensureScratchSurface(
       this.registry,
@@ -613,9 +600,7 @@ export class CanvasStack {
     return this.mutationCtxCache;
   };
 
-  applyBucketFill = (
-    ...args: [number, number, string, T.StudioTier, boolean?, (string | null)?]
-  ): T.FillCommand | T.PatternFillCommand | null =>
+  applyBucketFill = (...args: [number, number, string, T.StudioTier, boolean?, (string | null)?]) =>
     CraftUndo.stackBucketFillWithCooldown({
       getCtx: () => this.getMutationCtx(false),
       activePageId: this.coloring.getActivePageId(),
@@ -624,59 +609,65 @@ export class CanvasStack {
       commitRotation: this.commitRotationOriginIfNeeded,
       args,
     });
-
-  placeShape = (...args: CraftUndo.PlaceShapeArgs): T.ShapeCommand =>
+  placeShape = (...args: CraftUndo.PlaceShapeArgs) =>
     CraftUndo.stackPlaceShapeWithUndo(this.getMutationCtx(), args);
   beginShapeTrail = () => (this.shapeTrailSession = CraftUndo.stackBeginShapeTrail(this.getMutationCtx()));
-  stampShapeTrailItem = (...args: CraftUndo.PlaceShapeArgs): T.ShapeCommand | null => {
+  stampShapeTrailItem = (...args: CraftUndo.PlaceShapeArgs) => {
     if (!this.shapeTrailSession) this.beginShapeTrail();
     return this.shapeTrailSession
       ? CraftUndo.stackStampShapeTrailItem(this.getMutationCtx(), this.shapeTrailSession, args)
       : null;
   };
-  endShapeTrail = (tier: T.StudioTier): T.ShapeCommand[] => {
+  endShapeTrail = (tier: T.StudioTier) => {
     const sess = this.shapeTrailSession;
     this.shapeTrailSession = null;
     return sess ? CraftUndo.stackEndShapeTrail(this.getMutationCtx(), sess, tier) : [];
   };
-  stampFoldCutout = (
-    ...args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]
-  ): T.StampCutoutCommand => CraftUndo.stackStampCutoutWithUndo(this.getMutationCtx(), args);
+  stampFoldCutout = (...args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]) =>
+    CraftUndo.stackStampCutoutWithUndo(this.getMutationCtx(), args);
   private finishPixelMutation(layerIndex: number): void {
     if (layerIndex >= 0 && layerIndex < this.layerHasPixels.length) this.layerHasPixels[layerIndex] = true;
     this.redraw(true);
   }
-
   beginStroke = (...args: StackUndo.BeginStrokeArgs) =>
     StackUndo.stackBeginStrokeWithUndo(this.getMutationCtx(false), ...args);
-
   extendStroke = (pointerId: number, newPoints: readonly T.QuantizedPoint[]) =>
     StackUndo.stackExtendStrokeWithUndo(this.getMutationCtx(false), pointerId, newPoints);
-
-  endStroke = (pointerId: number, tier: T.StudioTier): T.StudioCommand | null => {
+  endStroke = (pointerId: number, tier: T.StudioTier) => {
     if (this.activeStrokes.has(pointerId)) this.commitRotationOriginIfNeeded();
     return StackUndo.stackEndStrokeWithUndo(this.getMutationCtx(false), pointerId, tier);
   };
-
   cancelStroke = (pointerId: number) =>
     StackUndo.stackCancelStrokeWithUndo(this.getMutationCtx(false), pointerId);
-  clearActiveLayer = (tier: T.StudioTier): T.StudioCommand =>
-    StackUndo.stackClearActiveWithUndo(this.getMutationCtx(), tier);
-  clearAllLayersAndStickers = (tier: T.StudioTier): T.StudioCommand[] =>
+  clearActiveLayer = (tier: T.StudioTier) => StackUndo.stackClearActiveWithUndo(this.getMutationCtx(), tier);
+  clearAllLayersAndStickers = (tier: T.StudioTier) =>
     StackUndo.stackClearAllWithUndo(this.getMutationCtx(), tier);
   private runHistoryDir = (dir: 'undo' | 'redo'): boolean =>
-    StackUndo.stackRunHistoryWithRotation({
+    StackRot.runStackHistoryDirOp({
       dir,
+      state: this.getInternalState(false),
       rotHost: this.getRotationHost(),
-      vpW: this.displayViewport.width,
-      vpH: this.displayViewport.height,
-      tier: this.currentTier,
+      stageSize: this.getStageInnerSize?.() ?? null,
+      displayWidth: this.displayViewport.width,
+      displayHeight: this.displayViewport.height,
       getCtx: () => this.getMutationCtx(false),
       getRunnerHost: () => this.getRunnerHost(),
       history: this.history,
       allowHistoryFallback: !this.restoredFromTileBundle,
       executeCommand: (c) => this.executeCommand(c),
+      resizeArtboard: (w, h, t, p, r, pi, sr) => this.resizeArtboard(w, h, t, p, r, pi, sr),
+      reclampZoom: () => this.setZoom(this.zoom, this.panX, this.panY),
     });
+  resetInitialSnapshotToCurrent = () => {
+    [this.initialWidth, this.initialHeight, this.initialPaper] = [
+      this.logicalWidth,
+      this.logicalHeight,
+      this.activePaper,
+    ];
+    this.initialColoringPageId = this.coloring.getActivePageId();
+    const pl = this.coloring.getPlacementLayout();
+    this.initialColoringLayout = pl ? { ...pl } : null;
+  };
   undo = () => this.runHistoryDir('undo');
   redo = () => this.runHistoryDir('redo');
 
@@ -687,20 +678,31 @@ export class CanvasStack {
     this.symmetryGuideFade.reset();
   }
 
+  /** Restore a blank sheet and reset layer styles, undo history, and active craft sessions. */
   resetBlankArtboard(tier: T.StudioTier): void {
     this.clearTransientCraftSessions();
-    this.initialWidth = this.logicalWidth;
-    this.initialHeight = this.logicalHeight;
-    this.initialPaper = this.activePaper;
-    this.initialColoringLayout = null;
-    this.symmetryMode = 'none';
+    [this.initialWidth, this.initialHeight, this.initialPaper] = [
+      this.logicalWidth,
+      this.logicalHeight,
+      this.activePaper,
+    ];
+    [this.initialColoringLayout, this.symmetryMode, this.transientShapePreview, this.activePatternId] = [
+      null,
+      'none',
+      null,
+      null,
+    ];
     this.wetPool.setSymmetryWarmReserve(false);
-    this.transientShapePreview = null;
-    this.activePatternId = null;
     this.restoredFromTileBundle = false;
     StackUndo.stackPerformResetBlankWithCtx(this.getMutationCtx(false), this.getInternalState(), tier);
   }
 
+  private applyRestoredMeta = (meta: T.StoredArtworkMeta) => {
+    this.initialWidth = meta.initialWidth ?? meta.width;
+    this.initialHeight = meta.initialHeight ?? meta.height;
+    this.initialColoringLayout = StackRot.resolveRestoredInitialColoringLayout(meta);
+    this.restoredFromTileBundle = true;
+  };
   async restoreFromTileBundle(
     meta: T.StoredArtworkMeta,
     tiles: readonly T.StoredTileRecord[],
@@ -709,10 +711,7 @@ export class CanvasStack {
   ): Promise<boolean> {
     if (isCancelled?.()) return false;
     this.clearTransientCraftSessions();
-    this.initialWidth = meta.initialWidth ?? meta.width;
-    this.initialHeight = meta.initialHeight ?? meta.height;
-    this.initialColoringLayout = meta.initialColoringLayout ?? meta.coloringLayout ?? null;
-    this.restoredFromTileBundle = true;
+    this.applyRestoredMeta(meta);
     return StackUndo.stackRestoreTileBundleWithCtx(
       this.getMutationCtx(false),
       meta,

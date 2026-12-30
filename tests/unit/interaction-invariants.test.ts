@@ -124,10 +124,10 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
     expect(stickers.hitTestHandle(placed.instanceId, 1450 + half, 600 + half)).toBe('scale');
     expect(stickers.hitTestHandle(placed.instanceId, 1450, 600 - half - 26)).toBe('rotate');
 
-    // Switching Landscape (1600x1200) -> Portrait (1200x1600) clamps X inside bounds cleanly
+    // Switching Landscape (1600x1200) -> Portrait (1200x1600) clamps X inside keep-visible margin cleanly
     stickers.clampInstancesToBounds(1200, 1600);
-    expect(placed.cx).toBeLessThanOrEqual(1200 - 64);
-    expect(placed.cx).toBeGreaterThanOrEqual(64);
+    expect(placed.cx).toBeLessThanOrEqual(1200 - 24);
+    expect(placed.cx).toBeGreaterThanOrEqual(24);
 
     // Opaque hit-test skips transparent outer corners while hitting core
     expect(stickers.hitTest(placed.cx, placed.cy, { opaqueOnly: true })?.instanceId).toBe(placed.instanceId);

@@ -17,7 +17,9 @@ import type { ReplayArtworkMeta } from '../render/replay-player';
 import { capturePersistTiles, type TileCoord, WarmNotebookCache } from '../render/tile-store';
 import type { StudioDatabase } from '../storage/studio-db';
 import {
+  buildLegacyClearResetOverrideOp,
   buildReplayForOpenOp,
+  captureSnapshotBuffersFromOriginOp,
   collectCustomAssetIds,
   enforceStorageQuotaGuardOp,
   exportStudioBackupOp,
@@ -370,6 +372,7 @@ export class ArtworkSessionManager {
       const tileChanges = await tilesPromise;
       const st = this.getOrInitState(artworkId);
       const isLegacyClearReset = st.replayVersion < CURRENT_REPLAY_VERSION && canvasEmptyAtClear;
+      if (isLegacyClearReset) this.stack.resetInitialSnapshotToCurrent?.();
       const seq = isLegacyClearReset
         ? 0
         : delta.commandCursorDelta < 0
@@ -387,6 +390,7 @@ export class ArtworkSessionManager {
         commandCursor: nextCursor,
         replayVersion: nextReplayVersion,
         ...metaFields,
+        ...buildLegacyClearResetOverrideOp(isLegacyClearReset, metaFields),
         upserts: tileChanges.upserts,
         deletes: tileChanges.deletes,
         replaceAllTiles: delta.replaceAllTiles,
@@ -672,18 +676,28 @@ export class ArtworkSessionManager {
     this.snapshotTimer = 0;
     const st = this.getOrInitState(artworkId);
     if (st.revision > 0 && st.revision === st.thumbnailRevision) return;
-    if (this.stack.hasPendingRotationOrigin?.()) return;
+    const originSrc = this.stack.getPersistSnapshotSource?.() ?? null;
     const epoch = ++this.snapshotEpoch;
     this.flushingCount += 1;
     try {
-      const snaps = await this.stack.captureSnapshotBuffers();
+      const snaps = originSrc
+        ? await captureSnapshotBuffersFromOriginOp(this.stack, originSrc)
+        : await this.stack.captureSnapshotBuffers();
       if (!snaps || epoch !== this.snapshotEpoch) return;
-      const dims = this.stack.getDimensions();
-      const paperId = this.stack.getActivePaper();
-      const layerCount = Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount());
-      const coloringSheetId = this.stack.getActiveColoringPageId() ?? undefined;
-      const coloringLayout = this.stack.getColoringPlacementLayout?.() ?? undefined;
-      const referencedAssetIds = this.collectReferencedAssets();
+      const dims = originSrc
+        ? { width: originSrc.width, height: originSrc.height }
+        : this.stack.getDimensions();
+      const coloringLayout = originSrc
+        ? originSrc.coloringLayout
+        : (this.stack.getColoringPlacementLayout?.() ?? undefined);
+      const args = {
+        paperId: this.stack.getActivePaper(),
+        layerCount: Math.max(MAX_PAINT_LAYERS_BY_TIER[prefs.tier], this.stack.getLayerCount()),
+        coloringSheetId: this.stack.getActiveColoringPageId() ?? undefined,
+        coloringLayout,
+        dims,
+        referencedAssetIds: this.collectReferencedAssets(),
+      };
       await this.enqueuePersist(async () => {
         if (epoch !== this.snapshotEpoch) return;
         await saveThumbnailOrSnapshotOp({
@@ -691,12 +705,7 @@ export class ArtworkSessionManager {
           artworkId,
           snaps,
           getState: () => this.getOrInitState(artworkId),
-          paperId,
-          dims,
-          layerCount,
-          coloringSheetId,
-          coloringLayout,
-          referencedAssetIds,
+          ...args,
         });
       });
     } catch {

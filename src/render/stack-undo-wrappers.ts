@@ -4,7 +4,6 @@ import type { ColoringLayerController } from './coloring-layer-controller';
 import { type CommandRunnerHost, markCommandLayerHasPixels } from './command-runner';
 import type { RippleEffect } from './display-compositor';
 import { reorderLayerOp } from './layer-ops';
-import * as RotExp from './rotation-expansion';
 import {
   promoteConcurrentDryPeersOp,
   type StackCommandOpsHost,
@@ -641,38 +640,6 @@ export function buildStackMutationCtxOp(
     markDirty: extra.markDirty,
     renderFull: extra.renderFull,
   };
-}
-
-export function stackRunHistoryWithRotation(params: {
-  dir: 'undo' | 'redo';
-  rotHost: RotExp.RotationSyncHost;
-  vpW: number;
-  vpH: number;
-  tier: T.StudioTier;
-  getCtx: () => StackMutationCtx;
-  getRunnerHost: () => CommandRunnerHost;
-  history: StackInternalState['history'];
-  allowHistoryFallback: boolean;
-  executeCommand: (c: T.StudioCommand) => void;
-}): boolean {
-  const fn =
-    params.dir === 'undo'
-      ? () =>
-          stackPerformUndoWithFallback(
-            params.getCtx(),
-            params.getRunnerHost(),
-            params.history,
-            params.allowHistoryFallback
-          )
-      : () =>
-          stackPerformRedoWithFallback(
-            params.getCtx(),
-            params.getRunnerHost(),
-            params.history,
-            params.executeCommand,
-            params.allowHistoryFallback
-          );
-  return RotExp.restoreAndRunHistoryOp(params.rotHost, params.vpW, params.vpH, params.tier, fn);
 }
 
 export function stackPerformUndoWithFallback(

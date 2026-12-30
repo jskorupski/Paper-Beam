@@ -407,7 +407,7 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
         width: 20,
         height: 20,
       });
-      expect(rect).toEqual({ sx: 6, sy: 6, sw: 9, sh: 9 });
+      expect(rect).toEqual({ sx: 10, sy: 10, sw: 1, sh: 1 });
     } finally {
       globalThis.document = prevDoc;
     }

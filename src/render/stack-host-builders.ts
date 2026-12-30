@@ -564,6 +564,7 @@ export function createRotationStateStoreOp(): RotationStateStore {
     modifiedUndoPending: false,
     pendingReplaceAllTiles: false,
     pendingPrependCommands: [],
+    committedDownscale: 1,
   };
 }
 

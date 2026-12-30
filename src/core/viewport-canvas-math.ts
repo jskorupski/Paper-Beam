@@ -6,6 +6,22 @@ export const ARTBOARD_TARGET_PIXELS = 1_920_000;
 export const DISPLAY_MAX_PIXELS = 2_200_000;
 /** Max backing pixels when non-destructively expanding artboard paper after device rotation (`CANVAS-MEM-01`). */
 export const EXPANDED_ARTBOARD_MAX_PIXELS = 2_400_000;
+/** Shared aspect-ratio and edge bounds across screen-matching, expansion, and prefs validation. */
+export const MIN_ARTBOARD_AR = 0.35;
+export const MAX_ARTBOARD_AR = 3.25;
+export const MIN_ARTBOARD_DIM = 576;
+export const MAX_ARTBOARD_DIM = 2304;
+
+function clampTilePairToPixelBudget(width: number, height: number): { width: number; height: number } {
+  let w = Math.max(MIN_ARTBOARD_DIM, Math.min(MAX_ARTBOARD_DIM, width));
+  let h = Math.max(MIN_ARTBOARD_DIM, Math.min(MAX_ARTBOARD_DIM, height));
+  while (w * h > EXPANDED_ARTBOARD_MAX_PIXELS && (w > MIN_ARTBOARD_DIM || h > MIN_ARTBOARD_DIM)) {
+    if (w >= h && w > MIN_ARTBOARD_DIM) w -= 16;
+    else if (h > MIN_ARTBOARD_DIM) h -= 16;
+    else break;
+  }
+  return { width: w, height: h };
+}
 
 export interface ExpandedArtboardLayout {
   sx: number;
@@ -48,17 +64,27 @@ export function computeScreenMatchedArtboard(
   if (!Number.isFinite(stageWidth) || !Number.isFinite(stageHeight) || stageWidth <= 0 || stageHeight <= 0) {
     return { ...ARTBOARD_LANDSCAPE };
   }
-  const ar = clamp(stageWidth / stageHeight, 0.42, 2.75);
-  const roundTile = (v: number) => Math.max(640, Math.min(2304, Math.round(v / 16) * 16));
-  const width = roundTile(Math.sqrt(ARTBOARD_TARGET_PIXELS * ar));
-  const height = roundTile(Math.sqrt(ARTBOARD_TARGET_PIXELS / ar));
-  return { width, height };
+  const ar = clamp(stageWidth / stageHeight, MIN_ARTBOARD_AR, MAX_ARTBOARD_AR);
+  let rawW = Math.sqrt(ARTBOARD_TARGET_PIXELS * ar);
+  let rawH = Math.sqrt(ARTBOARD_TARGET_PIXELS / ar);
+  if (rawW > MAX_ARTBOARD_DIM) {
+    rawW = MAX_ARTBOARD_DIM;
+    rawH = rawW / ar;
+  }
+  if (rawH > MAX_ARTBOARD_DIM) {
+    rawH = MAX_ARTBOARD_DIM;
+    rawW = rawH * ar;
+  }
+  const roundTile = (v: number) =>
+    Math.max(MIN_ARTBOARD_DIM, Math.min(MAX_ARTBOARD_DIM, Math.round(v / 16) * 16));
+  return clampTilePairToPixelBudget(roundTile(rawW), roundTile(rawH));
 }
 
 /**
  * Expands the artboard with paintable whitespace (or uniformly scales within `EXPANDED_ARTBOARD_MAX_PIXELS`)
  * when the viewport aspect mismatches beyond `minAspectRatio` (default `1.15`), cropping empty outer margins
  * first when `contentRect` is provided so repeated round-trips reach a lossless fixed point (`scale = 1`).
+ * `maxScale` (`1..2.5`) allows recovering previously committed cross-orientation downscales on return.
  */
 export function computeExpandedArtboardForViewport(
   curW: number,
@@ -66,7 +92,8 @@ export function computeExpandedArtboardForViewport(
   stageW: number,
   stageH: number,
   contentRect?: { sx: number; sy: number; sw: number; sh: number },
-  minAspectRatio = 1.15
+  minAspectRatio = 1.15,
+  maxScale = 1
 ): ExpandedArtboardLayout | null {
   if (
     !Number.isFinite(curW) ||
@@ -80,7 +107,7 @@ export function computeExpandedArtboardForViewport(
   ) {
     return null;
   }
-  const dispAr = clamp(stageW / stageH, 0.42, 2.75);
+  const dispAr = clamp(stageW / stageH, MIN_ARTBOARD_AR, MAX_ARTBOARD_AR);
   const curAr = curW / curH;
   if (Math.max(dispAr / curAr, curAr / dispAr) <= minAspectRatio) {
     return null;
@@ -102,34 +129,46 @@ export function computeExpandedArtboardForViewport(
     rawH *= upScale;
   }
   const pixels = rawW * rawH;
-  const maxScale = Math.min(
+  const maxBudgetScale = Math.min(
     1,
     pixels > EXPANDED_ARTBOARD_MAX_PIXELS ? Math.sqrt(EXPANDED_ARTBOARD_MAX_PIXELS / pixels) : 1,
-    2304 / rawW,
-    2304 / rawH
+    MAX_ARTBOARD_DIM / rawW,
+    MAX_ARTBOARD_DIM / rawH
   );
-  if (maxScale < 1) {
-    rawW *= maxScale;
-    rawH *= maxScale;
+  if (maxBudgetScale < 1) {
+    rawW *= maxBudgetScale;
+    rawH *= maxBudgetScale;
   }
 
-  const roundTile = (v: number) => Math.max(640, Math.min(2304, Math.round(v / 16) * 16));
+  const floorTile = (v: number) =>
+    Math.max(MIN_ARTBOARD_DIM, Math.min(MAX_ARTBOARD_DIM, Math.floor(v / 16) * 16));
+  const roundTile = (v: number) =>
+    Math.max(MIN_ARTBOARD_DIM, Math.min(MAX_ARTBOARD_DIM, Math.round(v / 16) * 16));
   let width = roundTile(rawW);
   let height = roundTile(rawH);
-  // Prevent 16px floor rounding from trimming below srcW/srcH when ceil stays inside budgets
-  if (srcW <= 2304 && width < srcW && rawW >= srcW - 12) {
-    const ceilW = Math.min(2304, Math.ceil(srcW / 16) * 16);
+  // Prevent rounding from clipping below srcW/srcH when ceil stays inside budgets
+  if (srcW <= MAX_ARTBOARD_DIM && width < srcW && rawW >= srcW - 12) {
+    const ceilW = Math.min(MAX_ARTBOARD_DIM, Math.ceil(srcW / 16) * 16);
     if (ceilW * height <= EXPANDED_ARTBOARD_MAX_PIXELS) width = ceilW;
   }
-  if (srcH <= 2304 && height < srcH && rawH >= srcH - 12) {
-    const ceilH = Math.min(2304, Math.ceil(srcH / 16) * 16);
+  if (srcH <= MAX_ARTBOARD_DIM && height < srcH && rawH >= srcH - 12) {
+    const ceilH = Math.min(MAX_ARTBOARD_DIM, Math.ceil(srcH / 16) * 16);
     if (width * ceilH <= EXPANDED_ARTBOARD_MAX_PIXELS) height = ceilH;
   }
+  if (width * height > EXPANDED_ARTBOARD_MAX_PIXELS) {
+    width = floorTile(rawW);
+    height = floorTile(rawH);
+  }
+  const clamped = clampTilePairToPixelBudget(width, height);
+  width = clamped.width;
+  height = clamped.height;
+
   if (width === curW && height === curH && sx === 0 && sy === 0 && srcW === curW && srcH === curH) {
     return null;
   }
 
-  const scale = Math.min(1, width / srcW, height / srcH);
+  const effectiveMaxScale = clamp(Number.isFinite(maxScale) ? maxScale : 1, 1, 2.5);
+  const scale = Math.min(effectiveMaxScale, width / srcW, height / srcH);
   const drawW = Math.round(srcW * scale);
   const drawH = Math.round(srcH * scale);
   return {

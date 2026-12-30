@@ -329,11 +329,15 @@ export class StickerLayerManager {
   }
 
   clampInstancesToBounds(width: number, height: number): void {
-    const padX = Math.min(64, width * 0.12);
-    const padY = Math.min(64, height * 0.12);
+    const padX = Math.min(24, width * 0.08);
+    const padY = Math.min(24, height * 0.08);
     for (const inst of this.instances) {
-      inst.cx = Math.round(Math.max(padX, Math.min(width - padX, inst.cx)));
-      inst.cy = Math.round(Math.max(padY, Math.min(height - padY, inst.cy)));
+      if (inst.cx < padX || inst.cx > width - padX) {
+        inst.cx = Math.round(Math.max(padX, Math.min(width - padX, inst.cx)));
+      }
+      if (inst.cy < padY || inst.cy > height - padY) {
+        inst.cy = Math.round(Math.max(padY, Math.min(height - padY, inst.cy)));
+      }
     }
   }
 
@@ -349,7 +353,7 @@ export class StickerLayerManager {
     for (const inst of this.instances) {
       inst.cx = Math.round(dx + (inst.cx - sx) * scale);
       inst.cy = Math.round(dy + (inst.cy - sy) * scale);
-      inst.scale = Math.max(0.25, Math.min(2.6, inst.scale * scale));
+      inst.scale = Math.max(0.15, Math.min(3.0, inst.scale * scale));
     }
     this.clampInstancesToBounds(width, height);
   }

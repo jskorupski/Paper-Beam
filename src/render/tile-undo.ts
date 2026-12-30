@@ -12,7 +12,9 @@ import type {
   StickerInstance,
   StudioTier,
 } from '../core/types';
+import type { ExpandedArtboardLayout } from '../core/viewport-canvas-math';
 import { coloringPlacementsEqual } from './coloring-rasterizer';
+import type { RotationOriginSnapshot } from './rotation-expansion';
 import type { TileBounds, TileCoord } from './tile-store';
 
 export const UNDO_TILE_SIZE = WET_TILE_SIZE;
@@ -38,6 +40,11 @@ export interface UndoSceneSnapshot {
   layerHasPixels?: boolean[];
 }
 
+export interface RemapUndoTransition {
+  beforeOrigin: RotationOriginSnapshot;
+  afterLayout: ExpandedArtboardLayout;
+}
+
 export interface TileUndoEntry {
   commandCursorDelta: number;
   bytes: number;
@@ -47,6 +54,7 @@ export interface TileUndoEntry {
   afterTiles: CompressedUndoTile[];
   swapLayers?: { from: number; to: number };
   isSetPaper?: boolean;
+  remapTransition?: RemapUndoTransition;
 }
 
 export interface TileUndoResult {
@@ -387,6 +395,14 @@ function estimateEntryBytes(entry: Omit<TileUndoEntry, 'bytes'>): number {
   let total = 256;
   for (const t of entry.beforeTiles) total += t.rleBytes.byteLength + 48;
   for (const t of entry.afterTiles) total += t.rleBytes.byteLength + 48;
+  if (entry.remapTransition) {
+    const orig = entry.remapTransition.beforeOrigin;
+    for (const rle of orig.layersRle) {
+      if (rle) total += rle.byteLength + 16;
+    }
+    if (orig.lineArtAlphaRle) total += orig.lineArtAlphaRle.byteLength + 16;
+    total += orig.stickers.length * 64;
+  }
   return total;
 }
 
@@ -399,19 +415,49 @@ export class TileUndoManager {
   private totalBytes = 0;
 
   canUndo(): boolean {
-    return this.cursor > 0;
+    return this.getUndoDepth() > 0;
   }
 
   canRedo(): boolean {
-    return this.cursor < this.entries.length;
+    return this.getRedoDepth() > 0;
   }
 
   getUndoDepth(): number {
-    return this.cursor;
+    let count = 0;
+    for (let i = 0; i < this.cursor; i++) {
+      if (!this.entries[i]?.remapTransition) count += 1;
+    }
+    return count;
   }
 
   getRedoDepth(): number {
-    return this.entries.length - this.cursor;
+    let count = 0;
+    for (let i = this.cursor; i < this.entries.length; i++) {
+      if (!this.entries[i]?.remapTransition) count += 1;
+    }
+    return count;
+  }
+
+  peekUndoEntry(): TileUndoEntry | undefined {
+    return this.cursor > 0 ? this.entries[this.cursor - 1] : undefined;
+  }
+
+  peekRedoEntry(): TileUndoEntry | undefined {
+    return this.cursor < this.entries.length ? this.entries[this.cursor] : undefined;
+  }
+
+  stepUndoRemapTransition(): TileUndoEntry | null {
+    const top = this.peekUndoEntry();
+    if (!top?.remapTransition) return null;
+    this.cursor -= 1;
+    return top;
+  }
+
+  stepRedoRemapTransition(): TileUndoEntry | null {
+    const next = this.peekRedoEntry();
+    if (!next?.remapTransition) return null;
+    this.cursor += 1;
+    return next;
   }
 
   canCoalesceTopSetPaper(): boolean {
@@ -457,6 +503,11 @@ export class TileUndoManager {
       for (const scene of [entry.beforeScene, entry.afterScene]) {
         if (scene.coloringPageId) refs.add(scene.coloringPageId);
         for (const s of scene.stickers) refs.add(s.assetId);
+      }
+      if (entry.remapTransition) {
+        const orig = entry.remapTransition.beforeOrigin;
+        if (orig.coloringPageId) refs.add(orig.coloringPageId);
+        for (const s of orig.stickers) refs.add(s.assetId);
       }
     }
     return Array.from(refs);

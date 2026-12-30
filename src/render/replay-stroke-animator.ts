@@ -171,6 +171,7 @@ export async function restoreReplayStateForSeekOp(params: {
   initialPaperId: PaperId;
   initialColoringPageId: string | null;
   initialColoringLayout?: ColoringPlacementLayout;
+  forceReloadColoring?: boolean;
   logicalWidth: number;
   logicalHeight: number;
   applyResize: (w: number, h: number) => void;
@@ -237,6 +238,7 @@ export async function restoreReplayStateForSeekOp(params: {
     const curInk = params.coloring.getLineArtCanvas();
     const curLayout = params.coloring.getPlacementLayout();
     if (
+      params.forceReloadColoring ||
       params.coloring.getActivePageId() !== params.initialColoringPageId ||
       curInk?.width !== w ||
       curInk?.height !== h ||

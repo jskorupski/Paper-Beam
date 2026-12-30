@@ -446,6 +446,9 @@ export class ReplayPlayer {
         initialPaperId: this.initialPaperId,
         initialColoringPageId: this.initialColoringPageId,
         initialColoringLayout: this.initialColoringLayout,
+        forceReloadColoring: this.commands.some(
+          (c) => c.kind === 'remap_artboard' || c.kind === 'set_coloring'
+        ),
         logicalWidth: this.logicalWidth,
         logicalHeight: this.logicalHeight,
         applyResize: (w, h) => this.applyReplayResize(w, h, undefined, false),

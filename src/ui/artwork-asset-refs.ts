@@ -1,5 +1,7 @@
 import { isReplayVersionSupported, REPLAY_MAX_OPS } from '../core/constants';
+import { decodeColoringInkAlpha } from '../core/region-mask';
 import { trimReplayAfterFullClear } from '../core/replay-trim';
+import { decompressRgba32Into } from '../core/rle-codec';
 import type {
   BackupRestoreResult,
   ColoringPlacementLayout,
@@ -11,12 +13,37 @@ import type {
   StudioPreferences,
 } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
+import { captureCleanSnapshotBuffersOp } from '../render/layer-ops';
 import type { ReplayArtworkMeta } from '../render/replay-player';
+import { StickerLayerManager } from '../render/sticker-layer';
+import { WetTilePool } from '../render/wet-tile-pool';
 import { parseAndValidateStudioBackup, serializeStudioBackup } from '../storage/backup-codec';
 import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
 
 /** Marks oldest custom patterns `trayVisible = false` so live tray remains bounded at `<= maxKeep`. */
+/** Resolves persisted initial snapshot overrides when legacy clear resets replay to v2. */
+export function buildLegacyClearResetOverrideOp(
+  isReset: boolean,
+  metaFields: {
+    width: number;
+    height: number;
+    paperId: PaperId;
+    coloringSheetId?: string;
+    coloringLayout?: ColoringPlacementLayout;
+  }
+) {
+  return isReset
+    ? {
+        initialWidth: metaFields.width,
+        initialHeight: metaFields.height,
+        initialPaperId: metaFields.paperId,
+        initialColoringSheetId: metaFields.coloringSheetId ?? null,
+        initialColoringLayout: metaFields.coloringLayout,
+      }
+    : {};
+}
+
 export function pruneOverflowPatternsOp(
   db: StudioDatabase,
   customPatternsById: Map<string, PatternAsset>,
@@ -220,9 +247,13 @@ export async function buildReplayForOpenOp(params: {
   }
   if (!cmds || cmds.length === 0) return null;
 
-  const dims = stack.getDimensions();
+  const originSrc = params.stack.getPersistSnapshotSource?.() ?? null;
+  const dims = originSrc ? { width: originSrc.width, height: originSrc.height } : stack.getDimensions();
   const initialSnap = stack.getInitialSnapshot();
   const coloringId = stack.getActiveColoringPageId() ?? undefined;
+  const coloringLayout = originSrc
+    ? originSrc.coloringLayout
+    : (stack.getColoringPlacementLayout() ?? undefined);
   const trimmed = trimReplayAfterFullClear(
     cmds,
     useLiveMeta
@@ -231,7 +262,7 @@ export async function buildReplayForOpenOp(params: {
           height: dims.height,
           paperId: stack.getActivePaper(),
           coloringSheetId: coloringId,
-          coloringLayout: stack.getColoringPlacementLayout() ?? undefined,
+          coloringLayout,
           initialWidth: artMeta?.initialWidth ?? initialSnap.width,
           initialHeight: artMeta?.initialHeight ?? initialSnap.height,
           initialPaperId: artMeta?.initialPaperId ?? initialSnap.paperId,
@@ -492,4 +523,79 @@ export async function materializeTilesOp(params: {
     });
     params.setState(1, commandCount, latest?.thumbnailRevision ?? 0, replayVersion);
   });
+}
+
+/** Captures a clean thumbnail directly from a pending rotation origin snapshot without altering live canvas. */
+export async function captureSnapshotBuffersFromOriginOp(
+  stack: CanvasStack,
+  originSrc: NonNullable<ReturnType<NonNullable<CanvasStack['getPersistSnapshotSource']>>>
+): Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null> {
+  const meta = originSrc.captureOriginSnapshotMeta?.();
+  if (!meta) return null;
+  const tempLayers: HTMLCanvasElement[] = [];
+  let tempLineArt: HTMLCanvasElement | null = null;
+  const tempWet = new WetTilePool();
+  const tempStickers = new StickerLayerManager();
+  try {
+    for (const c of stack.stickers.getCustomAssets()) tempStickers.registerCustomAsset(c);
+    tempStickers.setInstances(meta.stickers);
+    for (let i = 0; i < meta.layersRle.length; i++) {
+      const c = document.createElement('canvas');
+      c.width = meta.width;
+      c.height = meta.height;
+      tempLayers.push(c);
+      const rle = meta.layersRle[i];
+      if (rle) {
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        if (ctx) {
+          const img = ctx.createImageData(meta.width, meta.height);
+          decompressRgba32Into(rle, new Uint32Array(img.data.buffer));
+          ctx.putImageData(img, 0, 0);
+        }
+      }
+    }
+    if (meta.lineArtAlphaRle) {
+      tempLineArt = document.createElement('canvas');
+      tempLineArt.width = meta.width;
+      tempLineArt.height = meta.height;
+      const lctx = tempLineArt.getContext('2d');
+      if (lctx) {
+        const img = lctx.createImageData(meta.width, meta.height);
+        decodeColoringInkAlpha(meta.lineArtAlphaRle, img.data);
+        lctx.putImageData(img, 0, 0);
+      }
+    }
+    const out = await captureCleanSnapshotBuffersOp({
+      logicalWidth: meta.width,
+      logicalHeight: meta.height,
+      activePaper: stack.getActivePaper(),
+      layers: tempLayers,
+      layerVisible: stack.getLayerVisibility(),
+      layerOpacity: stack.getLayerOpacities(),
+      layerBlendMode: stack.getLayerBlendModes(),
+      layerHasPixels: meta.layerHasPixels,
+      activeStrokes: new Map(),
+      wetPool: tempWet,
+      previewClipTileCtx: null,
+      previewClipTileCanvas: null,
+      lineArtCanvas: tempLineArt,
+      showLineArt: stack.isLineArtVisible(),
+      stickers: tempStickers,
+      selectedStickerId: null,
+      symmetryMode: 'none',
+      ripples: [],
+    });
+    return out;
+  } finally {
+    tempStickers.dispose();
+    tempWet.disposeAll();
+    if (tempLineArt) {
+      tempLineArt.width = 0;
+      tempLineArt.height = 0;
+    }
+    for (const c of tempLayers) {
+      c.width = 0;
+      c.height = 0;
+    }
+  }
 }

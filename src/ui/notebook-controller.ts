@@ -157,7 +157,7 @@ export class NotebookController {
 
   private async stashActiveForSwitch(): Promise<void> {
     await this.host.session.flushPendingPersistence();
-    this.host.stack.revertPendingRotationOrigin?.();
+    this.host.stack.revertPendingRotationOrigin?.(true);
     const activeId = this.host.getActiveArtworkId();
     const cmdCount = this.host.session.hasArtworkState(activeId)
       ? this.host.session.getArtworkCommandCursor(activeId)

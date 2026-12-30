@@ -41,6 +41,7 @@ export function trimReplayAfterFullClear(
   const hasSetPaper = commands.some((cmd) => cmd.kind === 'set_paper');
   const hasSetColoring = commands.some((cmd) => cmd.kind === 'set_coloring');
   const hasRemap = commands.some((cmd) => cmd.kind === 'remap_artboard');
+  let coloringDirty = false;
 
   let width =
     meta.initialWidth && meta.initialWidth > 0
@@ -83,6 +84,7 @@ export function trimReplayAfterFullClear(
     } else if (cmd.kind === 'set_coloring') {
       coloringSheetId = cmd.pageId;
       coloringLayout = undefined;
+      coloringDirty = false;
     } else if (cmd.kind === 'remap_artboard') {
       width = cmd.width;
       height = cmd.height;
@@ -90,12 +92,15 @@ export function trimReplayAfterFullClear(
         const sx = cmd.sx ?? 0;
         const sy = cmd.sy ?? 0;
         coloringLayout = {
+          ...coloringLayout,
           orientation: coloringLayout.orientation,
           dx: Math.round(cmd.dx + (coloringLayout.dx - sx) * cmd.scale),
           dy: Math.round(cmd.dy + (coloringLayout.dy - sy) * cmd.scale),
           drawW: Math.round(coloringLayout.drawW * cmd.scale),
           drawH: Math.round(coloringLayout.drawH * cmd.scale),
         };
+      } else if (coloringSheetId) {
+        coloringDirty = true;
       }
     } else if (cmd.kind === 'stroke') {
       if (cmd.tool !== 'eraser') dirtyLayers.add(cmd.layerIndex);
@@ -170,6 +175,7 @@ export function trimReplayAfterFullClear(
   const tail = commands.slice(cutIndex);
   const finalLayout =
     !cutColoringLayout &&
+    !coloringDirty &&
     cutColoringSheetId &&
     !tail.some((c) => c.kind === 'remap_artboard' || c.kind === 'set_coloring') &&
     meta.coloringLayout

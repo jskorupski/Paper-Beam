@@ -296,6 +296,7 @@ export function syncPaperMatAndEmptyArtboard(params: {
   allowSameOrientationFit?: boolean;
   isSheetLoading?: boolean;
   hasUserMarks?: boolean;
+  hasUndoHistory?: boolean;
   activeColoringPageId?: string | null;
   onEmptyColoringOrientationChange?: (width: number, height: number) => void;
   onExpandedArtboard?: () => void;
@@ -333,7 +334,7 @@ export function syncPaperMatAndEmptyArtboard(params: {
       (params.allowRotationExpand || params.allowSameOrientationFit) &&
       gridMatchesVp &&
       params.canExpandActiveSheet &&
-      params.hasUserMarks
+      (params.hasUserMarks || params.hasUndoHistory)
     ) {
       let expanded = false;
       if (params.allowRotationExpand) {
@@ -383,6 +384,7 @@ export function syncStudioViewportLayout(params: {
   lastActiveArtworkId: string | undefined;
   stickerStudioOpen: boolean;
   hasUserMarks: boolean;
+  hasUndoHistory?: boolean;
   isSheetLoading: boolean;
   allowRotationExpand: boolean;
   allowSameOrientationFit?: boolean;
@@ -398,18 +400,20 @@ export function syncStudioViewportLayout(params: {
     !params.stickerStudioOpen &&
     !document.querySelector('dialog[open]');
   const activeColoringId = params.stack.getActiveColoringPageId();
+  const hasHistory = Boolean(params.hasUndoHistory);
   const prevCover = params.prevMetrics.coverRatio > 1.18;
   const { metrics } = syncPaperMatAndEmptyArtboard({
     paperMat: params.paperMat,
     viewportGrid: params.viewportGrid,
     stack: params.stack,
     tier: params.tier,
-    canResizeBlankSheet: ready && !params.hasUserMarks && !activeColoringId,
+    canResizeBlankSheet: ready && !params.hasUserMarks && !activeColoringId && !hasHistory,
     canExpandActiveSheet: ready,
     allowRotationExpand: ready && params.allowRotationExpand,
     allowSameOrientationFit: ready && Boolean(params.allowSameOrientationFit),
     isSheetLoading: params.isSheetLoading,
     hasUserMarks: params.hasUserMarks,
+    hasUndoHistory: hasHistory,
     activeColoringPageId: activeColoringId,
     onEmptyColoringOrientationChange: params.onEmptyColoringOrientationChange,
     onExpandedArtboard: params.onExpandedArtboard,
