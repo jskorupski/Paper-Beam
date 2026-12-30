@@ -487,9 +487,9 @@ export class TierController {
 
       btn.append(pipRow, ageBadge, iconStrip);
       bindTactileButtonTap(btn, this.shell, () => {
+        this.close();
         this.callbacks.onSwitchTier(spec.tier);
         this.callbacks.onTapFeedback();
-        this.close();
       });
       grid.appendChild(btn);
     }

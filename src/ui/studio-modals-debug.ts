@@ -70,6 +70,7 @@ export function bindAppDebugApi(
     setHighContrast: (enabled) => {
       ctx.getPrefs().highContrast = enabled;
       ctx.applyBodyPrefs();
+      ctx.onChromePrefsChanged?.();
     },
     setReducedMotion: (enabled) => {
       ctx.getPrefs().reducedMotion = enabled;
@@ -82,6 +83,7 @@ export function bindAppDebugApi(
     setLeftHanded: (enabled) => {
       ctx.getPrefs().leftHanded = enabled;
       ctx.applyBodyPrefs();
+      ctx.onChromePrefsChanged?.();
     },
     getThemePreference: () => ctx.getPrefs().themePreference,
     setThemePreference: (pref) => {
@@ -89,6 +91,7 @@ export function bindAppDebugApi(
       p.themePreference = pref;
       savePreferences(p);
       ctx.applyBodyPrefs();
+      ctx.onChromePrefsChanged?.();
     },
     getResolvedTheme: () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'),
     setOrientation: ctx.setOrientation,

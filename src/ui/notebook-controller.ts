@@ -1,4 +1,4 @@
-import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT, OUTLINE_EXTRACT_COOLDOWN_MS } from '../core/constants';
+import { OUTLINE_EXTRACT_COOLDOWN_MS } from '../core/constants';
 import type {
   StickerAsset,
   StoredArtworkMeta,
@@ -6,49 +6,20 @@ import type {
   StudioMode,
   StudioPreferences,
 } from '../core/types';
-import { computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
 import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
 import type { ArtworkSessionManager } from './artwork-session';
-import { isCompactTabletViewport, isPhoneViewport } from './desk-toolbar';
+import {
+  clearStaleActivePrefs,
+  preSyncPhoneFolioHeaderForMeasurement,
+  resolveScreenMatchedSheetDims,
+} from './notebook-helpers';
+
+export { resolveScreenMatchedSheetDims };
 
 export function hasUserSheetMarks(stack: CanvasStack): boolean {
   return stack.hasVisualMarks();
-}
-
-export function resolveScreenMatchedSheetDims(): { width: number; height: number } {
-  const grid =
-    typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.paper-viewport-grid') : null;
-  if (grid && typeof getComputedStyle === 'function') {
-    const gr = grid.getBoundingClientRect();
-    const cs = getComputedStyle(grid);
-    const padX = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
-    const padY = (Number.parseFloat(cs.paddingTop) || 0) + (Number.parseFloat(cs.paddingBottom) || 0);
-    const w = gr.width - padX;
-    const h = gr.height - padY;
-    if (w > 40 && h > 40) return computeScreenMatchedArtboard(w, h);
-  }
-  const mat = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.paper-mat') : null;
-  const r = mat?.getBoundingClientRect();
-  if (r && r.width > 40 && r.height > 40) {
-    return computeScreenMatchedArtboard(r.width, r.height);
-  }
-  return typeof window !== 'undefined' && window.innerHeight > window.innerWidth
-    ? { ...ARTBOARD_PORTRAIT }
-    : { ...ARTBOARD_LANDSCAPE };
-}
-
-function preSyncPhoneFolioHeaderForMeasurement(showHud: boolean, tier?: StudioPreferences['tier']): void {
-  if (typeof document === 'undefined') return;
-  const header = document.getElementById('folio-header');
-  if (!header) return;
-  if (isPhoneViewport()) {
-    header.dataset.hasPhoneHud = showHud ? 'true' : 'false';
-  }
-  if (isCompactTabletViewport()) {
-    header.dataset.hasCompactHud = showHud || (tier !== undefined && tier !== 'play') ? 'true' : 'false';
-  }
 }
 
 export interface NotebookHost {
@@ -69,6 +40,7 @@ export interface NotebookHost {
   applySmartInitialCamera: () => void;
   syncAllUi: () => void;
   playClearFeedback: () => void;
+  onSheetLoaded?: () => void;
 }
 
 /**
@@ -188,11 +160,13 @@ export class NotebookController {
 
   async restoreLatestOnBoot(force = false): Promise<void> {
     this.loadingSheetCount += 1;
+    let loaded = false;
     try {
-      await this.runRestoreLatestOnBoot(force);
+      loaded = await this.runRestoreLatestOnBoot(force);
     } finally {
       this.loadingSheetCount = Math.max(0, this.loadingSheetCount - 1);
     }
+    if (loaded && this.loadingSheetCount === 0) this.host.onSheetLoaded?.();
   }
 
   private async restoreFromReplayFallback(
@@ -276,38 +250,43 @@ export class NotebookController {
     return true;
   }
 
-  private async runRestoreLatestOnBoot(force = false): Promise<void> {
+  private async runRestoreLatestOnBoot(force = false): Promise<boolean> {
     const epoch = ++this.switchEpoch;
     const isCancelled = () => epoch !== this.switchEpoch;
     const prefs = this.host.getPrefs();
     const tier = prefs.tier;
     let candidateId = prefs.lastActiveArtworkId ?? (await this.host.db.getLatestArtworkId());
-    if (isCancelled()) return;
+    if (isCancelled()) return false;
     if (!candidateId) {
-      if (!force) return;
-      if (!(await this.restoreBlankOrColoringMeta(this.allocateArtworkId('art'), null, tier, epoch))) return;
+      if (!force) return false;
+      if (!(await this.restoreBlankOrColoringMeta(this.allocateArtworkId('art'), null, tier, epoch))) {
+        return false;
+      }
     } else {
       let bundle = await this.host.db.getArtworkFastBundle(candidateId);
-      if (isCancelled()) return;
+      if (isCancelled()) return false;
       if (!bundle && candidateId === prefs.lastActiveArtworkId) {
         const latestId = await this.host.db.getLatestArtworkId();
-        if (isCancelled()) return;
+        if (isCancelled()) return false;
         if (!latestId) {
-          if (!force) return;
-          if (!(await this.restoreBlankOrColoringMeta(this.allocateArtworkId('art'), null, tier, epoch))) {
-            return;
+          clearStaleActivePrefs(prefs);
+          if (
+            !force ||
+            !(await this.restoreBlankOrColoringMeta(this.allocateArtworkId('art'), null, tier, epoch))
+          ) {
+            return false;
           }
           candidateId = this.host.getActiveArtworkId();
         } else {
           candidateId = latestId;
           bundle = await this.host.db.getArtworkFastBundle(latestId);
-          if (isCancelled()) return;
+          if (isCancelled()) return false;
         }
       }
 
       if (bundle) {
         if (!force && (this.host.stack.getActiveStrokeCount() > 0 || hasUserSheetMarks(this.host.stack))) {
-          return;
+          return false;
         }
         const useTiles = (bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0;
         if (
@@ -321,7 +300,7 @@ export class NotebookController {
             bundle.meta.referencedAssetIds,
             bundle.meta.initialColoringSheetId
           );
-          if (isCancelled()) return;
+          if (isCancelled()) return false;
           this.host.setActiveArtworkId(bundle.meta.id);
           const cmdCount = bundle.meta.commandCursor ?? 0;
           this.host.setStoredCommandCount(cmdCount);
@@ -338,10 +317,10 @@ export class NotebookController {
             tier,
             isCancelled
           );
-          if (!applied || isCancelled()) return;
+          if (!applied || isCancelled()) return false;
         } else if ((bundle.meta.commandCursor ?? 0) > 0) {
           const replay = await this.host.db.getReplay(bundle.meta.id);
-          if (isCancelled()) return;
+          if (isCancelled()) return false;
           if (replay && replay.commands.length > 0) {
             const ok = await this.restoreFromReplayFallback(
               bundle.meta.id,
@@ -351,33 +330,40 @@ export class NotebookController {
               prefs,
               epoch
             );
-            if (!ok) return;
+            if (!ok) return false;
           } else if (force) {
-            if (!(await this.restoreBlankOrColoringMeta(bundle.meta.id, bundle.meta, tier, epoch))) return;
+            if (!(await this.restoreBlankOrColoringMeta(bundle.meta.id, bundle.meta, tier, epoch))) {
+              return false;
+            }
           } else {
-            return;
+            return false;
           }
-        } else if (force) {
-          if (!(await this.restoreBlankOrColoringMeta(bundle.meta.id, bundle.meta, tier, epoch))) return;
-        } else {
-          return;
-        }
+        } else if (
+          force ||
+          (bundle.meta.coloringSheetId &&
+            (bundle.meta.revision ?? 0) === 0 &&
+            (bundle.meta.commandCursor ?? 0) === 0)
+        ) {
+          if (!(await this.restoreBlankOrColoringMeta(bundle.meta.id, bundle.meta, tier, epoch))) {
+            return false;
+          }
+        } else return false;
       } else if (candidateId !== this.host.getActiveArtworkId() || !force) {
         const [replay, meta] = await Promise.all([
           this.host.db.getReplay(candidateId),
           this.host.db.getArtworkMeta(candidateId),
         ]);
-        if (isCancelled()) return;
+        if (isCancelled()) return false;
         if (!force && (this.host.stack.getActiveStrokeCount() > 0 || hasUserSheetMarks(this.host.stack))) {
-          return;
+          return false;
         }
         if (replay && replay.commands.length > 0) {
           const ok = await this.restoreFromReplayFallback(candidateId, replay, meta, tier, prefs, epoch);
-          if (!ok) return;
+          if (!ok) return false;
         } else if (force) {
-          if (!(await this.restoreBlankOrColoringMeta(candidateId, meta, tier, epoch))) return;
+          if (!(await this.restoreBlankOrColoringMeta(candidateId, meta, tier, epoch))) return false;
         } else {
-          return;
+          return false;
         }
       }
     }
@@ -390,6 +376,7 @@ export class NotebookController {
     this.syncPointersFromPrefs();
     this.host.applySmartInitialCamera();
     this.host.syncAllUi();
+    return true;
   }
 
   async openArtworkById(
@@ -397,22 +384,24 @@ export class NotebookController {
     opts?: { keepStickerDrawer?: boolean; epoch?: number; skipStash?: boolean }
   ): Promise<void> {
     this.loadingSheetCount += 1;
+    let loaded = false;
     try {
-      await this.runOpenArtworkById(id, opts);
+      loaded = await this.runOpenArtworkById(id, opts);
     } finally {
       this.loadingSheetCount = Math.max(0, this.loadingSheetCount - 1);
     }
+    if (loaded && this.loadingSheetCount === 0) this.host.onSheetLoaded?.();
   }
 
   private async runOpenArtworkById(
     id: string,
     opts?: { keepStickerDrawer?: boolean; epoch?: number; skipStash?: boolean }
-  ): Promise<void> {
+  ): Promise<boolean> {
     const epoch = opts?.epoch ?? ++this.switchEpoch;
     if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
     if (!opts?.skipStash) {
       await this.stashActiveForSwitch();
-      if (epoch !== this.switchEpoch) return;
+      if (epoch !== this.switchEpoch) return false;
     }
     this.host.session.cancelPendingSnapshot();
     const prefs = this.host.getPrefs();
@@ -426,7 +415,7 @@ export class NotebookController {
         warm.meta.referencedAssetIds,
         warm.meta.initialColoringSheetId
       );
-      if (epoch !== this.switchEpoch) return;
+      if (epoch !== this.switchEpoch) return false;
       this.host.setActiveArtworkId(id);
       this.host.setStoredCommandCount(warm.storedCommandCount);
       this.host.session.setArtworkState(
@@ -442,11 +431,11 @@ export class NotebookController {
         tier,
         () => epoch !== this.switchEpoch
       );
-      if (!applied || epoch !== this.switchEpoch) return;
+      if (!applied || epoch !== this.switchEpoch) return false;
     } else {
       // 2. O(1) IDB tile bundle load
       const bundle = await this.host.db.getArtworkFastBundle(id);
-      if (epoch !== this.switchEpoch) return;
+      if (epoch !== this.switchEpoch) return false;
 
       const useTiles =
         bundle !== null && ((bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0);
@@ -456,7 +445,7 @@ export class NotebookController {
           bundle.meta.referencedAssetIds,
           bundle.meta.initialColoringSheetId
         );
-        if (epoch !== this.switchEpoch) return;
+        if (epoch !== this.switchEpoch) return false;
         this.host.setActiveArtworkId(id);
         const cmdCount = bundle.meta.commandCursor ?? 0;
         this.host.setStoredCommandCount(cmdCount);
@@ -473,23 +462,23 @@ export class NotebookController {
           tier,
           () => epoch !== this.switchEpoch
         );
-        if (!applied || epoch !== this.switchEpoch) return;
+        if (!applied || epoch !== this.switchEpoch) return false;
       } else {
         // 3. Fallback for JSON-backup imported artworks before first tile materialization
         const [replay, meta] = await Promise.all([
           this.host.db.getReplay(id),
           this.host.db.getArtworkMeta(id),
         ]);
-        if (epoch !== this.switchEpoch) return;
+        if (epoch !== this.switchEpoch) return false;
         if (replay) {
           const ok = await this.restoreFromReplayFallback(id, replay, meta, tier, prefs, epoch);
-          if (!ok) return;
+          if (!ok) return false;
         } else if (!(await this.restoreBlankOrColoringMeta(id, meta, tier, epoch))) {
-          return;
+          return false;
         }
       }
     }
-    if (epoch !== this.switchEpoch) return;
+    if (epoch !== this.switchEpoch) return false;
 
     prefs.activePaper = this.host.stack.getActivePaper();
     const isColor = this.host.stack.getActiveColoringPageId() !== null;
@@ -499,6 +488,7 @@ export class NotebookController {
     this.host.applySmartInitialCamera();
     this.rememberActivePointer();
     this.host.syncAllUi();
+    return true;
   }
 
   private measureCleanSheetDims(

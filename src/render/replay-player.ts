@@ -28,6 +28,7 @@ import {
   ReplayStrokeAnimator,
   renderReplayDisplayFrameOp,
   restoreReplayStateForSeekOp,
+  updateReplayDialogCanvasSizeOp,
 } from './replay-stroke-animator';
 import { buildReplayDialogUi } from './replay-ui-builder';
 import { StickerLayerManager } from './sticker-layer';
@@ -106,11 +107,11 @@ export class ReplayPlayer {
   private readonly strokeAnimator = new ReplayStrokeAnimator();
   private readonly ripples: RippleEffect[] = [];
 
-  private layers: HTMLCanvasElement[] = [];
-  private layerCtxs: CanvasRenderingContext2D[] = [];
-  private layerVisible: boolean[] = [true, true, true];
-  private layerOpacity: number[] = [1, 1, 1];
-  private layerBlendMode: LayerBlendMode[] = ['normal', 'normal', 'normal'];
+  private readonly layers: HTMLCanvasElement[] = [];
+  private readonly layerCtxs: CanvasRenderingContext2D[] = [];
+  private readonly layerVisible: boolean[] = [true, true, true];
+  private readonly layerOpacity: number[] = [1, 1, 1];
+  private readonly layerBlendMode: LayerBlendMode[] = ['normal', 'normal', 'normal'];
   private previewClipTileCanvas: HTMLCanvasElement | null = null;
   private previewClipTileCtx: CanvasRenderingContext2D | null = null;
   private previewScratchCanvas: HTMLCanvasElement | null = null;
@@ -143,6 +144,11 @@ export class ReplayPlayer {
   private steppingAsync = false;
   private seekingInFlight = false;
   private pendingSeekIndex: number | null = null;
+  private resizeListenerBound = false;
+  private onWindowResize = () => {
+    if (!this.dialog.open) return;
+    updateReplayDialogCanvasSizeOp(this.card, this.replayCanvas, this.logicalWidth, this.logicalHeight);
+  };
 
   constructor(shell: HTMLElement, callbacks: ReplayPlayerCallbacks);
   constructor(callbacks: ReplayPlayerCallbacks);
@@ -155,15 +161,11 @@ export class ReplayPlayer {
       this.shell = document.getElementById('app-shell') ?? document.body;
       this.callbacks = shellOrCallbacks;
     }
-
     const dlg = document.getElementById('replay-dialog');
     const card = document.getElementById('replay-dialog-card');
-    if (!(dlg instanceof HTMLDialogElement) || !card) {
-      throw new Error('Missing replay dialog DOM elements');
-    }
+    if (!(dlg instanceof HTMLDialogElement) || !card) throw new Error('Missing replay dialog DOM elements');
     this.dialog = dlg;
     this.card = card;
-
     const ui = buildReplayDialogUi({
       card: this.card,
       shell: this.shell,
@@ -180,11 +182,12 @@ export class ReplayPlayer {
     this.replayCanvas = ui.canvas;
     const ctx = this.replayCanvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Failed to acquire 2D context on #replay-canvas');
-    this.replayCtx = ctx;
-    this.playPauseBtn = ui.playPauseBtn;
-    this.scrubberEl = ui.scrubberEl;
-    this.speedBtns = ui.speedBtns;
-
+    [this.replayCtx, this.playPauseBtn, this.scrubberEl, this.speedBtns] = [
+      ctx,
+      ui.playPauseBtn,
+      ui.scrubberEl,
+      ui.speedBtns,
+    ];
     this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
       this.callbacks.onTapFeedback();
@@ -222,8 +225,7 @@ export class ReplayPlayer {
         : meta.height && meta.height > 0
           ? meta.height
           : ARTBOARD_LANDSCAPE.height;
-    this.logicalWidth = this.initialWidth;
-    this.logicalHeight = this.initialHeight;
+    [this.logicalWidth, this.logicalHeight] = [this.initialWidth, this.initialHeight];
 
     const maxLayerInCmds = getReplayMaxLayerIndex(replay.commands);
     const layerCount = Math.min(
@@ -313,6 +315,10 @@ export class ReplayPlayer {
     this.scrubberEl.disabled = this.commands.length === 0;
 
     if (!this.dialog.open) this.dialog.showModal();
+    if (!this.resizeListenerBound) {
+      window.addEventListener('resize', this.onWindowResize, { passive: true });
+      this.resizeListenerBound = true;
+    }
     if (seq !== this.openSeq) {
       this.teardownSurfaces();
       return;
@@ -332,6 +338,10 @@ export class ReplayPlayer {
     this.commands = [];
     this.cursor = 0;
     this.checkpoints = [];
+    if (this.resizeListenerBound) {
+      window.removeEventListener('resize', this.onWindowResize);
+      this.resizeListenerBound = false;
+    }
     if (this.dialog.open) this.dialog.close();
     this.callbacks.onClose?.();
   }
@@ -399,21 +409,15 @@ export class ReplayPlayer {
     }
   }
 
-  getProgress(): ReplayProgress {
-    return { cursor: this.cursor, total: this.commands.length, playing: this.playing, speed: this.speed };
-  }
-
-  getAllocatedLayerCount(): number {
-    return this.layers.length;
-  }
-
-  getCheckpointCount(): number {
-    return this.checkpoints.length;
-  }
-
-  getBackingStoreBytes(): number {
-    return this.registry.getTotalBytes() + this.wetPool.getBackingStoreBytes();
-  }
+  getProgress = (): ReplayProgress => ({
+    cursor: this.cursor,
+    total: this.commands.length,
+    playing: this.playing,
+    speed: this.speed,
+  });
+  getAllocatedLayerCount = () => this.layers.length;
+  getCheckpointCount = () => this.checkpoints.length;
+  getBackingStoreBytes = () => this.registry.getTotalBytes() + this.wetPool.getBackingStoreBytes();
 
   private async stepColoringCommand(
     pageId: string | null,
@@ -778,8 +782,8 @@ export class ReplayPlayer {
     this.customPatternAssets.clear();
     this.wetPool.disposeAll();
     this.registry.releaseAllExcept(new Set());
-    this.layers = [];
-    this.layerCtxs = [];
+    this.layers.length = 0;
+    this.layerCtxs.length = 0;
     this.previewClipTileCanvas = null;
     this.previewClipTileCtx = null;
     this.previewScratchCanvas = null;

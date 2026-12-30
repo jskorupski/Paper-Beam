@@ -60,12 +60,7 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
 
       curW = layout.width;
       curH = layout.height;
-      content = {
-        sx: layout.dx,
-        sy: layout.dy,
-        sw: layout.drawW,
-        sh: layout.drawH,
-      };
+      content = { sx: layout.dx, sy: layout.dy, sw: layout.drawW, sh: layout.drawH };
     }
 
     // Zero continuous shrinking after initial settling
@@ -342,10 +337,7 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
         getActivePageId: () => null,
         getPlacementLayout: () => null,
       },
-      stickers: {
-        getInstances: () => [],
-        setInstances: () => undefined,
-      },
+      stickers: { getInstances: () => [], setInstances: () => undefined },
       registry: {},
     };
     const host = {
@@ -363,8 +355,15 @@ describe('Idempotency & Repeated Round-Trip Stability Suite', () => {
       markReplaceAllTilesDelta: () => undefined,
     };
 
-    // Slightly taller portrait URL bar (~1.19x vs 960/1984) still triggers lossless origin restore
-    const didRestore = syncRotatedArtboardOp(host, 405, 700, 'studio');
+    // Taller portrait URL bar (~1.20x vs 960/1984) restores origin then re-fits to 1056x1824 (zero pillarbox)
+    const didRefit = syncRotatedArtboardOp(host, 405, 700, 'studio');
+    expect(didRefit).toBe(true);
+    expect(origin?.width).toBe(960);
+    expect(origin?.height).toBe(1984);
+    expect(restoredSize).toEqual({ w: 1056, h: 1824 });
+
+    // Returning to matching portrait AR (405x837) restores losslessly to 960x1984 and clears origin
+    const didRestore = syncRotatedArtboardOp(host, 405, 837, 'studio');
     expect(didRestore).toBe(true);
     expect(origin).toBeNull();
     expect(restoredSize).toEqual({ w: 960, h: 1984 });

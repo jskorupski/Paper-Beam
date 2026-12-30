@@ -415,7 +415,7 @@ export class CanvasStack {
   syncRotatedArtboardForViewport = (sw: number, sh: number, t: T.StudioTier) =>
     RotExp.syncRotatedArtboardOp(this.getRotationHost(), sw, sh, t);
   syncSameOrientationFreehandForViewport = (sw: number, sh: number, t: T.StudioTier) =>
-    RotExp.syncSameOrientationFreehandFitOp(this.getRotationHost(), sw, sh, t);
+    RotExp.syncViewportArtboardFitOp(this.getRotationHost(), sw, sh, t);
   revertPendingRotationOrigin = (skipRedraw = false) =>
     RotExp.revertPendingRotationOriginOp(this.getRotationHost(), this.currentTier, skipRedraw);
   releaseTransientCaches = () =>

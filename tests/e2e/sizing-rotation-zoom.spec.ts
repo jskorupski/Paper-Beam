@@ -10,7 +10,7 @@ async function waitForReady(page: import('@playwright/test').Page): Promise<void
 }
 
 test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regressions', () => {
-  test('never zoom-unzooms on Desk Menu 2x Zoom across mismatched legacy dimensions or expands on reload', async ({
+  test('auto-fills mismatched legacy dimensions losslessly on reload and preserves Desk Menu 2x Zoom', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -36,16 +36,30 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.mouse.up();
     await page.waitForTimeout(180);
 
-    // Reload: must keep exact 1200x1600 dimensions at 1x Fit-All without auto-expanding
+    // Reload: auto-fills viewport visually without mutating IDB dimensions from 1200x1600
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
     await page.waitForTimeout(200);
 
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual({
-      width: 1200,
-      height: 1600,
+    const dims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
+    expect(dims).not.toEqual({ width: 1200, height: 1600 });
+    expect((dims?.height ?? 0) / Math.max(1, dims?.width ?? 1)).toBeGreaterThan(1.85);
+    const idbMeta = await page.evaluate(async () => {
+      const id = window.__STUDIO_DEBUG__?.getActiveArtworkId?.();
+      if (!id) return null;
+      return new Promise<{ width: number; height: number } | null>((resolve) => {
+        const req = indexedDB.open('DrawingStudioDB');
+        req.onsuccess = () => {
+          const tx = req.result.transaction('artworks', 'readonly');
+          const g = tx.objectStore('artworks').get(id);
+          g.onsuccess = () => resolve(g.result ? { width: g.result.width, height: g.result.height } : null);
+          g.onerror = () => resolve(null);
+        };
+        req.onerror = () => resolve(null);
+      });
     });
+    expect(idbMeta).toEqual({ width: 1200, height: 1600 });
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
     await expect(page.locator('#btn-phone-zoom')).toBeHidden();
 
@@ -56,10 +70,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.waitForTimeout(300);
 
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1)).toBeGreaterThan(1.9);
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual({
-      width: 1200,
-      height: 1600,
-    });
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual(dims);
     await expect(page.locator('#btn-phone-zoom')).toBeVisible();
     await expect(page.locator('#zoom-label')).toHaveText('Fit All');
 

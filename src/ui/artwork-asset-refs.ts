@@ -365,16 +365,21 @@ export async function importStudioBackupOp(params: {
   params.resetSessionState();
   await params.flushPending();
   params.resetSessionState();
+  const restoredPrefs: StudioPreferences = {
+    ...parsed.preferences,
+    lastActiveWidth: undefined,
+    lastActiveHeight: undefined,
+  };
   await params.db.replaceAllRecordsAtomic({
     artworks: parsed.artworks,
     replays: parsed.replays,
     stickers: parsed.stickers,
     patterns: parsed.patterns,
-    preferences: parsed.preferences,
+    preferences: restoredPrefs,
   });
-  savePreferences(parsed.preferences);
+  savePreferences(restoredPrefs);
   await params.hydrateCustomAssets();
-  await params.onApplyPreferences(parsed.preferences, parsed.artworks.length);
+  await params.onApplyPreferences(restoredPrefs, parsed.artworks.length);
   return {
     ok: true,
     artworks: parsed.artworks.length,

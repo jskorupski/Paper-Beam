@@ -333,7 +333,7 @@
   height: 13px;
 }
 
-/* --- Attached Ceramic Notebook Index Tabs + Folio Card --- */
+/* --- Folio Stage & Card --- */
 .folio-stage {
   grid-area: stage;
   min-width: 0;
@@ -341,103 +341,6 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-}
-
-.binder-tabs-row {
-  display: flex;
-  align-items: flex-end;
-  gap: var(--touch-gap);
-  padding: 0 10px;
-  flex-shrink: 0;
-  z-index: 6;
-}
-
-.binder-tab {
-  flex: 1 1 0;
-  width: auto;
-  height: 56px;
-  min-width: 56px;
-  min-height: 56px;
-  margin-top: 4px;
-  border-radius: 14px 14px 0 0;
-  border: 1.5px solid var(--walnut-outline);
-  border-bottom: 1.5px solid var(--walnut-outline);
-  padding: 2px 8px;
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--espresso-ink);
-  box-shadow: inset 0 -3px 5px rgba(88, 63, 38, 0.08);
-  position: relative;
-  transform: none;
-}
-
-.binder-tab.t-draw {
-  background: linear-gradient(180deg, var(--tab-draw-top) 0%, var(--tab-draw-bottom) 100%);
-  border-color: var(--tab-draw-border);
-}
-
-.binder-tab.t-color {
-  background: linear-gradient(180deg, var(--tab-color-top) 0%, var(--tab-color-bottom) 100%);
-  border-color: var(--tab-color-border);
-}
-
-.binder-tab.t-cut {
-  background: linear-gradient(180deg, var(--tab-cut-top) 0%, var(--tab-cut-bottom) 100%);
-  border-color: var(--tab-cut-border);
-}
-
-.binder-tab.t-stickers {
-  background: linear-gradient(180deg, var(--tab-stickers-top) 0%, var(--tab-stickers-bottom) 100%);
-  border-color: var(--tab-stickers-border);
-}
-
-.binder-tab.t-patterns {
-  background: linear-gradient(180deg, var(--tab-patterns-top) 0%, var(--tab-patterns-bottom) 100%);
-  border-color: var(--tab-patterns-border);
-}
-
-.binder-tab.active {
-  height: 60px;
-  margin-top: 0;
-  margin-bottom: -1.5px;
-  z-index: 8;
-  background: var(--folio-card-bg);
-  border-width: 1.5px;
-  border-color: var(--folio-card-border);
-  border-bottom: none;
-  box-shadow: 0 -2px 8px rgba(72, 52, 32, 0.08);
-  transform: none;
-  padding-top: 4px;
-}
-
-.binder-tab.active::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 8px;
-  right: 8px;
-  height: 4px;
-  border-radius: 0 0 4px 4px;
-}
-
-.binder-tab.t-draw.active::before {
-  background: var(--terracotta);
-}
-
-.binder-tab.t-color.active::before {
-  background: var(--honey);
-}
-
-.binder-tab.t-cut.active::before {
-  background: var(--sage);
-}
-
-.binder-tab.t-stickers.active::before {
-  background: var(--tab-stickers-bar);
-}
-
-.binder-tab.t-patterns.active::before {
-  background: var(--indigo-studio);
 }
 
 .folio-card {

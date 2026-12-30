@@ -645,20 +645,17 @@ describe('Full-Stage Camera Viewport & Screen-Matched Sheet Math (CANVAS-VIEWPOR
       expect({ w: s24.state.logicalWidth, h: s24.state.logicalHeight }).toEqual({ w: 1056, h: 1824 });
       expect(s24.getOrigin()).toBeNull();
 
-      // Fixed 1200x1600 / 1600x1200 orientation presets, coloring pages, and unmarked sheets are NEVER modified
+      // Decision 1 (Auto-Fill): presets & coloring pages auto-fill losslessly; alias skips unmarked freehand
       const presetP = makeHost(ARTBOARD_PORTRAIT.width, ARTBOARD_PORTRAIT.height);
-      expect(syncSameOrientationFreehandFitOp(presetP.host, 382, 657, 'studio')).toBe(false);
-      expect({ w: presetP.state.logicalWidth, h: presetP.state.logicalHeight }).toEqual({
-        w: 1200,
-        h: 1600,
-      });
-
+      expect(syncSameOrientationFreehandFitOp(presetP.host, 382, 657, 'studio')).toBe(true);
+      expect([presetP.getOrigin()?.width, presetP.getOrigin()?.height]).toEqual([1200, 1600]);
+      expect(presetP.state.logicalWidth).not.toBe(1200);
       const presetL = makeHost(ARTBOARD_LANDSCAPE.width, ARTBOARD_LANDSCAPE.height);
-      expect(syncSameOrientationFreehandFitOp(presetL.host, 789, 500, 'studio')).toBe(false);
-
+      expect(syncSameOrientationFreehandFitOp(presetL.host, 789, 500, 'studio')).toBe(true);
+      expect([presetL.getOrigin()?.width, presetL.getOrigin()?.height]).toEqual([1600, 1200]);
       const coloring = makeHost(1056, 1824, { coloringId: 'animals-puppy' });
-      expect(syncSameOrientationFreehandFitOp(coloring.host, 382, 789, 'studio')).toBe(false);
-
+      expect(syncSameOrientationFreehandFitOp(coloring.host, 382, 789, 'studio')).toBe(true);
+      expect([coloring.state.logicalWidth, coloring.state.logicalHeight]).toEqual([960, 1984]);
       const blank = makeHost(1056, 1824, { hasMarks: false });
       expect(syncSameOrientationFreehandFitOp(blank.host, 382, 789, 'studio')).toBe(false);
     } finally {

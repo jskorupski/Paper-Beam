@@ -43,6 +43,7 @@ export interface StudioAppActionHost {
   getPrefs: () => StudioPreferences;
   getLastFillPan: () => { x: number; y: number };
   setLastFillPan: (pan: { x: number; y: number }) => void;
+  onFitAllReset?: () => void;
   getCoverFillZoom?: () => number;
   getActiveArtworkId: () => string;
   getPreviousDrawingTool: () => BrushToolId;
@@ -544,6 +545,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       if (zoomed) {
         h.setLastFillPan(h.stack.getPan());
         h.stack.setZoom(1, 0, 0);
+        h.onFitAllReset?.();
       } else {
         const savedPan = h.getLastFillPan();
         h.stack.setZoom(2, savedPan.x, savedPan.y);

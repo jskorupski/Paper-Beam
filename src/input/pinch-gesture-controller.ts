@@ -103,6 +103,17 @@ export class PinchGestureController {
     const { anchor } = this;
     const { span, midX, midY } = this.pendingFrame;
     this.pendingFrame = null;
+    const canvas = stack.getDisplayCanvas();
+    if (canvas) {
+      const r = canvas.getBoundingClientRect();
+      if (r.width > 20 && r.height > 20) {
+        anchor.canvasRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+      }
+      if (canvas.width > 0 && canvas.height > 0) {
+        anchor.displayWidth = canvas.width;
+        anchor.displayHeight = canvas.height;
+      }
+    }
 
     const nextZoom = anchor.pinchZoomEnabled
       ? Math.max(1, Math.min(anchor.maxZoom, anchor.anchorZoom * (Math.max(24, span) / anchor.anchorSpan)))

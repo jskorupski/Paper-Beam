@@ -83,6 +83,29 @@ export function getReplayMaxLayerIndex(commands: readonly StudioCommand[]): numb
   return maxLayer;
 }
 
+/** Fits `#replay-canvas` CSS variables cleanly inside `#canvas-stage` on open, resize, or rotation. */
+export function updateReplayDialogCanvasSizeOp(
+  card: HTMLElement,
+  replayCanvas: HTMLCanvasElement,
+  logicalWidth: number,
+  logicalHeight: number
+): void {
+  const safeW = Math.max(1, logicalWidth);
+  const safeH = Math.max(1, logicalHeight);
+  replayCanvas.style.setProperty('aspect-ratio', `${safeW} / ${safeH}`);
+  replayCanvas.style.setProperty('--replay-aspect', String(safeW / safeH));
+  const stageEl = document.getElementById('canvas-stage');
+  const stageRect = stageEl?.getBoundingClientRect();
+  const maxCardW = Math.max(120, Math.round((window.innerWidth || safeW) - 48));
+  const maxCardH = Math.max(120, Math.round((window.innerHeight || safeH) - 180));
+  const availW = stageRect && stageRect.width > 120 ? Math.min(stageRect.width, maxCardW) : maxCardW;
+  const availH = stageRect && stageRect.height > 120 ? Math.min(stageRect.height, maxCardH) : maxCardH;
+  const targetH = Math.min(availH, Math.round(availW * (safeH / safeW)));
+  const targetW = Math.min(availW, Math.round(targetH * (safeW / safeH)));
+  card.style.setProperty('--replay-canvas-w', `${Math.max(120, Math.round(targetW))}px`);
+  card.style.setProperty('--replay-canvas-h', `${Math.max(90, Math.round(targetH))}px`);
+}
+
 /** Syncs replay layer surfaces, L2/L3 coordinates (on `remap`), and display canvas metrics cleanly. */
 export function applyReplayResizeOp(params: {
   width: number;
@@ -134,16 +157,7 @@ export function applyReplayResizeOp(params: {
   const displayHeight = Math.max(1, Math.round(height * displayScale));
   replayCanvas.width = displayWidth;
   replayCanvas.height = displayHeight;
-  replayCanvas.style.setProperty('aspect-ratio', `${width} / ${height}`);
-  replayCanvas.style.setProperty('--replay-aspect', String(width / height));
-  const stageEl = document.getElementById('canvas-stage');
-  const stageRect = stageEl?.getBoundingClientRect();
-  const rawW = stageRect && stageRect.width > 120 ? stageRect.width : displayWidth;
-  const rawH = stageRect && stageRect.height > 120 ? stageRect.height : displayHeight;
-  const targetH = Math.min(rawH, Math.round(rawW * (height / width)));
-  const targetW = Math.min(rawW, Math.round(targetH * (width / height)));
-  card.style.setProperty('--replay-canvas-w', `${Math.round(targetW)}px`);
-  card.style.setProperty('--replay-canvas-h', `${Math.round(targetH)}px`);
+  updateReplayDialogCanvasSizeOp(card, replayCanvas, width, height);
   registry.trackExistingDisplayCanvas('replay-display', replayCanvas);
   return { logicalWidth: width, logicalHeight: height, displayWidth, displayHeight };
 }

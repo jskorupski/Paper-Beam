@@ -25,12 +25,16 @@ export function isIosStandalonePwa(): boolean {
   );
 }
 
-export function installViewportGuard(onResizeCallback: () => void): void {
+export function installViewportGuard(onResizeCallback: () => void, onDialogClose?: () => void): void {
   let orientTimer = 0;
   let resumeTimer = 0;
-  const syncHeight = (): void => {
+  let lastInnerWidth = window.innerWidth;
+  const syncHeight = (fromClose = false): void => {
     const openModal = document.querySelector('dialog[open]');
-    if (openModal) return;
+    const curW = window.innerWidth;
+    const widthChanged = curW !== lastInnerWidth;
+    if (openModal && !widthChanged) return;
+    lastInnerWidth = curW;
     if (isIosStandalonePwa()) {
       document.documentElement.style.removeProperty('--app-height');
     } else {
@@ -38,25 +42,26 @@ export function installViewportGuard(onResizeCallback: () => void): void {
       document.documentElement.style.setProperty('--app-height', `${Math.round(height)}px`);
     }
     onResizeCallback();
+    if (fromClose) onDialogClose?.();
   };
 
   syncHeight();
-  window.addEventListener('resize', syncHeight);
-  window.addEventListener('pageshow', syncHeight);
+  window.addEventListener('resize', () => syncHeight(false));
+  window.addEventListener('pageshow', () => syncHeight(false));
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
-      syncHeight();
+      syncHeight(false);
       window.clearTimeout(resumeTimer);
-      resumeTimer = window.setTimeout(syncHeight, 120);
+      resumeTimer = window.setTimeout(() => syncHeight(false), 120);
     }
   });
   window.addEventListener('orientationchange', () => {
-    syncHeight();
+    syncHeight(false);
     window.clearTimeout(orientTimer);
-    orientTimer = window.setTimeout(syncHeight, 140);
+    orientTimer = window.setTimeout(() => syncHeight(false), 140);
   });
-  window.visualViewport?.addEventListener('resize', syncHeight);
-  document.addEventListener('close', () => requestAnimationFrame(syncHeight), true);
+  window.visualViewport?.addEventListener('resize', () => syncHeight(false));
+  document.addEventListener('close', () => requestAnimationFrame(() => syncHeight(true)), true);
 
   // Prevent Safari pinch/gesture zoom & desktop ctrl+wheel zoom (touch-action handles touch scrolling on compositor)
   const prevent = (e: Event) => e.preventDefault();

@@ -85,6 +85,7 @@ export interface StudioModalsContext {
   setOrientation: (orientation: 'portrait' | 'landscape') => void;
   onArtworkDeleted?: (id: string) => void;
   onArtworkRestored?: (id: string) => void | Promise<void>;
+  onChromePrefsChanged?: () => void;
   persistSceneMetaOnly?: () => Promise<void>;
   openBlankDrawSheet?: () => Promise<void>;
   convertDrawingToColoringPage?: () => Promise<number>;
@@ -214,12 +215,20 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     getActiveCanvas: () => ctx.stack.renderCleanForExport(),
     onAfterExport: () => ctx.stack.renderImmediate(true),
     onUpdatePrefs: (patch) => {
-      const next = { ...ctx.getPrefs(), ...patch };
+      const prev = ctx.getPrefs();
+      const next = { ...prev, ...patch };
       ctx.setPrefs(next);
       savePreferences(next);
       ctx.applyBodyPrefs();
       tierController.sync();
       ctx.syncMuteUi();
+      if (
+        prev.highContrast !== next.highContrast ||
+        prev.leftHanded !== next.leftHanded ||
+        prev.themePreference !== next.themePreference
+      ) {
+        ctx.onChromePrefsChanged?.();
+      }
     },
     onExportBackup: async () => {
       await ctx.flushIfDirty();

@@ -91,6 +91,8 @@ export class StudioApp {
   private cameraUiRaf = 0;
   private lastCameraZoomed = false;
   private replayOpening = false;
+  private flushPendingViewportFit?: () => void;
+  private markPendingViewportFit?: () => void;
 
   constructor() {
     const shell = document.getElementById('app-shell');
@@ -115,6 +117,7 @@ export class StudioApp {
     }
     this.sound = new SoundEngine(this.prefs.sfxEnabled);
     this.haptics = new HapticsController(this.sound, this.prefs.hapticsEnabled);
+    VpSync.preApplyColdBootLayoutPrefs(shell, this.prefs);
 
     const initialDims =
       this.prefs.lastActiveWidth && this.prefs.lastActiveHeight
@@ -138,17 +141,11 @@ export class StudioApp {
       shell: this.shell,
       getPrefs: () => this.prefs,
       getMode: () => this.currentMode,
-      setMode: (mode) => {
-        this.currentMode = mode;
-      },
+      setMode: (mode) => (this.currentMode = mode),
       getActiveArtworkId: () => this.activeArtworkId,
-      setActiveArtworkId: (id) => {
-        this.activeArtworkId = id;
-      },
+      setActiveArtworkId: (id) => (this.activeArtworkId = id),
       getStoredCommandCount: () => this.storedCommandCount,
-      setStoredCommandCount: (n) => {
-        this.storedCommandCount = n;
-      },
+      setStoredCommandCount: (n) => (this.storedCommandCount = n),
       closeStickerDrawer: () => this.modals.stickerStudio.close(),
       closePopovers: () => this.closePopovers(),
       prepareToolForFreshSheet: () => this.prepareToolForFreshSheet(),
@@ -158,6 +155,7 @@ export class StudioApp {
         this.sound.playClearWhoosh();
         this.haptics.trigger('tap');
       },
+      onSheetLoaded: () => this.syncDisplay?.(true),
     });
     this.notebooks.syncPointersFromPrefs();
 
@@ -170,9 +168,7 @@ export class StudioApp {
       stack: this.stack,
       session: this.session,
       getPrefs: () => this.prefs,
-      setPrefs: (next) => {
-        this.prefs = next;
-      },
+      setPrefs: (next) => (this.prefs = next),
       getPaletteTab: () => this.activePaletteTab,
       selectActiveColor: (hex, continuous) => this.selectActiveColor(hex, continuous),
       setTier: (tier) => this.setTier(tier),
@@ -209,6 +205,12 @@ export class StudioApp {
       onArtworkRestored: async (id) => {
         await this.notebooks.handleArtworkRestored(id);
         this.refreshSheetsCount();
+      },
+      onChromePrefsChanged: () => {
+        this.markPendingViewportFit?.();
+        this.stack.invalidateCachedRect();
+        this.syncDisplay?.(true);
+        this.flushPendingViewportFit?.();
       },
       persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
       openBlankDrawSheet: () => this.notebooks.openBlankDrawSheet(false, { skipStash: true }),
@@ -258,6 +260,7 @@ export class StudioApp {
           VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
           this.stack.invalidateCachedRect();
           this.syncColoringUi();
+          if (this.stack.getZoom() <= 1.01) this.flushPendingViewportFit?.();
         }
       },
       shouldSuppressCanvasTap: () => dismissOpenDeskPopoverIfAny(),
@@ -318,14 +321,23 @@ export class StudioApp {
       onTapFeedback: onTap,
     });
     this.stack.onCameraChange = () => {
+      const nextZoomed = this.stack.getZoom() > 1.05;
+      if (nextZoomed !== this.lastCameraZoomed) {
+        this.lastCameraZoomed = nextZoomed;
+        if (this.cameraUiRaf !== 0) {
+          cancelAnimationFrame(this.cameraUiRaf);
+          this.cameraUiRaf = 0;
+        }
+        this.panRailCtrl.sync();
+        this.syncColoringUi();
+        this.stack.invalidateCachedRect();
+        VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
+        return;
+      }
       if (this.cameraUiRaf !== 0) return;
       this.cameraUiRaf = requestAnimationFrame(() => {
         this.cameraUiRaf = 0;
-        const railToggled = this.panRailCtrl.sync();
-        const nextZoomed = this.stack.getZoom() > 1.05;
-        const zoomEdge = nextZoomed !== this.lastCameraZoomed;
-        if (zoomEdge) this.lastCameraZoomed = nextZoomed;
-        if (!railToggled && !zoomEdge) return;
+        if (!this.panRailCtrl.sync()) return;
         this.syncColoringUi();
         this.stack.invalidateCachedRect();
         VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
@@ -362,64 +374,48 @@ export class StudioApp {
       syncContainerScrollCue(document.getElementById('tool-rail'));
       syncContainerScrollCue(this.rack);
     };
-    const finishApplyState = () => {
-      this.syncColoringUi();
-      this.syncUndoRedoUi();
-    };
-    const syncDisplayAndEmptySheet = (allowRotationExpand = false, allowSameOrientationFit = false) => {
-      const next = VpSync.syncStudioViewportLayout({
-        shell: this.shell,
-        paperMat: this.paperMat,
-        viewportGrid: this.viewportGrid,
-        stack: this.stack,
-        tier: this.prefs.tier,
-        lastActiveArtworkId: this.prefs.lastActiveArtworkId,
-        stickerStudioOpen: this.modals.stickerStudio.isOpen(),
-        hasUserMarks: hasUserSheetMarks(this.stack),
-        hasUndoHistory: this.stack.canUndo() || this.stack.canRedo() || this.storedCommandCount > 0,
-        isSheetLoading: this.notebooks.isLoadingSheet(),
-        allowRotationExpand,
-        allowSameOrientationFit,
-        prevMetrics: this.cachedMetrics,
-        onEmptyColoringOrientationChange: (w, h) =>
-          void this.notebooks.reloadEmptyColoringForDimensions(w, h),
-        onExpandedArtboard: finishApplyState,
-        onBeforeSync: onViewportChange,
-        onAfterSync: (coverChanged) => {
-          this.panRailCtrl.sync();
-          if (coverChanged) this.syncColoringUi();
-          onViewportChange();
-        },
-      });
-      this.cachedMetrics = next.metrics;
-    };
-    this.syncDisplay = syncDisplayAndEmptySheet;
-    const onEscape = () => {
-      if (this.modals.stickerStudio.isOpen()) return this.modals.stickerStudio.close();
-      const trigger = findActiveDeskPopoverTrigger();
-      this.closePopovers();
-      if (trigger && !trigger.hidden && trigger.offsetParent !== null) trigger.focus();
-    };
-    const scheduleViewportSync = VpSync.attachStudioViewportObservers({
+    const vpLife = VpSync.wireStudioViewportLifecycle({
+      shell: this.shell,
       paperMat: this.paperMat,
+      viewportGrid: this.viewportGrid,
       rack: this.rack,
       stack: this.stack,
-      syncDisplay: syncDisplayAndEmptySheet,
-      onEscape,
+      getPrefs: () => this.prefs,
+      getStoredCommandCount: () => this.storedCommandCount,
+      getPrevMetrics: () => this.cachedMetrics,
+      setPrevMetrics: (m) => (this.cachedMetrics = m),
+      isStickerDrawerOpen: () => this.modals.stickerStudio.isOpen(),
+      setStickerVisibilityCb: (cb) => this.modals.stickerStudio.setOnVisibilityChange(cb),
+      isSheetLoading: () => this.notebooks.isLoadingSheet(),
+      onEmptyColoringOrientationChange: (w, h) => void this.notebooks.reloadEmptyColoringForDimensions(w, h),
+      onExpandedArtboard: () => {
+        this.syncColoringUi();
+        this.syncUndoRedoUi();
+      },
+      onViewportClassCheck: onViewportChange,
+      syncPanRail: () => this.panRailCtrl.sync(),
+      syncColoringUi: () => this.syncColoringUi(),
+      onEscape: () => {
+        if (this.modals.stickerStudio.isOpen()) return this.modals.stickerStudio.close();
+        const trigger = findActiveDeskPopoverTrigger();
+        this.closePopovers();
+        if (trigger && !trigger.hidden && trigger.offsetParent !== null) trigger.focus();
+      },
       onHideFlush: () => {
         if (this.stack.getActiveStrokeCount() === 0) void this.notebooks.flushIfDirty();
       },
+      installGuard: installViewportGuard,
     });
-    installViewportGuard(() => scheduleViewportSync(true));
+    this.syncDisplay = vpLife.syncDisplay;
+    this.flushPendingViewportFit = vpLife.flushPendingViewportFit;
+    this.markPendingViewportFit = vpLife.markPendingViewportFit;
     getPwaUpdateController()?.registerFlushHook(() => this.notebooks.flushIfDirty());
     bindDeskInstallUi();
-    syncDisplayAndEmptySheet(false);
+    vpLife.syncDisplay(false);
     void this.restoreLatestArtwork();
     bindAppDebugApi(modalsCtx, this.modals, {
       getMode: () => this.currentMode,
-      setMode: (m) => {
-        this.currentMode = m;
-      },
+      setMode: (m) => (this.currentMode = m),
       getActiveArtworkId: () => this.activeArtworkId,
       getStoredCommandCount: () => this.storedCommandCount,
       syncPaletteTabsUi: () => this.syncPaletteTabsUi(),
@@ -519,15 +515,15 @@ export class StudioApp {
   private async openArtworkById(id: string): Promise<void> {
     this.disarmShapes();
     await this.notebooks.openArtworkById(id);
-    this.syncDisplay?.(false, true);
+    this.syncDisplay?.(true);
   }
 
   private applySmartInitialCamera(): void {
     this.lastFillPan = { x: 0, y: 0 };
     this.stack.setZoom(1, 0, 0);
+    this.panRailCtrl.sync();
     VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
     this.cachedMetrics = VpSync.measureViewportGridMetrics(this.viewportGrid, this.stack);
-    this.panRailCtrl.sync();
   }
 
   private openCurrentReplay = () => this.openReplayById(null, 1);
@@ -558,7 +554,7 @@ export class StudioApp {
       // Fresh canvas on storage unavailable
     } finally {
       this.shell.dataset.restored = 'true';
-      this.syncDisplay?.(false, true);
+      this.syncDisplay?.(true);
       this.refreshSheetsCount();
       window.setTimeout(() => void this.session.ensureCustomAssetsHydrated(), 1500);
       window.setTimeout(() => void this.session.enforceStorageQuotaGuard(), 5000);
@@ -626,21 +622,16 @@ export class StudioApp {
       stickerInteraction: this.stickerInteraction,
       getPrefs: () => this.prefs,
       getLastFillPan: () => this.lastFillPan,
-      setLastFillPan: (pan) => {
-        this.lastFillPan = { ...pan };
-      },
+      setLastFillPan: (pan) => (this.lastFillPan = { ...pan }),
+      onFitAllReset: () => this.flushPendingViewportFit?.(),
       getActiveArtworkId: () => this.activeArtworkId,
       getPreviousDrawingTool: () => this.previousDrawingTool,
-      setPreviousDrawingTool: (t) => {
-        this.previousDrawingTool = t;
-      },
+      setPreviousDrawingTool: (t) => (this.previousDrawingTool = t),
       setMode: (m) => {
         this.currentMode = m;
         this.shell.dataset.mode = m;
       },
-      setPaletteTab: (t) => {
-        this.activePaletteTab = t;
-      },
+      setPaletteTab: (t) => (this.activePaletteTab = t),
       selectActiveColor: (hex) => this.selectActiveColor(hex),
       syncPaletteTabsUi: () => this.syncPaletteTabsUi(),
       renderSwatches: () => this.renderSwatches(),
@@ -790,10 +781,11 @@ export class StudioApp {
     this.modals.stickerStudio.setTier(tier);
     this.shapeInteraction.syncTier(tier);
     this.disarmShapes();
-    this.applyBodyPrefs();
     this.syncPaletteTabsUi();
     this.renderSwatches();
+    this.applyBodyPrefs();
     this.syncAllUi();
+    this.syncDisplay?.(true);
     syncContainerScrollCue(document.getElementById('tool-rail'));
   }
 }

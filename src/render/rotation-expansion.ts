@@ -1,4 +1,3 @@
-import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
 import { encodeColoringInkAlpha, type RegionIdMap } from '../core/region-mask';
 import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
 import type { ColoringPlacementLayout, StickerInstance, StoredTileRecord, StudioTier } from '../core/types';
@@ -320,7 +319,6 @@ function restoreHostOrigin(
 }
 
 const SAME_ORIENTATION_FIT_MIN_AR = 1.035;
-const SAME_ORIENTATION_FIT_MAX_AR = 1.38;
 
 /** Expands a content bounding rect symmetrically around `(curW / 2, curH / 2)` so symmetry axes never drift. */
 export function symmetrizeContentRect(
@@ -368,9 +366,7 @@ export function syncRotatedArtboardOp(
 
   if (origin) {
     const origAr = origin.width / origin.height;
-    const sameOrientation = dispAr >= 1 === origAr >= 1;
-    const restoreTol =
-      origin.fitThreshold !== undefined ? origin.fitThreshold : sameOrientation ? 1.25 : minAspectRatio;
+    const restoreTol = origin.fitThreshold !== undefined ? origin.fitThreshold : minAspectRatio;
     if (Math.max(dispAr / origAr, origAr / dispAr) <= restoreTol) {
       restoreHostOrigin(host, origin, tier);
       host.setZoomOne();
@@ -457,10 +453,31 @@ export function syncRotatedArtboardOp(
 }
 
 /**
- * Losslessly adapts a marked freehand sheet to minor same-orientation viewport height/chrome
- * drift (e.g. mobile browser URL bar vs standalone PWA) via `rotState.origin` without mutating
- * IDB until a new mark is drawn, while preserving fixed 4:3 / 3:4 orientation presets.
+ * Losslessly auto-fits ANY active sheet (cross-orientation, same-orientation URL-bar/chrome shift,
+ * legacy 4:3/3:4 presets, coloring sheets, custom outlines, or cleared sheets with undo history)
+ * to the active stage via `rotState.origin` without mutating IDB until a new mark is drawn.
  */
+export function syncViewportArtboardFitOp(
+  host: RotationSyncHost,
+  stageW: number,
+  stageH: number,
+  tier: StudioTier,
+  minAspectRatio = SAME_ORIENTATION_FIT_MIN_AR
+): boolean {
+  const s = host.state;
+  if (
+    s.activeStrokes.size > 0 ||
+    host.isShapeTrailActive?.() ||
+    s.zoom > 1.01 ||
+    stageW <= 20 ||
+    stageH <= 20
+  ) {
+    return false;
+  }
+  return syncRotatedArtboardOp(host, stageW, stageH, tier, true, false, minAspectRatio);
+}
+
+/** Backwards-compatible alias for `syncViewportArtboardFitOp` (now unified across all orientations & sheets). */
 export function syncSameOrientationFreehandFitOp(
   host: RotationSyncHost,
   stageW: number,
@@ -468,31 +485,9 @@ export function syncSameOrientationFreehandFitOp(
   tier: StudioTier
 ): boolean {
   const s = host.state;
-  if (s.activeStrokes.size > 0 || s.zoom > 1.01 || stageW <= 20 || stageH <= 20) return false;
-  if (s.coloring.getActivePageId() !== null) return false;
-  if (!s.layerHasPixels.some(Boolean) && s.stickers.getInstances().length === 0) return false;
-  const dispAr = Math.max(0.42, Math.min(2.75, stageW / stageH));
-  const curW = s.logicalWidth;
-  const curH = s.logicalHeight;
-  const curAr = curW / curH;
-  if (dispAr >= 1 !== curAr >= 1) return false;
-
-  const origin = host.getRotationOrigin();
-  const baseW = origin ? origin.width : curW;
-  const baseH = origin ? origin.height : curH;
-  const isFixedPreset =
-    (baseW === ARTBOARD_PORTRAIT.width && baseH === ARTBOARD_PORTRAIT.height) ||
-    (baseW === ARTBOARD_LANDSCAPE.width && baseH === ARTBOARD_LANDSCAPE.height);
-  if (isFixedPreset) return false;
-
-  const drift = Math.max(dispAr / curAr, curAr / dispAr);
-  if (drift <= SAME_ORIENTATION_FIT_MIN_AR || drift > SAME_ORIENTATION_FIT_MAX_AR) return false;
-  if (origin) {
-    const origAr = origin.width / origin.height;
-    if (dispAr >= 1 !== origAr >= 1) return false;
-    if (Math.max(dispAr / origAr, origAr / dispAr) > SAME_ORIENTATION_FIT_MAX_AR) return false;
-  }
-  return syncRotatedArtboardOp(host, stageW, stageH, tier, true, false, SAME_ORIENTATION_FIT_MIN_AR);
+  const hasMarks = s.layerHasPixels.some(Boolean) || s.stickers.getInstances().length > 0;
+  if (!hasMarks && s.coloring.getActivePageId() === null) return false;
+  return syncViewportArtboardFitOp(host, stageW, stageH, tier, SAME_ORIENTATION_FIT_MIN_AR);
 }
 
 /** Commits pending rotation remap into command history before a new mutating command is recorded. */

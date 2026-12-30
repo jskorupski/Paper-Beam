@@ -55,6 +55,7 @@ export class StickerStudioModal {
   private finishBtns: HTMLButtonElement[] = [];
   private shell: HTMLElement;
   private callbacks: StickerStudioCallbacks;
+  private onVisibilityChange?: (open: boolean) => void;
 
   private activeTier: StudioTier = 'play';
   private activeTheme: ThemeId = 'animals';
@@ -162,6 +163,10 @@ export class StickerStudioModal {
     return !this.drawer.hidden;
   }
 
+  setOnVisibilityChange(cb: (open: boolean) => void): void {
+    this.onVisibilityChange = cb;
+  }
+
   setTier(tier: StudioTier): void {
     this.activeTier = tier;
     if (tier === 'play') {
@@ -216,9 +221,11 @@ export class StickerStudioModal {
       }
     }
     syncDeskPopoverTriggers();
+    this.onVisibilityChange?.(true);
   }
 
   close(): void {
+    const wasOpen = !this.drawer.hidden;
     this.teardownBuffers();
     this.drawer.hidden = true;
     this.shell.dataset.stickerDrawerOpen = 'false';
@@ -230,6 +237,7 @@ export class StickerStudioModal {
       }
     }
     syncDeskPopoverTriggers();
+    if (wasOpen) this.onVisibilityChange?.(false);
   }
 
   private teardownBuffers(): void {

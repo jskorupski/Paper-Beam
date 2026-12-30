@@ -118,7 +118,6 @@ body.high-contrast {
 }
 
 body.high-contrast .clay-btn,
-body.high-contrast .binder-tab,
 body.high-contrast .tier-card,
 body.high-contrast .gallery-card,
 body.high-contrast .parent-action-btn,
@@ -209,11 +208,6 @@ body.high-contrast .sheets-new-btn {
   color: #ffffff;
 }
 
-body.high-contrast .binder-tab.active {
-  border-bottom: none;
-  margin-bottom: -2.5px;
-}
-
 body.high-contrast .swatch-btn,
 body.high-contrast .studio-sb-cell,
 body.high-contrast .studio-saved-swatch {
@@ -261,7 +255,6 @@ body.high-contrast .parent-file-label:has(:focus-visible) {
 }
 
 :root[data-theme="dark"] body.high-contrast .clay-btn,
-:root[data-theme="dark"] body.high-contrast .binder-tab,
 :root[data-theme="dark"] body.high-contrast .tier-card,
 :root[data-theme="dark"] body.high-contrast .gallery-card,
 :root[data-theme="dark"] body.high-contrast .parent-action-btn,
@@ -406,7 +399,6 @@ html body.reduced-motion #app-shell *::after {
   }
 
   body #app-shell header,
-  body #app-shell .binder-tabs-row,
   body #app-shell .folio-header,
   body #app-shell .tool-rail,
   body #app-shell .color-tray-popover,
