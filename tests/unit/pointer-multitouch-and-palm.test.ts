@@ -748,13 +748,23 @@ describe('Multi-Touch Co-Draw, Palm Rejection & Stylus Priority State Machine', 
     const realClick2 = mk('click', { detail: 1, clientX: 52, clientY: 50 });
     shell.dispatchEvent(realClick2);
     expect(realClick2.defaultPrevented).toBe(false);
-    // And a rapid 2nd touch pointerdown also clears any unconsumed guard
+    // Rapid 2nd touch pointerdown within 40px keeps the ghost guard active; pointerdown outside 40px clears it
     btn.dispatchEvent(mk('pointerdown', { pointerId: 12, pointerType: 'touch', clientX: 50, clientY: 50 }));
     btn.dispatchEvent(mk('pointerup', { pointerId: 12, pointerType: 'touch', clientX: 50, clientY: 50 }));
     expect(taps).toBe(2);
     shell.dispatchEvent(mk('pointerdown', { pointerId: 13, pointerType: 'touch', clientX: 50, clientY: 50 }));
-    const afterDownClick = mk('click', { detail: 1, clientX: 50, clientY: 50 });
-    shell.dispatchEvent(afterDownClick);
-    expect(afterDownClick.defaultPrevented).toBe(false);
+    const nearbyGhostClick = mk('click', { detail: 1, clientX: 50, clientY: 50 });
+    shell.dispatchEvent(nearbyGhostClick);
+    expect(nearbyGhostClick.defaultPrevented).toBe(true);
+
+    btn.dispatchEvent(mk('pointerdown', { pointerId: 14, pointerType: 'touch', clientX: 50, clientY: 50 }));
+    btn.dispatchEvent(mk('pointerup', { pointerId: 14, pointerType: 'touch', clientX: 50, clientY: 50 }));
+    expect(taps).toBe(3);
+    shell.dispatchEvent(
+      mk('pointerdown', { pointerId: 15, pointerType: 'touch', clientX: 120, clientY: 50 })
+    );
+    const farAfterDownClick = mk('click', { detail: 1, clientX: 50, clientY: 50 });
+    shell.dispatchEvent(farAfterDownClick);
+    expect(farAfterDownClick.defaultPrevented).toBe(false);
   });
 });

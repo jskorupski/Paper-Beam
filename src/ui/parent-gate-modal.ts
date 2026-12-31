@@ -1,6 +1,7 @@
 import { PAPER_STOCKS } from '../core/color-palettes';
 import { PARENT_GATE_HOLD_MS } from '../core/constants';
 import type { BackupRestoreResult, PaperId, StudioPreferences, ThemePreference } from '../core/types';
+import { bindTimedHoldPointer, isHoldTargetValid } from '../input/hold-ring';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import type { StudioDatabase } from '../storage/studio-db';
@@ -9,7 +10,6 @@ import { getPwaUpdateController } from './pwa-update-lifecycle';
 import { getSystemTheme } from './theme-controller';
 
 export const PARENT_HOLD_DURATION_MS = PARENT_GATE_HOLD_MS;
-const HOLD_MOVE_CANCEL_PX = 28;
 
 export interface ParentGateCallbacks {
   db: StudioDatabase;
@@ -49,15 +49,6 @@ const PARENT_TOGGLE_SPECS: readonly ToggleSpec[] = [
   { key: 'hapticsEnabled', title: 'Haptic Feedback', hint: 'Soft tactile taps on supported devices' },
 ];
 
-interface HoldSession {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  startMs: number;
-  timerId: number;
-  rafId: number;
-}
-
 function setCssProps(el: HTMLElement, props: Record<string, string>): void {
   for (const [k, v] of Object.entries(props)) el.style.setProperty(k, v);
 }
@@ -93,7 +84,7 @@ export class ParentGateModal {
   private dialog: HTMLDialogElement;
   private card: HTMLElement;
 
-  private holdSession: HoldSession | null = null;
+  private cancelPointerHold: (() => void) | null = null;
 
   private toggleInputs = new Map<BooleanPrefKey, HTMLInputElement>();
   private themeButtons = new Map<ThemePreference, HTMLButtonElement>();
@@ -145,18 +136,8 @@ export class ParentGateModal {
     this.gateBtn.appendChild(ring);
   }
 
-  private updateRingProgress(progress: number): void {
-    const clamped = Math.max(0, Math.min(1, progress));
-    this.gateBtn.style.setProperty('--hold-deg', `${Math.round(clamped * 360)}deg`);
-  }
-
   private cancelHold(): void {
-    if (!this.holdSession) return;
-    window.clearTimeout(this.holdSession.timerId);
-    window.cancelAnimationFrame(this.holdSession.rafId);
-    this.holdSession = null;
-    this.gateBtn.classList.remove('is-holding');
-    this.updateRingProgress(0);
+    this.cancelPointerHold?.();
   }
 
   private completeHold(): void {
@@ -166,78 +147,19 @@ export class ParentGateModal {
   }
 
   private bindHoldGate(): void {
-    this.gateBtn.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 && e.pointerType === 'mouse') return;
-      if (this.shell.dataset.strokeActive === 'true') return;
-      if (this.dialog.open) return;
-
-      this.cancelHold();
-      try {
-        this.gateBtn.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore synthetic test pointers
-      }
-
-      const startMs = performance.now();
-      this.gateBtn.classList.add('is-holding');
-      this.updateRingProgress(0.02);
-
-      const timerId = window.setTimeout(() => {
-        if (!this.holdSession || this.holdSession.pointerId !== e.pointerId) return;
-        this.completeHold();
-      }, PARENT_HOLD_DURATION_MS);
-
-      const tick = () => {
-        if (!this.holdSession || this.holdSession.pointerId !== e.pointerId) return;
-        const elapsed = performance.now() - this.holdSession.startMs;
-        const progress = Math.min(1, elapsed / PARENT_HOLD_DURATION_MS);
-        this.updateRingProgress(progress);
-        if (progress < 1) {
-          this.holdSession.rafId = window.requestAnimationFrame(tick);
-        }
-      };
-
-      const rafId = window.requestAnimationFrame(tick);
-      this.holdSession = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        startMs,
-        timerId,
-        rafId,
-      };
-    });
-
-    this.gateBtn.addEventListener('pointermove', (e) => {
-      if (!this.holdSession || e.pointerId !== this.holdSession.pointerId) return;
-      const drift = Math.hypot(e.clientX - this.holdSession.startX, e.clientY - this.holdSession.startY);
-      if (drift > HOLD_MOVE_CANCEL_PX) {
-        this.cancelHold();
-      }
-    });
-
-    const handleRelease = (e: PointerEvent) => {
-      if (!this.holdSession || e.pointerId !== this.holdSession.pointerId) return;
-      const elapsed = performance.now() - this.holdSession.startMs;
-      if (e.type === 'pointerup' && elapsed >= PARENT_HOLD_DURATION_MS) {
-        this.completeHold();
-        return;
-      }
-      this.cancelHold();
-    };
-
-    this.gateBtn.addEventListener('pointerup', handleRelease);
-    this.gateBtn.addEventListener('pointercancel', handleRelease);
-    this.gateBtn.addEventListener('pointerleave', () => {
-      if (this.holdSession) {
-        this.cancelHold();
-      }
+    this.cancelPointerHold = bindTimedHoldPointer({
+      button: this.gateBtn,
+      shell: this.shell,
+      durationMs: PARENT_HOLD_DURATION_MS,
+      useCompletionTimer: true,
+      canStart: () => !this.dialog.open,
+      onComplete: () => this.completeHold(),
     });
 
     this.gateBtn.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      if (this.shell.dataset.strokeActive === 'true' || this.dialog.open) return;
+      if (this.dialog.open || !isHoldTargetValid(this.gateBtn, this.shell)) return;
       this.completeHold();
     });
   }

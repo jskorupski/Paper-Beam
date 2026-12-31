@@ -126,6 +126,10 @@ export class TouchStateMachine {
     return this.slots.has(pointerId);
   }
 
+  isPalmRejected(pointerId: number): boolean {
+    return this.slots.get(pointerId)?.state === 'PALM_REJECTED';
+  }
+
   private countDrawing(): number {
     let n = 0;
     for (const s of this.slots.values()) {
@@ -174,10 +178,15 @@ export class TouchStateMachine {
     }
   }
 
+  /** Refreshes stylus cooldown timestamp without altering active slots (for pen move/up across all tools). */
+  refreshPenActivity(timestampMs: number): void {
+    this.lastPenActivityMs = Math.max(this.lastPenActivityMs, timestampMs);
+  }
+
   /** Records hardware stylus activity for tap-only tools (`bucket`/`eyedropper`) and suppresses touches. */
   recordPenActivity(timestampMs: number): MachineAction[] {
     const actions: MachineAction[] = [];
-    this.lastPenActivityMs = timestampMs;
+    this.refreshPenActivity(timestampMs);
     for (const slot of this.slots.values()) {
       if (slot.pointerType === 'touch' && slot.state !== 'PALM_REJECTED') {
         const wasDrawing = slot.state === 'DRAWING';
@@ -390,7 +399,7 @@ export class TouchStateMachine {
     if (!slot || slot.state === 'PALM_REJECTED') return [{ type: 'none' }];
 
     if (input.pointerType === 'pen') {
-      this.lastPenActivityMs = input.timestampMs;
+      this.refreshPenActivity(input.timestampMs);
     }
 
     if (this.isPalmGeometry(input)) {
@@ -470,7 +479,7 @@ export class TouchStateMachine {
     this.reconcileGestureState(gestureActions, slot.state === 'GESTURE');
 
     if (input.pointerType === 'pen') {
-      this.lastPenActivityMs = input.timestampMs;
+      this.refreshPenActivity(input.timestampMs);
     }
 
     if (slot.state === 'CANDIDATE') {

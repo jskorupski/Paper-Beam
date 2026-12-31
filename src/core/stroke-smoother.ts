@@ -25,11 +25,22 @@ export function finiteOr(value: number | undefined, fallback = 0): number {
 }
 
 /** Rejects Safari 27.2 OS-uptime timestamps (`~8e11`) on coalesced events, keeping only bounded offsets. */
-export function normalizeCoalescedTime(cevTs: number, parentTs: number, parentPerfNow: number): number {
+export function normalizeCoalescedTime(
+  cevTs: number,
+  parentTs: number,
+  parentPerfNow: number,
+  sampleIdx = 0,
+  sampleCount = 1
+): number {
+  if (sampleCount > 1 && cevTs === parentTs) {
+    const spanMs = Math.min(16, (sampleCount - 1) * 4);
+    const clampedIdx = Math.max(0, Math.min(sampleCount - 1, sampleIdx));
+    return parentPerfNow - spanMs * (1 - clampedIdx / (sampleCount - 1));
+  }
   if (Number.isFinite(cevTs) && Number.isFinite(parentTs)) {
     const delta = cevTs - parentTs;
-    if (delta >= -64 && delta <= 0) {
-      return parentPerfNow + delta;
+    if (delta >= -64 && delta <= 4) {
+      return Math.min(parentPerfNow, parentPerfNow + delta);
     }
   }
   return parentPerfNow;
@@ -112,7 +123,7 @@ export class StrokeInputSmoother {
     }
 
     const rawDtMs = timestampMs - this.prevMs;
-    const dtSec = rawDtMs > 0 ? Math.max(0.004, Math.min(0.1, rawDtMs / 1000)) : 1 / 60;
+    const dtSec = rawDtMs > 0 ? Math.max(0.004, Math.min(0.1, rawDtMs / 1000)) : 0.004;
     const dx = (rawX - this.prevRawX) / dtSec;
     const dy = (rawY - this.prevRawY) / dtSec;
 
@@ -186,7 +197,10 @@ export class StrokeInputSmoother {
 
 /** Coordinates active per-pointer `StrokeInputSmoother` instances and stroke start timestamps. */
 export class StrokeInputSession {
-  private readonly entries = new Map<number, { smoother: StrokeInputSmoother; startMs: number }>();
+  private readonly entries = new Map<
+    number,
+    { smoother: StrokeInputSmoother; startMs: number; lastEmittedMs: number }
+  >();
 
   has(pointerId: number): boolean {
     return this.entries.has(pointerId);
@@ -205,12 +219,14 @@ export class StrokeInputSession {
     timestampMs: number | undefined,
     meta: PointerSampleMeta
   ): QuantizedPoint {
+    const sampleMs = Number.isFinite(timestampMs) ? (timestampMs as number) : startMs;
+    const initialDt = Math.max(0, Math.round(sampleMs - startMs));
     this.entries.set(pointerId, {
       smoother: new StrokeInputSmoother(pointerType, rawX, rawY, startMs),
       startMs,
+      lastEmittedMs: startMs + initialDt,
     });
-    const sampleMs = Number.isFinite(timestampMs) ? (timestampMs as number) : startMs;
-    return quantizePointerSample(rawX, rawY, meta.pressure, meta.tiltX, meta.tiltY, sampleMs - startMs);
+    return quantizePointerSample(rawX, rawY, meta.pressure, meta.tiltX, meta.tiltY, initialDt);
   }
 
   filter(
@@ -230,7 +246,13 @@ export class StrokeInputSession {
         : entry.smoother.push(rawX, rawY, sampleMs)
       : { x: rawX, y: rawY };
     if (!pt) return null;
-    return quantizePointerSample(pt.x, pt.y, meta.pressure, meta.tiltX, meta.tiltY, sampleMs - startMs);
+    let nextDt = Math.max(0, Math.round(sampleMs - startMs));
+    if (entry) {
+      const lastEmittedDt = Math.max(0, Math.round(entry.lastEmittedMs - entry.startMs));
+      nextDt = Math.max(nextDt, lastEmittedDt + 1);
+      entry.lastEmittedMs = entry.startMs + nextDt;
+    }
+    return quantizePointerSample(pt.x, pt.y, meta.pressure, meta.tiltX, meta.tiltY, nextDt);
   }
 
   finishTail(pointerId: number, fallbackNowMs: number, meta: PointerSampleMeta): QuantizedPoint | null {
@@ -238,14 +260,10 @@ export class StrokeInputSession {
     if (!entry) return null;
     const tail = entry.smoother.finishAtLast(fallbackNowMs);
     if (!tail) return null;
-    return quantizePointerSample(
-      tail.x,
-      tail.y,
-      meta.pressure,
-      meta.tiltX,
-      meta.tiltY,
-      fallbackNowMs - entry.startMs
-    );
+    const lastEmittedDt = Math.max(0, Math.round(entry.lastEmittedMs - entry.startMs));
+    const nextDt = Math.max(Math.max(0, Math.round(fallbackNowMs - entry.startMs)), lastEmittedDt + 1);
+    entry.lastEmittedMs = entry.startMs + nextDt;
+    return quantizePointerSample(tail.x, tail.y, meta.pressure, meta.tiltX, meta.tiltY, nextDt);
   }
 
   delete(pointerId: number): void {

@@ -30,8 +30,12 @@ function ensureShellGhostClickGuard(shell: HTMLElement): void {
   );
   shell.addEventListener(
     'pointerdown',
-    () => {
-      shellGhostClickGuards.delete(shell);
+    (e) => {
+      const guard = shellGhostClickGuards.get(shell);
+      if (!guard) return;
+      if (e.pointerType === 'mouse' || Math.hypot(e.clientX - guard.x, e.clientY - guard.y) > 40) {
+        shellGhostClickGuards.delete(shell);
+      }
     },
     true
   );
@@ -52,6 +56,12 @@ export function bindTactileButtonTap(
   let downX = 0;
   let downY = 0;
 
+  const armGhostClickSuppression = (clientX: number, clientY: number) => {
+    const untilMs = performance.now() + 450;
+    suppressNextClickUntilMs = untilMs;
+    shellGhostClickGuards.set(shell, { untilMs, x: clientX, y: clientY });
+  };
+
   button.addEventListener('pointerdown', (e) => {
     if (shell.dataset.strokeActive === 'true') return;
     if (e.pointerType === 'mouse') {
@@ -64,30 +74,43 @@ export function bindTactileButtonTap(
   });
 
   button.addEventListener('pointerup', (e) => {
-    if (shell.dataset.strokeActive === 'true') {
-      activePointerId = null;
+    if (e.pointerType === 'mouse' || activePointerId !== e.pointerId) {
+      if (shell.dataset.strokeActive === 'true' && activePointerId === e.pointerId) {
+        activePointerId = null;
+      }
       return;
     }
-    if (e.pointerType !== 'mouse' && activePointerId === e.pointerId) {
-      activePointerId = null;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) return;
-      const rect = button.getBoundingClientRect();
-      if (
-        e.clientX >= rect.left - 4 &&
-        e.clientX <= rect.right + 4 &&
-        e.clientY >= rect.top - 4 &&
-        e.clientY <= rect.bottom + 4
-      ) {
-        const untilMs = performance.now() + 450;
-        suppressNextClickUntilMs = untilMs;
-        shellGhostClickGuards.set(shell, { untilMs, x: e.clientX, y: e.clientY });
-        handler();
-      }
+    activePointerId = null;
+    if (shell.dataset.strokeActive === 'true') {
+      armGhostClickSuppression(e.clientX, e.clientY);
+      return;
+    }
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 12) {
+      armGhostClickSuppression(e.clientX, e.clientY);
+      return;
+    }
+    const rect = button.getBoundingClientRect();
+    const insideBounds =
+      e.clientX >= rect.left - 4 &&
+      e.clientX <= rect.right + 4 &&
+      e.clientY >= rect.top - 4 &&
+      e.clientY <= rect.bottom + 4;
+    armGhostClickSuppression(e.clientX, e.clientY);
+    if (insideBounds) {
+      handler();
     }
   });
 
-  button.addEventListener('pointercancel', () => {
-    activePointerId = null;
+  button.addEventListener('pointercancel', (e) => {
+    if (activePointerId === e.pointerId || e.pointerId === undefined) {
+      activePointerId = null;
+    }
+  });
+
+  button.addEventListener('pointerleave', (e) => {
+    if (e.pointerType === 'pen' && activePointerId === e.pointerId) {
+      activePointerId = null;
+    }
   });
 
   button.addEventListener('click', (e) => {

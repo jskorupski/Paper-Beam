@@ -413,8 +413,8 @@ html body.reduced-motion #app-shell *::after {
   body #app-shell #surprise-roller-bar,
   body #app-shell .studio-info-toast,
   body #app-shell #studio-info-toast,
-  body #app-shell .ios-top-edge-guard,
-  body #app-shell #ios-top-edge-guard,
+  body .ios-top-edge-guard,
+  body #ios-top-edge-guard,
   body #app-shell dialog,
   body #app-shell .undo-toast {
     display: none;

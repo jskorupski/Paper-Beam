@@ -5,6 +5,7 @@ import {
   isReplayVersionSupported,
 } from '../core/constants';
 import type { StoredArtworkMeta } from '../core/types';
+import { attachHoldInterruptListeners, bindTimedHoldPointer, isHoldTargetValid } from '../input/hold-ring';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { StudioDatabase } from '../storage/studio-db';
 import {
@@ -21,7 +22,6 @@ export { filterAndOrderSheets, formatSheetRecency, type GallerySheetFilter, sync
 export const GALLERY_DELETE_HOLD_MS = CONST_GALLERY_DELETE_HOLD_MS;
 export const GALLERY_UNDO_TOAST_MS = GALLERY_DELETE_UNDO_MS;
 
-const HOLD_MOVE_CANCEL_PX = 28;
 const A2HS_MIN_ARTWORKS = 3;
 
 export interface GalleryViewCallbacks {
@@ -550,102 +550,88 @@ export class GalleryView {
   }
 
   private bindHoldToDelete(button: HTMLButtonElement, artworkId: string): void {
-    let holdPointerId: number | null = null;
-    let holdMode: 'pointer' | 'keyboard' | null = null;
-    let holdStartX = 0;
-    let holdStartY = 0;
-    let holdStartedAt = 0;
-    let rafId: number | null = null;
+    let kbdActive = false;
+    let kbdStartedAt = 0;
+    let kbdRafId: number | null = null;
+    let detachKbdInterrupts: (() => void) | null = null;
 
-    const resetRing = (): void => {
-      button.classList.remove('is-holding');
-      button.style.setProperty('--hold-deg', '0deg');
-    };
-
-    const cancelHold = (): void => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
+    const cancelKbdHold = (): void => {
+      if (kbdRafId !== null) {
+        cancelAnimationFrame(kbdRafId);
+        kbdRafId = null;
       }
-      if (holdPointerId !== null || holdMode !== null) {
-        holdPointerId = null;
-        holdMode = null;
-        resetRing();
+      detachKbdInterrupts?.();
+      detachKbdInterrupts = null;
+      if (kbdActive) {
+        kbdActive = false;
+        button.classList.remove('is-holding');
+        button.style.setProperty('--hold-deg', '0deg');
       }
-      if (this.activeHoldCancel === cancelHold) {
+      if (this.activeHoldCancel === cancelKbdHold) {
         this.activeHoldCancel = null;
       }
     };
 
-    const stepHold = (now: number): void => {
-      if (holdMode === null) return;
-      const elapsed = now - holdStartedAt;
-      const progress = Math.min(1, Math.max(0, elapsed / GALLERY_DELETE_HOLD_MS));
-      button.style.setProperty('--hold-deg', `${Math.round(progress * 360)}deg`);
+    const cancelPointerHold = bindTimedHoldPointer({
+      button,
+      shell: this.shell,
+      durationMs: GALLERY_DELETE_HOLD_MS,
+      onStart: (cancel) => {
+        if (this.activeHoldCancel && this.activeHoldCancel !== cancel) {
+          this.activeHoldCancel();
+        }
+        this.activeHoldCancel = cancel;
+      },
+      onCancel: () => {
+        if (this.activeHoldCancel === cancelPointerHold) {
+          this.activeHoldCancel = null;
+        }
+      },
+      onComplete: () => {
+        void this.handleConfirmedDelete(artworkId);
+      },
+    });
 
+    const stepKbdHold = (): void => {
+      if (!kbdActive) return;
+      if (!isHoldTargetValid(button, this.shell)) {
+        cancelKbdHold();
+        return;
+      }
+      const progress = Math.min(1, Math.max(0, (performance.now() - kbdStartedAt) / GALLERY_DELETE_HOLD_MS));
+      button.style.setProperty('--hold-deg', `${Math.round(progress * 360)}deg`);
       if (progress >= 1) {
-        cancelHold();
+        cancelKbdHold();
         void this.handleConfirmedDelete(artworkId);
         return;
       }
-      rafId = requestAnimationFrame(stepHold);
+      kbdRafId = requestAnimationFrame(stepKbdHold);
     };
 
-    button.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 && e.pointerType === 'mouse') return;
-      if (this.shell.dataset.strokeActive === 'true') return;
-      this.cancelActiveHold();
-      holdMode = 'pointer';
-      holdPointerId = e.pointerId;
-      holdStartX = e.clientX;
-      holdStartY = e.clientY;
-      holdStartedAt = performance.now();
-      this.activeHoldCancel = cancelHold;
-      button.style.setProperty('--hold-deg', '8deg');
-      button.classList.add('is-holding');
-      try {
-        button.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore synthetic test pointers
-      }
-      rafId = requestAnimationFrame(stepHold);
-    });
-
-    button.addEventListener('pointermove', (e) => {
-      if (holdMode !== 'pointer' || holdPointerId !== e.pointerId) return;
-      if (Math.hypot(e.clientX - holdStartX, e.clientY - holdStartY) > HOLD_MOVE_CANCEL_PX) {
-        cancelHold();
-      }
-    });
-
-    const onRelease = (e: PointerEvent): void => {
-      if (holdMode !== 'pointer' || holdPointerId !== e.pointerId) return;
-      cancelHold();
-    };
-
-    button.addEventListener('pointerup', onRelease);
-    button.addEventListener('pointercancel', onRelease);
-    button.addEventListener('pointerleave', onRelease);
     button.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      if (e.repeat || this.shell.dataset.strokeActive === 'true') return;
-      if (holdMode === 'keyboard') return;
+      if (e.repeat || !isHoldTargetValid(button, this.shell) || kbdActive) return;
       this.cancelActiveHold();
-      holdMode = 'keyboard';
-      holdPointerId = null;
-      holdStartedAt = performance.now();
-      this.activeHoldCancel = cancelHold;
+      kbdActive = true;
+      kbdStartedAt = performance.now();
+      this.activeHoldCancel = cancelKbdHold;
+      detachKbdInterrupts = attachHoldInterruptListeners({
+        button,
+        getActivePointerId: () => null,
+        isActive: () => kbdActive,
+        onCancel: cancelKbdHold,
+      });
       button.style.setProperty('--hold-deg', '8deg');
       button.classList.add('is-holding');
-      rafId = requestAnimationFrame(stepHold);
+      kbdRafId = requestAnimationFrame(stepKbdHold);
     });
     button.addEventListener('keyup', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      if (holdMode === 'keyboard') cancelHold();
+      if (kbdActive) cancelKbdHold();
     });
     button.addEventListener('blur', () => {
-      if (holdMode === 'keyboard') cancelHold();
+      if (kbdActive) cancelKbdHold();
     });
   }
 

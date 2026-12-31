@@ -10,6 +10,7 @@ import {
 } from '../core/brush-math';
 import { TIER_SWITCH_HOLD_MS } from '../core/constants';
 import type { BrushEdgeMode, LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
+import { bindTimedHoldPointer } from '../input/hold-ring';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { resolveActiveLayerForTier, resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import { flushPendingPreferences } from '../storage/prefs-store';
@@ -145,9 +146,7 @@ export class TierController {
   private tierLiveEl: HTMLElement | null = null;
   private holdHintEl: HTMLElement | null = null;
 
-  private holdRafId = 0;
-  private holdPointerId: number | null = null;
-  private holdStartedAt = 0;
+  private cancelPointerHold: (() => void) | null = null;
   private lockBumpTimer = 0;
   private holdHintTimer = 0;
   private activeHue: number;
@@ -230,18 +229,6 @@ export class TierController {
     }, 360);
   }
 
-  private cancelHold(): void {
-    if (this.holdRafId) {
-      cancelAnimationFrame(this.holdRafId);
-      this.holdRafId = 0;
-    }
-    this.holdPointerId = null;
-    if (this.tierBtn) {
-      this.tierBtn.classList.remove('is-holding');
-      this.tierBtn.style.setProperty('--hold-deg', '0deg');
-    }
-  }
-
   private bindHoldTrigger(): void {
     const btn = this.tierBtn;
     if (!btn) return;
@@ -256,58 +243,30 @@ export class TierController {
       ring.className = 'hold-border-ring tier-hold-ring';
     }
 
-    btn.addEventListener('pointerdown', (e) => {
-      if (this.shell.dataset.strokeActive === 'true') return;
-      if (e.button > 0 && e.pointerType === 'mouse') return;
-
-      const prefs = this.callbacks.getPrefs();
-      if (prefs.tierLocked) {
+    this.cancelPointerHold = bindTimedHoldPointer({
+      button: btn,
+      shell: this.shell,
+      durationMs: TIER_HOLD_MS,
+      canStart: () => {
+        if (!this.callbacks.getPrefs().tierLocked) return true;
         this.pulseLockedBump();
         this.showHoldHint('Locked', true);
         this.announceCue('Studio level locked in Parent Area');
         this.callbacks.onLockedTierBump();
-        return;
-      }
-
-      this.cancelHold();
-      this.hideHoldHint();
-      this.holdPointerId = e.pointerId;
-      this.holdStartedAt = performance.now();
-      btn.style.setProperty('--hold-deg', '8deg');
-      btn.classList.add('is-holding');
-
-      const step = () => {
-        if (this.holdPointerId !== e.pointerId) return;
-        const elapsed = performance.now() - this.holdStartedAt;
-        const progress = Math.min(1, elapsed / TIER_HOLD_MS);
-        btn.style.setProperty('--hold-deg', `${Math.round(progress * 360)}deg`);
-        if (progress >= 1) {
-          this.cancelHold();
-          this.hideHoldHint();
-          this.open();
-          this.callbacks.onTapFeedback();
-          return;
-        }
-        this.holdRafId = requestAnimationFrame(step);
-      };
-      this.holdRafId = requestAnimationFrame(step);
-    });
-
-    const stopHold = (e: PointerEvent) => {
-      if (this.holdPointerId !== e.pointerId) return;
-      const elapsed = performance.now() - this.holdStartedAt;
-      this.cancelHold();
-      if (e.type === 'pointerup' && elapsed < TIER_HOLD_MS) {
+        return false;
+      },
+      onStart: () => this.hideHoldHint(),
+      onComplete: () => {
+        this.hideHoldHint();
+        this.open();
+        this.callbacks.onTapFeedback();
+      },
+      onShortRelease: () => {
         this.pulseLockedBump();
         this.showHoldHint('Hold!', false);
         this.announceCue('Hold to switch Studio level');
         this.callbacks.onTapFeedback();
-      }
-    };
-    btn.addEventListener('pointerup', stopHold);
-    btn.addEventListener('pointercancel', stopHold);
-    btn.addEventListener('pointerleave', () => {
-      if (this.holdPointerId !== null) this.cancelHold();
+      },
     });
 
     btn.addEventListener('keydown', (e) => {
@@ -344,6 +303,7 @@ export class TierController {
   }
 
   open(): void {
+    this.cancelPointerHold?.();
     const prefs = this.callbacks.getPrefs();
     if (prefs.tierLocked) {
       this.pulseLockedBump();
