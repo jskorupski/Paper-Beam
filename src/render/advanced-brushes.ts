@@ -1,7 +1,8 @@
-import { BRUSH_SPECS, computeDabGeometry, computeSmudgeTransferAlpha } from '../core/brush-math';
+import { BRUSH_SPECS, computeDabGeometry } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba } from '../core/prng';
 import type { SampledDab } from '../core/spline';
 import type { BrushEdgeMode, BrushToolId } from '../core/types';
+import type { RegionClipMask } from './coloring-layer-controller';
 import { getTintedChalkToothPattern } from './paper-textures';
 import {
   compositePatternWetTile,
@@ -10,8 +11,16 @@ import {
   getSoftRadialSprite,
   renderPatternBrushDab,
 } from './pattern-wet-compositor';
+import {
+  cloneSmudgeSlotToPreview,
+  disposeSmudgeCaches,
+  MAX_SMUDGE_RADIUS_PX,
+  nextSmudgeRunId,
+  renderSmudgeDab,
+  resetSmudgeCache,
+} from './smudge-brush';
 
-export const MAX_SMUDGE_RADIUS_PX = 48;
+export { cloneSmudgeSlotToPreview, MAX_SMUDGE_RADIUS_PX, nextSmudgeRunId, resetSmudgeCache };
 
 export interface AdvancedDabParams {
   tool: BrushToolId;
@@ -25,6 +34,11 @@ export interface AdvancedDabParams {
   prevY?: number;
   patternTile?: HTMLCanvasElement | null;
   sourceLayerCtx?: CanvasRenderingContext2D;
+  clipMask?: RegionClipMask | null;
+  wetTileLookup?: (tx: number, ty: number) => HTMLCanvasElement | null;
+  maskOutputToClip?: boolean;
+  useSmudgePreviewSlot?: boolean;
+  smudgeRunId?: number;
   precomputed?: {
     radiusX: number;
     radiusY: number;
@@ -40,45 +54,22 @@ const MAX_SPRAY_TINT_TILES = 8;
 const SPRAY_VARIANT_COUNT = 6;
 const SPRAY_SPRITE_DIM = 128;
 
-interface SmudgeSlot {
-  canvas: HTMLCanvasElement;
-  ctx: CanvasRenderingContext2D;
-  lastSeed: number;
-  lastDabIndex: number;
-}
-
-const MAX_SMUDGE_SLOTS = 12;
 let advScratchCanvas: HTMLCanvasElement | null = null;
 let advScratchCtx: CanvasRenderingContext2D | null = null;
-const smudgeSlots = new Map<number, SmudgeSlot>();
-let smudgeMaskCanvas: HTMLCanvasElement | null = null;
 const sprayVariants: HTMLCanvasElement[] = [];
 const tintedSprayVariants = new Map<string, HTMLCanvasElement[]>();
 
 export { compositePatternWetTile, compositePatternWetTiles, getSoftRadialSprite };
 
-export function resetSmudgeCache(): void {
-  for (const slot of smudgeSlots.values()) {
-    slot.lastSeed = -1;
-    slot.lastDabIndex = -1;
-  }
-}
-
 export function disposeAdvancedBrushCaches(): void {
-  for (const c of [advScratchCanvas, smudgeMaskCanvas, ...sprayVariants]) {
+  for (const c of [advScratchCanvas, ...sprayVariants]) {
     if (c) {
       c.width = 0;
       c.height = 0;
     }
   }
-  for (const slot of smudgeSlots.values()) {
-    slot.canvas.width = 0;
-    slot.canvas.height = 0;
-  }
-  smudgeSlots.clear();
   advScratchCanvas = null;
   advScratchCtx = null;
-  smudgeMaskCanvas = null;
   sprayVariants.length = 0;
   for (const list of tintedSprayVariants.values()) {
     for (const c of list) {
@@ -87,27 +78,8 @@ export function disposeAdvancedBrushCaches(): void {
     }
   }
   tintedSprayVariants.clear();
+  disposeSmudgeCaches();
   disposePatternWetCaches();
-}
-
-function getSmudgeMaskCanvas(): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  if (smudgeMaskCanvas) return smudgeMaskCanvas;
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  if (!ctx || typeof ctx.fillRect !== 'function' || typeof ctx.createRadialGradient !== 'function') {
-    return null;
-  }
-  const grad = ctx.createRadialGradient(64, 64, 64 * 0.14, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(0,0,0,1)');
-  grad.addColorStop(0.7, 'rgba(0,0,0,0.68)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
-  smudgeMaskCanvas = c;
-  return c;
 }
 
 function getAdvScratch(
@@ -126,35 +98,6 @@ function getAdvScratch(
   }
   if (!advScratchCtx) return null;
   return { canvas: advScratchCanvas, ctx: advScratchCtx };
-}
-
-function getSmudgePickup(seed: number): SmudgeSlot | null {
-  if (typeof document === 'undefined') return null;
-  const existing = smudgeSlots.get(seed);
-  if (existing) {
-    smudgeSlots.delete(seed);
-    smudgeSlots.set(seed, existing);
-    return existing;
-  }
-  if (smudgeSlots.size >= MAX_SMUDGE_SLOTS) {
-    const oldestKey = smudgeSlots.keys().next().value;
-    if (oldestKey !== undefined) {
-      const oldest = smudgeSlots.get(oldestKey);
-      if (oldest) {
-        oldest.canvas.width = 0;
-        oldest.canvas.height = 0;
-      }
-      smudgeSlots.delete(oldestKey);
-    }
-  }
-  const canvas = document.createElement('canvas');
-  canvas.width = MAX_SMUDGE_RADIUS_PX * 2;
-  canvas.height = MAX_SMUDGE_RADIUS_PX * 2;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const slot: SmudgeSlot = { canvas, ctx, lastSeed: -1, lastDabIndex: -1 };
-  smudgeSlots.set(seed, slot);
-  return slot;
 }
 
 function toHexByte(v: number): string {
@@ -520,148 +463,6 @@ function renderFinelinerDab(
   ctx.restore();
 }
 
-function renderSmudgeDab(
-  ctx: CanvasRenderingContext2D,
-  dab: SampledDab,
-  lx: number,
-  ly: number,
-  radiusX: number,
-  _alpha: number,
-  params: AdvancedDabParams,
-  originX: number,
-  originY: number
-): void {
-  const tileW = ctx.canvas?.width ?? 0;
-  const tileH = ctx.canvas?.height ?? 0;
-  if (tileW <= 0 || tileH <= 0) return;
-
-  const srcCtx = params.sourceLayerCtx ?? ctx;
-  const isWetTile = srcCtx !== ctx;
-  const srcW = srcCtx.canvas?.width ?? 0;
-  const srcH = srcCtx.canvas?.height ?? 0;
-  if (srcW <= 0 || srcH <= 0) return;
-
-  const pickup = getSmudgePickup(params.strokeSeed);
-  const scratch = getAdvScratch(MAX_SMUDGE_RADIUS_PX * 2);
-  if (!pickup || !scratch) return;
-
-  const r = Math.min(MAX_SMUDGE_RADIUS_PX, Math.max(4, Math.round(radiusX)));
-  const diam = r * 2;
-  const prevGlobalX = params.prevX ?? dab.x;
-  const prevGlobalY = params.prevY ?? dab.y;
-  const srcOriginX = isWetTile ? 0 : originX;
-  const srcOriginY = isWetTile ? 0 : originY;
-  const sxCenter = Math.round(prevGlobalX - srcOriginX);
-  const syCenter = Math.round(prevGlobalY - srcOriginY);
-
-  const sx0 = Math.max(0, sxCenter - r);
-  const sy0 = Math.max(0, syCenter - r);
-  const sx1 = Math.min(srcW, sxCenter + r);
-  const sy1 = Math.min(srcH, syCenter + r);
-  const sw = sx1 - sx0;
-  const sh = sy1 - sy0;
-
-  const shouldUpdatePickup = params.strokeSeed !== pickup.lastSeed || params.dabIndex !== pickup.lastDabIndex;
-
-  if (params.dabIndex === 0) {
-    if (shouldUpdatePickup) {
-      pickup.lastSeed = params.strokeSeed;
-      pickup.lastDabIndex = params.dabIndex;
-      pickup.ctx.save();
-      pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
-      pickup.ctx.clearRect(0, 0, pickup.canvas.width, pickup.canvas.height);
-      if (sw > 0 && sh > 0) {
-        pickup.ctx.globalCompositeOperation = 'source-over';
-        pickup.ctx.globalAlpha = 1;
-        pickup.ctx.drawImage(
-          srcCtx.canvas,
-          sx0,
-          sy0,
-          sw,
-          sh,
-          r - (sxCenter - sx0),
-          r - (syCenter - sy0),
-          sw,
-          sh
-        );
-      }
-      pickup.ctx.restore();
-    }
-    return;
-  }
-
-  const dist = Math.hypot(dab.x - prevGlobalX, dab.y - prevGlobalY);
-  if (dist < 0.4) return;
-  const moveAngle = Math.atan2(dab.y - prevGlobalY, dab.x - prevGlobalX);
-
-  // Deduplicate pickup sampling per dab & sample every 2nd move dab to cut GPU read-after-write hazards by 50%
-  if (shouldUpdatePickup && (params.dabIndex & 1) === 1) {
-    pickup.lastSeed = params.strokeSeed;
-    pickup.lastDabIndex = params.dabIndex;
-    pickup.ctx.save();
-    pickup.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    if (typeof pickup.ctx.fillRect === 'function') {
-      pickup.ctx.globalCompositeOperation = 'destination-out';
-      pickup.ctx.globalAlpha = 1;
-      pickup.ctx.fillStyle = 'rgba(0,0,0,0.22)';
-      pickup.ctx.fillRect(0, 0, diam, diam);
-    }
-    if (sw > 0 && sh > 0) {
-      pickup.ctx.globalCompositeOperation = 'source-over';
-      pickup.ctx.globalAlpha = 0.38;
-      pickup.ctx.drawImage(
-        srcCtx.canvas,
-        sx0,
-        sy0,
-        sw,
-        sh,
-        r - (sxCenter - sx0),
-        r - (syCenter - sy0),
-        sw,
-        sh
-      );
-    }
-    pickup.ctx.restore();
-  }
-
-  // Mask carried pigment through a directional bristle oval onto advScratch
-  scratch.ctx.save();
-  scratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
-  scratch.ctx.clearRect(0, 0, diam, diam);
-  scratch.ctx.globalCompositeOperation = 'source-over';
-  scratch.ctx.globalAlpha = 1;
-  scratch.ctx.drawImage(pickup.canvas, 0, 0, diam, diam, 0, 0, diam, diam);
-
-  scratch.ctx.globalCompositeOperation = 'destination-in';
-  scratch.ctx.save();
-  scratch.ctx.translate(r, r);
-  scratch.ctx.rotate(moveAngle);
-  const smudgeMask = getSmudgeMaskCanvas();
-  if (smudgeMask) {
-    scratch.ctx.drawImage(smudgeMask, -r, -r * 0.82, diam, diam * 0.82);
-  } else if (typeof scratch.ctx.arc === 'function') {
-    if (typeof scratch.ctx.scale === 'function') {
-      scratch.ctx.scale(1, 0.82);
-    }
-    const maskGrad = scratch.ctx.createRadialGradient(0, 0, r * 0.14, 0, 0, r);
-    maskGrad.addColorStop(0, 'rgba(0,0,0,1)');
-    maskGrad.addColorStop(0.7, 'rgba(0,0,0,0.68)');
-    maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    scratch.ctx.fillStyle = maskGrad;
-    scratch.ctx.beginPath();
-    scratch.ctx.arc(0, 0, r, 0, Math.PI * 2);
-    scratch.ctx.fill();
-  }
-  scratch.ctx.restore();
-  scratch.ctx.restore();
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = computeSmudgeTransferAlpha(params.opacity);
-  ctx.drawImage(scratch.canvas, 0, 0, diam, diam, Math.round(lx) - r, Math.round(ly) - r, diam, diam);
-  ctx.restore();
-}
-
 /**
  * Renders advanced Create & Studio brush dabs (`chalk`, `spray`, `fineliner`, `smudge`, `pattern_brush`).
  */
@@ -706,7 +507,7 @@ export function renderAdvancedBrushDab(
       return;
 
     case 'smudge':
-      renderSmudgeDab(ctx, dab, lx, ly, rx, alpha, params, originX, originY);
+      renderSmudgeDab(ctx, dab, lx, ly, rx, params, originX, originY, getAdvScratch);
       return;
 
     case 'pattern_brush':

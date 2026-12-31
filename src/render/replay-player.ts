@@ -14,9 +14,10 @@ import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
 import { executeStudioCommand } from './command-runner';
 import type { LogicalDirtyBounds, RippleEffect } from './display-compositor';
-import { applyLayerStyleToArrays, reorderLayerOp, resetLayerStylesOp } from './layer-ops';
+import { resetLayerStylesOp } from './layer-ops';
 import {
   applyReplayResizeOp,
+  buildReplayRunnerHostOp,
   captureReplayCheckpointData,
   computeReplayDurationMs,
   getReplayMaxLayerIndex,
@@ -28,6 +29,7 @@ import {
   ReplayStrokeAnimator,
   renderReplayDisplayFrameOp,
   restoreReplayStateForSeekOp,
+  teardownReplaySurfacesOp,
   updateReplayDialogCanvasSizeOp,
 } from './replay-stroke-animator';
 import { buildReplayDialogUi } from './replay-ui-builder';
@@ -98,7 +100,10 @@ export class ReplayPlayer {
   private speedBtns: HTMLButtonElement[] = [];
 
   private readonly registry = new CanvasSurfaceRegistry();
-  private readonly wetPool = new WetTilePool(() => this.registry.getTotalBytes());
+  private readonly wetPool = new WetTilePool(
+    () => this.registry.getOwnBytes() + this.stickers.getBackingStoreBytes(),
+    () => this.coloring.evictUnpinnedRegionMasks(this.registry)
+  );
   private readonly coloring = new ColoringLayerController();
   private readonly stickers = new StickerLayerManager();
   private readonly customPatternTiles = new Map<string, HTMLCanvasElement>();
@@ -180,6 +185,9 @@ export class ReplayPlayer {
       },
     });
     this.replayCanvas = ui.canvas;
+    this.registry.setExternalBytesProvider(
+      () => this.wetPool.getBackingStoreBytes() + this.stickers.getBackingStoreBytes()
+    );
     const ctx = this.replayCanvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Failed to acquire 2D context on #replay-canvas');
     [this.replayCtx, this.playPauseBtn, this.scrubberEl, this.speedBtns] = [
@@ -417,7 +425,7 @@ export class ReplayPlayer {
   });
   getAllocatedLayerCount = () => this.layers.length;
   getCheckpointCount = () => this.checkpoints.length;
-  getBackingStoreBytes = () => this.registry.getTotalBytes() + this.wetPool.getBackingStoreBytes();
+  getBackingStoreBytes = () => this.registry.getTotalBytes();
 
   private async stepColoringCommand(
     pageId: string | null,
@@ -517,41 +525,26 @@ export class ReplayPlayer {
 
   private executeSyncCommand(cmd: StudioCommand): void {
     executeStudioCommand(
-      {
+      buildReplayRunnerHostOp({
         registry: this.registry,
         wetPool: this.wetPool,
         coloring: this.coloring,
         stickers: this.stickers,
         customPatternTiles: this.customPatternTiles,
         customPatternAssets: this.customPatternAssets,
+        layers: this.layers,
+        layerCtxs: this.layerCtxs,
+        layerVisible: this.layerVisible,
+        layerOpacity: this.layerOpacity,
+        layerBlendMode: this.layerBlendMode,
         getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
-        getLayerCtx: (idx) => this.layerCtxs[idx],
-        getAllLayerCtxs: () => this.layerCtxs,
         getInitialPaper: () => this.initialPaperId,
         getInitialColoringPageId: () => this.initialColoringPageId,
         setActivePaper: (paperId) => {
           this.activePaper = paperId;
         },
-        setLayerStyle: (idx, style) =>
-          applyLayerStyleToArrays(this.layerVisible, this.layerOpacity, this.layerBlendMode, idx, style),
-        resetLayerStyles: () => resetLayerStylesOp(this.layerVisible, this.layerOpacity, this.layerBlendMode),
-        reorderLayer: (fromIndex, toIndex) =>
-          reorderLayerOp(
-            this.layers,
-            this.layerCtxs,
-            this.layerVisible,
-            0,
-            fromIndex,
-            toIndex,
-            this.layers.length,
-            this.layerOpacity,
-            this.layerBlendMode,
-            this.registry
-          ),
         remapArtboard: (remap) => this.applyReplayResize(remap.width, remap.height, remap, true),
-        clearSelectedSticker: () => undefined,
-        getLayerVisibility: () => this.layerVisible,
-      },
+      }),
       cmd
     );
     if (cmd.kind === 'fill' || cmd.kind === 'pattern_fill') {
@@ -746,6 +739,8 @@ export class ReplayPlayer {
       scratchCanvas: this.previewScratchCanvas,
       scratchCtx: this.previewScratchCtx,
       lineArtCanvas: this.coloring.getLineArtCanvas(),
+      lineArtVersion: this.coloring.getLineArtVersion(),
+      onMemoryPressure: () => this.coloring.evictUnpinnedRegionMasks(this.registry),
       stickers: this.stickers,
       ripples: this.ripples,
       dirtyLogicalRect: dirtyRect,
@@ -769,27 +764,22 @@ export class ReplayPlayer {
   }
 
   private teardownSurfaces(): void {
-    this.strokeAnimator.dispose();
-    resetSmudgeCache();
-    this.coloring.dispose(this.registry);
-    this.stickers.dispose();
-    this.stickers.clearCustomAssets();
-    for (const tile of this.customPatternTiles.values()) {
-      tile.width = 0;
-      tile.height = 0;
-    }
-    this.customPatternTiles.clear();
-    this.customPatternAssets.clear();
-    this.wetPool.disposeAll();
-    this.registry.releaseAllExcept(new Set());
-    this.layers.length = 0;
-    this.layerCtxs.length = 0;
+    teardownReplaySurfacesOp({
+      strokeAnimator: this.strokeAnimator,
+      coloring: this.coloring,
+      stickers: this.stickers,
+      customPatternTiles: this.customPatternTiles,
+      customPatternAssets: this.customPatternAssets,
+      wetPool: this.wetPool,
+      registry: this.registry,
+      layers: this.layers,
+      layerCtxs: this.layerCtxs,
+      replayCanvas: this.replayCanvas,
+      ripples: this.ripples,
+    });
     this.previewClipTileCanvas = null;
     this.previewClipTileCtx = null;
     this.previewScratchCanvas = null;
     this.previewScratchCtx = null;
-    this.replayCanvas.width = 0;
-    this.replayCanvas.height = 0;
-    this.ripples.length = 0;
   }
 }

@@ -54,6 +54,7 @@ export interface DisplayCompositeInput {
   previewClipTileCanvas: HTMLCanvasElement | null;
   getPreviewScratch?: () => { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null;
   lineArtCanvas: HTMLCanvasElement | null;
+  lineArtVersion?: number;
   showLineArt?: boolean;
   stickers: StickerLayerManager;
   selectedStickerId: string | null;
@@ -74,54 +75,81 @@ interface CachedPaperPattern {
   pattern: CanvasPattern;
 }
 
+interface StarryTintCacheEntry {
+  canvas: HTMLCanvasElement;
+  src: HTMLCanvasElement;
+  version: number;
+  width: number;
+  height: number;
+}
+
 const patternCache = new WeakMap<CanvasRenderingContext2D, Map<PaperId, CachedPaperPattern>>();
 const STARRY_TINT_SURFACE_ID = 'l2-starry-tint';
-let starryLineArtCacheCanvas: HTMLCanvasElement | null = null;
-let starryLineArtCacheSrc: HTMLCanvasElement | null = null;
-let starryLineArtCacheW = 0;
-let starryLineArtCacheH = 0;
+const starryTintByRegistry = new WeakMap<CanvasSurfaceRegistry, StarryTintCacheEntry>();
+let fallbackStarryTintCache: StarryTintCacheEntry | null = null;
 
 /**
  * Releases the cached offscreen tint buffer used when inverting line art onto Midnight Paper.
  */
 export function disposeStarryInkTintCache(registry?: CanvasSurfaceRegistry): void {
-  if (registry) registry.releaseCanvas(STARRY_TINT_SURFACE_ID);
-  if (starryLineArtCacheCanvas) {
-    starryLineArtCacheCanvas.width = 0;
-    starryLineArtCacheCanvas.height = 0;
+  if (registry) {
+    const entry = starryTintByRegistry.get(registry);
+    starryTintByRegistry.delete(registry);
+    registry.releaseCanvas(STARRY_TINT_SURFACE_ID);
+    if (entry && (entry.canvas.width > 0 || entry.canvas.height > 0)) {
+      entry.canvas.width = 0;
+      entry.canvas.height = 0;
+    }
+    return;
   }
-  starryLineArtCacheCanvas = null;
-  starryLineArtCacheSrc = null;
-  starryLineArtCacheW = 0;
-  starryLineArtCacheH = 0;
+  if (fallbackStarryTintCache) {
+    fallbackStarryTintCache.canvas.width = 0;
+    fallbackStarryTintCache.canvas.height = 0;
+    fallbackStarryTintCache = null;
+  }
 }
 
 function getStarryTintedLineArt(
   src: HTMLCanvasElement,
+  version: number,
   logicalWidth: number,
   logicalHeight: number,
   registry?: CanvasSurfaceRegistry
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
+  const cached = registry ? starryTintByRegistry.get(registry) : fallbackStarryTintCache;
   if (
-    starryLineArtCacheCanvas &&
-    starryLineArtCacheSrc === src &&
-    starryLineArtCacheW === logicalWidth &&
-    starryLineArtCacheH === logicalHeight
+    cached &&
+    cached.src === src &&
+    cached.version === version &&
+    cached.width === logicalWidth &&
+    cached.height === logicalHeight &&
+    cached.canvas.width === logicalWidth &&
+    cached.canvas.height === logicalHeight
   ) {
-    return starryLineArtCacheCanvas;
+    return cached.canvas;
   }
+  let canvas: HTMLCanvasElement;
   if (registry) {
-    starryLineArtCacheCanvas = registry.allocateCanvas(STARRY_TINT_SURFACE_ID, logicalWidth, logicalHeight);
-  } else {
-    if (!starryLineArtCacheCanvas) {
-      starryLineArtCacheCanvas = document.createElement('canvas');
+    try {
+      canvas = registry.allocateCanvas(STARRY_TINT_SURFACE_ID, logicalWidth, logicalHeight);
+    } catch {
+      starryTintByRegistry.delete(registry);
+      return null;
     }
-    starryLineArtCacheCanvas.width = logicalWidth;
-    starryLineArtCacheCanvas.height = logicalHeight;
+  } else {
+    canvas = cached?.canvas ?? document.createElement('canvas');
+    canvas.width = logicalWidth;
+    canvas.height = logicalHeight;
   }
-  const tctx = starryLineArtCacheCanvas.getContext('2d');
-  if (!tctx) return null;
+  const tctx = canvas.getContext('2d');
+  if (!tctx) {
+    if (registry) {
+      starryTintByRegistry.delete(registry);
+      registry.releaseCanvas(STARRY_TINT_SURFACE_ID);
+    }
+    return null;
+  }
   tctx.clearRect(0, 0, logicalWidth, logicalHeight);
   tctx.globalCompositeOperation = 'source-over';
   tctx.drawImage(src, 0, 0);
@@ -129,10 +157,10 @@ function getStarryTintedLineArt(
   tctx.fillStyle = '#EAE3D2';
   tctx.fillRect(0, 0, logicalWidth, logicalHeight);
   tctx.globalCompositeOperation = 'source-over';
-  starryLineArtCacheSrc = src;
-  starryLineArtCacheW = logicalWidth;
-  starryLineArtCacheH = logicalHeight;
-  return starryLineArtCacheCanvas;
+  const next: StarryTintCacheEntry = { canvas, src, version, width: logicalWidth, height: logicalHeight };
+  if (registry) starryTintByRegistry.set(registry, next);
+  else fallbackStarryTintCache = next;
+  return canvas;
 }
 
 function getCachedPaperPattern(ctx: CanvasRenderingContext2D, paperId: PaperId): CanvasPattern | null {
@@ -296,31 +324,43 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
 
   const displayDirtyClips =
     canPartialClip && rawRectList
-      ? rawRectList.map((r) => {
-          const minX = Math.max(0, Math.floor(r.minX) - 6);
-          const minY = Math.max(0, Math.floor(r.minY) - 6);
-          const maxX = Math.min(logicalWidth, Math.ceil(r.maxX) + 6);
-          const maxY = Math.min(logicalHeight, Math.ceil(r.maxY) + 6);
-          return {
-            dx0: Math.max(0, Math.floor(tx + minX * scaleX) - 4),
-            dy0: Math.max(0, Math.floor(ty + minY * scaleY) - 4),
-            dx1: Math.min(targetW, Math.ceil(tx + maxX * scaleX) + 4),
-            dy1: Math.min(targetH, Math.ceil(ty + maxY * scaleY) + 4),
-          };
-        })
+      ? rawRectList
+          .filter((r) => r.maxX > r.minX && r.maxY > r.minY)
+          .map((r) => {
+            const minX = Math.max(0, Math.floor(r.minX) - 6);
+            const minY = Math.max(0, Math.floor(r.minY) - 6);
+            const maxX = Math.min(logicalWidth, Math.ceil(r.maxX) + 6);
+            const maxY = Math.min(logicalHeight, Math.ceil(r.maxY) + 6);
+            return {
+              dx0: Math.max(0, Math.floor(tx + minX * scaleX) - 4),
+              dy0: Math.max(0, Math.floor(ty + minY * scaleY) - 4),
+              dx1: Math.min(targetW, Math.ceil(tx + maxX * scaleX) + 4),
+              dy1: Math.min(targetH, Math.ceil(ty + maxY * scaleY) + 4),
+            };
+          })
+          .filter((d) => d.dx1 > d.dx0 && d.dy1 > d.dy0)
       : null;
+
+  if (displayDirtyClips && displayDirtyClips.length === 0) {
+    return { hasActiveRipples: false, isInset };
+  }
 
   // Merge overlapping dirty clips in logical space so translucent passes never double-blend overlapping seams.
   const dirtyClips: LogicalDirtyBounds[] | null = displayDirtyClips
     ? mergeDisjointDirtyRects(
-        displayDirtyClips.map((d) => ({
-          minX: Math.max(0, Math.floor((d.dx0 - tx) / Math.max(0.0001, scaleX)) - 4),
-          minY: Math.max(0, Math.floor((d.dy0 - ty) / Math.max(0.0001, scaleY)) - 4),
-          maxX: Math.min(logicalWidth, Math.ceil((d.dx1 - tx) / Math.max(0.0001, scaleX)) + 4),
-          maxY: Math.min(logicalHeight, Math.ceil((d.dy1 - ty) / Math.max(0.0001, scaleY)) + 4),
-        }))
+        displayDirtyClips
+          .map((d) => ({
+            minX: Math.max(0, Math.floor((d.dx0 - tx) / Math.max(0.0001, scaleX)) - 4),
+            minY: Math.max(0, Math.floor((d.dy0 - ty) / Math.max(0.0001, scaleY)) - 4),
+            maxX: Math.min(logicalWidth, Math.ceil((d.dx1 - tx) / Math.max(0.0001, scaleX)) + 4),
+            maxY: Math.min(logicalHeight, Math.ceil((d.dy1 - ty) / Math.max(0.0001, scaleY)) + 4),
+          }))
+          .filter((r) => r.maxX > r.minX && r.maxY > r.minY)
       )
     : null;
+  if (displayDirtyClips && (!dirtyClips || dirtyClips.length === 0)) {
+    return { hasActiveRipples: false, isInset };
+  }
 
   const sampleRegion: LogicalDirtyBounds | null = samplePt
     ? {
@@ -423,18 +463,21 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     }
     const hasShapeOnLayer = shapePreview !== null && i === shapePreviewLayer;
 
-    // Route through scratch buffer whenever live wet blending, erasing, or zoomed fractional scaling could alias against L0 paper.
+    // Route through scratch buffer whenever live wet blending, erasing, smudge tails, or scaled dry tails could alias.
     const scaledCanvas = Math.abs(scaleX - 1) > 0.001 || input.zoom !== 1;
     const hasLayerStyle = layerAlpha < 0.999 || layerBlendOp !== 'source-over';
+    const hasUncommittedTail = (s: ActiveStrokeState) =>
+      s.points.length >= 2 && s.committedSegIdx < s.points.length - 1;
     const needsScratch =
       (hasLayerStyle && (layerStrokes.length > 0 || hasShapeOnLayer)) ||
       layerStrokes.some(
         (s) =>
           s.tool === 'eraser' ||
           s.tool === 'watercolor' ||
-          getWetCompositeOp(s.tool, s.color) !== 'source-over'
+          getWetCompositeOp(s.tool, s.color) !== 'source-over' ||
+          (s.tool === 'smudge' && hasUncommittedTail(s))
       ) ||
-      (scaledCanvas && layerStrokes.some((s) => s.isWet));
+      (scaledCanvas && layerStrokes.some((s) => s.isWet || hasUncommittedTail(s)));
     const scratch = needsScratch ? input.getPreviewScratch?.() : null;
 
     if (scratch) {
@@ -458,6 +501,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
           wetPool: input.wetPool,
           previewClipTileCtx: input.previewClipTileCtx,
           previewClipTileCanvas: input.previewClipTileCanvas,
+          sourceLayerCtx: scratch.ctx,
           logicalWidth,
           logicalHeight,
           clipRects: strokeClipRects,
@@ -487,6 +531,9 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
       }
       ctx.restore();
       for (const stroke of layerStrokes) {
+        if (stroke.tool === 'eraser' || getWetCompositeOp(stroke.tool, stroke.color) === 'destination-out') {
+          continue;
+        }
         renderLiveStrokePreview({
           ctx,
           stroke,
@@ -535,13 +582,22 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     ctx.restore();
   }
 
-  if (starryLineArtCacheCanvas && (input.activePaper !== 'starry_midnight' || !input.lineArtCanvas)) {
+  const hasStarryCache = input.registry
+    ? starryTintByRegistry.has(input.registry)
+    : fallbackStarryTintCache !== null;
+  if (hasStarryCache && (input.activePaper !== 'starry_midnight' || !input.lineArtCanvas)) {
     disposeStarryInkTintCache(input.registry);
   }
   if (input.lineArtCanvas && input.showLineArt !== false) {
     const tinted =
       input.activePaper === 'starry_midnight'
-        ? getStarryTintedLineArt(input.lineArtCanvas, logicalWidth, logicalHeight, input.registry)
+        ? getStarryTintedLineArt(
+            input.lineArtCanvas,
+            input.lineArtVersion ?? 0,
+            logicalWidth,
+            logicalHeight,
+            input.registry
+          )
         : null;
     for (const rc of drawRegions) {
       const rw = Math.max(1, rc.maxX - rc.minX);

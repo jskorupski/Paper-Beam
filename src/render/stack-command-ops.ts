@@ -20,6 +20,7 @@ import type {
   StudioTier,
   SymmetryMode,
 } from '../core/types';
+import { nextSmudgeRunId } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import {
@@ -231,6 +232,7 @@ export function promoteConcurrentDryPeersOp(params: {
       peerUndo.beforeTilesByKey.clear();
     }
     peer.isWet = true;
+    if (peer.tool === 'smudge') peer.smudgeRunId = nextSmudgeRunId();
     wetPool.beginStroke(peerId);
     const pt0 = peer.points[0];
     peer.committedSegIdx = 0;

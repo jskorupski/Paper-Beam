@@ -94,7 +94,10 @@ export class WetTilePool {
   private warmReserve = DEFAULT_WARM_FREE_TILE_RESERVE;
   private sessions = new Map<number, Map<number, StrokeTileEntry>>();
 
-  constructor(private readonly getExternalBytes: () => number = () => 0) {}
+  constructor(
+    private readonly getExternalBytes: () => number = () => 0,
+    private readonly onMemoryPressure?: () => void
+  ) {}
 
   setSymmetryWarmReserve(active: boolean): void {
     this.warmReserve = active ? SYMMETRY_WARM_FREE_TILE_RESERVE : DEFAULT_WARM_FREE_TILE_RESERVE;
@@ -109,9 +112,9 @@ export class WetTilePool {
       return recycled;
     }
     const tileBytes = WET_TILE_SIZE * WET_TILE_SIZE * 4;
-    if (this.allocatedCount >= WET_TILE_POOL_CAP) {
-      const projected = this.getExternalBytes() + this.getBackingStoreBytes() + tileBytes;
-      if (projected > MAX_BACKING_STORE_BYTES) {
+    if (this.getExternalBytes() + this.getBackingStoreBytes() + tileBytes > MAX_BACKING_STORE_BYTES) {
+      this.onMemoryPressure?.();
+      if (this.getExternalBytes() + this.getBackingStoreBytes() + tileBytes > MAX_BACKING_STORE_BYTES) {
         return null;
       }
     }

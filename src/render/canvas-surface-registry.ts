@@ -15,6 +15,11 @@ export class CanvasSurfaceRegistry {
   private surfaces = new Map<string, TrackedSurface>();
   private bitmaps = new Map<string, { bitmap: ImageBitmap; bytes: number }>();
   private displayBufferMultiplier = 2; // WebKit 2x display double-buffering headroom
+  private externalBytesProvider: (() => number) | null = null;
+
+  setExternalBytesProvider(fn: (() => number) | null): void {
+    this.externalBytesProvider = fn;
+  }
 
   allocateCanvas(id: string, width: number, height: number, isDisplayBuffer = false): HTMLCanvasElement {
     this.releaseCanvas(id);
@@ -75,11 +80,15 @@ export class CanvasSurfaceRegistry {
     this.bitmaps.delete(id);
   }
 
-  getTotalBytes(): number {
+  getOwnBytes(): number {
     let total = 0;
     for (const s of this.surfaces.values()) total += s.bytes;
     for (const b of this.bitmaps.values()) total += b.bytes;
     return total;
+  }
+
+  getTotalBytes(): number {
+    return this.getOwnBytes() + (this.externalBytesProvider ? this.externalBytesProvider() : 0);
   }
 
   getSurfaceCount(): number {

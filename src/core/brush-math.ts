@@ -170,9 +170,12 @@ export function computeDabGeometry(
   if (tool === 'fineliner') {
     const velTaper = Math.max(0.36, 1.15 - Math.min(velocityPxPerMs, 1.8) * 0.44);
     radiusScale *= velTaper;
-  } else if (tool === 'watercolor' && pressure === 0.5) {
-    const slowSwell = 1.0 + Math.max(0, 0.24 - velocityPxPerMs * 0.28);
-    radiusScale *= slowSwell;
+  } else if (tool === 'watercolor') {
+    const touchLike = Math.max(0, 1 - Math.abs(pressure - 0.5) / 0.08);
+    if (touchLike > 0) {
+      const slowSwell = 1.0 + Math.max(0, 0.24 - velocityPxPerMs * 0.28) * touchLike;
+      radiusScale *= slowSwell;
+    }
   }
 
   let radiusX = baseRadius * radiusScale;

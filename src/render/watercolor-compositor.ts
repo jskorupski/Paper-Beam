@@ -21,6 +21,7 @@ interface CachedWcTile {
   entry: StrokeTileEntry;
   versions: [number, number, number, number, number];
   clipMask: RegionClipMask | null;
+  softEdge: boolean;
   pair: TileSurfacePair;
 }
 
@@ -226,13 +227,25 @@ function buildWashAndRimIntoTargets(params: {
   getNeighborCanvas: (tx: number, ty: number) => HTMLCanvasElement | null;
   granulation: CanvasPattern | null;
   clipMask: RegionClipMask | null | undefined;
+  softEdge?: boolean;
   pad: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
   erode: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
   washTarget: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
   rimTarget: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
 }): boolean {
-  const { entry, destX, destY, getNeighborCanvas, granulation, clipMask, pad, erode, washTarget, rimTarget } =
-    params;
+  const {
+    entry,
+    destX,
+    destY,
+    getNeighborCanvas,
+    granulation,
+    clipMask,
+    softEdge,
+    pad,
+    erode,
+    washTarget,
+    rimTarget,
+  } = params;
 
   // Pass 1: Granulated interior wash
   washTarget.ctx.save();
@@ -256,6 +269,7 @@ function buildWashAndRimIntoTargets(params: {
     return false;
   }
   washTarget.ctx.restore();
+  if (softEdge) return true;
 
   // Pass 2: Build 2px-padded neighborhood strip for seamless tile-edge erosion
   pad.ctx.save();
@@ -456,7 +470,12 @@ export function compositeWatercolorTiles(params: {
     const destY = entry.ty * WET_TILE_SIZE;
 
     if (strokeCache && getNeighborVersion && !isTransientTile?.(entry.tx, entry.ty)) {
-      const nv = readNeighborVersions(entry.tx, entry.ty, entry.version, getNeighborVersion);
+      const nv = softEdge
+        ? {
+            hasTransient: false,
+            versions: [entry.version, -1, -1, -1, -1] as [number, number, number, number, number],
+          }
+        : readNeighborVersions(entry.tx, entry.ty, entry.version, getNeighborVersion);
       if (!nv.hasTransient) {
         const key = packTileKey(entry.tx, entry.ty);
         const existing = strokeCache.get(key);
@@ -464,6 +483,7 @@ export function compositeWatercolorTiles(params: {
           existing &&
           existing.entry === entry &&
           existing.clipMask === (clipMask ?? null) &&
+          existing.softEdge === Boolean(softEdge) &&
           versionsMatch(existing.versions, nv.versions)
         ) {
           cachedReady.push({ destX, destY, pair: existing.pair });
@@ -478,6 +498,7 @@ export function compositeWatercolorTiles(params: {
             getNeighborCanvas,
             granulation,
             clipMask,
+            softEdge,
             pad,
             erode,
             washTarget: { canvas: pair.wash, ctx: pair.washCtx },
@@ -492,6 +513,7 @@ export function compositeWatercolorTiles(params: {
             entry,
             versions: nv.versions,
             clipMask: clipMask ?? null,
+            softEdge: Boolean(softEdge),
             pair,
           });
           cachedReady.push({ destX, destY, pair });
@@ -538,6 +560,7 @@ export function compositeWatercolorTiles(params: {
       getNeighborCanvas,
       granulation,
       clipMask,
+      softEdge,
       pad,
       erode,
       washTarget: wash,

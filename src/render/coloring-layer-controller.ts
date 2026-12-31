@@ -79,6 +79,7 @@ export class ColoringLayerController {
   private cacheStore: ColoringCacheStore | null = null;
   private pendingProceduralCache: { pageId: string; row: CompiledColoringCacheRow } | null = null;
   private loadEpoch = 0;
+  private lineArtVersion = 0;
   private onCrispRefresh?: () => void;
 
   setCacheStore(store: ColoringCacheStore | null): void {
@@ -95,6 +96,10 @@ export class ColoringLayerController {
 
   getLineArtCanvas(): HTMLCanvasElement | null {
     return this.lineArtCanvas;
+  }
+
+  getLineArtVersion(): number {
+    return this.lineArtVersion;
   }
 
   getRegionMap(): RegionIdMap | null {
@@ -118,6 +123,17 @@ export class ColoringLayerController {
     return snapToNearestRegion(this.regionMap, x, y);
   }
 
+  evictUnpinnedRegionMasks(registry: CanvasSurfaceRegistry, pinnedRegionIds?: ReadonlySet<number>): number {
+    let evicted = 0;
+    for (const candidateId of [...this.regionMaskCache.keys()]) {
+      if (pinnedRegionIds?.has(candidateId)) continue;
+      registry.releaseCanvas(`l2-mask-${candidateId}`);
+      this.regionMaskCache.delete(candidateId);
+      evicted += 1;
+    }
+    return evicted;
+  }
+
   clearRegionMaskCache(registry: CanvasSurfaceRegistry): void {
     for (const rid of this.regionMaskCache.keys()) {
       registry.releaseCanvas(`l2-mask-${rid}`);
@@ -127,6 +143,7 @@ export class ColoringLayerController {
 
   clear(registry: CanvasSurfaceRegistry): void {
     this.loadEpoch += 1;
+    this.lineArtVersion += 1;
     this.pendingProceduralCache = null;
     this.clearRegionMaskCache(registry);
     registry.releaseCanvas('l2-coloring-lines');
@@ -198,6 +215,7 @@ export class ColoringLayerController {
       this.activePageId = pageId;
       const loaded = loadCustomColoringAssetToLayer(customAsset, registry, cw, ch, effPlace);
       this.lineArtCanvas = loaded.lineArtCanvas;
+      this.lineArtVersion += 1;
       this.regionMap = loaded.regionMap;
       this.placementLayout = loaded.placement;
       this.cachePageSnapshot(
@@ -215,6 +233,7 @@ export class ColoringLayerController {
     this.clearRegionMaskCache(registry);
     registry.releaseCanvas('l2-coloring-lines');
     this.lineArtCanvas = null;
+    this.lineArtVersion += 1;
     this.regionMap = null;
     this.activePageId = pageId;
     const page = getColoringPageById(pageId);
@@ -256,6 +275,7 @@ export class ColoringLayerController {
       return { loadedPageId: this.activePageId };
     }
     this.lineArtCanvas = rasterized.lineArtCanvas;
+    this.lineArtVersion += 1;
     this.regionMap = rasterized.regionMap;
     this.placementLayout = rasterized.placement;
     const rawView = new Uint8ClampedArray(
@@ -336,6 +356,7 @@ export class ColoringLayerController {
       regions: row.regions,
     };
     this.lineArtCanvas = lineArtCanvas;
+    this.lineArtVersion += 1;
     this.regionMap = regionMap;
     if (this.pageCache.has(cacheKey)) this.pageCache.delete(cacheKey);
     while (this.pageCache.size >= COLORING_PAGE_CACHE_CAP) {
@@ -451,6 +472,7 @@ export class ColoringLayerController {
       ctx.putImageData(imgData, 0, 0);
     }
     this.lineArtCanvas = lineArtCanvas;
+    this.lineArtVersion += 1;
     this.regionMap = cached.regionMap;
     this.activePageId = pageId;
     this.placementLayout = cached.placement ? { ...cached.placement } : null;
@@ -479,6 +501,7 @@ export class ColoringLayerController {
       ctx.putImageData(imgData, 0, 0);
     }
     this.lineArtCanvas = lineArtCanvas;
+    this.lineArtVersion += 1;
     this.regionMap = regionMap;
     this.activePageId = pageId;
     this.placementLayout = placement ? { ...placement } : null;
@@ -532,6 +555,7 @@ export class ColoringLayerController {
       const nextCanvas = registry.allocateCanvas('l2-coloring-lines', newW, newH);
       nextCanvas.getContext('2d')?.putImageData(imgData, 0, 0);
       this.lineArtCanvas = nextCanvas;
+      this.lineArtVersion += 1;
       this.regionMap = buildRegionIdMap(imgData.data, newW, newH);
       const prev = this.placementLayout;
       this.placementLayout = prev
@@ -604,6 +628,7 @@ export class ColoringLayerController {
       if (!ctx) return;
       ctx.clearRect(0, 0, newW, newH);
       ctx.drawImage(scratch, 0, 0);
+      this.lineArtVersion += 1;
       this.clearRegionMaskCache(registry);
       this.regionMap = crisp.regionMap;
       const rawView = new Uint8ClampedArray(
@@ -633,6 +658,7 @@ export class ColoringLayerController {
     this.clearRegionMaskCache(registry);
     this.activePageId = pageId;
     this.lineArtCanvas = lineArtCanvas;
+    this.lineArtVersion += 1;
     this.regionMap = regionMap;
     this.placementLayout = {
       orientation: regionMap.height > regionMap.width ? 'portrait' : 'landscape',
@@ -743,11 +769,7 @@ export class ColoringLayerController {
     try {
       maskCanvas = registry.allocateCanvas(`l2-mask-${regionId}`, width, height);
     } catch {
-      for (const candidateId of [...this.regionMaskCache.keys()]) {
-        if (pinnedRegionIds?.has(candidateId)) continue;
-        registry.releaseCanvas(`l2-mask-${candidateId}`);
-        this.regionMaskCache.delete(candidateId);
-      }
+      this.evictUnpinnedRegionMasks(registry, pinnedRegionIds);
       try {
         maskCanvas = registry.allocateCanvas(`l2-mask-${regionId}`, width, height);
       } catch {

@@ -103,8 +103,10 @@ export class DirtyRectTracker {
     const clamped: LogicalDirtyBounds[] = [];
     for (let i = 0; i < boxes.length; i++) {
       const b = boxes[i];
-      clamped.push(expandDirtyBounds(null, b.minX, b.minY, b.maxX, b.maxY, logicalWidth, logicalHeight));
+      const box = expandDirtyBounds(null, b.minX, b.minY, b.maxX, b.maxY, logicalWidth, logicalHeight);
+      if (box) clamped.push(box);
     }
+    if (clamped.length === 0) return;
     const merged = mergeDisjointDirtyRects([...this.dirtyRects, ...clamped]);
     if (computeTotalRectArea(merged) > logicalWidth * logicalHeight * SYMMETRY_FULL_FALLBACK_RATIO) {
       this.dirtyRects = [];
@@ -205,11 +207,12 @@ export function expandDirtyBounds(
   maxY: number,
   logicalWidth: number,
   logicalHeight: number
-): LogicalDirtyBounds {
+): LogicalDirtyBounds | null {
   const cx0 = Math.max(0, Math.floor(minX));
   const cy0 = Math.max(0, Math.floor(minY));
   const cx1 = Math.min(logicalWidth, Math.ceil(maxX));
   const cy1 = Math.min(logicalHeight, Math.ceil(maxY));
+  if (cx1 <= cx0 || cy1 <= cy0) return bounds;
   if (!bounds) {
     return { minX: cx0, minY: cy0, maxX: cx1, maxY: cy1 };
   }

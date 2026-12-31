@@ -29,7 +29,8 @@ import { WetTilePool } from './wet-tile-pool';
 export class CanvasStack {
   readonly registry = new CanvasSurfaceRegistry();
   readonly wetPool = new WetTilePool(
-    () => this.registry.getTotalBytes() + this.stickers.getBackingStoreBytes()
+    () => this.registry.getOwnBytes() + this.stickers.getBackingStoreBytes(),
+    () => this.evictUnpinnedRegionMasks()
   );
   readonly history = new CommandHistory();
 
@@ -99,6 +100,9 @@ export class CanvasStack {
     const ctx = displayCanvas.getContext('2d', { alpha: false, desynchronized: false });
     if (!ctx) throw new Error('Failed to acquire 2D context on #studio-canvas');
     this.displayCtx = ctx;
+    this.registry.setExternalBytesProvider(
+      () => this.wetPool.getBackingStoreBytes() + this.stickers.getBackingStoreBytes()
+    );
     const clipCanvas = this.registry.allocateCanvas('l4-clip-preview', WET_TILE_SIZE, WET_TILE_SIZE);
     this.previewClipTile = { canvas: clipCanvas, ctx: clipCanvas.getContext('2d') };
     this.coloring.setOnCrispRefresh(() => this.redraw(true));
@@ -176,10 +180,9 @@ export class CanvasStack {
   captureSceneSnapshot = (): UndoSceneSnapshot => this.getMutationCtx(false).captureSceneSnapshot();
   private recordSceneOnlyUndo = (before: UndoSceneSnapshot, delta = 1, isSetPaper = false) =>
     StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), before, delta, isSetPaper);
-  getTotalBackingStoreBytes = () =>
-    this.registry.getTotalBytes() +
-    this.wetPool.getBackingStoreBytes() +
-    this.stickers.getBackingStoreBytes();
+  getTotalBackingStoreBytes = () => this.registry.getTotalBytes();
+  private evictUnpinnedRegionMasks = () =>
+    HostBuild.evictStackUnpinnedRegionMasksOp(this.activeStrokes, this.coloring, this.registry);
 
   redraw = (immediate = false) => {
     this.dirtyTracker.markFullDirty();
@@ -311,9 +314,7 @@ export class CanvasStack {
   setZoom(zoom: number, panX = 0, panY = 0): void {
     const clampedZoom = Math.max(1, Math.min(4, zoom));
     const cam = CamOps.getCameraTransformOp(this.getCamHost(), clampedZoom, panX, panY);
-    this.zoom = clampedZoom;
-    this.panX = cam.panX;
-    this.panY = cam.panY;
+    [this.zoom, this.panX, this.panY] = [clampedZoom, cam.panX, cam.panY];
     this.dirtyTracker.markFullDirty();
     this.markDirty();
     this.onCameraChange?.();
@@ -419,7 +420,8 @@ export class CanvasStack {
       this.registry,
       this.previewScratch,
       this.logicalWidth,
-      this.logicalHeight
+      this.logicalHeight,
+      this.evictUnpinnedRegionMasks
     );
     if (alloc) this.previewScratch = alloc;
     return alloc;
@@ -587,7 +589,7 @@ export class CanvasStack {
       syncTier: (t) => this.syncTier(t),
       setSelectedStickerId: (id) => (this.selectedStickerId = id),
       setDelta: (delta) => (this.lastMutationDelta = delta),
-      finishPixelMutation: (idx) => this.finishPixelMutation(idx),
+      finishPixelMutation: (idx, mark) => this.finishPixelMutation(idx, mark),
       markDirty: this.markDirty,
       renderFull: () => this.redraw(true),
     });
@@ -619,8 +621,9 @@ export class CanvasStack {
   };
   stampFoldCutout = (...args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]) =>
     CraftUndo.stackStampCutoutWithUndo(this.getMutationCtx(), args);
-  private finishPixelMutation(layerIndex: number): void {
-    if (layerIndex >= 0 && layerIndex < this.layerHasPixels.length) this.layerHasPixels[layerIndex] = true;
+  private finishPixelMutation(layerIndex: number, markPixels = true): void {
+    if (markPixels && layerIndex >= 0 && layerIndex < this.layerHasPixels.length)
+      this.layerHasPixels[layerIndex] = true;
     this.redraw(true);
   }
   beginStroke = (...args: StackUndo.BeginStrokeArgs) =>

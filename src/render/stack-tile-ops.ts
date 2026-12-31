@@ -244,34 +244,27 @@ export function snapshotDryStrokeUndoArea(params: {
       const p1 = pts[i];
       const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
       if (symmetry === 'spiral' && segLen > 1) {
-        const baseArc = Math.max(0, arcDist - segLen);
-        const steps = Math.max(2, Math.ceil(segLen / 24));
-        const sweepStart = expandSymmetryPoint(p0.x, p0.y, cx, cy, symmetry, baseArc);
+        const steps = Math.max(2, Math.ceil(segLen / 20));
         let prevArcPt = prevCopies;
-        for (const cp of sweepStart) {
-          collectBox(cp.x - margin, cp.y - margin, cp.x + margin, cp.y + margin);
-        }
         for (let s = 1; s <= steps; s++) {
           const t = s / steps;
           const ix = p0.x + (p1.x - p0.x) * t;
           const iy = p0.y + (p1.y - p0.y) * t;
-          const copiesA = expandSymmetryPoint(ix, iy, cx, cy, symmetry, baseArc + segLen * 2 * t);
-          const copiesB = expandSymmetryPoint(ix, iy, cx, cy, symmetry, arcDist + segLen * t);
-          for (let c = 0; c < copiesA.length; c++) {
-            const a = prevArcPt[c] ?? copiesA[c];
-            const b = copiesA[c];
-            const b2 = copiesB[c] ?? b;
+          const currArcPt = expandSymmetryPoint(ix, iy, cx, cy, symmetry, arcDist + segLen * t);
+          for (let c = 0; c < currArcPt.length; c++) {
+            const a = prevArcPt[c] ?? currArcPt[c];
+            const b = currArcPt[c];
             collectBox(
-              Math.min(a.x, b.x, b2.x) - margin,
-              Math.min(a.y, b.y, b2.y) - margin,
-              Math.max(a.x, b.x, b2.x) + margin,
-              Math.max(a.y, b.y, b2.y) + margin
+              Math.min(a.x, b.x) - margin,
+              Math.min(a.y, b.y) - margin,
+              Math.max(a.x, b.x) + margin,
+              Math.max(a.y, b.y) + margin
             );
           }
-          prevArcPt = copiesB;
+          prevArcPt = currArcPt;
         }
         arcDist += segLen;
-        prevCopies = expandSymmetryPoint(p1.x, p1.y, cx, cy, symmetry, arcDist);
+        prevCopies = prevArcPt;
       } else {
         arcDist += segLen;
         const currCopies = expandSymmetryPoint(p1.x, p1.y, cx, cy, symmetry, arcDist);

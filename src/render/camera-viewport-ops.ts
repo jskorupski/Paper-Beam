@@ -219,6 +219,7 @@ export function computeDisplayPixelHashOp(
     compositeDisplayFrame({
       ...baseInput,
       ctx: rCtx,
+      registry: h.registry,
       displayWidth: h.vp.width || undefined,
       displayHeight: h.vp.height || undefined,
       matBgColor: MAT_BG_LIGHT,
@@ -432,6 +433,7 @@ export function buildStackCompositeBaseOp(state: {
     previewClipTileCanvas: state.previewClipTileCanvas,
     getPreviewScratch: state.getPreviewScratch,
     lineArtCanvas: state.coloring.getLineArtCanvas(),
+    lineArtVersion: state.coloring.getLineArtVersion(),
     showLineArt: state.lineArtVisible,
     stickers: state.stickers,
     selectedStickerId: state.selectedStickerId,

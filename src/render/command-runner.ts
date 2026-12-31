@@ -12,6 +12,7 @@ import type {
   StudioCommand,
   StudioTier,
 } from '../core/types';
+import { resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { stampCutoutOntoLayer } from './fold-renderer';
@@ -130,6 +131,7 @@ export function markCommandLayerHasPixels(layerHasPixels: boolean[], cmd: Studio
     }
     return;
   }
+  if (cmd.kind === 'stroke' && cmd.tool === 'eraser') return;
   layerHasPixels[cmd.layerIndex] = true;
 }
 
@@ -287,6 +289,7 @@ export function restoreCommandsWithCheckpoint(
   checkpoint: RleLayerCheckpoint | null
 ): void {
   const { width, height } = host.getLogicalSize();
+  resetSmudgeCache();
   for (const ctx of host.getAllLayerCtxs()) {
     ctx.clearRect(0, 0, width, height);
   }

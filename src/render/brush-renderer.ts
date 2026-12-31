@@ -3,6 +3,7 @@ import { createPrng, deriveSeed, hexToRgba, hslToCss } from '../core/prng';
 import type { SampledDab } from '../core/spline';
 import type { BrushEdgeMode, BrushToolId, RainbowSubMode } from '../core/types';
 import { getSoftRadialSprite, renderAdvancedBrushDab } from './advanced-brushes';
+import type { RegionClipMask } from './coloring-layer-controller';
 import { getPaperHeightmap, getTintedCrayonToothPattern } from './paper-textures';
 
 export interface DabRenderParams {
@@ -20,6 +21,11 @@ export interface DabRenderParams {
   patternTile?: HTMLCanvasElement | null;
   eraseAsMask?: boolean;
   sourceLayerCtx?: CanvasRenderingContext2D;
+  clipMask?: RegionClipMask | null;
+  wetTileLookup?: (tx: number, ty: number) => HTMLCanvasElement | null;
+  maskOutputToClip?: boolean;
+  useSmudgePreviewSlot?: boolean;
+  smudgeRunId?: number;
 }
 
 const DEFAULT_SCRATCH_DIM = 128;
@@ -695,6 +701,11 @@ export function renderBrushDab(
           prevY: params.prevY,
           patternTile: params.patternTile,
           sourceLayerCtx: params.sourceLayerCtx,
+          clipMask: params.clipMask,
+          wetTileLookup: params.wetTileLookup,
+          maskOutputToClip: params.maskOutputToClip,
+          useSmudgePreviewSlot: params.useSmudgePreviewSlot,
+          smudgeRunId: params.smudgeRunId,
           precomputed: {
             radiusX: geom.radiusX,
             radiusY: geom.radiusY,

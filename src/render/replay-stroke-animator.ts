@@ -19,12 +19,22 @@ import type {
   StrokeCommand,
   StudioCommand,
 } from '../core/types';
-import { resetSmudgeCache } from './advanced-brushes';
+import { nextSmudgeRunId, resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import { ensureResizedPaintLayers, resolvePatternTileCanvas } from './command-runner';
-import { compositeDisplayFrame, type LogicalDirtyBounds, type RippleEffect } from './display-compositor';
-import { ensureScratchSurface, resetLayerStylesOp } from './layer-ops';
+import { type CommandRunnerHost, ensureResizedPaintLayers, resolvePatternTileCanvas } from './command-runner';
+import {
+  compositeDisplayFrame,
+  disposeStarryInkTintCache,
+  type LogicalDirtyBounds,
+  type RippleEffect,
+} from './display-compositor';
+import {
+  applyLayerStyleToArrays,
+  ensureScratchSurface,
+  reorderLayerOp,
+  resetLayerStylesOp,
+} from './layer-ops';
 import type { StickerLayerManager } from './sticker-layer';
 import { type ActiveStrokeState, commitActiveStrokeWetTiles, stampDabBatch } from './stroke-executor';
 import { clearWatercolorStrokeCache, trimWatercolorTailTilePool } from './watercolor-compositor';
@@ -441,6 +451,7 @@ export class ReplayStrokeAnimator {
       eraseAllLayers: cmd.tool === 'eraser' && cmd.eraseAllLayers ? true : undefined,
       lockedRegionId: cmd.lockedRegionId ?? 0,
       clipMask,
+      smudgeRunId: cmd.tool === 'smudge' ? nextSmudgeRunId() : undefined,
     };
     this.stroke = stroke;
     deps.activeStrokes.set(REPLAY_ANIM_POINTER_ID, stroke);
@@ -516,6 +527,8 @@ export class ReplayStrokeAnimator {
         prevCopies: this.prevCopies,
         isWet: this.stroke.isWet,
         hasClipMask: this.stroke.clipMask !== null,
+        clipMask: this.stroke.clipMask,
+        smudgeRunId: this.stroke.smudgeRunId,
         logicalWidth: this.deps.logicalWidth,
         logicalHeight: this.deps.logicalHeight,
         symmetry: sym,
@@ -627,6 +640,8 @@ export function renderReplayDisplayFrameOp(params: {
   scratchCanvas: HTMLCanvasElement | null;
   scratchCtx: CanvasRenderingContext2D | null;
   lineArtCanvas: HTMLCanvasElement | null;
+  lineArtVersion?: number;
+  onMemoryPressure?: () => void;
   stickers: StickerLayerManager;
   ripples: RippleEffect[];
   dirtyLogicalRect: LogicalDirtyBounds | null;
@@ -661,7 +676,8 @@ export function renderReplayDisplayFrameOp(params: {
         params.registry,
         nextScratchCanvas && nextScratchCtx ? { canvas: nextScratchCanvas, ctx: nextScratchCtx } : null,
         params.logicalWidth,
-        params.logicalHeight
+        params.logicalHeight,
+        params.onMemoryPressure
       );
       if (!surf) return null;
       nextScratchCanvas = surf.canvas;
@@ -669,6 +685,7 @@ export function renderReplayDisplayFrameOp(params: {
       return surf;
     },
     lineArtCanvas: params.lineArtCanvas,
+    lineArtVersion: params.lineArtVersion,
     stickers: params.stickers,
     selectedStickerId: null,
     symmetryMode: 'none',
@@ -677,4 +694,94 @@ export function renderReplayDisplayFrameOp(params: {
     fastPreview: params.fastPreview,
   });
   return { scratchCanvas: nextScratchCanvas, scratchCtx: nextScratchCtx };
+}
+
+/** Releases all ReplayPlayer offscreen surfaces, custom caches, wet tiles, and ripples cleanly. */
+export function teardownReplaySurfacesOp(params: {
+  strokeAnimator: ReplayStrokeAnimator;
+  coloring: ColoringLayerController;
+  stickers: StickerLayerManager;
+  customPatternTiles: Map<string, HTMLCanvasElement>;
+  customPatternAssets: Map<string, PatternAsset>;
+  wetPool: WetTilePool;
+  registry: CanvasSurfaceRegistry;
+  layers: HTMLCanvasElement[];
+  layerCtxs: CanvasRenderingContext2D[];
+  replayCanvas: HTMLCanvasElement;
+  ripples: RippleEffect[];
+}): void {
+  params.strokeAnimator.dispose();
+  resetSmudgeCache();
+  params.coloring.dispose(params.registry);
+  params.stickers.dispose();
+  params.stickers.clearCustomAssets();
+  for (const tile of params.customPatternTiles.values()) {
+    tile.width = 0;
+    tile.height = 0;
+  }
+  params.customPatternTiles.clear();
+  params.customPatternAssets.clear();
+  params.wetPool.disposeAll();
+  disposeStarryInkTintCache(params.registry);
+  params.registry.releaseAllExcept(new Set());
+  params.layers.length = 0;
+  params.layerCtxs.length = 0;
+  params.replayCanvas.width = 0;
+  params.replayCanvas.height = 0;
+  params.ripples.length = 0;
+}
+
+/** Builds a `CommandRunnerHost` bound to `ReplayPlayer` surfaces and layer style arrays. */
+export function buildReplayRunnerHostOp(params: {
+  registry: CanvasSurfaceRegistry;
+  wetPool: WetTilePool;
+  coloring: ColoringLayerController;
+  stickers: StickerLayerManager;
+  customPatternTiles: Map<string, HTMLCanvasElement>;
+  customPatternAssets: Map<string, PatternAsset>;
+  layers: HTMLCanvasElement[];
+  layerCtxs: CanvasRenderingContext2D[];
+  layerVisible: boolean[];
+  layerOpacity: number[];
+  layerBlendMode: LayerBlendMode[];
+  getLogicalSize: () => { width: number; height: number };
+  getInitialPaper: () => PaperId;
+  getInitialColoringPageId: () => string | null;
+  setActivePaper: (paperId: PaperId) => void;
+  remapArtboard: (remap: RemapArtboardCommand) => void;
+}): CommandRunnerHost {
+  return {
+    registry: params.registry,
+    wetPool: params.wetPool,
+    coloring: params.coloring,
+    stickers: params.stickers,
+    customPatternTiles: params.customPatternTiles,
+    customPatternAssets: params.customPatternAssets,
+    getLogicalSize: params.getLogicalSize,
+    getLayerCtx: (idx) => params.layerCtxs[idx],
+    getAllLayerCtxs: () => params.layerCtxs,
+    getInitialPaper: params.getInitialPaper,
+    getInitialColoringPageId: params.getInitialColoringPageId,
+    setActivePaper: params.setActivePaper,
+    setLayerStyle: (idx, style) =>
+      applyLayerStyleToArrays(params.layerVisible, params.layerOpacity, params.layerBlendMode, idx, style),
+    resetLayerStyles: () =>
+      resetLayerStylesOp(params.layerVisible, params.layerOpacity, params.layerBlendMode),
+    reorderLayer: (fromIndex, toIndex) =>
+      reorderLayerOp(
+        params.layers,
+        params.layerCtxs,
+        params.layerVisible,
+        0,
+        fromIndex,
+        toIndex,
+        params.layers.length,
+        params.layerOpacity,
+        params.layerBlendMode,
+        params.registry
+      ),
+    remapArtboard: params.remapArtboard,
+    clearSelectedSticker: () => undefined,
+    getLayerVisibility: () => params.layerVisible,
+  };
 }

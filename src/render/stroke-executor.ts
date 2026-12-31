@@ -18,18 +18,15 @@ import type {
   StrokeCommand,
   SymmetryMode,
 } from '../core/types';
+import { nextSmudgeRunId, resetSmudgeCache } from './advanced-brushes';
 import { renderBrushDab } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
-import { compositePatternWetTiles } from './pattern-wet-compositor';
-import {
-  clearWatercolorStrokeCache,
-  compositeWatercolorTiles,
-  trimWatercolorTailTilePool,
-} from './watercolor-compositor';
+import { commitActiveStrokeWetTiles, commitWetToolStroke } from './stroke-commit';
 import type { StrokeTileEntry, WetTilePool } from './wet-tile-pool';
 
 export { renderLiveStrokePreview } from './stroke-preview';
+export { commitActiveStrokeWetTiles };
 
 /**
  * Per-pointer state tracked across an in-flight brush stroke until `pointerup` commit.
@@ -61,6 +58,7 @@ export interface ActiveStrokeState {
   eraseAllLayers?: boolean;
   lockedRegionId: number;
   clipMask: RegionClipMask | null;
+  smudgeRunId?: number;
 }
 
 export interface DabSample {
@@ -123,6 +121,15 @@ export function createActiveStrokeState(params: {
   const useWet =
     Boolean(params.forceWet) || shouldUseWetTileComposite(params.tool, params.opacity, lockedRegionId > 0);
   if (useWet) params.wetPool.beginStroke(params.pointerId);
+  let smudgeRunId: number | undefined;
+  if (params.tool === 'smudge') {
+    let activeSmudges = 0;
+    for (const active of params.activeStrokes.values()) {
+      if (active.tool === 'smudge') activeSmudges += 1;
+    }
+    if (activeSmudges === 0) resetSmudgeCache();
+    smudgeRunId = nextSmudgeRunId();
+  }
 
   const stroke: ActiveStrokeState = {
     pointerId: params.pointerId,
@@ -154,6 +161,7 @@ export function createActiveStrokeState(params: {
     eraseAllLayers: isEraser && params.eraseAllLayers ? true : undefined,
     lockedRegionId,
     clipMask,
+    smudgeRunId,
   };
   params.activeStrokes.set(params.pointerId, stroke);
   if (params.layerCtx) {
@@ -203,118 +211,6 @@ export function buildStrokeCommandFromActive(id: number, stroke: ActiveStrokeSta
 }
 
 export { getMarkerGlazePasses, getWetCommitAlpha, getWetCompositeOp };
-
-function commitWetToolStroke(params: {
-  wetPool: WetTilePool;
-  pointerId: number;
-  tool: BrushToolId;
-  color: string;
-  opacity: number;
-  brushEdge?: BrushEdgeMode;
-  targetCtx: CanvasRenderingContext2D;
-  allLayerCtxs?: readonly CanvasRenderingContext2D[];
-  clipMask: RegionClipMask | null;
-  patternTile?: HTMLCanvasElement | null;
-}): void {
-  const {
-    wetPool,
-    pointerId,
-    tool,
-    color,
-    opacity,
-    brushEdge,
-    targetCtx,
-    allLayerCtxs,
-    clipMask,
-    patternTile,
-  } = params;
-  if (tool === 'watercolor') {
-    compositeWatercolorTiles({
-      tiles: wetPool.getStrokeTiles(pointerId),
-      getNeighborCanvas: (tx, ty) => wetPool.getStrokeTile(pointerId, tx, ty)?.tile.canvas ?? null,
-      targetCtx,
-      compositeOp: getWetCompositeOp(tool, color),
-      opacity,
-      softEdge: brushEdge === 'soft',
-      clipMask,
-      strokeCacheId: pointerId >= 0 ? pointerId : undefined,
-      getNeighborVersion: (tx, ty) => wetPool.getStrokeTile(pointerId, tx, ty)?.version ?? -1,
-    });
-    if (pointerId >= 0) clearWatercolorStrokeCache(pointerId);
-    wetPool.rollbackStroke(pointerId);
-    return;
-  }
-  if (tool === 'pattern_brush') {
-    compositePatternWetTiles({
-      tiles: wetPool.getStrokeTiles(pointerId),
-      targetCtx,
-      patternTile,
-      color,
-      opacity,
-      clipMask,
-    });
-    wetPool.rollbackStroke(pointerId);
-    return;
-  }
-  if (tool === 'marker') {
-    const passes = getMarkerGlazePasses(color, opacity);
-    for (let pi = 0; pi < passes.length; pi++) {
-      const pass = passes[pi];
-      wetPool.commitStroke(
-        pointerId,
-        targetCtx,
-        pass.op,
-        pass.alpha,
-        pi === 0 ? clipMask : null,
-        pi < passes.length - 1
-      );
-    }
-    return;
-  }
-  const compositeOp = getWetCompositeOp(tool, color);
-  const targets = tool === 'eraser' && allLayerCtxs !== undefined ? allLayerCtxs : [targetCtx];
-  if (targets.length === 0) {
-    wetPool.rollbackStroke(pointerId);
-    return;
-  }
-  const alpha = getWetCommitAlpha(tool, opacity);
-  for (let i = 0; i < targets.length; i++) {
-    wetPool.commitStroke(pointerId, targets[i], compositeOp, alpha, clipMask, i < targets.length - 1);
-  }
-}
-
-/**
- * Flushes an isolated wet-tile stroke (`marker`, `watercolor`, `pattern_brush`, masked fill, or
- * `eraser`) onto its destination layer context(s) using its exact multi-pass/glaze compositor.
- */
-export function commitActiveStrokeWetTiles(params: {
-  stroke: ActiveStrokeState;
-  pointerId: number;
-  layerCtxs: readonly CanvasRenderingContext2D[];
-  layerVisible?: readonly boolean[];
-  wetPool: WetTilePool;
-}): void {
-  const { stroke, pointerId, layerCtxs, layerVisible, wetPool } = params;
-  if (!stroke.isWet) return;
-  const layerCtx = layerCtxs[stroke.layerIndex];
-  if (!layerCtx) return;
-  const visibleEraseCtxs = stroke.eraseAllLayers
-    ? layerCtxs.filter((_, idx) => layerVisible?.[idx] !== false)
-    : undefined;
-  commitWetToolStroke({
-    wetPool,
-    pointerId,
-    tool: stroke.tool,
-    color: stroke.color,
-    opacity: stroke.opacity,
-    brushEdge: stroke.brushEdge,
-    targetCtx: layerCtx,
-    allLayerCtxs: visibleEraseCtxs,
-    clipMask: stroke.clipMask,
-    patternTile: stroke.patternTile,
-  });
-  trimWatercolorTailTilePool();
-}
 
 interface QueuedWetDab {
   dab: DabSample;
@@ -366,6 +262,8 @@ export function stampStrokeDab(params: {
   prevCopies?: Map<number, { x: number; y: number }>;
   isWet: boolean;
   hasClipMask: boolean;
+  clipMask?: RegionClipMask | null;
+  smudgeRunId?: number;
   logicalWidth: number;
   logicalHeight: number;
   symmetry?: SymmetryMode;
@@ -432,6 +330,12 @@ export function stampStrokeDab(params: {
             patternTile: params.patternTile,
             eraseAsMask: params.tool === 'eraser',
             sourceLayerCtx: params.tool === 'smudge' ? params.layerCtx : undefined,
+            clipMask: params.tool === 'smudge' ? params.clipMask : undefined,
+            wetTileLookup:
+              params.tool === 'smudge'
+                ? (tx, ty) => params.wetPool.getStrokeTile(params.poolStrokeId, tx, ty)?.tile.canvas ?? null
+                : undefined,
+            smudgeRunId: params.smudgeRunId,
           },
           entry.tx * WET_TILE_SIZE,
           entry.ty * WET_TILE_SIZE
@@ -451,6 +355,8 @@ export function stampStrokeDab(params: {
         prevX: copyPrevX,
         prevY: copyPrevY,
         patternTile: params.patternTile,
+        clipMask: params.tool === 'smudge' ? params.clipMask : undefined,
+        smudgeRunId: params.smudgeRunId,
       });
     }
 
@@ -478,6 +384,8 @@ export function stampDabBatch(params: {
   prevCopies: Map<number, { x: number; y: number }>;
   isWet: boolean;
   hasClipMask: boolean;
+  clipMask?: RegionClipMask | null;
+  smudgeRunId?: number;
   logicalWidth: number;
   logicalHeight: number;
   symmetry: SymmetryMode;
@@ -624,6 +532,8 @@ export function stampActiveStrokeDab(
     prevCopies: stroke.prevCopies,
     isWet: stroke.isWet,
     hasClipMask: stroke.clipMask !== null,
+    clipMask: stroke.clipMask,
+    smudgeRunId: stroke.smudgeRunId,
     logicalWidth,
     logicalHeight,
     symmetry: stroke.symmetry,
@@ -690,6 +600,8 @@ export function advanceActiveStrokeSegments(
       prevCopies: stroke.prevCopies,
       isWet: stroke.isWet,
       hasClipMask: stroke.clipMask !== null,
+      clipMask: stroke.clipMask,
+      smudgeRunId: stroke.smudgeRunId,
       logicalWidth,
       logicalHeight,
       symmetry: stroke.symmetry,
@@ -760,6 +672,8 @@ export function replayStrokeCommand(params: {
     prevCopies,
     isWet: useWet,
     hasClipMask: clipMask !== null,
+    clipMask,
+    smudgeRunId: cmd.tool === 'smudge' ? nextSmudgeRunId() : undefined,
     logicalWidth,
     logicalHeight,
     symmetry: cmd.symmetry ?? 'none',

@@ -13,6 +13,7 @@ import type {
   StudioTier,
   SymmetryMode,
 } from '../core/types';
+import { resetSmudgeCache } from './advanced-brushes';
 import {
   buildStackCompositeBaseOp,
   type CachedCanvasRect,
@@ -417,6 +418,7 @@ export function performStackResizeArtboard(
 /** Resets layer styles, pixel flags, wet tiles, coloring ink, and stickers to a blank sheet. */
 export function performStackResetBlank(s: StackInternalState): void {
   disposeStarryInkTintCache(s.registry);
+  resetSmudgeCache();
   resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode);
   for (let i = 0; i < s.layerHasPixels.length; i++) s.layerHasPixels[i] = false;
   s.activeStrokes.clear();
@@ -584,6 +586,18 @@ function disposeTempCleanExportCanvas(): void {
   }
 }
 
+export function evictStackUnpinnedRegionMasksOp(
+  activeStrokes: ReadonlyMap<number, ActiveStrokeState>,
+  coloring: ColoringLayerController,
+  registry: CanvasSurfaceRegistry
+): number {
+  const pinned = new Set<number>();
+  for (const st of activeStrokes.values()) {
+    if (st.lockedRegionId > 0) pinned.add(st.lockedRegionId);
+  }
+  return coloring.evictUnpinnedRegionMasks(registry, pinned);
+}
+
 export function performStackReleaseTransientCaches(
   s: StackInternalState,
   releasePreviewScratch: () => void
@@ -595,7 +609,7 @@ export function performStackReleaseTransientCaches(
   for (let i = 0; i < s.layers.length; i++) s.registry.releaseCanvas(`l1-dry-backup-${i}`);
   releasePreviewScratch();
   disposeTempCleanExportCanvas();
-  disposeAllTransientRenderCaches();
+  disposeAllTransientRenderCaches(s.registry);
 }
 
 /** Synchronizes layer count, symmetry eligibility, and active layer index on tier changes. */

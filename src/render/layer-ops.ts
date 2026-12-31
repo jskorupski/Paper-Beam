@@ -35,8 +35,8 @@ import { disposeTileStoreScratch } from './tile-store';
 import { disposeTileUndoScratch } from './tile-undo';
 import { disposeWatercolorWorkScratches } from './watercolor-compositor';
 
-export function disposeAllTransientRenderCaches(): void {
-  disposeStarryInkTintCache();
+export function disposeAllTransientRenderCaches(registry?: CanvasSurfaceRegistry): void {
+  disposeStarryInkTintCache(registry);
   disposeAdvancedBrushCaches();
   disposePaperTextureCaches();
   disposeReusableDabScratch();
@@ -355,6 +355,9 @@ export async function captureCleanSnapshotBuffersOp(
     const thumbnailBytes = await canvasToThumbnailArrayBuffer(thumbCanvas);
     return { thumbnailBytes, compositeBytes: new ArrayBuffer(0) };
   } finally {
+    if (!input.registry && input.activePaper === 'starry_midnight') {
+      disposeStarryInkTintCache();
+    }
     thumbCanvas.width = 0;
     thumbCanvas.height = 0;
   }
@@ -699,18 +702,26 @@ export function ensureScratchSurface(
   registry: CanvasSurfaceRegistry,
   existing: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null,
   width: number,
-  height: number
+  height: number,
+  onMemoryPressure?: () => void
 ): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (existing && existing.canvas.width === width && existing.canvas.height === height) {
     return existing;
   }
-  try {
-    const canvas = registry.allocateCanvas('l1-preview-scratch', width, height);
-    const ctx = canvas.getContext('2d');
-    return ctx ? { canvas, ctx } : null;
-  } catch {
-    return null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const canvas = registry.allocateCanvas('l1-preview-scratch', width, height);
+      const ctx = canvas.getContext('2d');
+      return ctx ? { canvas, ctx } : null;
+    } catch {
+      if (attempt === 0 && onMemoryPressure) {
+        onMemoryPressure();
+        continue;
+      }
+      return null;
+    }
   }
+  return null;
 }
 
 export type { RegionIdMap };
