@@ -8,7 +8,7 @@ import {
   shouldUseWetTileComposite,
 } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
-import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
+import { expandSymmetryPoint, expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
 import { sampleSegmentDabs, sampleSplineDabs } from '../core/spline';
 import type {
   BrushEdgeMode,
@@ -22,11 +22,16 @@ import { nextSmudgeRunId, resetSmudgeCache } from './advanced-brushes';
 import { renderBrushDab } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
-import { commitActiveStrokeWetTiles, commitWetToolStroke } from './stroke-commit';
+import {
+  collectPinnedRegionsAndSymSurface,
+  commitActiveStrokeWetTiles,
+  commitWetToolStroke,
+  resolvePendingNoSpillStrokeLock,
+} from './stroke-commit';
 import type { StrokeTileEntry, WetTilePool } from './wet-tile-pool';
 
 export { renderLiveStrokePreview } from './stroke-preview';
-export { commitActiveStrokeWetTiles };
+export { commitActiveStrokeWetTiles, resolvePendingNoSpillStrokeLock };
 
 /**
  * Per-pointer state tracked across an in-flight brush stroke until `pointerup` commit.
@@ -57,6 +62,8 @@ export interface ActiveStrokeState {
   isWet: boolean;
   eraseAllLayers?: boolean;
   lockedRegionId: number;
+  lockedRegionIds?: number[];
+  pendingNoSpillLock?: boolean;
   clipMask: RegionClipMask | null;
   smudgeRunId?: number;
 }
@@ -72,8 +79,8 @@ export interface DabSample {
 }
 
 /**
- * Allocates live stroke tracking state, resolves Stay-Inside-Lines region locking, and stamps
- * the initial touchdown dab synchronously so 0ms taps leave visible pigment.
+ * Allocates live stroke tracking state, resolves Stay-Inside-Lines region locking (including multi-arm
+ * Symmetry union masks and thick-ink deferred locks), and stamps the initial touchdown dab synchronously.
  */
 export function createActiveStrokeState(params: {
   pointerId: number;
@@ -101,25 +108,53 @@ export function createActiveStrokeState(params: {
   layerCtx?: CanvasRenderingContext2D;
 }): ActiveStrokeState {
   const isEraser = params.tool === 'eraser';
+  const symmetryCenter = {
+    x: Math.round(params.logicalWidth * 0.5),
+    y: Math.round(params.logicalHeight * 0.5),
+  };
   let lockedRegionId = 0;
+  let lockedRegionIds: number[] | undefined;
   let clipMask: RegionClipMask | null = null;
+  let pendingNoSpillLock = false;
   // Eraser cuts freely across regions and symmetry arms to prevent accidental mirrored gaps.
-  if (!isEraser) {
-    const pinnedRegions = new Set<number>();
-    for (const active of params.activeStrokes.values()) {
-      if (active.lockedRegionId > 0) pinnedRegions.add(active.lockedRegionId);
-    }
-    const locked = params.coloring.getLockedStrokeRegion(
-      params.pt.x,
-      params.pt.y,
-      params.registry,
-      pinnedRegions
+  if (
+    !isEraser &&
+    params.coloring.isStayInsideLinesEnabled() &&
+    params.coloring.isLineArtVisible() &&
+    params.coloring.getRegionMap() !== null
+  ) {
+    const touchPts =
+      params.symmetry !== 'none'
+        ? expandSymmetryPoint(
+            params.pt.x,
+            params.pt.y,
+            symmetryCenter.x,
+            symmetryCenter.y,
+            params.symmetry,
+            0
+          )
+        : [params.pt];
+    const { pinnedRegions, symMaskSurfaceId } = collectPinnedRegionsAndSymSurface(
+      params.activeStrokes,
+      params.pointerId
     );
-    lockedRegionId = locked.lockedRegionId;
-    clipMask = locked.clipMask;
+    const locked = params.coloring.getLockedStrokeRegions(
+      touchPts,
+      params.registry,
+      pinnedRegions,
+      symMaskSurfaceId
+    );
+    if (locked.lockedRegionId > 0 && locked.clipMask) {
+      lockedRegionId = locked.lockedRegionId;
+      lockedRegionIds = locked.lockedRegionIds;
+      clipMask = locked.clipMask;
+    } else if (touchPts.every((p) => params.coloring.getRegionAt(p.x, p.y) === 0)) {
+      pendingNoSpillLock = true;
+    }
   }
   const useWet =
-    Boolean(params.forceWet) || shouldUseWetTileComposite(params.tool, params.opacity, lockedRegionId > 0);
+    Boolean(params.forceWet) ||
+    shouldUseWetTileComposite(params.tool, params.opacity, lockedRegionId > 0 || pendingNoSpillLock);
   if (useWet) params.wetPool.beginStroke(params.pointerId);
   let smudgeRunId: number | undefined;
   if (params.tool === 'smudge') {
@@ -145,10 +180,7 @@ export function createActiveStrokeState(params: {
     brushEdge: params.brushEdge,
     seed: params.seed,
     symmetry: params.symmetry,
-    symmetryCenter: {
-      x: Math.round(params.logicalWidth * 0.5),
-      y: Math.round(params.logicalHeight * 0.5),
-    },
+    symmetryCenter,
     points: [params.pt],
     committedSegIdx: 0,
     carry: 0,
@@ -160,11 +192,13 @@ export function createActiveStrokeState(params: {
     isWet: useWet,
     eraseAllLayers: isEraser && params.eraseAllLayers ? true : undefined,
     lockedRegionId,
+    lockedRegionIds,
+    pendingNoSpillLock: pendingNoSpillLock || undefined,
     clipMask,
     smudgeRunId,
   };
   params.activeStrokes.set(params.pointerId, stroke);
-  if (params.layerCtx) {
+  if (params.layerCtx && !pendingNoSpillLock) {
     stampActiveStrokeDab(
       stroke,
       {
@@ -189,6 +223,7 @@ export function createActiveStrokeState(params: {
  * Serializes an active in-memory stroke into an immutable command for history and Movie Replay.
  */
 export function buildStrokeCommandFromActive(id: number, stroke: ActiveStrokeState): StrokeCommand {
+  const hasLock = stroke.lockedRegionId > 0 && stroke.clipMask !== null;
   return {
     kind: 'stroke',
     id,
@@ -202,7 +237,11 @@ export function buildStrokeCommandFromActive(id: number, stroke: ActiveStrokeSta
     brushEdge: stroke.brushEdge,
     symmetry: stroke.symmetry,
     symmetryCenter: stroke.symmetryCenter,
-    lockedRegionId: stroke.lockedRegionId > 0 ? stroke.lockedRegionId : undefined,
+    lockedRegionId: hasLock ? stroke.lockedRegionId : undefined,
+    lockedRegionIds:
+      hasLock && stroke.lockedRegionIds && stroke.lockedRegionIds.length > 1
+        ? [...stroke.lockedRegionIds]
+        : undefined,
     slotIndex: stroke.slotIndex,
     seed: stroke.seed,
     eraseAllLayers: stroke.eraseAllLayers,
@@ -641,56 +680,70 @@ export function replayStrokeCommand(params: {
   } = params;
   const step = getDabStepPx(cmd.tool, cmd.size);
   const dabs = sampleSplineDabs(cmd.points, step);
+  const symCenter = cmd.symmetryCenter ?? { x: logicalWidth * 0.5, y: logicalHeight * 0.5 };
   const clipMask =
-    cmd.lockedRegionId && cmd.tool !== 'eraser'
-      ? coloring.resolveReplayRegionClipMask(cmd.lockedRegionId, cmd.points[0], registry)
+    (cmd.lockedRegionId || (cmd.lockedRegionIds && cmd.lockedRegionIds.length > 0)) && cmd.tool !== 'eraser'
+      ? coloring.resolveReplayRegionClipMask(
+          cmd.lockedRegionId,
+          cmd.points[0],
+          registry,
+          cmd.lockedRegionIds,
+          cmd.symmetry ?? 'none',
+          symCenter
+        )
       : null;
   const useWet = shouldUseWetTileComposite(cmd.tool, cmd.opacity, clipMask !== null);
   const tempId = -1000 - cmd.id;
   const prevCopies = new Map<number, { x: number; y: number }>();
 
-  if (useWet) {
-    wetPool.beginStroke(tempId);
-  }
-  stampDabBatch({
-    layerCtx: targetCtx,
-    wetPool,
-    poolStrokeId: tempId,
-    tool: cmd.tool,
-    subMode: cmd.subMode ?? 'rainbow',
-    color: cmd.color,
-    patternTile,
-    sizePx: cmd.size,
-    opacity: cmd.opacity,
-    brushEdge: cmd.brushEdge,
-    slotIndex: cmd.slotIndex,
-    seed: cmd.seed,
-    startDabIndex: 0,
-    dabs,
-    initialPrevX: dabs[0]?.x,
-    initialPrevY: dabs[0]?.y,
-    prevCopies,
-    isWet: useWet,
-    hasClipMask: clipMask !== null,
-    clipMask,
-    smudgeRunId: cmd.tool === 'smudge' ? nextSmudgeRunId() : undefined,
-    logicalWidth,
-    logicalHeight,
-    symmetry: cmd.symmetry ?? 'none',
-    symmetryCenter: cmd.symmetryCenter ?? { x: logicalWidth * 0.5, y: logicalHeight * 0.5 },
-  });
-  if (useWet) {
-    commitWetToolStroke({
+  try {
+    if (useWet) {
+      wetPool.beginStroke(tempId);
+    }
+    stampDabBatch({
+      layerCtx: targetCtx,
       wetPool,
-      pointerId: tempId,
+      poolStrokeId: tempId,
       tool: cmd.tool,
+      subMode: cmd.subMode ?? 'rainbow',
       color: cmd.color,
+      patternTile,
+      sizePx: cmd.size,
       opacity: cmd.opacity,
       brushEdge: cmd.brushEdge,
-      targetCtx,
-      allLayerCtxs: cmd.eraseAllLayers ? allLayerCtxs : undefined,
+      slotIndex: cmd.slotIndex,
+      seed: cmd.seed,
+      startDabIndex: 0,
+      dabs,
+      initialPrevX: dabs[0]?.x,
+      initialPrevY: dabs[0]?.y,
+      prevCopies,
+      isWet: useWet,
+      hasClipMask: clipMask !== null,
       clipMask,
-      patternTile,
+      smudgeRunId: cmd.tool === 'smudge' ? nextSmudgeRunId() : undefined,
+      logicalWidth,
+      logicalHeight,
+      symmetry: cmd.symmetry ?? 'none',
+      symmetryCenter: symCenter,
     });
+    if (useWet) {
+      commitWetToolStroke({
+        wetPool,
+        pointerId: tempId,
+        tool: cmd.tool,
+        color: cmd.color,
+        opacity: cmd.opacity,
+        brushEdge: cmd.brushEdge,
+        targetCtx,
+        allLayerCtxs: cmd.eraseAllLayers ? allLayerCtxs : undefined,
+        clipMask,
+        patternTile,
+      });
+    }
+  } finally {
+    if (clipMask?.surfaceId) {
+      coloring.releaseUnionClipMask(clipMask.surfaceId, registry);
+    }
   }
 }

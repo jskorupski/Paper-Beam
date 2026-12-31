@@ -151,10 +151,18 @@ export class StudioDatabase {
   }
 
   async getCompiledColoringPage(pageKey: string): Promise<CompiledColoringCacheRow | null> {
-    return this.withTx('coloring_cache', 'readonly', 'getCompiledColoringPage', (tx) => {
+    const row = await this.withTx('coloring_cache', 'readonly', 'getCompiledColoringPage', (tx) => {
       const req = tx.objectStore('coloring_cache').get(pageKey);
       return () => (req.result as CompiledColoringCacheRow | undefined) ?? null;
     });
+    if (row) {
+      const touched: CompiledColoringCacheRow = { ...row, lastUsedAt: Date.now() };
+      void this.withTx('coloring_cache', 'readwrite', 'touchCompiledColoringPage', (tx) => {
+        tx.objectStore('coloring_cache').put(touched);
+        return () => undefined;
+      }).catch(() => undefined);
+    }
+    return row;
   }
 
   async putCompiledColoringPage(row: CompiledColoringCacheRow): Promise<void> {

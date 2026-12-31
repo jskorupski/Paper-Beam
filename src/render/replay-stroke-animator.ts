@@ -22,6 +22,7 @@ import type {
 import { nextSmudgeRunId, resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
+import { coloringPlacementsEqual } from './coloring-rasterizer';
 import { type CommandRunnerHost, ensureResizedPaintLayers, resolvePatternTileCanvas } from './command-runner';
 import {
   compositeDisplayFrame,
@@ -172,21 +173,6 @@ export function applyReplayResizeOp(params: {
   return { logicalWidth: width, logicalHeight: height, displayWidth, displayHeight };
 }
 
-function layoutsMatch(
-  a: ColoringPlacementLayout | null | undefined,
-  b: ColoringPlacementLayout | null | undefined
-): boolean {
-  if (!a && !b) return true;
-  if (!a || !b) return false;
-  return (
-    a.orientation === b.orientation &&
-    a.dx === b.dx &&
-    a.dy === b.dy &&
-    a.drawW === b.drawW &&
-    a.drawH === b.drawH
-  );
-}
-
 /** Restores either the nearest RLE checkpoint or initial sheet state when seeking backward. */
 export async function restoreReplayStateForSeekOp(params: {
   cp: ReplayCheckpointData | null;
@@ -236,7 +222,7 @@ export async function restoreReplayStateForSeekOp(params: {
       (cp.coloringPageId &&
         (curInk?.width !== cp.width ||
           curInk?.height !== cp.height ||
-          (cp.coloringLayout && !layoutsMatch(curLayout, cp.coloringLayout))))
+          (cp.coloringLayout && !coloringPlacementsEqual(curLayout, cp.coloringLayout))))
     ) {
       await params.coloring.loadPage(
         cp.coloringPageId,
@@ -266,7 +252,7 @@ export async function restoreReplayStateForSeekOp(params: {
       params.coloring.getActivePageId() !== params.initialColoringPageId ||
       curInk?.width !== w ||
       curInk?.height !== h ||
-      (params.initialColoringLayout && !layoutsMatch(curLayout, params.initialColoringLayout))
+      (params.initialColoringLayout && !coloringPlacementsEqual(curLayout, params.initialColoringLayout))
     ) {
       await params.coloring.loadPage(
         params.initialColoringPageId,
@@ -391,9 +377,20 @@ export class ReplayStrokeAnimator {
     const dabs = sampleSplineDabs(cmd.points, step);
     if (dabs.length === 0) return;
 
+    const symCenter = cmd.symmetryCenter ?? {
+      x: Math.round(deps.logicalWidth * 0.5),
+      y: Math.round(deps.logicalHeight * 0.5),
+    };
     const clipMask =
-      cmd.lockedRegionId && cmd.tool !== 'eraser'
-        ? deps.coloring.resolveReplayRegionClipMask(cmd.lockedRegionId, cmd.points[0], deps.registry)
+      (cmd.lockedRegionId || (cmd.lockedRegionIds && cmd.lockedRegionIds.length > 0)) && cmd.tool !== 'eraser'
+        ? deps.coloring.resolveReplayRegionClipMask(
+            cmd.lockedRegionId,
+            cmd.points[0],
+            deps.registry,
+            cmd.lockedRegionIds,
+            cmd.symmetry,
+            symCenter
+          )
         : null;
     const isWet = shouldUseWetTileComposite(cmd.tool, cmd.opacity, clipMask !== null);
     if (isWet) deps.wetPool.beginStroke(REPLAY_ANIM_POINTER_ID);
@@ -420,10 +417,6 @@ export class ReplayStrokeAnimator {
     );
     this.durationMs = Math.max(8, rawDuration / Math.max(1, speed));
 
-    const symCenter = cmd.symmetryCenter ?? {
-      x: Math.round(deps.logicalWidth * 0.5),
-      y: Math.round(deps.logicalHeight * 0.5),
-    };
     const stroke: ActiveStrokeState = {
       pointerId: REPLAY_ANIM_POINTER_ID,
       slotIndex: cmd.slotIndex,
@@ -590,6 +583,9 @@ export class ReplayStrokeAnimator {
         wetPool: this.deps.wetPool,
       });
     }
+    if (this.stroke.clipMask?.surfaceId) {
+      this.deps.coloring.releaseUnionClipMask(this.stroke.clipMask.surfaceId, this.deps.registry);
+    }
     clearWatercolorStrokeCache(REPLAY_ANIM_POINTER_ID);
     this.deps.activeStrokes.delete(REPLAY_ANIM_POINTER_ID);
     this.resetFields();
@@ -598,6 +594,9 @@ export class ReplayStrokeAnimator {
   dispose(): void {
     clearWatercolorStrokeCache(REPLAY_ANIM_POINTER_ID);
     if (this.stroke && this.deps) {
+      if (this.stroke.clipMask?.surfaceId) {
+        this.deps.coloring.releaseUnionClipMask(this.stroke.clipMask.surfaceId, this.deps.registry);
+      }
       this.deps.activeStrokes.delete(REPLAY_ANIM_POINTER_ID);
       if (this.stroke.isWet) {
         this.deps.wetPool.rollbackStroke(REPLAY_ANIM_POINTER_ID);

@@ -53,6 +53,7 @@ import {
   buildStrokeCommandFromActive,
   commitActiveStrokeWetTiles,
   createActiveStrokeState,
+  resolvePendingNoSpillStrokeLock,
   stampActiveStrokeDab,
 } from './stroke-executor';
 import { restoreCompressedUndoTiles } from './tile-undo';
@@ -314,12 +315,30 @@ export function stackExtendStrokeOp(
   if (!stroke || newPoints.length === 0) return false;
   let appended = false;
   for (const pt of newPoints) {
+    if (stroke.pendingNoSpillLock) {
+      if (
+        resolvePendingNoSpillStrokeLock({
+          stroke,
+          pt,
+          activeStrokes: h.activeStrokes,
+          coloring: h.coloring,
+          registry: h.registry,
+          wetPool: h.wetPool,
+          layerCtx: h.layerCtxs[stroke.layerIndex],
+          logicalWidth: h.logicalWidth,
+          logicalHeight: h.logicalHeight,
+        })
+      ) {
+        appended = true;
+      }
+      continue;
+    }
     const prev = stroke.points[stroke.points.length - 1];
     if (prev && prev.x === pt.x && prev.y === pt.y) continue;
     stroke.points.push(pt);
     appended = true;
   }
-  if (!appended) return false;
+  if (!appended || stroke.pendingNoSpillLock) return appended;
   advanceActiveStrokeSegments(
     stroke,
     false,
@@ -340,6 +359,11 @@ export function stackEndStrokeOp(
 ): StudioCommand | null {
   const stroke = h.activeStrokes.get(pointerId);
   if (!stroke) return null;
+  if (stroke.pendingNoSpillLock) {
+    h.activeStrokes.delete(pointerId);
+    if (stroke.isWet) h.wetPool.rollbackStroke(pointerId);
+    return null;
+  }
   advanceActiveStrokeSegments(
     stroke,
     true,
@@ -358,6 +382,9 @@ export function stackEndStrokeOp(
     wetPool: h.wetPool,
   });
   const cmd = buildStrokeCommandFromActive(h.history.allocateCommandId(), stroke);
+  if (stroke.clipMask?.surfaceId) {
+    h.coloring.releaseUnionClipMask(stroke.clipMask.surfaceId, h.registry);
+  }
   h.history.pushCommand(
     cmd,
     tier,

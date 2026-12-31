@@ -21,7 +21,11 @@ import type {
 import { disposeAdvancedBrushCaches } from './advanced-brushes';
 import { disposeReusableDabScratch } from './brush-renderer';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
-import { convertPaintToColoringLines, extractColoringLineArtRgba } from './coloring-converter';
+import {
+  convertLayersToColoringPageOp,
+  extractColoringLineArtBytesOp,
+  type FlattenColoringSceneOptions,
+} from './coloring-converter';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import {
   compositeDisplayFrame,
@@ -34,6 +38,8 @@ import { applyPatternBucketFill } from './pattern-renderer';
 import { disposeTileStoreScratch } from './tile-store';
 import { disposeTileUndoScratch } from './tile-undo';
 import { disposeWatercolorWorkScratches } from './watercolor-compositor';
+
+export { convertLayersToColoringPageOp, extractColoringLineArtBytesOp, type FlattenColoringSceneOptions };
 
 export function disposeAllTransientRenderCaches(registry?: CanvasSurfaceRegistry): void {
   disposeStarryInkTintCache(registry);
@@ -177,81 +183,6 @@ export function resetLayerStylesOp(
   for (let i = 0; i < layerVisible.length; i++) layerVisible[i] = true;
   for (let i = 0; i < layerOpacity.length; i++) layerOpacity[i] = 1;
   for (let i = 0; i < layerBlendMode.length; i++) layerBlendMode[i] = 'normal';
-}
-
-/**
- * Flattens visible paint layers into Sobel closed ink lines on L2 Coloring Layer and builds a fresh RegionIdMap.
- */
-export function convertLayersToColoringPageOp(
-  layers: readonly HTMLCanvasElement[],
-  layerVisible: readonly boolean[],
-  layerCount: number,
-  width: number,
-  height: number,
-  coloring: ColoringLayerController,
-  registry: CanvasSurfaceRegistry
-): number {
-  coloring.clearRegionMaskCache(registry);
-  const flatCanvas = document.createElement('canvas');
-  flatCanvas.width = width;
-  flatCanvas.height = height;
-  const flatCtx = flatCanvas.getContext('2d', { willReadFrequently: true });
-  if (!flatCtx) return 0;
-
-  try {
-    for (let i = 0; i < layerCount; i++) {
-      if (layerVisible[i] && layers[i]) {
-        flatCtx.drawImage(layers[i], 0, 0);
-      }
-    }
-    const { lineArtCanvas, regionMap, regionCount } = convertPaintToColoringLines(
-      flatCtx,
-      width,
-      height,
-      registry
-    );
-    coloring.setCustomColoringLayer(`custom-coloring-${Date.now()}`, lineArtCanvas, regionMap, registry);
-    return regionCount;
-  } finally {
-    flatCanvas.width = 0;
-    flatCanvas.height = 0;
-  }
-}
-
-/**
- * Extracts visible paint layers into monochrome coloring line-art RGBA bytes without mutating active state.
- */
-export function extractColoringLineArtBytesOp(
-  layers: readonly HTMLCanvasElement[],
-  layerVisible: readonly boolean[],
-  layerCount: number,
-  width: number,
-  height: number,
-  _registry: CanvasSurfaceRegistry
-): { rgbaBytes: ArrayBuffer; width: number; height: number; regionCount: number } {
-  const flatCanvas = document.createElement('canvas');
-  flatCanvas.width = width;
-  flatCanvas.height = height;
-  const flatCtx = flatCanvas.getContext('2d', { willReadFrequently: true });
-  if (!flatCtx) return { rgbaBytes: new ArrayBuffer(0), width, height, regionCount: 0 };
-
-  try {
-    for (let i = 0; i < layerCount; i++) {
-      if (layerVisible[i] && layers[i]) {
-        flatCtx.drawImage(layers[i], 0, 0);
-      }
-    }
-    const { rgba, regionCount } = extractColoringLineArtRgba(flatCtx, width, height, true);
-    const compressed = compressRgba32(new Uint32Array(rgba.buffer));
-    const rgbaBytes =
-      compressed.byteOffset === 0 && compressed.byteLength === compressed.buffer.byteLength
-        ? (compressed.buffer as ArrayBuffer)
-        : compressed.slice().buffer;
-    return { rgbaBytes, width, height, regionCount };
-  } finally {
-    flatCanvas.width = 0;
-    flatCanvas.height = 0;
-  }
 }
 
 async function canvasToThumbnailArrayBuffer(canvas: HTMLCanvasElement): Promise<ArrayBuffer> {
@@ -488,6 +419,43 @@ export function captureDirtyLayersRleCheckpoint(params: {
   }
 }
 
+function isDuplicatePatternRegionFill(
+  history: CommandHistory,
+  layerIndex: number,
+  patternId: string,
+  rid: number,
+  coloring: ColoringLayerController
+): boolean {
+  const active = history.getActiveCommands();
+  for (let i = active.length - 1; i >= 0; i--) {
+    const cmd = active[i];
+    if (cmd.kind === 'set_paper' || cmd.kind === 'set_layer_style') continue;
+    if (cmd.kind === 'place_sticker' || cmd.kind === 'transform_sticker' || cmd.kind === 'remove_sticker') {
+      continue;
+    }
+    if (cmd.kind === 'set_coloring' || cmd.kind === 'reorder_layer' || cmd.kind === 'remap_artboard') {
+      return false;
+    }
+    if (cmd.kind === 'clear_layer') {
+      if (cmd.allLayers || cmd.layerIndex === layerIndex) return false;
+      continue;
+    }
+    if ('layerIndex' in cmd && cmd.layerIndex !== layerIndex) continue;
+    if (cmd.kind === 'pattern_fill' && cmd.stayInsideLines !== false) {
+      if (coloring.getRegionAt(cmd.x, cmd.y) === rid) {
+        return cmd.patternId === patternId;
+      }
+      continue;
+    }
+    if (cmd.kind === 'fill' && cmd.stayInsideLines !== false) {
+      if (coloring.getRegionAt(cmd.x, cmd.y) === rid) return false;
+      continue;
+    }
+    return false;
+  }
+  return false;
+}
+
 export function executeBucketFillOp(params: {
   x: number;
   y: number;
@@ -510,11 +478,24 @@ export function executeBucketFillOp(params: {
   captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
 }): FillCommand | PatternFillCommand | null {
   if (!params.layerCtx) return null;
+  const activeRegionMap = params.coloring.getActiveRegionMapForFill();
   if (params.patternId) {
     const tile = params.resolvePatternTile(params.patternId);
     if (!tile) return null;
-    const regionMap = params.coloring.getRegionMap();
-    const rid = regionMap ? params.coloring.getRegionAt(params.x, params.y) : 0;
+    const rid = activeRegionMap ? params.coloring.getRegionAt(params.x, params.y) : 0;
+    if (
+      activeRegionMap &&
+      rid > 0 &&
+      isDuplicatePatternRegionFill(
+        params.history,
+        params.activeLayerIndex,
+        params.patternId,
+        rid,
+        params.coloring
+      )
+    ) {
+      return null;
+    }
     const clipMask = rid > 0 ? params.coloring.getOrBuildRegionClipMask(rid, params.registry) : null;
     const changed = applyPatternBucketFill(
       params.layerCtx,
@@ -523,7 +504,7 @@ export function executeBucketFillOp(params: {
       Math.round(params.x),
       Math.round(params.y),
       tile,
-      regionMap,
+      activeRegionMap,
       undefined,
       { layerIsBlank: params.layerIsBlank, clipMask }
     );
@@ -536,7 +517,7 @@ export function executeBucketFillOp(params: {
       patternId: params.patternId,
       x: Math.round(params.x),
       y: Math.round(params.y),
-      stayInsideLines: Boolean(regionMap),
+      stayInsideLines: Boolean(activeRegionMap),
     };
     params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);
     while (params.ripples.length >= MAX_ACTIVE_RIPPLES) params.ripples.shift();
@@ -559,7 +540,7 @@ export function executeBucketFillOp(params: {
     y: Math.round(params.y),
     color: params.color,
     glitter: params.glitter,
-    stayInsideLines: Boolean(params.coloring.getRegionMap()),
+    stayInsideLines: Boolean(activeRegionMap),
     seed,
   };
   const changed = params.coloring.executeFillCommand(

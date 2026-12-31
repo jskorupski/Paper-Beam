@@ -352,6 +352,9 @@ export function stackEndStrokeWithUndo(
   } else {
     releaseDryBackupSurfaces(undoSess, c.registry);
   }
+  if (c.activeStrokes.size === 0) {
+    c.coloring.flushPendingCrispRefresh();
+  }
   return cmd;
 }
 
@@ -365,6 +368,9 @@ export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number
   }
   c.activeStrokes.delete(pointerId);
   if (stroke.tool === 'smudge') resetSmudgeCache();
+  if (stroke.clipMask?.surfaceId) {
+    c.coloring.releaseUnionClipMask(stroke.clipMask.surfaceId, c.registry);
+  }
   if (stroke.isWet) {
     if (stroke.tool === 'watercolor') clearWatercolorStrokeCache(pointerId);
     c.wetPool.rollbackStroke(pointerId);
@@ -387,6 +393,9 @@ export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number
     }
   }
   releaseDryBackupSurfaces(undoSess, c.registry);
+  if (c.activeStrokes.size === 0) {
+    c.coloring.flushPendingCrispRefresh();
+  }
   c.dirtyTracker.clearTailAndMarkFull();
   c.markDirty();
 }
@@ -399,6 +408,7 @@ export function stackClearActiveWithUndo(c: StackMutationCtx, tier: T.StudioTier
   const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
   const cmd = stackClearActiveLayerOp(c.getOpsHost(), tier);
   resetSmudgeCache();
+  c.ripples.length = 0;
   c.setSelectedStickerId(null);
   c.layerHasPixels[layerIdx] = false;
   c.setDelta(
@@ -431,6 +441,7 @@ export function stackClearAllWithUndo(c: StackMutationCtx, tier: T.StudioTier): 
   const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
   const cmds = stackClearAllOp(c.getOpsHost(), tier);
   resetSmudgeCache();
+  c.ripples.length = 0;
   c.setSelectedStickerId(null);
   for (let i = 0; i < c.layerHasPixels.length; i++) c.layerHasPixels[i] = false;
   c.setDelta(
@@ -563,6 +574,7 @@ export async function stackRestoreTileBundleWithCtx(
   c.resetHistory();
   c.setSelectedStickerId(null);
   resetSmudgeCache();
+  c.ripples.length = 0;
   c.wetPool.disposeAll();
   const applied = await restoreStackFromTileBundleOp({
     meta,

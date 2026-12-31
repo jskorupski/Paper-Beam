@@ -3,9 +3,7 @@ import { isProceduralColoringId } from '../content/procedural-coloring';
 import { ARTBOARD_LANDSCAPE } from '../core/constants';
 import {
   buildRegionIdMap,
-  decodeColoringInkAlpha,
   decodeRegionIdsRle,
-  encodeColoringInkAlpha,
   encodeRegionIdsRle,
   type RegionIdMap,
   snapToNearestRegion,
@@ -15,43 +13,35 @@ import type {
   CompiledColoringCacheRow,
   FillCommand,
   StickerAsset,
+  SymmetryMode,
 } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import {
+  type CachedColoringPageEntry,
+  decodeInkAlphaToRegistryCanvas,
+  encodeLineArtCanvasAlphaRle,
+  putCappedPageCacheEntry,
+  type RegionClipMask,
+  RegionMaskCache,
+} from './coloring-mask-cache';
+import {
+  coloringPlacementsEqual,
   executeColoringFillOp,
   formatColoringPlacementKey,
   loadCustomColoringAssetToLayer,
-  populateTightRegionClipAlpha,
   rasterizeColoringPage,
   sanitizeColoringPlacement,
   sanitizeCustomColoringPlacement,
   selectColoringSvgForDimensions,
 } from './coloring-rasterizer';
 
-export interface RegionClipMask {
-  canvas: HTMLCanvasElement;
-  offsetX: number;
-  offsetY: number;
-  width: number;
-  height: number;
-  bytes?: number;
-}
+export type { RegionClipMask };
 
 export interface ColoringCacheStore {
   getCompiledColoringPage(pageKey: string): Promise<CompiledColoringCacheRow | null>;
   putCompiledColoringPage(row: CompiledColoringCacheRow): Promise<void>;
 }
 
-interface CachedColoringPage {
-  alphaRleBytes: Uint8Array;
-  width: number;
-  height: number;
-  regionMap: RegionIdMap;
-  placement?: ColoringPlacementLayout | null;
-}
-
-const REGION_MASK_LRU_CAP = 12;
-const MAX_REGION_MASK_BYTES = 16 * 1024 * 1024;
 const COLORING_PAGE_CACHE_CAP = 4;
 
 function hashSvgBody(svgBody: string): string {
@@ -73,14 +63,23 @@ export class ColoringLayerController {
   private regionMap: RegionIdMap | null = null;
   private placementLayout: ColoringPlacementLayout | null = null;
   private stayInsideLines = true;
-  private regionMaskCache = new Map<number, RegionClipMask>();
-  private pageCache = new Map<string, CachedColoringPage>();
+  private lineArtVisible = true;
+  private readonly maskCache = new RegionMaskCache();
+  private pageCache = new Map<string, CachedColoringPageEntry>();
   private customAssets = new Map<string, StickerAsset>();
   private cacheStore: ColoringCacheStore | null = null;
   private pendingProceduralCache: { pageId: string; row: CompiledColoringCacheRow } | null = null;
+  private pendingCrispRefresh: {
+    pageId: string;
+    width: number;
+    height: number;
+    placement: ColoringPlacementLayout;
+    registry: CanvasSurfaceRegistry;
+  } | null = null;
   private loadEpoch = 0;
   private lineArtVersion = 0;
   private onCrispRefresh?: () => void;
+  private hasActiveStrokes?: () => boolean;
 
   setCacheStore(store: ColoringCacheStore | null): void {
     this.cacheStore = store;
@@ -88,6 +87,32 @@ export class ColoringLayerController {
 
   setOnCrispRefresh(cb: (() => void) | undefined): void {
     this.onCrispRefresh = cb;
+  }
+
+  setHasActiveStrokes(cb: (() => boolean) | undefined): void {
+    this.hasActiveStrokes = cb;
+  }
+
+  flushPendingCrispRefresh(): void {
+    const pending = this.pendingCrispRefresh;
+    if (!pending || this.hasActiveStrokes?.()) return;
+    this.pendingCrispRefresh = null;
+    if (
+      this.activePageId !== pending.pageId ||
+      !this.lineArtCanvas ||
+      this.lineArtCanvas.width !== pending.width ||
+      this.lineArtCanvas.height !== pending.height ||
+      !coloringPlacementsEqual(this.placementLayout, pending.placement)
+    ) {
+      return;
+    }
+    void this.refreshCrispVectorAfterRemap(
+      pending.pageId,
+      pending.width,
+      pending.height,
+      pending.placement,
+      pending.registry
+    );
   }
 
   getActivePageId(): string | null {
@@ -106,6 +131,10 @@ export class ColoringLayerController {
     return this.regionMap;
   }
 
+  getActiveRegionMapForFill(): RegionIdMap | null {
+    return this.lineArtVisible ? this.regionMap : null;
+  }
+
   getPlacementLayout(): ColoringPlacementLayout | null {
     return this.placementLayout;
   }
@@ -118,33 +147,36 @@ export class ColoringLayerController {
     this.stayInsideLines = enabled;
   }
 
+  isLineArtVisible(): boolean {
+    return this.lineArtVisible;
+  }
+
+  setLineArtVisible(visible: boolean): void {
+    this.lineArtVisible = visible;
+  }
+
   getRegionAt(x: number, y: number): number {
     if (!this.regionMap) return 0;
     return snapToNearestRegion(this.regionMap, x, y);
   }
 
   evictUnpinnedRegionMasks(registry: CanvasSurfaceRegistry, pinnedRegionIds?: ReadonlySet<number>): number {
-    let evicted = 0;
-    for (const candidateId of [...this.regionMaskCache.keys()]) {
-      if (pinnedRegionIds?.has(candidateId)) continue;
-      registry.releaseCanvas(`l2-mask-${candidateId}`);
-      this.regionMaskCache.delete(candidateId);
-      evicted += 1;
-    }
-    return evicted;
+    return this.maskCache.evictUnpinned(registry, pinnedRegionIds);
+  }
+
+  releaseUnionClipMask(surfaceId: string | undefined, registry: CanvasSurfaceRegistry): void {
+    this.maskCache.releaseUnionMask(surfaceId, registry);
   }
 
   clearRegionMaskCache(registry: CanvasSurfaceRegistry): void {
-    for (const rid of this.regionMaskCache.keys()) {
-      registry.releaseCanvas(`l2-mask-${rid}`);
-    }
-    this.regionMaskCache.clear();
+    this.maskCache.clear(registry);
   }
 
   clear(registry: CanvasSurfaceRegistry): void {
     this.loadEpoch += 1;
     this.lineArtVersion += 1;
     this.pendingProceduralCache = null;
+    this.pendingCrispRefresh = null;
     this.clearRegionMaskCache(registry);
     registry.releaseCanvas('l2-coloring-lines');
     this.lineArtCanvas = null;
@@ -192,6 +224,7 @@ export class ColoringLayerController {
     placement?: ColoringPlacementLayout
   ): Promise<{ loadedPageId: string | null }> {
     const epoch = ++this.loadEpoch;
+    this.pendingCrispRefresh = null;
     if (!pageId) {
       this.clear(registry);
       return { loadedPageId: null };
@@ -208,7 +241,7 @@ export class ColoringLayerController {
         placement
       );
       const placementKey = formatColoringPlacementKey(effPlace);
-      if (this.applyCachedPageSync(pageId, registry, cw, ch, placementKey)) {
+      if (this.applyCachedPageSyncInternal(pageId, registry, cw, ch, placementKey)) {
         return { loadedPageId: this.activePageId };
       }
       this.clearRegionMaskCache(registry);
@@ -228,22 +261,23 @@ export class ColoringLayerController {
       return { loadedPageId: this.activePageId };
     }
 
+    const page = getColoringPageById(pageId);
+    if (!page) throw new Error(`Unknown coloring page "${pageId}"`);
+
     const w = Math.max(1, Math.round(targetWidth ?? ARTBOARD_LANDSCAPE.width));
     const h = Math.max(1, Math.round(targetHeight ?? ARTBOARD_LANDSCAPE.height));
+    const resolvedPlace = sanitizeColoringPlacement(page, w, h, placement);
+    const placementKey = formatColoringPlacementKey(resolvedPlace);
+    if (this.applyCachedPageSyncInternal(pageId, registry, w, h, placementKey)) {
+      return { loadedPageId: this.activePageId };
+    }
+
     this.clearRegionMaskCache(registry);
     registry.releaseCanvas('l2-coloring-lines');
     this.lineArtCanvas = null;
     this.lineArtVersion += 1;
     this.regionMap = null;
     this.activePageId = pageId;
-    const page = getColoringPageById(pageId);
-    if (!page) throw new Error(`Unknown coloring page "${pageId}"`);
-
-    const resolvedPlace = sanitizeColoringPlacement(page, w, h, placement);
-    const placementKey = formatColoringPlacementKey(resolvedPlace);
-    if (this.applyCachedPageSync(pageId, registry, w, h, placementKey)) {
-      return { loadedPageId: this.activePageId };
-    }
 
     const selected =
       resolvedPlace.framing === 'adaptive' && page.composeAdaptiveSvg
@@ -341,14 +375,8 @@ export class ColoringLayerController {
           drawW: fDrawW,
           drawH: fDrawH,
         };
-    const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', row.width, row.height);
-    const ctx = lineArtCanvas.getContext('2d');
     const alphaRle = new Uint8Array(row.alphaRleBytes);
-    if (ctx) {
-      const imgData = ctx.createImageData(row.width, row.height);
-      decodeColoringInkAlpha(alphaRle, imgData.data);
-      ctx.putImageData(imgData, 0, 0);
-    }
+    const lineArtCanvas = decodeInkAlphaToRegistryCanvas(alphaRle, row.width, row.height, registry);
     const regionMap: RegionIdMap = {
       width: row.width,
       height: row.height,
@@ -358,13 +386,7 @@ export class ColoringLayerController {
     this.lineArtCanvas = lineArtCanvas;
     this.lineArtVersion += 1;
     this.regionMap = regionMap;
-    if (this.pageCache.has(cacheKey)) this.pageCache.delete(cacheKey);
-    while (this.pageCache.size >= COLORING_PAGE_CACHE_CAP) {
-      const oldest = this.pageCache.keys().next().value;
-      if (oldest === undefined) break;
-      this.pageCache.delete(oldest);
-    }
-    this.pageCache.set(cacheKey, {
+    putCappedPageCacheEntry(this.pageCache, COLORING_PAGE_CACHE_CAP, cacheKey, {
       alphaRleBytes: alphaRle,
       width: row.width,
       height: row.height,
@@ -380,33 +402,9 @@ export class ColoringLayerController {
     rgba?: Uint8ClampedArray,
     placement: ColoringPlacementLayout | null = null
   ): Uint8Array | null {
-    let sourceRgba = rgba;
-    if (!sourceRgba) {
-      const tmp = document.createElement('canvas');
-      tmp.width = regionMap.width;
-      tmp.height = regionMap.height;
-      const tCtx = tmp.getContext('2d', { willReadFrequently: true });
-      if (!tCtx) {
-        tmp.width = 0;
-        tmp.height = 0;
-        return null;
-      }
-      tCtx.drawImage(lineArtCanvas, 0, 0);
-      const img = tCtx.getImageData(0, 0, regionMap.width, regionMap.height);
-      tmp.width = 0;
-      tmp.height = 0;
-      sourceRgba = img.data;
-    }
-    const alphaRleBytes = encodeColoringInkAlpha(sourceRgba);
-    if (this.pageCache.has(pageId)) {
-      this.pageCache.delete(pageId);
-    }
-    while (this.pageCache.size >= COLORING_PAGE_CACHE_CAP) {
-      const oldest = this.pageCache.keys().next().value;
-      if (oldest === undefined) break;
-      this.pageCache.delete(oldest);
-    }
-    this.pageCache.set(pageId, {
+    const alphaRleBytes = encodeLineArtCanvasAlphaRle(lineArtCanvas, regionMap.width, regionMap.height, rgba);
+    if (!alphaRleBytes) return null;
+    putCappedPageCacheEntry(this.pageCache, COLORING_PAGE_CACHE_CAP, pageId, {
       alphaRleBytes,
       width: regionMap.width,
       height: regionMap.height,
@@ -417,6 +415,27 @@ export class ColoringLayerController {
   }
 
   applyCachedPageSync(
+    pageId: string | null,
+    registry: CanvasSurfaceRegistry,
+    targetWidth?: number,
+    targetHeight?: number,
+    placementKey?: string
+  ): boolean {
+    const applied = this.applyCachedPageSyncInternal(
+      pageId,
+      registry,
+      targetWidth,
+      targetHeight,
+      placementKey
+    );
+    if (applied) {
+      this.loadEpoch += 1;
+      this.pendingCrispRefresh = null;
+    }
+    return applied;
+  }
+
+  private applyCachedPageSyncInternal(
     pageId: string | null,
     registry: CanvasSurfaceRegistry,
     targetWidth?: number,
@@ -450,11 +469,11 @@ export class ColoringLayerController {
         resolvedKey = pageId;
       } else {
         const prefix = hasDims ? `${pageId}:${rw}x${rh}:` : `${pageId}:`;
+        // Scan all entries without early break so the newest (most recently used) placement wins
         for (const [k, v] of this.pageCache) {
           if (k.startsWith(prefix) && (!hasDims || (v.width === rw && v.height === rh))) {
             cached = v;
             resolvedKey = k;
-            break;
           }
         }
       }
@@ -464,14 +483,12 @@ export class ColoringLayerController {
     this.pageCache.set(resolvedKey, cached);
 
     this.clearRegionMaskCache(registry);
-    const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', cached.width, cached.height);
-    const ctx = lineArtCanvas.getContext('2d');
-    if (ctx) {
-      const imgData = ctx.createImageData(cached.width, cached.height);
-      decodeColoringInkAlpha(cached.alphaRleBytes, imgData.data);
-      ctx.putImageData(imgData, 0, 0);
-    }
-    this.lineArtCanvas = lineArtCanvas;
+    this.lineArtCanvas = decodeInkAlphaToRegistryCanvas(
+      cached.alphaRleBytes,
+      cached.width,
+      cached.height,
+      registry
+    );
     this.lineArtVersion += 1;
     this.regionMap = cached.regionMap;
     this.activePageId = pageId;
@@ -492,15 +509,10 @@ export class ColoringLayerController {
     placement: ColoringPlacementLayout | null,
     registry: CanvasSurfaceRegistry
   ): void {
+    this.loadEpoch += 1;
+    this.pendingCrispRefresh = null;
     this.clearRegionMaskCache(registry);
-    const lineArtCanvas = registry.allocateCanvas('l2-coloring-lines', width, height);
-    const ctx = lineArtCanvas.getContext('2d');
-    if (ctx) {
-      const imgData = ctx.createImageData(width, height);
-      decodeColoringInkAlpha(alphaRle, imgData.data);
-      ctx.putImageData(imgData, 0, 0);
-    }
-    this.lineArtCanvas = lineArtCanvas;
+    this.lineArtCanvas = decodeInkAlphaToRegistryCanvas(alphaRle, width, height, registry);
     this.lineArtVersion += 1;
     this.regionMap = regionMap;
     this.activePageId = pageId;
@@ -601,13 +613,16 @@ export class ColoringLayerController {
     registry: CanvasSurfaceRegistry
   ): Promise<void> {
     const epoch = ++this.loadEpoch;
+    this.pendingCrispRefresh = null;
     const page = getColoringPageById(targetPageId);
     if (!page) return;
+    let allocatedTemp: HTMLCanvasElement | null = null;
     const tempReg = {
       allocateCanvas: (_id: string, w: number, h: number) => {
         const c = document.createElement('canvas');
         c.width = w;
         c.height = h;
+        allocatedTemp = c;
         return c;
       },
     } as unknown as CanvasSurfaceRegistry;
@@ -620,8 +635,19 @@ export class ColoringLayerController {
         this.activePageId !== targetPageId ||
         !this.lineArtCanvas ||
         this.lineArtCanvas.width !== newW ||
-        this.lineArtCanvas.height !== newH
+        this.lineArtCanvas.height !== newH ||
+        !coloringPlacementsEqual(this.placementLayout, targetPlace)
       ) {
+        return;
+      }
+      if (this.hasActiveStrokes?.()) {
+        this.pendingCrispRefresh = {
+          pageId: targetPageId,
+          width: newW,
+          height: newH,
+          placement: { ...targetPlace },
+          registry,
+        };
         return;
       }
       const ctx = this.lineArtCanvas.getContext('2d');
@@ -642,9 +668,10 @@ export class ColoringLayerController {
     } catch {
       // Keep hardened bilinear fallback on SVG load cancellation
     } finally {
-      if (scratch) {
-        scratch.width = 0;
-        scratch.height = 0;
+      const toDispose = scratch ?? allocatedTemp;
+      if (toDispose) {
+        toDispose.width = 0;
+        toDispose.height = 0;
       }
     }
   }
@@ -655,6 +682,8 @@ export class ColoringLayerController {
     regionMap: RegionIdMap,
     registry: CanvasSurfaceRegistry
   ): void {
+    this.loadEpoch += 1;
+    this.pendingCrispRefresh = null;
     this.clearRegionMaskCache(registry);
     this.activePageId = pageId;
     this.lineArtCanvas = lineArtCanvas;
@@ -672,8 +701,26 @@ export class ColoringLayerController {
   }
 
   willLockRegionAt(x: number, y: number): boolean {
-    if (!this.stayInsideLines || !this.regionMap) return false;
+    if (!this.stayInsideLines || !this.lineArtVisible || !this.regionMap) return false;
     return snapToNearestRegion(this.regionMap, x, y) > 0;
+  }
+
+  getLockedStrokeRegions(
+    pts: ReadonlyArray<{ x: number; y: number }>,
+    registry: CanvasSurfaceRegistry,
+    pinnedRegionIds?: ReadonlySet<number>,
+    symMaskSurfaceId = 'l2-sym-mask'
+  ): { lockedRegionId: number; lockedRegionIds?: number[]; clipMask: RegionClipMask | null } {
+    if (!this.stayInsideLines || !this.lineArtVisible || !this.regionMap) {
+      return { lockedRegionId: 0, clipMask: null };
+    }
+    return this.maskCache.getLockedStrokeRegions(
+      this.regionMap,
+      pts,
+      registry,
+      pinnedRegionIds,
+      symMaskSurfaceId
+    );
   }
 
   getLockedStrokeRegion(
@@ -682,44 +729,28 @@ export class ColoringLayerController {
     registry: CanvasSurfaceRegistry,
     pinnedRegionIds?: ReadonlySet<number>
   ): { lockedRegionId: number; clipMask: RegionClipMask | null } {
-    if (!this.stayInsideLines || !this.regionMap) {
-      return { lockedRegionId: 0, clipMask: null };
-    }
-    const lockedRegionId = snapToNearestRegion(this.regionMap, x, y);
-    const clipMask =
-      lockedRegionId > 0 ? this.getOrBuildRegionClipMask(lockedRegionId, registry, pinnedRegionIds) : null;
-    return { lockedRegionId, clipMask };
+    const res = this.getLockedStrokeRegions([{ x, y }], registry, pinnedRegionIds);
+    return { lockedRegionId: res.lockedRegionId, clipMask: res.clipMask };
   }
 
-  /** Resolves region clip mask safely for replay, falling back to `startPt` region if IDs shifted. */
+  /** Resolves region clip mask safely for replay, rebuilding union masks or falling back if IDs shifted. */
   resolveReplayRegionClipMask(
     lockedRegionId: number | undefined,
     startPt: { x: number; y: number } | undefined,
-    registry: CanvasSurfaceRegistry
+    registry: CanvasSurfaceRegistry,
+    lockedRegionIds?: readonly number[],
+    symmetry?: SymmetryMode,
+    symmetryCenter?: { x: number; y: number }
   ): RegionClipMask | null {
-    if (!this.regionMap || !lockedRegionId || lockedRegionId <= 0) return null;
-    if (startPt) {
-      const cx = Math.max(0, Math.min(this.regionMap.width - 1, Math.round(startPt.x)));
-      const cy = Math.max(0, Math.min(this.regionMap.height - 1, Math.round(startPt.y)));
-      const exactAtStart = this.regionMap.ids[cy * this.regionMap.width + cx];
-      if (exactAtStart > 0 && exactAtStart !== lockedRegionId) {
-        return this.getOrBuildRegionClipMask(exactAtStart, registry);
-      }
-      if (exactAtStart === 0) {
-        const direct = snapToNearestRegion(this.regionMap, startPt.x, startPt.y);
-        const bounds = this.regionMap.regions[lockedRegionId - 1];
-        const nearLockedBounds =
-          Boolean(bounds) &&
-          startPt.x >= bounds.minX - 12 &&
-          startPt.x <= bounds.maxX + 12 &&
-          startPt.y >= bounds.minY - 12 &&
-          startPt.y <= bounds.maxY + 12;
-        if (!nearLockedBounds && direct > 0) {
-          return this.getOrBuildRegionClipMask(direct, registry);
-        }
-      }
-    }
-    return this.getOrBuildRegionClipMask(lockedRegionId, registry);
+    return this.maskCache.resolveReplayClipMask(
+      this.regionMap,
+      lockedRegionId,
+      startPt,
+      registry,
+      lockedRegionIds,
+      symmetry,
+      symmetryCenter
+    );
   }
 
   getOrBuildRegionClipMask(
@@ -727,65 +758,7 @@ export class ColoringLayerController {
     registry: CanvasSurfaceRegistry,
     pinnedRegionIds?: ReadonlySet<number>
   ): RegionClipMask | null {
-    if (!this.regionMap || regionId <= 0) return null;
-    const cached = this.regionMaskCache.get(regionId);
-    if (cached) {
-      this.regionMaskCache.delete(regionId);
-      this.regionMaskCache.set(regionId, cached);
-      return cached;
-    }
-
-    const bounds = this.regionMap.regions[regionId - 1];
-    if (!bounds) return null;
-
-    const bleed = 4;
-    const offsetX = Math.max(0, bounds.minX - bleed);
-    const offsetY = Math.max(0, bounds.minY - bleed);
-    const endX = Math.min(this.regionMap.width, bounds.maxX + 1 + bleed);
-    const endY = Math.min(this.regionMap.height, bounds.maxY + 1 + bleed);
-    const width = Math.max(1, endX - offsetX);
-    const height = Math.max(1, endY - offsetY);
-    const maskBytes = width * height * 4;
-    let totalMaskBytes = 0;
-    for (const m of this.regionMaskCache.values()) {
-      totalMaskBytes += m.bytes ?? m.width * m.height * 4;
-    }
-
-    for (const candidateId of [...this.regionMaskCache.keys()]) {
-      if (
-        this.regionMaskCache.size < REGION_MASK_LRU_CAP &&
-        totalMaskBytes + maskBytes <= MAX_REGION_MASK_BYTES
-      ) {
-        break;
-      }
-      if (pinnedRegionIds?.has(candidateId)) continue;
-      const evicted = this.regionMaskCache.get(candidateId);
-      totalMaskBytes -= evicted?.bytes ?? (evicted ? evicted.width * evicted.height * 4 : 0);
-      registry.releaseCanvas(`l2-mask-${candidateId}`);
-      this.regionMaskCache.delete(candidateId);
-    }
-
-    let maskCanvas: HTMLCanvasElement;
-    try {
-      maskCanvas = registry.allocateCanvas(`l2-mask-${regionId}`, width, height);
-    } catch {
-      this.evictUnpinnedRegionMasks(registry, pinnedRegionIds);
-      try {
-        maskCanvas = registry.allocateCanvas(`l2-mask-${regionId}`, width, height);
-      } catch {
-        return null;
-      }
-    }
-    const ctx = maskCanvas.getContext('2d');
-    if (!ctx) return null;
-
-    const imgData = ctx.createImageData(width, height);
-    populateTightRegionClipAlpha(imgData.data, this.regionMap, regionId, offsetX, offsetY, width, height);
-    ctx.putImageData(imgData, 0, 0);
-
-    const mask: RegionClipMask = { canvas: maskCanvas, offsetX, offsetY, width, height, bytes: maskBytes };
-    this.regionMaskCache.set(regionId, mask);
-    return mask;
+    return this.maskCache.getOrBuildSingle(this.regionMap, regionId, registry, pinnedRegionIds);
   }
 
   executeFillCommand(
@@ -794,6 +767,12 @@ export class ColoringLayerController {
     logicalHeight: number,
     cmd: FillCommand
   ): boolean {
-    return executeColoringFillOp(this.regionMap, layerCtx, logicalWidth, logicalHeight, cmd);
+    return executeColoringFillOp(
+      this.lineArtVisible ? this.regionMap : null,
+      layerCtx,
+      logicalWidth,
+      logicalHeight,
+      cmd
+    );
   }
 }

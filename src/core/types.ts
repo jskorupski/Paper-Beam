@@ -106,6 +106,7 @@ export interface StrokeCommand {
   symmetry: SymmetryMode;
   symmetryCenter?: { x: number; y: number };
   lockedRegionId?: number;
+  lockedRegionIds?: number[];
   slotIndex: number;
   seed: number;
   eraseAllLayers?: boolean;

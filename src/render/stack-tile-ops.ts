@@ -386,13 +386,14 @@ export function finalizeStrokeUndoEntry(params: {
 export function isStrokeLikelyWet(
   tool: ActiveStrokeState['tool'],
   coloring: ColoringLayerController,
-  pt?: { x: number; y: number },
+  _pt?: { x: number; y: number },
   opacity = 1
 ): boolean {
   if (shouldUseWetTileComposite(tool, opacity, false)) return true;
   if (tool === 'eraser') return false;
-  if (pt) return coloring.willLockRegionAt(pt.x, pt.y);
-  return coloring.isStayInsideLinesEnabled() && coloring.getRegionMap() !== null;
+  return (
+    coloring.isStayInsideLinesEnabled() && coloring.isLineArtVisible() && coloring.getRegionMap() !== null
+  );
 }
 
 export function getFillTouchedUndoCoords(params: {
@@ -403,7 +404,7 @@ export function getFillTouchedUndoCoords(params: {
   logicalWidth: number;
   logicalHeight: number;
 }): TileCoord[] {
-  const regionMap = params.coloring.isStayInsideLinesEnabled() ? params.coloring.getRegionMap() : null;
+  const regionMap = params.coloring.getActiveRegionMapForFill();
   if (regionMap) {
     const rid = params.coloring.getRegionAt(params.x, params.y);
     const bounds = rid > 0 ? regionMap.regions[rid - 1] : undefined;

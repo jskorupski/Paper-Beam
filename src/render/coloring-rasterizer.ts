@@ -11,6 +11,7 @@ import {
 import { decompressRgba32Into } from '../core/rle-codec';
 import type { ColoringPageDef, ColoringPlacementLayout, FillCommand, StickerAsset } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import type { RegionClipMask } from './coloring-layer-controller';
 
 export interface RasterizedColoringSheet {
   pageId: string;
@@ -303,6 +304,10 @@ export function loadCustomColoringAssetToLayer(
       resolvedPlacement.drawH
     );
     const outImg = sCtx.getImageData(0, 0, width, height);
+    // Harden bilinear anti-aliased ink barriers so resized custom outlines never leak during flood fill
+    for (let i = 3; i < outImg.data.length; i += 4) {
+      if (outImg.data[i] >= 44) outImg.data[i] = Math.min(255, Math.round(outImg.data[i] * 1.65));
+    }
     ctx.clearRect(0, 0, width, height);
     ctx.putImageData(outImg, 0, 0);
     return {
@@ -445,6 +450,118 @@ export function populateTightRegionClipAlpha(
   }
 }
 
+/** Populates a tight 1-bit union alpha clip mask (with 2px wall-only dilation) across `regionSet`. */
+export function populateUnionRegionClipAlpha(
+  out: Uint8ClampedArray,
+  map: RegionIdMap,
+  regionSet: ReadonlySet<number>,
+  offsetX: number,
+  offsetY: number,
+  width: number,
+  height: number
+): void {
+  const { width: mapW, height: mapH, ids } = map;
+  const dilate = COLORING_WALL_DILATE_PX;
+  const out32 = new Uint32Array(out.buffer, out.byteOffset, width * height);
+  for (let ly = 0; ly < height; ly++) {
+    const y = offsetY + ly;
+    const mapRow = y * mapW;
+    const outRow = ly * width;
+    for (let lx = 0; lx < width; lx++) {
+      const x = offsetX + lx;
+      const idx = mapRow + x;
+      const id = ids[idx];
+      let inside = id > 0 && regionSet.has(id);
+      if (!inside && id === 0) {
+        const ny0 = Math.max(0, y - dilate);
+        const ny1 = Math.min(mapH - 1, y + dilate);
+        const nx0 = Math.max(0, x - dilate);
+        const nx1 = Math.min(mapW - 1, x + dilate);
+        for (let ny = ny0; ny <= ny1 && !inside; ny++) {
+          const nRow = ny * mapW;
+          for (let nx = nx0; nx <= nx1; nx++) {
+            const nid = ids[nRow + nx];
+            if (nid > 0 && regionSet.has(nid)) {
+              inside = true;
+              break;
+            }
+          }
+        }
+      }
+      if (inside) {
+        out32[outRow + lx] = 0xffffffff;
+      }
+    }
+  }
+}
+
+/** Allocates a tight union `RegionClipMask` for multi-arm `No Spill` x Symmetry strokes via `registry`. */
+export function buildUnionRegionClipMask(
+  map: RegionIdMap,
+  regionIds: readonly number[],
+  registry: CanvasSurfaceRegistry,
+  surfaceId = 'l2-sym-mask',
+  onMemoryPressure?: () => void
+): RegionClipMask | null {
+  const regionSet = new Set<number>();
+  let minX = map.width;
+  let minY = map.height;
+  let maxX = -1;
+  let maxY = -1;
+  for (let i = 0; i < regionIds.length; i++) {
+    const rid = regionIds[i];
+    if (rid <= 0) continue;
+    const bounds = map.regions[rid - 1];
+    if (!bounds) continue;
+    regionSet.add(rid);
+    if (bounds.minX < minX) minX = bounds.minX;
+    if (bounds.minY < minY) minY = bounds.minY;
+    if (bounds.maxX > maxX) maxX = bounds.maxX;
+    if (bounds.maxY > maxY) maxY = bounds.maxY;
+  }
+  if (regionSet.size === 0 || maxX < minX || maxY < minY) return null;
+
+  const bleed = 4;
+  const offsetX = Math.max(0, minX - bleed);
+  const offsetY = Math.max(0, minY - bleed);
+  const endX = Math.min(map.width, maxX + 1 + bleed);
+  const endY = Math.min(map.height, maxY + 1 + bleed);
+  const width = Math.max(1, endX - offsetX);
+  const height = Math.max(1, endY - offsetY);
+
+  let maskCanvas: HTMLCanvasElement | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      maskCanvas = registry.allocateCanvas(surfaceId, width, height);
+      break;
+    } catch {
+      if (attempt === 0 && onMemoryPressure) {
+        onMemoryPressure();
+        continue;
+      }
+      return null;
+    }
+  }
+  if (!maskCanvas) return null;
+  const ctx = maskCanvas.getContext('2d');
+  if (!ctx) {
+    registry.releaseCanvas(surfaceId);
+    return null;
+  }
+  const imgData = ctx.createImageData(width, height);
+  populateUnionRegionClipAlpha(imgData.data, map, regionSet, offsetX, offsetY, width, height);
+  ctx.putImageData(imgData, 0, 0);
+  return {
+    canvas: maskCanvas,
+    offsetX,
+    offsetY,
+    width,
+    height,
+    bytes: width * height * 4,
+    surfaceId,
+  };
+}
+
 /** Executes a solid, glitter, or freehand flood fill obeying active `regionMap` coloring walls. */
 export function executeColoringFillOp(
   regionMap: RegionIdMap | null,
@@ -466,8 +583,8 @@ export function executeColoringFillOp(
   }
 
   try {
-    // Paint Bucket always obeys active coloring template outlines even when brush No Spill is OFF
-    if (regionMap) {
+    // Paint Bucket obeys active coloring outlines unless explicitly bypassed (`stayInsideLines === false`, e.g. hidden L2 ink)
+    if (regionMap && cmd.stayInsideLines !== false) {
       const rid = snapToNearestRegion(regionMap, cmd.x, cmd.y);
       if (rid <= 0) return false;
       const bounds = regionMap.regions[rid - 1];
@@ -522,7 +639,7 @@ export function executeColoringFillOp(
         regionMap,
         rid,
         fillRgba,
-        cmd.seed,
+        cmd.glitter ? cmd.seed : undefined,
         ox,
         oy,
         rw

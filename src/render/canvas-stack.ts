@@ -106,6 +106,7 @@ export class CanvasStack {
     const clipCanvas = this.registry.allocateCanvas('l4-clip-preview', WET_TILE_SIZE, WET_TILE_SIZE);
     this.previewClipTile = { canvas: clipCanvas, ctx: clipCanvas.getContext('2d') };
     this.coloring.setOnCrispRefresh(() => this.redraw(true));
+    this.coloring.setHasActiveStrokes(() => this.activeStrokes.size > 0);
     const dims = HostBuild.resolveInitialArtboardDimsOp(initialSizeOrPortrait);
     [this.initialWidth, this.initialHeight] = [dims.width, dims.height];
     this.resizeArtboard(dims.width, dims.height, 'play');
@@ -195,10 +196,10 @@ export class CanvasStack {
     this.wetPool.setSymmetryWarmReserve(mode !== 'none');
     this.redraw(true);
   }
-  setTransientShapePreview(cmd: T.ShapeCommand | null): void {
+  setTransientShapePreview = (cmd: T.ShapeCommand | null) => {
     this.transientShapePreview = cmd;
     this.redraw();
-  }
+  };
   registerCustomPattern = (asset: T.PatternAsset) => this.customPatternAssets.set(asset.id, asset);
   setActivePattern(patternId: string | null, customAsset?: T.PatternAsset): void {
     this.activePatternId = patternId;
@@ -208,10 +209,10 @@ export class CanvasStack {
     }
     this.redraw();
   }
-  selectSticker(instanceId: string | null): void {
+  selectSticker = (instanceId: string | null) => {
     this.selectedStickerId = instanceId;
     this.redraw();
-  }
+  };
   selectStickerAt(x: number, y: number): string | null {
     const hit = this.stickers.hitTest(x, y);
     this.selectedStickerId = hit ? hit.instanceId : null;
@@ -331,9 +332,8 @@ export class CanvasStack {
 
   setArtboardOrientation(orientation: 'portrait' | 'landscape', tier: T.StudioTier): void {
     const dims = orientation === 'portrait' ? ARTBOARD_PORTRAIT : ARTBOARD_LANDSCAPE;
-    if (this.logicalWidth !== dims.width || this.logicalHeight !== dims.height) {
+    if (this.logicalWidth !== dims.width || this.logicalHeight !== dims.height)
       this.resizeArtboard(dims.width, dims.height, tier);
-    }
   }
 
   /** Resizes L1/L2/L3 to logical dimensions, preserving or remapping pixels safely. */
@@ -430,7 +430,7 @@ export class CanvasStack {
   syncTier(tier: T.StudioTier): void {
     this.currentTier = tier;
     if (tier === 'play') this.activePatternId = null;
-    if (tier !== 'studio') this.lineArtVisible = true;
+    if (tier !== 'studio') this.setLineArtVisibleFlag(true);
     this.activeLayerIndex = HostBuild.performStackSyncTier(
       this.getInternalState(),
       tier,
@@ -449,7 +449,6 @@ export class CanvasStack {
     this.activeLayerIndex = index;
     this.redraw();
   }
-
   applyRestoredActiveLayer(tier: T.StudioTier): void {
     this.activeLayerIndex = CmdRun.resolveRestoredActiveLayer(
       tier,
@@ -459,7 +458,6 @@ export class CanvasStack {
     );
     this.syncTier(tier);
   }
-
   setLayerStyle(
     index: number,
     style: { opacity?: number; blendMode?: T.LayerBlendMode; visible?: boolean },
@@ -479,28 +477,23 @@ export class CanvasStack {
       }
     );
   }
-
-  toggleLayerVisibility(index: number): T.SetLayerStyleCommand | null {
-    if (index < 0 || index >= this.layers.length) return null;
-    return this.setLayerStyle(index, { visible: !this.layerVisible[index] }, true);
-  }
-
-  reorderLayer = (fromIndex: number, toIndex: number): T.ReorderLayerCommand | null =>
-    fromIndex !== toIndex &&
-    fromIndex >= 0 &&
-    fromIndex < this.layers.length &&
-    toIndex >= 0 &&
-    toIndex < this.layers.length
-      ? StackUndo.stackReorderLayerWithUndo(this.getMutationCtx(), fromIndex, toIndex)
+  toggleLayerVisibility = (index: number): T.SetLayerStyleCommand | null =>
+    index >= 0 && index < this.layers.length
+      ? this.setLayerStyle(index, { visible: !this.layerVisible[index] }, true)
       : null;
-
-  setLineArtVisible(visible: boolean): void {
-    this.lineArtVisible = visible;
+  reorderLayer = (from: number, to: number): T.ReorderLayerCommand | null =>
+    from !== to && from >= 0 && from < this.layers.length && to >= 0 && to < this.layers.length
+      ? StackUndo.stackReorderLayerWithUndo(this.getMutationCtx(), from, to)
+      : null;
+  private setLineArtVisibleFlag = (v: boolean) => {
+    this.lineArtVisible = v;
+    this.coloring.setLineArtVisible(v);
+  };
+  setLineArtVisible = (visible: boolean) => {
+    this.setLineArtVisibleFlag(visible);
     this.redraw(true);
-  }
-
+  };
   extractDrawingColoringLines = () => HostBuild.extractStackColoringLinesOp(this.getInternalState());
-
   registerCustomColoringAsset = (asset: T.StickerAsset) => this.coloring.registerCustomAsset(asset);
   flushProceduralColoringCache = () => this.coloring.flushPendingProceduralCache();
   sampleDisplayColorAt = (x: number, y: number): string | null =>
@@ -519,7 +512,7 @@ export class CanvasStack {
     placement?: T.ColoringPlacementLayout
   ): Promise<void> {
     this.initialColoringPageId = pageId;
-    this.lineArtVisible = true;
+    this.setLineArtVisibleFlag(true);
     await this.loadColoringPage(pageId, tier, false, placement);
     const pl = this.coloring.getPlacementLayout();
     this.initialColoringLayout = pl ? { ...pl } : placement ? { ...placement } : null;
@@ -556,7 +549,7 @@ export class CanvasStack {
       recordCommand,
       opsHost: this.getOpsHost(),
       resizeArtboard: (w, h, t) => this.resizeArtboard(w, h, t),
-      setLineArtVisible: (v) => (this.lineArtVisible = v),
+      setLineArtVisible: this.setLineArtVisibleFlag,
       captureScene: this.captureSceneSnapshot,
       recordSceneUndo: (b) => this.recordSceneOnlyUndo(b, 1),
       markAndRender: () => this.redraw(true),
@@ -583,7 +576,7 @@ export class CanvasStack {
       setActiveLayerIndex: (idx) => (this.activeLayerIndex = idx),
       setInitialPaper: (p) => (this.initialPaper = p),
       setInitialColoringPageId: (p) => (this.initialColoringPageId = p),
-      setLineArtVisible: (v) => (this.lineArtVisible = v),
+      setLineArtVisible: this.setLineArtVisibleFlag,
       resizeArtboard: (w, h, t, p, pi) => this.resizeArtboard(w, h, t, p, undefined, pi),
       ensureLayerCount: (c) => this.ensureLayerCount(c),
       syncTier: (t) => this.syncTier(t),
@@ -685,10 +678,12 @@ export class CanvasStack {
         coloringLayout: null,
       })
     );
-    this.symmetryMode = 'none';
-    this.transientShapePreview = null;
-    this.activePatternId = null;
-    this.restoredFromTileBundle = false;
+    [this.symmetryMode, this.transientShapePreview, this.activePatternId, this.restoredFromTileBundle] = [
+      'none',
+      null,
+      null,
+      false,
+    ];
     StackUndo.stackPerformResetBlankWithCtx(this.getMutationCtx(false), s, tier);
   }
   private applyRestoredMeta = (meta: T.StoredArtworkMeta) => {

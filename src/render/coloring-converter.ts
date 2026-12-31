@@ -1,5 +1,10 @@
 import { buildRegionIdMap, type RegionIdMap } from '../core/region-mask';
+import { compressRgba32 } from '../core/rle-codec';
+import type { LayerBlendMode, PaperId } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import type { ColoringLayerController } from './coloring-layer-controller';
+import { getPaperBaseRgb } from './paper-textures';
+import type { StickerLayerManager } from './sticker-layer';
 
 export const EDGE_GRADIENT_THRESHOLD = 28;
 
@@ -30,12 +35,14 @@ export function computeSobelClosedEdgeMask(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
-  threshold = EDGE_GRADIENT_THRESHOLD
+  threshold = EDGE_GRADIENT_THRESHOLD,
+  paperBgRgb: readonly [number, number, number] = [252, 249, 242]
 ): Uint8Array {
   const total = width * height;
   const closed = new Uint8Array(total);
   if (width < 3 || height < 3 || rgba.length < total * 4) return closed;
 
+  const [bgR, bgG, bgB] = paperBgRgb;
   const chR = new Uint8Array(total);
   const chG = new Uint8Array(total);
   const chB = new Uint8Array(total);
@@ -45,18 +52,18 @@ export function computeSobelClosedEdgeMask(
     const a = rgba[p + 3];
     chA[i] = a;
     if (a === 0) {
-      chR[i] = 252;
-      chG[i] = 249;
-      chB[i] = 242;
+      chR[i] = bgR;
+      chG[i] = bgG;
+      chB[i] = bgB;
     } else if (a === 255) {
       chR[i] = rgba[p];
       chG[i] = rgba[p + 1];
       chB[i] = rgba[p + 2];
     } else {
       const inv = 255 - a;
-      chR[i] = ((rgba[p] * a + 252 * inv + 127) / 255) | 0;
-      chG[i] = ((rgba[p + 1] * a + 249 * inv + 127) / 255) | 0;
-      chB[i] = ((rgba[p + 2] * a + 242 * inv + 127) / 255) | 0;
+      chR[i] = ((rgba[p] * a + bgR * inv + 127) / 255) | 0;
+      chG[i] = ((rgba[p + 1] * a + bgG * inv + 127) / 255) | 0;
+      chB[i] = ((rgba[p + 2] * a + bgB * inv + 127) / 255) | 0;
     }
   }
 
@@ -138,11 +145,14 @@ export function computeSobelClosedEdgeMask(
  * Extracts monochrome `#2B241D` coloring line-art RGBA bytes in CPU RAM directly without
  * allocating intermediate GPU canvases or extra readbacks.
  */
+const MIN_OUTLINE_EDGE_PIXELS = 16;
+
 export function extractColoringLineArtRgba(
   sourceCtx: CanvasRenderingContext2D,
   width: number,
   height: number,
-  buildRegions = true
+  buildRegions = true,
+  paperBgRgb: readonly [number, number, number] = [252, 249, 242]
 ): {
   rgba: Uint8ClampedArray;
   regionMap: RegionIdMap | null;
@@ -150,7 +160,7 @@ export function extractColoringLineArtRgba(
   regionCount: number;
 } {
   const sourceImg = sourceCtx.getImageData(0, 0, width, height);
-  const mask = computeSobelClosedEdgeMask(sourceImg.data, width, height, EDGE_GRADIENT_THRESHOLD);
+  const mask = computeSobelClosedEdgeMask(sourceImg.data, width, height, EDGE_GRADIENT_THRESHOLD, paperBgRgb);
   const rgba = new Uint8ClampedArray(width * height * 4);
   let linePixelCount = 0;
 
@@ -165,12 +175,13 @@ export function extractColoringLineArtRgba(
     }
   }
 
-  const regionMap = buildRegions ? buildRegionIdMap(rgba, width, height) : null;
+  const hasEdges = linePixelCount >= MIN_OUTLINE_EDGE_PIXELS;
+  const regionMap = buildRegions && hasEdges ? buildRegionIdMap(rgba, width, height) : null;
   return {
     rgba,
     regionMap,
     linePixelCount,
-    regionCount: regionMap ? regionMap.regions.length : 0,
+    regionCount: hasEdges && regionMap ? regionMap.regions.length : 0,
   };
 }
 
@@ -183,14 +194,15 @@ export function convertPaintToColoringLines(
   width: number,
   height: number,
   registry: CanvasSurfaceRegistry,
-  surfaceId = 'l2-coloring-lines'
+  surfaceId = 'l2-coloring-lines',
+  paperBgRgb: readonly [number, number, number] = [252, 249, 242]
 ): {
   lineArtCanvas: HTMLCanvasElement;
   regionMap: RegionIdMap;
   linePixelCount: number;
   regionCount: number;
 } {
-  const extracted = extractColoringLineArtRgba(sourceCtx, width, height, true);
+  const extracted = extractColoringLineArtRgba(sourceCtx, width, height, true, paperBgRgb);
   const lineArtCanvas = registry.allocateCanvas(surfaceId, width, height);
   const ctx = lineArtCanvas.getContext('2d');
   if (!ctx) {
@@ -206,6 +218,150 @@ export function convertPaintToColoringLines(
     lineArtCanvas,
     regionMap,
     linePixelCount: extracted.linePixelCount,
-    regionCount: regionMap.regions.length,
+    regionCount: extracted.linePixelCount >= MIN_OUTLINE_EDGE_PIXELS ? regionMap.regions.length : 0,
   };
+}
+
+export interface FlattenColoringSceneOptions {
+  layerOpacity?: readonly number[];
+  layerBlendMode?: readonly LayerBlendMode[];
+  activePaper?: PaperId;
+  stickers?: StickerLayerManager;
+}
+
+function flattenSceneForColoringExtraction(
+  flatCtx: CanvasRenderingContext2D,
+  layers: readonly HTMLCanvasElement[],
+  layerVisible: readonly boolean[],
+  layerCount: number,
+  width: number,
+  height: number,
+  options?: FlattenColoringSceneOptions
+): readonly [number, number, number] {
+  const paperBg = getPaperBaseRgb(options?.activePaper ?? 'warm_ivory');
+  flatCtx.save();
+  flatCtx.setTransform(1, 0, 0, 1, 0, 0);
+  flatCtx.globalCompositeOperation = 'source-over';
+  flatCtx.globalAlpha = 1;
+  flatCtx.fillStyle = `rgb(${paperBg[0]}, ${paperBg[1]}, ${paperBg[2]})`;
+  flatCtx.fillRect(0, 0, width, height);
+  for (let i = 0; i < layerCount; i++) {
+    if (!layerVisible[i] || !layers[i]) continue;
+    const alpha = Math.max(0.05, Math.min(1, options?.layerOpacity?.[i] ?? 1));
+    const blend = options?.layerBlendMode?.[i] ?? 'normal';
+    flatCtx.globalAlpha = alpha;
+    flatCtx.globalCompositeOperation =
+      blend === 'multiply' ? 'multiply' : blend === 'screen' ? 'screen' : 'source-over';
+    flatCtx.drawImage(layers[i], 0, 0);
+  }
+  flatCtx.globalAlpha = 1;
+  flatCtx.globalCompositeOperation = 'source-over';
+  options?.stickers?.renderToContext(flatCtx, null);
+  flatCtx.restore();
+  return paperBg;
+}
+
+/**
+ * Flattens visible paint layers (honoring opacity, blend mode, active paper base RGB, and L3 stickers)
+ * into Sobel closed ink lines on L2 Coloring Layer and builds a fresh RegionIdMap.
+ */
+export function convertLayersToColoringPageOp(
+  layers: readonly HTMLCanvasElement[],
+  layerVisible: readonly boolean[],
+  layerCount: number,
+  width: number,
+  height: number,
+  coloring: ColoringLayerController,
+  registry: CanvasSurfaceRegistry,
+  options?: FlattenColoringSceneOptions
+): number {
+  coloring.clearRegionMaskCache(registry);
+  const flatCanvas = document.createElement('canvas');
+  flatCanvas.width = width;
+  flatCanvas.height = height;
+  try {
+    const flatCtx = flatCanvas.getContext('2d', { willReadFrequently: true });
+    if (!flatCtx) return 0;
+    const paperBg = flattenSceneForColoringExtraction(
+      flatCtx,
+      layers,
+      layerVisible,
+      layerCount,
+      width,
+      height,
+      options
+    );
+    const { lineArtCanvas, regionMap, linePixelCount, regionCount } = convertPaintToColoringLines(
+      flatCtx,
+      width,
+      height,
+      registry,
+      'l2-coloring-lines',
+      paperBg
+    );
+    if (linePixelCount < MIN_OUTLINE_EDGE_PIXELS || regionCount <= 0) {
+      registry.releaseCanvas('l2-coloring-lines');
+      return 0;
+    }
+    coloring.setCustomColoringLayer(`custom-coloring-${Date.now()}`, lineArtCanvas, regionMap, registry);
+    return regionCount;
+  } finally {
+    flatCanvas.width = 0;
+    flatCanvas.height = 0;
+  }
+}
+
+/**
+ * Extracts visible paint layers & L3 stickers into monochrome coloring line-art RGBA bytes without mutating state.
+ */
+export function extractColoringLineArtBytesOp(
+  layers: readonly HTMLCanvasElement[],
+  layerVisible: readonly boolean[],
+  layerCount: number,
+  width: number,
+  height: number,
+  _registry: CanvasSurfaceRegistry,
+  options?: FlattenColoringSceneOptions
+): {
+  rgbaBytes: ArrayBuffer;
+  width: number;
+  height: number;
+  regionCount: number;
+  linePixelCount: number;
+} {
+  const flatCanvas = document.createElement('canvas');
+  flatCanvas.width = width;
+  flatCanvas.height = height;
+  try {
+    const flatCtx = flatCanvas.getContext('2d', { willReadFrequently: true });
+    if (!flatCtx) return { rgbaBytes: new ArrayBuffer(0), width, height, regionCount: 0, linePixelCount: 0 };
+    const paperBg = flattenSceneForColoringExtraction(
+      flatCtx,
+      layers,
+      layerVisible,
+      layerCount,
+      width,
+      height,
+      options
+    );
+    const { rgba, regionCount, linePixelCount } = extractColoringLineArtRgba(
+      flatCtx,
+      width,
+      height,
+      true,
+      paperBg
+    );
+    if (linePixelCount < MIN_OUTLINE_EDGE_PIXELS || regionCount <= 0) {
+      return { rgbaBytes: new ArrayBuffer(0), width, height, regionCount: 0, linePixelCount };
+    }
+    const compressed = compressRgba32(new Uint32Array(rgba.buffer));
+    const rgbaBytes =
+      compressed.byteOffset === 0 && compressed.byteLength === compressed.buffer.byteLength
+        ? (compressed.buffer as ArrayBuffer)
+        : compressed.slice().buffer;
+    return { rgbaBytes, width, height, regionCount, linePixelCount };
+  } finally {
+    flatCanvas.width = 0;
+    flatCanvas.height = 0;
+  }
 }

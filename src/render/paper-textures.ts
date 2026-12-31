@@ -255,6 +255,11 @@ export function getPaperEmbossPattern(ctx: CanvasRenderingContext2D): CanvasPatt
   return getOrCreateCachedPattern(ctx, cachedEmbossTile);
 }
 
+export function getPaperBaseRgb(paperId: PaperId = 'warm_ivory'): readonly [number, number, number] {
+  const [r, g, b] = hexToRgba(PAPER_STOCKS[paperId].baseHex);
+  return [r, g, b];
+}
+
 export function getPaperTileCanvas(paperId: PaperId): HTMLCanvasElement {
   const existing = cachedPaperCanvases.get(paperId);
   if (existing) return existing;

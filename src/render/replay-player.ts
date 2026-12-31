@@ -1,4 +1,9 @@
-import { ARTBOARD_LANDSCAPE, MAX_PAINT_LAYERS_BY_TIER, WET_TILE_SIZE } from '../core/constants';
+import {
+  ARTBOARD_LANDSCAPE,
+  MAX_ACTIVE_RIPPLES,
+  MAX_PAINT_LAYERS_BY_TIER,
+  WET_TILE_SIZE,
+} from '../core/constants';
 import type {
   ColoringPlacementLayout,
   LayerBlendMode,
@@ -388,6 +393,7 @@ export class ReplayPlayer {
     this.playing = false;
     this.stopAnimationLoop();
     if (wasPlaying && !skipRender && this.dialog.open) {
+      this.ripples.length = 0;
       this.renderFrame(null, false);
     }
     this.syncControlsUi();
@@ -445,6 +451,7 @@ export class ReplayPlayer {
     const dirtyDry = this.strokeAnimator.hasDirtyDryLayer();
     this.strokeAnimator.dispose();
     if (!dirtyDry && targetCursor === this.cursor) {
+      this.ripples.length = 0;
       this.renderFrame();
       this.syncControlsUi();
       return;
@@ -486,11 +493,12 @@ export class ReplayPlayer {
       if (cmd.kind === 'set_coloring') {
         if (!(await this.stepColoringCommand(cmd.pageId, seq, mySeekSeq))) return;
       } else {
-        this.executeSyncCommand(cmd);
+        this.executeSyncCommand(cmd, false);
       }
     }
 
     if (seq !== this.openSeq || mySeekSeq !== this.seekSeq) return;
+    this.ripples.length = 0;
     this.renderFrame();
     this.syncControlsUi();
   }
@@ -523,7 +531,7 @@ export class ReplayPlayer {
     this.displayHeight = sized.displayHeight;
   }
 
-  private executeSyncCommand(cmd: StudioCommand): void {
+  private executeSyncCommand(cmd: StudioCommand, emitRipples = true): void {
     executeStudioCommand(
       buildReplayRunnerHostOp({
         registry: this.registry,
@@ -547,7 +555,8 @@ export class ReplayPlayer {
       }),
       cmd
     );
-    if (cmd.kind === 'fill' || cmd.kind === 'pattern_fill') {
+    if (emitRipples && (cmd.kind === 'fill' || cmd.kind === 'pattern_fill')) {
+      while (this.ripples.length >= MAX_ACTIVE_RIPPLES) this.ripples.shift();
       this.ripples.push({
         x: cmd.x,
         y: cmd.y,
@@ -711,7 +720,10 @@ export class ReplayPlayer {
 
     if (seq !== this.openSeq) return;
     const finished = this.cursor >= total;
-    if (finished) this.playing = false;
+    if (finished) {
+      this.playing = false;
+      this.ripples.length = 0;
+    }
     this.renderFrame(finished ? null : frameDirtyBounds, !finished);
     this.syncControlsUi();
 

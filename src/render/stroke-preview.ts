@@ -193,6 +193,7 @@ export function renderLiveStrokePreview(params: {
   clipRects?: readonly { minX: number; minY: number; maxX: number; maxY: number }[] | null;
 }): void {
   const { ctx, stroke, wetPool, previewClipTileCtx, previewClipTileCanvas, clipBounds, clipRects } = params;
+  if (stroke.pendingNoSpillLock) return;
   const logicalW = params.logicalWidth ?? ARTBOARD_LANDSCAPE.width;
   const logicalH = params.logicalHeight ?? ARTBOARD_LANDSCAPE.height;
   const tailDabs = collectPendingTailDabs(stroke);

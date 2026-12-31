@@ -16,7 +16,13 @@ import {
 } from '../../src/core/region-mask';
 import { getShapesForTier } from '../../src/core/shapes';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
+import { computeSobelClosedEdgeMask, extractColoringLineArtRgba } from '../../src/render/coloring-converter';
 import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import {
+  applyPatternBucketFill,
+  fillFreehandRegionWithPatternRgba,
+} from '../../src/render/pattern-bucket-fill';
+import { getFillTouchedUndoCoords } from '../../src/render/stack-tile-ops';
 
 function createDividedLineArt(
   width: number,
@@ -350,7 +356,7 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
       expect(dw).toBeGreaterThan(40);
       expect(dh).toBeGreaterThan(40);
 
-      // Paint Bucket must ALWAYS obey coloring region outlines even when brush No Spill (`stayInsideLines`) is false
+      // Paint Bucket obeys coloring region outlines when lines are visible even if brush No Spill is OFF
       ctrl.setStayInsideLines(false);
       const okWithNoSpillOff = ctrl.executeFillCommand(fakeLayerCtx, width, height, {
         kind: 'fill',
@@ -361,12 +367,202 @@ describe('Freehand Magic Bucket White-Composited Flood Fill & Latency Budget', (
         color: '#FF4F7A',
         glitter: true,
         seed: 11,
-        stayInsideLines: false,
+        stayInsideLines: true,
       });
       expect(okWithNoSpillOff).toBe(true);
       expect(getImageCalls).toHaveLength(2);
       expect(layerDrawCalls).toHaveLength(2);
       expect(layerDrawCalls[1]?.[4]).toBeGreaterThan(50);
+
+      // When Ink Lines are hidden (`lineArtVisible = false` / `stayInsideLines = false`), bucket fill runs freehand
+      ctrl.setLineArtVisible(false);
+      expect(ctrl.getActiveRegionMapForFill()).toBeNull();
+      const okWithHiddenLines = ctrl.executeFillCommand(fakeLayerCtx, width, height, {
+        kind: 'fill',
+        id: 3,
+        layerIndex: 0,
+        x: 90,
+        y: 40,
+        color: '#275DAD',
+        glitter: false,
+        seed: 13,
+        stayInsideLines: false,
+      });
+      expect(okWithHiddenLines).toBe(true);
+      expect(getImageCalls).toHaveLength(3);
+      expect(getImageCalls[2]?.[2]).toBe(width);
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('closes 1px freehand gaps and contains semi-opaque white strokes in both solid and pattern flood fill', () => {
+    const w = 40;
+    const h = 40;
+    const makeWhiteBoxWith1pxGap = () => {
+      const buf = new Uint8ClampedArray(w * h * 4);
+      for (let x = 10; x <= 30; x++) {
+        for (const y of [10, 30]) {
+          const p = (y * w + x) * 4;
+          buf[p] = 255;
+          buf[p + 1] = 255;
+          buf[p + 2] = 255;
+          buf[p + 3] = 110;
+        }
+      }
+      for (let y = 10; y <= 30; y++) {
+        if (y === 20) continue; // 1px gap on both vertical walls
+        for (const x of [10, 30]) {
+          const p = (y * w + x) * 4;
+          buf[p] = 255;
+          buf[p + 1] = 255;
+          buf[p + 2] = 255;
+          buf[p + 3] = 110;
+        }
+      }
+      return buf;
+    };
+
+    const solidBuf = makeWhiteBoxWith1pxGap();
+    expect(freehandFloodFill(solidBuf, w, h, 20, 20, [0, 174, 239, 255])).toBe(true);
+    expect(solidBuf[(20 * w + 20) * 4 + 3]).toBe(255);
+    expect(solidBuf[(20 * w + 5) * 4 + 3]).toBe(0);
+
+    const patBuf = makeWhiteBoxWith1pxGap();
+    const pat = new Uint8ClampedArray([
+      238, 50, 51, 255, 255, 200, 0, 255, 0, 174, 239, 255, 43, 36, 29, 255,
+    ]);
+    expect(fillFreehandRegionWithPatternRgba(patBuf, w, h, 20, 20, pat, 2, 2)).toBe(true);
+    expect(patBuf[(20 * w + 20) * 4 + 3]).toBe(255);
+    expect(patBuf[(20 * w + 5) * 4 + 3]).toBe(0);
+  });
+
+  it('builds union No Spill symmetry masks, honors hidden L2 lines, guards blank Outline Page, and skips rid=0 pattern readbacks', () => {
+    const w = 120;
+    const h = 80;
+    const lineArt = createDividedLineArt(w, h, 56, 64);
+    const map = buildRegionIdMap(lineArt, w, h);
+
+    const prevDoc = globalThis.document;
+    let getImageCalls = 0;
+    let createdCanvases = 0;
+    globalThis.document = {
+      createElement: () => {
+        createdCanvases += 1;
+        return {
+          width: 0,
+          height: 0,
+          dataset: {},
+          getContext: () => ({
+            save: () => undefined,
+            restore: () => undefined,
+            setTransform: () => undefined,
+            clearRect: () => undefined,
+            drawImage: () => undefined,
+            translate: () => undefined,
+            fillRect: () => undefined,
+            createPattern: () => ({}),
+            createImageData: (iw: number, ih: number) => ({
+              data: new Uint8ClampedArray(iw * ih * 4),
+              width: iw,
+              height: ih,
+            }),
+            getImageData: (_x: number, _y: number, iw: number, ih: number) => {
+              getImageCalls += 1;
+              return { data: new Uint8ClampedArray(iw * ih * 4), width: iw, height: ih };
+            },
+            putImageData: () => undefined,
+          }),
+        };
+      },
+    } as unknown as Document;
+
+    try {
+      const reg = new CanvasSurfaceRegistry();
+      const ctrl = new ColoringLayerController();
+      ctrl.setCustomColoringLayer('custom-sym', {} as HTMLCanvasElement, map, reg);
+
+      // Multi-arm symmetry landing in left & right regions builds a union mask covering both
+      const locked = ctrl.getLockedStrokeRegions(
+        [
+          { x: 25, y: 40 },
+          { x: 95, y: 40 },
+        ],
+        reg
+      );
+      expect(locked.lockedRegionIds).toHaveLength(2);
+      expect(locked.clipMask?.surfaceId).toBe('l2-sym-mask');
+      ctrl.releaseUnionClipMask(locked.clipMask?.surfaceId, reg);
+
+      // Fill undo bbox uses region bbox when No Spill is OFF & L2 visible, and full sheet when L2 hidden
+      ctrl.setStayInsideLines(false);
+      ctrl.setLineArtVisible(true);
+      const visibleCoords = getFillTouchedUndoCoords({
+        x: 25,
+        y: 40,
+        layerIndex: 0,
+        coloring: ctrl,
+        logicalWidth: w,
+        logicalHeight: h,
+      });
+      expect(visibleCoords.length).toBeGreaterThan(0);
+
+      ctrl.setLineArtVisible(false);
+      expect(ctrl.willLockRegionAt(25, 40)).toBe(false);
+      expect(ctrl.getLockedStrokeRegions([{ x: 25, y: 40 }], reg).lockedRegionId).toBe(0);
+      expect(ctrl.getActiveRegionMapForFill()).toBeNull();
+
+      // Pattern bucket GPU fast path 1 & rid=0 early exit do 0 getImageData calls
+      getImageCalls = 0;
+      const fakeTile = { width: 16, height: 16, dataset: {} } as unknown as HTMLCanvasElement;
+      const fakeLayerCtx = {
+        canvas: {},
+        save: () => undefined,
+        restore: () => undefined,
+        setTransform: () => undefined,
+        fillRect: () => undefined,
+        createPattern: () => ({}),
+      } as unknown as CanvasRenderingContext2D;
+      expect(
+        applyPatternBucketFill(fakeLayerCtx, w, h, 20, 20, fakeTile, null, 'grid', { layerIsBlank: true })
+      ).toBe(true);
+      expect(getImageCalls).toBe(0);
+
+      // Thick-ink wall rid=0 early exit skips staging canvas allocation & getImageData
+      const solidInk = new Uint8ClampedArray(w * h * 4);
+      for (let i = 3; i < solidInk.length; i += 4) solidInk[i] = 255;
+      const wallMap = buildRegionIdMap(solidInk, w, h);
+      const beforeCanvases = createdCanvases;
+      expect(applyPatternBucketFill(fakeLayerCtx, w, h, 60, 40, fakeTile, wallMap)).toBe(false);
+      expect(createdCanvases).toBe(beforeCanvases);
+      expect(getImageCalls).toBe(0);
+
+      // Blank canvas Outline Page returns regionCount === 0 (< 16 edge pixels)
+      const blank = new Uint8ClampedArray(48 * 48 * 4);
+      const blankRes = extractColoringLineArtRgba(
+        {
+          getImageData: () => ({ data: blank, width: 48, height: 48 }),
+        } as unknown as CanvasRenderingContext2D,
+        48,
+        48,
+        true
+      );
+      expect(blankRes.linePixelCount).toBe(0);
+      expect(blankRes.regionCount).toBe(0);
+
+      // Faint white stroke on starry_midnight detects edges cleanly when paperBgRgb is midnight blue
+      const midnightBox = new Uint8ClampedArray(48 * 48 * 4);
+      for (let y = 12; y < 36; y++) {
+        for (let x = 12; x < 36; x++) {
+          const p = (y * 48 + x) * 4;
+          midnightBox[p] = 255;
+          midnightBox[p + 1] = 255;
+          midnightBox[p + 2] = 255;
+          midnightBox[p + 3] = 90;
+        }
+      }
+      const midnightMask = computeSobelClosedEdgeMask(midnightBox, 48, 48, 28, [30, 37, 66]);
+      expect(midnightMask[24 * 48 + 12]).toBe(1);
     } finally {
       globalThis.document = prevDoc;
     }

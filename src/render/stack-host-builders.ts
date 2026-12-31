@@ -406,6 +406,17 @@ export function performStackResizeArtboard(
       remap.sy ?? 0
     );
   } else {
+    const ink = s.coloring.getLineArtCanvas();
+    const reg = s.coloring.getRegionMap();
+    if (
+      (ink && (ink.width !== width || ink.height !== height)) ||
+      (reg && (reg.width !== width || reg.height !== height))
+    ) {
+      const activePageId = s.coloring.getActivePageId();
+      if (!activePageId || !s.coloring.applyCachedPageSync(activePageId, s.registry, width, height)) {
+        s.coloring.clear(s.registry);
+      }
+    }
     s.stickers.clampInstancesToBounds(width, height);
   }
   if (s.displayViewport.width <= 0 || s.displayViewport.height <= 0) {
@@ -419,6 +430,7 @@ export function performStackResizeArtboard(
 export function performStackResetBlank(s: StackInternalState): void {
   disposeStarryInkTintCache(s.registry);
   resetSmudgeCache();
+  s.ripples.length = 0;
   resetLayerStylesOp(s.layerVisible, s.layerOpacity, s.layerBlendMode);
   for (let i = 0; i < s.layerHasPixels.length; i++) s.layerHasPixels[i] = false;
   s.activeStrokes.clear();
@@ -594,6 +606,11 @@ export function evictStackUnpinnedRegionMasksOp(
   const pinned = new Set<number>();
   for (const st of activeStrokes.values()) {
     if (st.lockedRegionId > 0) pinned.add(st.lockedRegionId);
+    if (st.lockedRegionIds) {
+      for (const rid of st.lockedRegionIds) {
+        if (rid > 0) pinned.add(rid);
+      }
+    }
   }
   return coloring.evictUnpinnedRegionMasks(registry, pinned);
 }
@@ -638,7 +655,13 @@ export const extractStackColoringLinesOp = (s: StackInternalState) =>
     s.layers.length,
     s.logicalWidth,
     s.logicalHeight,
-    s.registry
+    s.registry,
+    {
+      layerOpacity: s.layerOpacity,
+      layerBlendMode: s.layerBlendMode,
+      activePaper: s.activePaper,
+      stickers: s.stickers,
+    }
   );
 
 /** Samples the composited pixel hex color at logical `(x, y)` on active stack state. */

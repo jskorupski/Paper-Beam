@@ -1,8 +1,10 @@
 import { getMarkerGlazePasses, getWetCommitAlpha, getWetCompositeOp } from '../core/brush-math';
-import type { BrushEdgeMode, BrushToolId } from '../core/types';
-import type { RegionClipMask } from './coloring-layer-controller';
+import { expandSymmetryPoint } from '../core/fold-math';
+import type { BrushEdgeMode, BrushToolId, QuantizedPoint } from '../core/types';
+import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
+import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
 import { compositePatternWetTiles } from './pattern-wet-compositor';
-import type { ActiveStrokeState } from './stroke-executor';
+import { type ActiveStrokeState, stampActiveStrokeDab } from './stroke-executor';
 import {
   clearWatercolorStrokeCache,
   compositeWatercolorTiles,
@@ -124,4 +126,87 @@ export function commitActiveStrokeWetTiles(params: {
     patternTile: stroke.patternTile,
   });
   trimWatercolorTailTilePool();
+}
+
+export function collectPinnedRegionsAndSymSurface(
+  activeStrokes: ReadonlyMap<number, ActiveStrokeState>,
+  pointerId: number
+): { pinnedRegions: Set<number>; symMaskSurfaceId: string } {
+  const pinnedRegions = new Set<number>();
+  let hasPrimarySymMask = false;
+  for (const active of activeStrokes.values()) {
+    if (active.pointerId === pointerId) continue;
+    if (active.lockedRegionId > 0) pinnedRegions.add(active.lockedRegionId);
+    if (active.lockedRegionIds) {
+      for (const rid of active.lockedRegionIds) {
+        if (rid > 0) pinnedRegions.add(rid);
+      }
+    }
+    if (active.clipMask?.surfaceId === 'l2-sym-mask') hasPrimarySymMask = true;
+  }
+  return {
+    pinnedRegions,
+    symMaskSurfaceId: hasPrimarySymMask ? `l2-sym-mask-${pointerId}` : 'l2-sym-mask',
+  };
+}
+
+/**
+ * Attempts to resolve a deferred thick-ink `No Spill` lock when an in-flight stroke enters a valid region.
+ * Returns `true` when the stroke is now locked/unlocked and ready to stamp; `false` if still on thick ink.
+ */
+export function resolvePendingNoSpillStrokeLock(params: {
+  stroke: ActiveStrokeState;
+  pt: QuantizedPoint;
+  activeStrokes: ReadonlyMap<number, ActiveStrokeState>;
+  coloring: ColoringLayerController;
+  registry: CanvasSurfaceRegistry;
+  wetPool: WetTilePool;
+  layerCtx: CanvasRenderingContext2D | undefined;
+  logicalWidth: number;
+  logicalHeight: number;
+}): boolean {
+  const { stroke, pt, activeStrokes, coloring, registry, wetPool, layerCtx, logicalWidth, logicalHeight } =
+    params;
+  if (!stroke.pendingNoSpillLock) return true;
+  const touchPts =
+    stroke.symmetry !== 'none'
+      ? expandSymmetryPoint(pt.x, pt.y, stroke.symmetryCenter.x, stroke.symmetryCenter.y, stroke.symmetry, 0)
+      : [pt];
+  const { pinnedRegions, symMaskSurfaceId } = collectPinnedRegionsAndSymSurface(
+    activeStrokes,
+    stroke.pointerId
+  );
+  const locked = coloring.getLockedStrokeRegions(touchPts, registry, pinnedRegions, symMaskSurfaceId);
+  if (locked.lockedRegionId > 0 && locked.clipMask) {
+    stroke.lockedRegionId = locked.lockedRegionId;
+    stroke.lockedRegionIds = locked.lockedRegionIds;
+    stroke.clipMask = locked.clipMask;
+    stroke.pendingNoSpillLock = false;
+  } else if (touchPts.every((p) => coloring.getRegionAt(p.x, p.y) === 0)) {
+    return false;
+  } else {
+    stroke.lockedRegionId = 0;
+    stroke.lockedRegionIds = undefined;
+    stroke.clipMask = null;
+    stroke.pendingNoSpillLock = false;
+  }
+  stroke.points = [pt];
+  stroke.committedSegIdx = 0;
+  stroke.carry = 0;
+  stroke.arcDist = 0;
+  stroke.dabIndex = 0;
+  stroke.prevX = pt.x;
+  stroke.prevY = pt.y;
+  stroke.prevCopies?.clear();
+  if (layerCtx) {
+    stampActiveStrokeDab(
+      stroke,
+      { x: pt.x, y: pt.y, p: pt.p, t: pt.t, a: pt.a, arcDist: 0, velocityPxPerMs: 0 },
+      layerCtx,
+      wetPool,
+      logicalWidth,
+      logicalHeight
+    );
+  }
+  return true;
 }

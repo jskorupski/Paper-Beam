@@ -60,12 +60,23 @@ export function freehandFloodFill(
   let sp = 0;
   const maxDist = tolerance * 2;
   const checkGap = startAlpha < FREEHAND_GAP_CLOSE_ALPHA;
+  const isBarrierAlpha = (i: number): boolean => !visited[i] && rgba[i * 4 + 3] >= FREEHAND_GAP_CLOSE_ALPHA;
 
   const matches = (idx: number): boolean => {
     if (visited[idx]) return false;
     const p = idx * 4;
     const a = rgba[p + 3];
-    if (checkGap && a >= 180) return false;
+    if (checkGap) {
+      if (a >= FREEHAND_GAP_CLOSE_ALPHA) return false;
+      const py = (idx / width) | 0;
+      const px = idx - py * width;
+      if (px > 0 && px + 1 < width && isBarrierAlpha(idx - 1) && isBarrierAlpha(idx + 1)) {
+        return false;
+      }
+      if (py > 0 && py + 1 < height && isBarrierAlpha(idx - width) && isBarrierAlpha(idx + width)) {
+        return false;
+      }
+    }
     let r = 255;
     let g = 255;
     let b = 255;

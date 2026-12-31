@@ -98,12 +98,23 @@ export function fillFreehandRegionWithPatternRgba(
   let sp = 0;
   const maxDist = tolerance * 2;
   const checkGap = startAlpha < FREEHAND_GAP_CLOSE_ALPHA;
+  const isBarrierAlpha = (i: number): boolean => !visited[i] && rgba[i * 4 + 3] >= FREEHAND_GAP_CLOSE_ALPHA;
 
   const matches = (idx: number): boolean => {
     if (visited[idx]) return false;
     const p = idx * 4;
     const a = rgba[p + 3];
-    if (checkGap && a >= 180) return false;
+    if (checkGap) {
+      if (a >= FREEHAND_GAP_CLOSE_ALPHA) return false;
+      const py = (idx / width) | 0;
+      const px = idx - py * width;
+      if (px > 0 && px + 1 < width && isBarrierAlpha(idx - 1) && isBarrierAlpha(idx + 1)) {
+        return false;
+      }
+      if (py > 0 && py + 1 < height && isBarrierAlpha(idx - width) && isBarrierAlpha(idx + width)) {
+        return false;
+      }
+    }
     let r = 255;
     let g = 255;
     let b = 255;
@@ -202,17 +213,20 @@ export function fillFreehandRegionWithPatternRgba(
   return filledCount > 0;
 }
 
+const expandedPatternCanvasCache = new WeakMap<
+  HTMLCanvasElement,
+  Map<PatternTilingMode, HTMLCanvasElement>
+>();
+
 const patternRgbaCache = new WeakMap<
   HTMLCanvasElement,
-  Map<
-    PatternTilingMode,
-    { data: Uint8ClampedArray; width: number; height: number; repeatCanvas: HTMLCanvasElement }
-  >
+  Map<PatternTilingMode, { data: Uint8ClampedArray; width: number; height: number }>
 >();
 
 function buildExpandedPatternCanvas(
   patternTile: HTMLCanvasElement,
-  tiling: PatternTilingMode
+  tiling: PatternTilingMode,
+  willReadFrequently = false
 ): HTMLCanvasElement {
   const tw = patternTile.width;
   const th = patternTile.height;
@@ -221,7 +235,9 @@ function buildExpandedPatternCanvas(
   const canvas = document.createElement('canvas');
   canvas.width = patW;
   canvas.height = patH;
-  const sCtx = canvas.getContext('2d', { willReadFrequently: true });
+  const sCtx = willReadFrequently
+    ? canvas.getContext('2d', { willReadFrequently: true })
+    : canvas.getContext('2d');
   if (!sCtx) return canvas;
   sCtx.drawImage(patternTile, 0, 0);
   if (tiling === 'brick') {
@@ -234,29 +250,51 @@ function buildExpandedPatternCanvas(
   return canvas;
 }
 
+/** Returns a GPU-ready repeat canvas for `tiling` without triggering `getImageData` readbacks. */
+function getExpandedPatternCanvas(
+  patternTile: HTMLCanvasElement,
+  tiling: PatternTilingMode
+): HTMLCanvasElement {
+  if (tiling !== 'brick' && tiling !== 'half_drop') {
+    return patternTile;
+  }
+  let byTiling = expandedPatternCanvasCache.get(patternTile);
+  const existing = byTiling?.get(tiling);
+  if (existing && existing.width > 0 && existing.height > 0) return existing;
+  const canvas = buildExpandedPatternCanvas(patternTile, tiling, false);
+  if (!byTiling) {
+    byTiling = new Map();
+    expandedPatternCanvasCache.set(patternTile, byTiling);
+  }
+  byTiling.set(tiling, canvas);
+  return canvas;
+}
+
+/** Lazily extracts CPU RGBA bytes for freehand/unmasked pattern flood-fill fallback only. */
 function extractPatternRgba(
   patternTile: HTMLCanvasElement,
   tiling: PatternTilingMode
-): { data: Uint8ClampedArray; width: number; height: number; repeatCanvas: HTMLCanvasElement } | null {
+): { data: Uint8ClampedArray; width: number; height: number } | null {
   let byTiling = patternRgbaCache.get(patternTile);
   const existing = byTiling?.get(tiling);
   if (existing) return existing;
 
-  const canvas = buildExpandedPatternCanvas(patternTile, tiling);
-  const sCtx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!sCtx) {
+  const canvas = buildExpandedPatternCanvas(patternTile, tiling, true);
+  try {
+    const sCtx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!sCtx) return null;
+    const data = new Uint8ClampedArray(sCtx.getImageData(0, 0, canvas.width, canvas.height).data);
+    const entry = { data, width: canvas.width, height: canvas.height };
+    if (!byTiling) {
+      byTiling = new Map();
+      patternRgbaCache.set(patternTile, byTiling);
+    }
+    byTiling.set(tiling, entry);
+    return entry;
+  } finally {
     canvas.width = 0;
     canvas.height = 0;
-    return null;
   }
-  const data = new Uint8ClampedArray(sCtx.getImageData(0, 0, canvas.width, canvas.height).data);
-  const entry = { data, width: canvas.width, height: canvas.height, repeatCanvas: canvas };
-  if (!byTiling) {
-    byTiling = new Map();
-    patternRgbaCache.set(patternTile, byTiling);
-  }
-  byTiling.set(tiling, entry);
-  return entry;
 }
 
 /**
@@ -278,12 +316,11 @@ export function applyPatternBucketFill(
   if (patternTile.width <= 0 || patternTile.height <= 0) return false;
   const effectiveTiling =
     tiling ?? (patternTile.dataset.patternTiling as PatternTilingMode | undefined) ?? 'grid';
-  const pat = extractPatternRgba(patternTile, effectiveTiling);
-  if (!pat) return false;
 
-  // Fast GPU path 1: freehand fill on blank canvas (e.g. background wallpaper fill)
+  // Fast GPU path 1: freehand fill on blank canvas (e.g. background wallpaper fill, 0 getImageData)
   if (!regionMap && options?.layerIsBlank) {
-    const pattern = layerCtx.createPattern(pat.repeatCanvas, 'repeat');
+    const repeatCanvas = getExpandedPatternCanvas(patternTile, effectiveTiling);
+    const pattern = layerCtx.createPattern(repeatCanvas, 'repeat');
     if (pattern) {
       layerCtx.save();
       layerCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -296,17 +333,23 @@ export function applyPatternBucketFill(
     }
   }
 
+  // Early exit on coloring ink wall (`rid === 0`) without allocating staging or reading pixels
+  if (regionMap && !options?.clipMask && snapToNearestRegion(regionMap, x, y) <= 0) {
+    return false;
+  }
+
   // Fast GPU path 2: coloring region with cached clipMask (`0` getImageData, `rw x rh` only)
   if (regionMap && options?.clipMask) {
     const mask = options.clipMask;
+    const repeatCanvas = getExpandedPatternCanvas(patternTile, effectiveTiling);
     const staging = document.createElement('canvas');
     staging.width = mask.width;
     staging.height = mask.height;
-    const sCtx = staging.getContext('2d');
-    if (sCtx) {
-      try {
+    try {
+      const sCtx = staging.getContext('2d');
+      if (sCtx) {
         sCtx.drawImage(mask.canvas, 0, 0);
-        const pattern = sCtx.createPattern(pat.repeatCanvas, 'repeat');
+        const pattern = sCtx.createPattern(repeatCanvas, 'repeat');
         if (pattern) {
           sCtx.globalCompositeOperation = 'source-in';
           sCtx.translate(-mask.offsetX, -mask.offsetY);
@@ -330,23 +373,22 @@ export function applyPatternBucketFill(
           layerCtx.restore();
           return true;
         }
-      } finally {
-        staging.width = 0;
-        staging.height = 0;
       }
+    } finally {
+      staging.width = 0;
+      staging.height = 0;
     }
   }
+
+  const pat = extractPatternRgba(patternTile, effectiveTiling);
+  if (!pat) return false;
 
   const staging = document.createElement('canvas');
   staging.width = logicalWidth;
   staging.height = logicalHeight;
-  const sCtx = staging.getContext('2d', { willReadFrequently: true });
-  if (!sCtx) {
-    staging.width = 0;
-    staging.height = 0;
-    return false;
-  }
   try {
+    const sCtx = staging.getContext('2d', { willReadFrequently: true });
+    if (!sCtx) return false;
     sCtx.drawImage(layerCtx.canvas, 0, 0);
     const layerImg = sCtx.getImageData(0, 0, logicalWidth, logicalHeight);
     const rid = regionMap ? snapToNearestRegion(regionMap, x, y) : 0;
