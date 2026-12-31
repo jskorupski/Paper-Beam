@@ -715,6 +715,7 @@ export function wireStudioViewportLifecycle(params: {
   isStickerDrawerOpen: () => boolean;
   setStickerVisibilityCb: (cb: (open: boolean) => void) => void;
   isSheetLoading: () => boolean;
+  isPointerDragging?: () => boolean;
   onEmptyColoringOrientationChange: (w: number, h: number) => void;
   onExpandedArtboard: () => void;
   onViewportClassCheck: () => void;
@@ -764,7 +765,8 @@ export function wireStudioViewportLifecycle(params: {
       params.isStickerDrawerOpen() ||
       params.isSheetLoading() ||
       params.stack.getZoom() > 1.01 ||
-      params.stack.getActiveStrokeCount() > 0,
+      params.stack.getActiveStrokeCount() > 0 ||
+      Boolean(params.isPointerDragging?.()),
     onEscape: params.onEscape,
     onHideFlush: params.onHideFlush,
   });

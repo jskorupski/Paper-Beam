@@ -15,6 +15,7 @@ export interface StickerInteractionController {
   commitCandidateSelect: (stickerId: string, pt: { x: number; y: number }, beginDrag: boolean) => boolean;
   onDragMove: (pt: { x: number; y: number }) => void;
   onDragEnd: () => void;
+  onDragCancel: () => void;
   deleteSelected: () => void;
 }
 
@@ -162,12 +163,25 @@ export function createStickerInteractionController(ctx: {
         return;
       }
 
-      const nextCx = Math.round(pt.x + drag.offsetX);
-      const nextCy = Math.round(pt.y + drag.offsetY);
+      const dims = ctx.stack.getDimensions();
+      const padX = Math.min(24, dims.width * 0.08);
+      const padY = Math.min(24, dims.height * 0.08);
+      const nextCx = Math.round(Math.max(padX, Math.min(dims.width - padX, pt.x + drag.offsetX)));
+      const nextCy = Math.round(Math.max(padY, Math.min(dims.height - padY, pt.y + drag.offsetY)));
       if (Math.hypot(nextCx - drag.startCx, nextCy - drag.startCy) >= 1) {
         drag.moved = true;
       }
       ctx.stack.transformSelectedSticker(nextCx, nextCy, { recordCommand: false });
+    },
+    onDragCancel: () => {
+      const current = drag;
+      drag = null;
+      if (!current) return;
+      ctx.stack.transformSelectedSticker(current.startCx, current.startCy, {
+        scale: current.startScale,
+        rotationRad: current.startRotationRad,
+        recordCommand: false,
+      });
     },
     onDragEnd: () => {
       const current = drag;

@@ -456,7 +456,7 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     prefs.tier === 'studio' && isCompactTabletViewport() && hasColoring
   );
 
-  const zoomed = zoom > 1.05;
+  const zoomed = zoom > 1.01;
   const zoomIconHref = zoomed ? '#icon-zoom-out' : '#icon-zoom';
   const zoomBtn = document.getElementById('btn-phone-zoom');
   if (zoomBtn) {

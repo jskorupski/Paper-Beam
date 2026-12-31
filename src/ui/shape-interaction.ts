@@ -276,6 +276,21 @@ export class ShapeInteractionController {
     this.syncTriggerAttrs();
   }
 
+  private getTapThresholdLogical(): number {
+    if (
+      typeof this.stack.getSheetClientRect === 'function' &&
+      typeof this.stack.getDimensions === 'function'
+    ) {
+      const sheetRect = this.stack.getSheetClientRect();
+      const dims = this.stack.getDimensions();
+      if (sheetRect && sheetRect.width > 0 && dims && dims.width > 0) {
+        const displayScale = sheetRect.width / Math.max(1, dims.width);
+        return Math.max(12, Math.min(56, 10 / Math.max(0.15, displayScale)));
+      }
+    }
+    return TAP_THRESHOLD_PX;
+  }
+
   private getStampRadius(): number {
     const prefs = this.getPrefs();
     return resolveShapeStampRadius(
@@ -452,7 +467,7 @@ export class ShapeInteractionController {
       return;
     }
     const dist = Math.hypot(pt.x - this.dragStart.x, pt.y - this.dragStart.y);
-    if (!this.hasDraggedBeyondTap && dist < TAP_THRESHOLD_PX) return;
+    if (!this.hasDraggedBeyondTap && dist < this.getTapThresholdLogical()) return;
     this.hasDraggedBeyondTap = true;
 
     if (this.dragMode === 'box') {
@@ -487,7 +502,7 @@ export class ShapeInteractionController {
 
     const stampR = this.getStampRadius();
     const dist = Math.hypot(pt.x - start.x, pt.y - start.y);
-    const isTap = !dragged && dist < TAP_THRESHOLD_PX;
+    const isTap = !dragged && dist < this.getTapThresholdLogical();
     let cx = start.x;
     let cy = start.y;
     let rx = stampR;

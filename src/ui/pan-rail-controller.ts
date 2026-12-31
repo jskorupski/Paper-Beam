@@ -38,6 +38,7 @@ export class PanRailController {
   private lastMatH = 1;
   private lastLayout: PanRailLayoutResult | null = null;
   private gestureActive = false;
+  private listenerAbort = new AbortController();
 
   constructor(
     private shell: HTMLElement,
@@ -53,6 +54,13 @@ export class PanRailController {
     this.thumbH = document.getElementById('pan-thumb-h');
     this.thumbV = document.getElementById('pan-thumb-v');
     this.bindControls();
+  }
+
+  dispose(): void {
+    this.listenerAbort.abort();
+    this.activeScrubAxis = null;
+    this.railH?.classList.remove('is-dragging');
+    this.railV?.classList.remove('is-dragging');
   }
 
   /** Locks rail visibility during active 2-finger pinch/pan so canvas layout never shifts mid-gesture. */
@@ -154,71 +162,105 @@ export class PanRailController {
 
   private bindRailScrub(rail: HTMLElement | null, axis: 'x' | 'y'): void {
     if (!rail) return;
+    const { signal } = this.listenerAbort;
     let activePointerId: number | null = null;
-    rail.addEventListener('pointerdown', (e) => {
-      if (this.isBlocked()) return;
-      if (e.button > 0 && e.pointerType === 'mouse') return;
-      e.preventDefault();
-      activePointerId = e.pointerId;
-      this.activeScrubAxis = axis;
-      this.grabOffsetPx = this.computeGrabOffset(axis, e.clientX, e.clientY);
-      rail.classList.add('is-dragging');
-      try {
-        rail.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore synthetic test pointers
-      }
-      this.scrubAxisFromPointer(axis, e.clientX, e.clientY);
-      this.callbacks.onTapFeedback();
-    });
-    rail.addEventListener('pointermove', (e) => {
-      if (activePointerId !== e.pointerId) return;
-      e.preventDefault();
-      this.scrubAxisFromPointer(axis, e.clientX, e.clientY);
-    });
-    const release = (e: PointerEvent) => {
-      if (activePointerId !== e.pointerId) return;
+    const stopDrag = () => {
+      if (activePointerId === null) return;
       activePointerId = null;
-      this.activeScrubAxis = null;
+      if (this.activeScrubAxis === axis) this.activeScrubAxis = null;
       rail.classList.remove('is-dragging');
       this.sync();
     };
-    rail.addEventListener('pointerup', release);
-    rail.addEventListener('pointercancel', release);
-    rail.addEventListener('lostpointercapture', release);
+    rail.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.isBlocked() || this.activeScrubAxis !== null || activePointerId !== null) return;
+        if (e.button > 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        activePointerId = e.pointerId;
+        this.activeScrubAxis = axis;
+        this.grabOffsetPx = this.computeGrabOffset(axis, e.clientX, e.clientY);
+        rail.classList.add('is-dragging');
+        try {
+          rail.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic test pointers
+        }
+        this.scrubAxisFromPointer(axis, e.clientX, e.clientY);
+        this.callbacks.onTapFeedback();
+      },
+      { signal }
+    );
+    const onMove = (e: PointerEvent) => {
+      if (activePointerId !== e.pointerId) return;
+      if (e.cancelable) e.preventDefault();
+      this.scrubAxisFromPointer(axis, e.clientX, e.clientY);
+    };
+    const release = (e: PointerEvent) => {
+      if (activePointerId !== e.pointerId) return;
+      stopDrag();
+    };
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pointermove', onMove, { signal });
+      window.addEventListener('pointerup', release, { signal });
+      window.addEventListener('pointercancel', release, { signal });
+      window.addEventListener('blur', stopDrag, { signal });
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.hidden) stopDrag();
+        },
+        { signal }
+      );
+    }
+    rail.addEventListener(
+      'lostpointercapture',
+      (e) => {
+        if (activePointerId !== e.pointerId) return;
+        if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
+        stopDrag();
+      },
+      { signal }
+    );
 
-    rail.addEventListener('keydown', (e) => {
-      if (this.isBlocked()) return;
-      if (axis === 'x') {
-        if (e.key === 'ArrowLeft') {
-          e.preventDefault();
-          this.nudgeAxis('x', -1);
-        } else if (e.key === 'ArrowRight') {
-          e.preventDefault();
-          this.nudgeAxis('x', 1);
-        } else if (e.key === 'Home' && this.lastLayout) {
-          e.preventDefault();
-          this.stack.setZoom(this.stack.getZoom(), this.lastLayout.maxPanX, this.stack.getPan().y);
-        } else if (e.key === 'End' && this.lastLayout) {
-          e.preventDefault();
-          this.stack.setZoom(this.stack.getZoom(), -this.lastLayout.maxPanX, this.stack.getPan().y);
+    rail.addEventListener(
+      'keydown',
+      (e) => {
+        if (this.isBlocked()) return;
+        if (axis === 'x') {
+          if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            this.nudgeAxis('x', -1);
+          } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            this.nudgeAxis('x', 1);
+          } else if (e.key === 'Home' && this.lastLayout) {
+            e.preventDefault();
+            this.stack.setZoom(this.stack.getZoom(), this.lastLayout.maxPanX, this.stack.getPan().y);
+          } else if (e.key === 'End' && this.lastLayout) {
+            e.preventDefault();
+            this.stack.setZoom(this.stack.getZoom(), -this.lastLayout.maxPanX, this.stack.getPan().y);
+          }
+        } else {
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            this.nudgeAxis('y', -1);
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            this.nudgeAxis('y', 1);
+          } else if (e.key === 'Home' && this.lastLayout) {
+            e.preventDefault();
+            this.stack.setZoom(this.stack.getZoom(), this.stack.getPan().x, this.lastLayout.maxPanY);
+          } else if (e.key === 'End' && this.lastLayout) {
+            e.preventDefault();
+            this.stack.setZoom(this.stack.getZoom(), this.stack.getPan().x, -this.lastLayout.maxPanY);
+          }
         }
-      } else {
-        if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          this.nudgeAxis('y', -1);
-        } else if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          this.nudgeAxis('y', 1);
-        } else if (e.key === 'Home' && this.lastLayout) {
-          e.preventDefault();
-          this.stack.setZoom(this.stack.getZoom(), this.stack.getPan().x, this.lastLayout.maxPanY);
-        } else if (e.key === 'End' && this.lastLayout) {
-          e.preventDefault();
-          this.stack.setZoom(this.stack.getZoom(), this.stack.getPan().x, -this.lastLayout.maxPanY);
-        }
-      }
-    });
+      },
+      { signal }
+    );
   }
 
   private bindControls(): void {
@@ -352,6 +394,12 @@ export class PanRailController {
       this.trackSpanV = 0;
     }
     this.lastLayout = layout;
+    if (this.railH && this.railH.hidden !== !layout.showH) {
+      this.railH.hidden = !layout.showH;
+    }
+    if (this.railV && this.railV.hidden !== !layout.showV) {
+      this.railV.hidden = !layout.showV;
+    }
     this.prevVisibleH = this.applyRailState(
       'x',
       this.railH,

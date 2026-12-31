@@ -547,7 +547,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onTogglePhoneZoom: () => {
       h.clearAutoFillPending?.();
-      const zoomed = h.stack.getZoom() > 1.05;
+      const zoomed = h.stack.getZoom() > 1.01;
       if (zoomed) {
         h.setLastFillPan(h.stack.getPan());
         h.stack.setZoom(1, 0, 0);

@@ -275,12 +275,32 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   );
 
   const placeStickerWithCap = (assetId: string, finish: 'matte' | 'sparkle' | 'holo', scale?: number) => {
-    if (ctx.stack.stickers.getInstances().length >= MAX_STICKERS_PER_SHEET) {
+    const existingCount = ctx.stack.stickers.getInstances().length;
+    if (existingCount >= MAX_STICKERS_PER_SHEET) {
       ctx.sound.playUndoCue(false);
       showInfoToast(ctx.shell, 'Sticker sheet is full! Remove one to add more.');
       return false;
     }
-    const cmd = ctx.stack.placeSticker(assetId, ctx.getPrefs().tier, undefined, undefined, finish, scale);
+    let cx: number | undefined;
+    let cy: number | undefined;
+    const zoom = ctx.stack.getZoom();
+    if (zoom > 1.01) {
+      const dims = ctx.stack.getDimensions();
+      const pan = ctx.stack.getPan();
+      let px = dims.width * 0.5 - pan.x;
+      let py = dims.height * 0.5 - pan.y;
+      if (existingCount > 0) {
+        const angle = ((existingCount - 1) % 8) * (Math.PI / 4);
+        const radius = (22 + Math.floor((existingCount - 1) / 8) * 18) / Math.max(1, zoom);
+        px += Math.cos(angle) * radius;
+        py += Math.sin(angle) * radius;
+      }
+      const padX = Math.min(96, dims.width * 0.5);
+      const padY = Math.min(96, dims.height * 0.5);
+      cx = Math.round(Math.max(padX, Math.min(dims.width - padX, px)));
+      cy = Math.round(Math.max(padY, Math.min(dims.height - padY, py)));
+    }
+    const cmd = ctx.stack.placeSticker(assetId, ctx.getPrefs().tier, cx, cy, finish, scale);
     bucketPop();
     ctx.syncUndoRedoUi();
     ctx.syncFolioHeader();
@@ -416,7 +436,13 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
 
 export { bindAppDebugApi, closeAllStudioDialogs };
 
-export function dismissOpenDeskPopoverIfAny(): boolean {
+export function isDesktopMixPanelVisible(): boolean {
+  if (isPhoneViewport()) return false;
+  const mixEl = document.getElementById('tier-color-controls');
+  return Boolean(mixEl && !mixEl.hidden);
+}
+
+export function dismissOpenDeskPopoverIfAny(closeDesktopMix?: () => void): boolean {
   for (const id of [
     'brush-popover',
     'addons-popover',
@@ -428,6 +454,7 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
     const el = document.getElementById(id);
     if (el && !el.hidden) {
       closeDeskPopovers();
+      closeDesktopMix?.();
       return true;
     }
   }
@@ -439,6 +466,13 @@ export function dismissOpenDeskPopoverIfAny(): boolean {
         return true;
       }
     }
+  } else if (isDesktopMixPanelVisible()) {
+    if (closeDesktopMix) closeDesktopMix();
+    else {
+      const mixEl = document.getElementById('tier-color-controls');
+      if (mixEl) mixEl.hidden = true;
+    }
+    return true;
   }
   return false;
 }

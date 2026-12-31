@@ -291,7 +291,11 @@ export class StickerLayerManager {
     const hh = dims.height * 0.5;
 
     if (includeHandles) {
-      const handleR = Math.max(28, 24 / effScale);
+      const minHalfDim = Math.min(hw, hh);
+      if (Math.hypot(lx, ly) <= minHalfDim * 0.45) {
+        return 'move';
+      }
+      const handleR = Math.min(Math.max(28, 24 / effScale), minHalfDim * 0.65);
       const drawR = Math.max(7, Math.min(18, 7 / Math.max(0.25, effScale)));
       const stemOffset = displayScale === 1 ? 26 : Math.max(26, drawR * 2.8);
       if (Math.hypot(lx, ly - (-hh - stemOffset)) <= handleR + 4) {
