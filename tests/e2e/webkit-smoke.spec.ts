@@ -1,19 +1,17 @@
-import { type Browser, expect, test, webkit } from '@playwright/test';
+import fs from 'node:fs';
+import { expect, test, webkit } from '@playwright/test';
 
 test.describe('WebKit Canvas & IndexedDB Smoke', () => {
-  test('draws stroke, tests undo to blank, redraws, and survives reload via IndexedDB', async ({
+  test('draws stroke, tests undo to blank, verifies touch lostpointercapture(0,0) zero-streak, and survives reload via IndexedDB', async ({
     browserName,
     baseURL,
   }) => {
     test.skip(browserName !== 'webkit', 'WebKit-only smoke test');
+    const executable = webkit.executablePath();
+    test.skip(!fs.existsSync(executable), `WebKit binary is not installed at ${executable}`);
 
-    let browser: Browser | null = null;
-    try {
-      browser = await webkit.launch({ headless: true });
-    } catch (err) {
-      test.skip(true, `WebKit did not launch cleanly: ${String(err)}`);
-      return;
-    }
+    // Launch without blanket skip-catch so a broken runnable WebKit fails loudly instead of silently skipping
+    const browser = await webkit.launch({ headless: true });
 
     const context = await browser.newContext({
       viewport: { width: 1024, height: 768 },
@@ -61,13 +59,105 @@ test.describe('WebKit Canvas & IndexedDB Smoke', () => {
       const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
       expect(afterUndoHash).toBe(blankHash);
 
+      // Safari touch stroke + lostpointercapture(0,0) must stay active and finish with zero streak to (0,0)
       await page.locator('[data-swatch-id="cobalt"]').click();
-      await page.mouse.move(canvasBox.x + canvasBox.width * 0.28, canvasBox.y + canvasBox.height * 0.6);
-      await page.mouse.down();
-      await page.mouse.move(canvasBox.x + canvasBox.width * 0.74, canvasBox.y + canvasBox.height * 0.65, {
-        steps: 8,
+      const beforeTouchCorner = await page.evaluate(() => {
+        const dbg = window.__STUDIO_DEBUG__;
+        if (!dbg) return null;
+        const { width: w, height: h } = dbg.getDimensions();
+        return {
+          corner: dbg.readCanvasPixel(4, 4),
+          upperLeft: dbg.readCanvasPixel(Math.round(w * 0.12), Math.round(h * 0.12)),
+        };
       });
-      await page.mouse.up();
+      const tx0 = canvasBox.x + canvasBox.width * 0.32;
+      const ty0 = canvasBox.y + canvasBox.height * 0.62;
+      await page.evaluate(
+        ({ x, y }) => {
+          const c = document.getElementById('studio-canvas');
+          if (!c) return;
+          c.dispatchEvent(
+            new PointerEvent('pointerdown', {
+              bubbles: true,
+              pointerId: 41,
+              pointerType: 'touch',
+              clientX: x,
+              clientY: y,
+              width: 52,
+              height: 52,
+            })
+          );
+          c.dispatchEvent(
+            new PointerEvent('pointermove', {
+              bubbles: true,
+              pointerId: 41,
+              pointerType: 'touch',
+              clientX: x + 120,
+              clientY: y + 18,
+              width: 52,
+              height: 52,
+            })
+          );
+          c.dispatchEvent(
+            new PointerEvent('lostpointercapture', {
+              bubbles: false,
+              pointerId: 41,
+              pointerType: 'touch',
+              clientX: 0,
+              clientY: 0,
+              buttons: 0,
+            })
+          );
+        },
+        { x: tx0, y: ty0 }
+      );
+      await expect
+        .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? 0))
+        .toBe(1);
+
+      await page.evaluate(
+        ({ x, y }) => {
+          const c = document.getElementById('studio-canvas');
+          c?.dispatchEvent(
+            new PointerEvent('pointermove', {
+              bubbles: true,
+              pointerId: 41,
+              pointerType: 'touch',
+              clientX: x + 220,
+              clientY: y + 24,
+              width: 52,
+              height: 52,
+            })
+          );
+          window.dispatchEvent(
+            new PointerEvent('pointerup', {
+              bubbles: true,
+              pointerId: 41,
+              pointerType: 'touch',
+              clientX: x + 220,
+              clientY: y + 24,
+              width: 52,
+              height: 52,
+            })
+          );
+        },
+        { x: tx0, y: ty0 }
+      );
+      await expect
+        .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1))
+        .toBe(0);
+      await expect(page.locator('#app-shell')).toHaveAttribute('data-stroke-active', 'false');
+
+      const afterTouchCorner = await page.evaluate(() => {
+        const dbg = window.__STUDIO_DEBUG__;
+        if (!dbg) return null;
+        const { width: w, height: h } = dbg.getDimensions();
+        return {
+          corner: dbg.readCanvasPixel(4, 4),
+          upperLeft: dbg.readCanvasPixel(Math.round(w * 0.12), Math.round(h * 0.12)),
+        };
+      });
+      expect(afterTouchCorner).toEqual(beforeTouchCorner);
 
       await expect
         .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)

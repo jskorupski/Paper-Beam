@@ -622,7 +622,17 @@ test.describe('PaperBeam Studio Core Flows', () => {
     expect(afterOutsideUpHash).not.toBe(cleanHash);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(1);
 
-    // 3. Color another stroke and dispatch synthetic lostpointercapture before pointerup -> stroke must remain committed
+    // 3. Color another stroke and dispatch synthetic lostpointercapture(0,0) before pointerup -> committed with zero (0,0) streak
+    const beforeLostCaptureRay = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return null;
+      const { width: w, height: h } = dbg.getDimensions();
+      return [
+        dbg.readCanvasPixel(4, 4),
+        dbg.readCanvasPixel(Math.round(w * 0.12), Math.round(h * 0.12)),
+        dbg.readCanvasPixel(Math.round(w * 0.24), Math.round(h * 0.24)),
+      ];
+    });
     await selectSwatch(page, 'cobalt');
     await page.mouse.move(startX - 18, startY + 20);
     await page.mouse.down();
@@ -634,12 +644,29 @@ test.describe('PaperBeam Studio Core Flows', () => {
           bubbles: false,
           pointerId: 1,
           pointerType: 'mouse',
+          clientX: 0,
+          clientY: 0,
           buttons: 0,
         })
       );
     });
     await page.mouse.up();
-    await page.waitForTimeout(80);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1))
+      .toBe(0);
+    await expect(page.locator('#app-shell')).toHaveAttribute('data-stroke-active', 'false');
+
+    const afterLostCaptureRay = await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return null;
+      const { width: w, height: h } = dbg.getDimensions();
+      return [
+        dbg.readCanvasPixel(4, 4),
+        dbg.readCanvasPixel(Math.round(w * 0.12), Math.round(h * 0.12)),
+        dbg.readCanvasPixel(Math.round(w * 0.24), Math.round(h * 0.24)),
+      ];
+    });
+    expect(afterLostCaptureRay).toEqual(beforeLostCaptureRay);
 
     const afterLostCaptureHash = await page.evaluate(
       () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''

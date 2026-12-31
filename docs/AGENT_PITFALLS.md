@@ -22,6 +22,7 @@ Known regressions and browser/hardware quirks grouped by subsystem. Scan the sec
 - **Never** calibrate `PALM_MAJOR_AXIS_PX` below `108` (`area 9000`): iOS WebKit reports `PointerEvent.width/height = 2 * UITouch.majorRadius ≈ 44–72 CSS px` for normal finger taps.
 - **Do** normalize coalesced and primary pointer timestamps into `performance.now()` (`Safari 27.2` emits OS-uptime `~8e11` timestamps on pointer events alongside `performance.now()` + `(0, 0)` on `lostpointercapture`).
 - **Never** commit `(0, 0)` on `touch`/`pen` `lostpointercapture`; commit `mouse` `lostpointercapture` at `lastClientPos`.
+- **Do** route all timed press-and-hold triggers (`0.8s` Tier, `1.5s` Gallery Delete, `2.0s` Parent Gate) through `src/input/hold-ring.ts` (`bindTimedHoldPointer` / `attachHoldInterruptListeners`) so `window.blur`, `visibilitychange(hidden)`, `lostpointercapture`, mid-hold `strokeActive`, hidden ancestors, and `> 28px` drift always cancel cleanly without leaving `.is-holding` or timers stuck.
 - **Do** gate `#ios-top-edge-guard` strictly inside `@media (display-mode: standalone)` + `@supports (-webkit-touch-callout: none)` in `desk-chrome.css` with high-specificity `body #app-shell` top padding so Android Chrome and browser tabs remain unaffected. Note iOS caches manifest/status-bar metadata at Add-to-Home-Screen install time until removed and re-added.
 - **Do** test iPad mini Safari browser-chrome heights (`744×1010`, `1133×630`) alongside standalone presets (`744×1133`, `1133×744`).
 
@@ -37,6 +38,8 @@ Known regressions and browser/hardware quirks grouped by subsystem. Scan the sec
 - **Do** clamp open `.visual-dialog` / `.gallery-dialog-card` heights using `100dvh` so rotating portrait↔landscape while open never pushes close/action buttons offscreen.
 - **Do** remember `src/styles/concentric-radii.css` imports last in `main.css` (place mobile radius/padding overrides inside its `@media` blocks), keep `index.html <= 45,000 bytes` (inject repeated SVG `<use>` markup via `desk-tool-grid.ts`), and park overflow studio styles in `craft-studios.css` to keep `modals-and-studios.css <= 800 lines`.
 - **Do** isolate persistent modifier classes (`.modifier-active`, `data-symmetry-active`, `.modifier-badge`) from `.popover-open` in `syncDeskPopoverTriggers`, preserve active `.paper-chip` contrast against Dark Mode overrides, and keep `.paper-viewport-grid { gap: 0 }` with `:not([hidden])` margins on Pan Rails + `.paper-mat { contain: layout style }`.
+- **Do** unhide BOTH `#pan-rail-h` and `#pan-rail-v` in `PanRailController.sync()` before measuring `trackSpanH` (`trackH.clientWidth`): reading `trackH` while `#pan-rail-v` is still hidden measures the unshrunk grid width and misaligns horizontal thumb travel.
+- **Do** include the desktop floating `Mix` panel (`#tier-color-controls`) in `dismissOpenDeskPopoverIfAny` / `shouldSuppressCanvasTap` alongside `suppressedTouchPointers` so tapping or 2-finger landing on the canvas to dismiss `Mix` never leaves a stray mark.
 
 ---
 
