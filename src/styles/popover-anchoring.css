@@ -340,3 +340,77 @@
     width: 14px;
   }
 }
+
+/* 6. Sticker Maker (`#sticker-own-pane`): single-row scrollable swatches + sticky Clear/Stick! above fold */
+#sticker-own-pane {
+  gap: 6px;
+}
+
+#sticker-own-pane .sticker-own-controls {
+  gap: 6px;
+  min-width: 0;
+}
+
+#sticker-color-row {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  width: 100%;
+  padding: 4px 2px;
+  touch-action: pan-x;
+  scrollbar-width: none;
+}
+
+#sticker-color-row::-webkit-scrollbar {
+  display: none;
+}
+
+#sticker-color-row > .sticker-color-btn {
+  flex: 0 0 auto;
+}
+
+#sticker-own-pane .sticker-own-actions {
+  position: sticky;
+  bottom: 0;
+  width: 100%;
+  padding-top: 2px;
+  background: var(--ceramic-cream);
+  z-index: 3;
+}
+
+@media (min-width: 700px) and (min-height: 451px) {
+  #sticker-studio-drawer #sticker-draw-canvas {
+    width: clamp(144px, min(42vw, 24dvh), 196px);
+    height: clamp(144px, min(42vw, 24dvh), 196px);
+  }
+}
+
+@media (max-height: 450px) and (orientation: landscape) {
+  #sticker-studio-drawer #sticker-own-pane {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  #sticker-studio-drawer #sticker-draw-canvas {
+    width: clamp(112px, 34dvh, 144px);
+    height: clamp(112px, 34dvh, 144px);
+  }
+
+  #sticker-studio-drawer #sticker-own-pane .sticker-own-controls {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  #sticker-studio-drawer #sticker-own-pane .sticker-own-actions {
+    gap: 6px;
+  }
+
+  #sticker-studio-drawer #btn-sticker-clear,
+  #sticker-studio-drawer #btn-sticker-commit {
+    min-width: 44px;
+    padding: 0 10px;
+  }
+}

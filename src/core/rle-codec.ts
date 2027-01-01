@@ -271,6 +271,42 @@ export function isCompressedRgbaBuffer(bytes: Uint8Array): boolean {
   );
 }
 
+/** Validates complete `PBR1`/`PBR2` header and packet bounds without allocating pixel buffers. */
+export function isValidCompressedRgbaBuffer(bytes: Uint8Array, expectedPixels: number): boolean {
+  if (!isCompressedRgbaBuffer(bytes)) return false;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magic = dv.getUint32(0, true);
+  if (dv.getUint32(4, true) !== expectedPixels) return false;
+  if (magic === MAGIC_V1) {
+    if (bytes.byteLength < 12) return false;
+    const pairCount = dv.getUint32(8, true);
+    if (bytes.byteLength !== 12 + pairCount * 8) return false;
+    let cursor = 0;
+    let off = 12;
+    for (let i = 0; i < pairCount; i++) {
+      cursor = Math.min(expectedPixels, cursor + dv.getUint32(off, true));
+      off += 8;
+    }
+    return cursor === expectedPixels;
+  }
+  let cursor = 0;
+  let off = 8;
+  while (off + 4 <= bytes.byteLength && cursor < expectedPixels) {
+    const ctrl = dv.getUint32(off, true);
+    off += 4;
+    if ((ctrl & REPEAT_FLAG) !== 0) {
+      if (off + 4 > bytes.byteLength) return false;
+      cursor = Math.min(expectedPixels, cursor + (ctrl & 0x7fffffff));
+      off += 4;
+    } else {
+      if (ctrl > (bytes.byteLength - off) >>> 2) return false;
+      cursor = Math.min(expectedPixels, cursor + ctrl);
+      off += ctrl * 4;
+    }
+  }
+  return cursor === expectedPixels;
+}
+
 /** Compresses an RGBA `Uint8ClampedArray` into a tight `byteOffset === 0` `PBR2` `ArrayBuffer`. */
 export function compressAssetRgbaBuffer(rgba: Uint8ClampedArray): ArrayBuffer {
   const px32 =

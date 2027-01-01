@@ -31,7 +31,7 @@ export const SCENE_STAMPS: readonly SceneStampDef[] = [
     theme: 'animals',
     label: 'Butterfly',
     pathData:
-      'M45 42 C32 18 10 24 14 44 C16 52 24 54 28 54 C18 58 18 78 34 78 C42 78 45 68 45 60 Z M55 42 C68 18 90 24 86 44 C84 52 76 54 72 54 C82 58 82 78 66 78 C58 78 55 68 55 60 Z M50 32 C54 32 54 38 54 52 C54 66 53 74 50 74 C47 74 46 66 46 52 C46 38 46 32 50 32 Z M48 33 Q42 22 36 20 M52 33 Q58 22 64 20',
+      'M45 42 C32 18 10 24 14 44 C16 52 24 54 28 54 C18 58 18 78 34 78 C42 78 45 68 45 60 Z M55 42 C68 18 90 24 86 44 C84 52 76 54 72 54 C82 58 82 78 66 78 C58 78 55 68 55 60 Z M50 32 C54 32 54 38 54 52 C54 66 53 74 50 74 C47 74 46 66 46 52 C46 38 46 32 50 32 Z M47 34 Q42 25 36 22 C33 21 34 17 37 18 C39 18 40 20 39 21 Q45 23 49 32 Z M53 34 Q58 25 64 22 C67 21 66 17 63 18 C61 18 60 20 61 21 Q55 23 51 32 Z',
   },
 
   {
@@ -44,13 +44,15 @@ export const SCENE_STAMPS: readonly SceneStampDef[] = [
     id: 'stamp-wand',
     theme: 'fantasy',
     label: 'Magic Wand',
-    pathData: 'M20 82 L53 47 M64 16 L70 30 L85 32 L73 42 L77 56 L64 48 L51 56 L55 42 L43 32 L58 30 Z',
+    pathData:
+      'M18 82 L52 49 L55 52 L21 85 Z M64 16 L70 30 L85 32 L73 42 L77 56 L64 48 L51 56 L55 42 L43 32 L58 30 Z',
   },
   {
     id: 'stamp-gem',
     theme: 'fantasy',
     label: 'Crystal Gem',
-    pathData: 'M30 24 H70 L88 44 L50 86 L12 44 Z M14 44 H86 M30 24 L38 44 L50 84 L62 44 L70 24',
+    pathData:
+      'M34 24 H66 L60 42 H40 Z M29 25 L36 42 H14 Z M71 25 L86 42 H64 Z M40 46 H60 L50 83 Z M15 46 H36 L46 82 Z M64 46 H85 L54 82 Z',
   },
   {
     id: 'stamp-castle',
@@ -65,7 +67,7 @@ export const SCENE_STAMPS: readonly SceneStampDef[] = [
     theme: 'nature',
     label: 'Happy Sun',
     pathData:
-      'M50 30 A20 20 0 1 0 50 70 A20 20 0 1 0 50 30 Z M50 10 V22 M50 78 V90 M10 50 H22 M78 50 H90 M22 22 L30 30 M70 70 L78 78 M78 22 L70 30 M30 70 L22 78',
+      'M50 31 A19 19 0 1 0 50 69 A19 19 0 1 0 50 31 Z M50 9 L55 25 H45 Z M50 91 L45 75 H55 Z M9 50 L25 45 V55 Z M91 50 L75 55 V45 Z M21 21 L35 29 L29 35 Z M79 21 L71 35 L65 29 Z M79 79 L65 71 L71 65 Z M21 79 L29 65 L35 71 Z',
   },
   {
     id: 'stamp-pine',
@@ -77,14 +79,15 @@ export const SCENE_STAMPS: readonly SceneStampDef[] = [
     id: 'stamp-leaf',
     theme: 'nature',
     label: 'Garden Leaf',
-    pathData: 'M22 78 C22 40 48 18 82 18 C82 52 60 78 22 78 Z M16 84 Q42 58 64 36',
+    pathData:
+      'M24 71 C23 39 48 18 79 18 Q49 41 24 71 Z M29 76 C61 77 82 52 82 21 Q59 51 29 76 Z M14 84 L24 73 L27 76 L17 87 Z',
   },
   {
     id: 'stamp-tulip',
     theme: 'nature',
     label: 'Spring Tulip',
     pathData:
-      'M26 24 C24 50 38 60 50 60 C62 60 76 50 74 24 L61 36 L50 18 L39 36 Z M50 60 V88 M50 84 C34 84 26 72 26 60 C38 62 46 70 50 84 Z M50 84 C66 84 74 72 74 60 C62 62 54 70 50 84 Z',
+      'M26 24 C24 50 38 60 50 60 C62 60 76 50 74 24 L61 36 L50 18 L39 36 Z M47 60 H53 V88 H47 Z M47 84 C33 84 25 72 25 60 C37 62 44 70 47 84 Z M53 84 C67 84 75 72 75 60 C63 62 56 70 53 84 Z',
   },
 
   {
@@ -99,7 +102,7 @@ export const SCENE_STAMPS: readonly SceneStampDef[] = [
     theme: 'space',
     label: 'Ring Planet',
     pathData:
-      'M30 50 A20 20 0 1 1 69 44 M68 58 A20 20 0 0 1 33 61 M30 48 C10 55 10 66 36 62 C58 58 88 46 86 36 C84 31 74 34 69 39 C76 38 78 41 64 47 C48 54 24 58 24 52 C24 50 27 49 30 48 Z',
+      'M30 50 A20 20 0 1 1 69 44 Q50 47 30 50 Z M68 58 A20 20 0 0 1 33 61 Q51 64 68 58 Z M30 48 C10 55 10 66 36 62 C58 58 88 46 86 36 C84 31 74 34 69 39 C76 38 78 41 64 47 C48 54 24 58 24 52 C24 50 27 49 30 48 Z',
   },
   {
     id: 'stamp-bolt',
@@ -134,13 +137,13 @@ export const SCENE_STAMPS: readonly SceneStampDef[] = [
     theme: 'dinos_ocean',
     label: 'Seashell',
     pathData:
-      'M42 82 L38 74 L16 52 C14 36 24 28 32 30 C35 22 44 20 50 24 C56 20 65 22 68 30 C76 28 86 36 84 52 L62 74 L58 82 Z M44 70 L31 35 M50 70 V27 M56 70 L69 35',
+      'M40 82 L36 74 H64 L60 82 Z M37 70 L16 52 C14 38 22 30 30 31 L42 69 Z M45 69 L34 30 C37 22 45 21 48 24 L48 69 Z M52 69 L52 24 C55 21 63 22 66 30 L55 69 Z M58 69 L70 31 C78 30 86 38 84 52 L63 70 Z',
   },
   {
     id: 'stamp-boat',
     theme: 'dinos_ocean',
     label: 'Sailboat',
-    pathData: 'M50 18 V66 M50 20 L78 58 H50 Z M44 30 L24 58 H44 Z M18 66 H82 L72 84 H28 Z',
+    pathData: 'M46 18 H50 V64 H46 Z M52 20 L78 58 H52 Z M44 30 L24 58 H44 Z M18 66 H82 L72 84 H28 Z',
   },
 
   {
@@ -155,7 +158,7 @@ export const SCENE_STAMPS: readonly SceneStampDef[] = [
     theme: 'everyday',
     label: 'Party Balloon',
     pathData:
-      'M50 12 C32 12 24 28 24 44 C24 60 40 68 50 68 C60 68 76 60 76 44 C76 28 68 12 50 12 Z M46 73 L54 73 L50 68 Z M50 73 Q42 82 52 90',
+      'M50 12 C32 12 24 28 24 44 C24 60 40 68 50 68 C60 68 76 60 76 44 C76 28 68 12 50 12 Z M46 73 L54 73 L50 68 Z M49 73 Q42 82 51 90 L53 88 Q46 81 52 73 Z',
   },
   {
     id: 'stamp-house',

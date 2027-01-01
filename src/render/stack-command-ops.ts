@@ -135,7 +135,8 @@ export function stackPlaceShapeOp(
   stampPath?: string,
   rotationRad?: number,
   opacity?: number,
-  symmetry?: SymmetryMode
+  symmetry?: SymmetryMode,
+  symmetryArcDist?: number
 ): ShapeCommand {
   const effectiveSym = symmetry && symmetry !== 'none' ? symmetry : undefined;
   return executeShapeOp({
@@ -155,6 +156,7 @@ export function stackPlaceShapeOp(
     symmetryCenter: effectiveSym
       ? { x: Math.round(h.logicalWidth * 0.5), y: Math.round(h.logicalHeight * 0.5) }
       : undefined,
+    symmetryArcDist: effectiveSym ? symmetryArcDist : undefined,
     activeLayerIndex: h.activeLayerIndex,
     history: h.history,
     executeCommand: h.executeCommand,

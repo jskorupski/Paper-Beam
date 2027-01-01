@@ -612,6 +612,11 @@ export class CanvasStack {
     this.shapeTrailSession = null;
     return sess ? CraftUndo.stackEndShapeTrail(this.getMutationCtx(), sess, tier) : [];
   };
+  cancelShapeTrail = () => {
+    const sess = this.shapeTrailSession;
+    this.shapeTrailSession = null;
+    if (sess) CraftUndo.stackCancelShapeTrail(this.getMutationCtx(false), sess);
+  };
   stampFoldCutout = (...args: [T.FoldMode, string, readonly T.FoldCutOp[], T.StudioTier, number?]) =>
     CraftUndo.stackStampCutoutWithUndo(this.getMutationCtx(), args);
   private finishPixelMutation(layerIndex: number, markPixels = true): void {

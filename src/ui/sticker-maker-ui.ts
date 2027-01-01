@@ -1,6 +1,7 @@
 import { STUDIO_THEMES } from '../content/coloring';
 import { getStickersByTheme } from '../content/starter-stickers';
 import { getSwatchesForTier } from '../core/color-palettes';
+import { STICKER_WORK_SIZE } from '../core/constants';
 import {
   applyDieCutBorderToRgba,
   DIE_CUT_BORDER_PX,
@@ -12,9 +13,10 @@ import { compressAssetRgbaBuffer, decodeAssetRgbaToBytes } from '../core/rle-cod
 import type { CuratedStickerDef, StickerAsset, StickerFinish, StudioTier, ThemeId } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
+import { showInfoToast } from './studio-app-bindings';
 
-export const STICKER_DRAW_BUFFER_PX = 320;
-const STICKER_STROKE_WIDTH_PX = 14;
+export const STICKER_DRAW_BUFFER_PX = STICKER_WORK_SIZE;
+const STICKER_STROKE_WIDTH_PX = Math.round(14 * (STICKER_WORK_SIZE / 320));
 const STICKER_TRAY_THUMB_MAX_PX = 128;
 
 const THEME_ICONS: Record<ThemeId, string> = {
@@ -186,6 +188,8 @@ export class StickerStudioModal {
     this.ownTabBtn.classList.toggle('active', !isPack);
     this.packTabBtn.setAttribute('aria-selected', isPack ? 'true' : 'false');
     this.ownTabBtn.setAttribute('aria-selected', isPack ? 'false' : 'true');
+    this.activePointerId = null;
+    this.lastPoint = null;
     this.cachedDrawRect = null;
     if (!isPack && this.drawCanvas.width !== STICKER_DRAW_BUFFER_PX) {
       this.drawCanvas.width = STICKER_DRAW_BUFFER_PX;
@@ -200,9 +204,8 @@ export class StickerStudioModal {
     this.activePointerId = null;
     this.lastPoint = null;
     this.cachedDrawRect = null;
-    this.drawCanvas.width = STICKER_DRAW_BUFFER_PX;
-    this.drawCanvas.height = STICKER_DRAW_BUFFER_PX;
-    this.clearDrawCanvas();
+    this.drawCanvas.width = 0;
+    this.drawCanvas.height = 0;
 
     this.renderThemeTabs();
     this.renderGalleryGrid();
@@ -260,6 +263,8 @@ export class StickerStudioModal {
   }
 
   private clearDrawCanvas(): void {
+    this.activePointerId = null;
+    this.lastPoint = null;
     if (this.drawCanvas.width <= 0) return;
     const ctx = this.drawCanvas.getContext('2d');
     if (ctx) {
@@ -341,35 +346,40 @@ export class StickerStudioModal {
       thumb.setAttribute('aria-hidden', 'true');
       const tctx = thumb.getContext('2d');
       if (tctx) {
-        if (thumbW === asset.width && thumbH === asset.height) {
-          const img = tctx.createImageData(asset.width, asset.height);
-          decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
-          tctx.putImageData(img, 0, 0);
-        } else {
-          const tmp = document.createElement('canvas');
-          tmp.width = asset.width;
-          tmp.height = asset.height;
-          try {
-            const tmpCtx = tmp.getContext('2d');
-            if (tmpCtx) {
-              const img = tmpCtx.createImageData(asset.width, asset.height);
-              decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
-              tmpCtx.putImageData(img, 0, 0);
-              tctx.drawImage(tmp, 0, 0, thumbW, thumbH);
+        try {
+          if (thumbW === asset.width && thumbH === asset.height) {
+            const img = tctx.createImageData(asset.width, asset.height);
+            decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
+            tctx.putImageData(img, 0, 0);
+          } else {
+            const tmp = document.createElement('canvas');
+            tmp.width = asset.width;
+            tmp.height = asset.height;
+            try {
+              const tmpCtx = tmp.getContext('2d');
+              if (tmpCtx) {
+                const img = tmpCtx.createImageData(asset.width, asset.height);
+                decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
+                tmpCtx.putImageData(img, 0, 0);
+                tctx.drawImage(tmp, 0, 0, thumbW, thumbH);
+              }
+            } finally {
+              tmp.width = 0;
+              tmp.height = 0;
             }
-          } finally {
-            tmp.width = 0;
-            tmp.height = 0;
           }
+        } catch {
+          thumb.width = 0;
+          thumb.height = 0;
+          continue;
         }
       }
       btn.appendChild(thumb);
 
       bindTactileButtonTap(btn, this.shell, () => {
         this.callbacks.onPlaceFeedback?.();
-        const chosenFinish = this.activeFinish;
         if (this.callbacks.onSelectCustomSticker) {
-          this.callbacks.onSelectCustomSticker(asset, chosenFinish);
+          this.callbacks.onSelectCustomSticker(asset, asset.finish);
         } else {
           this.callbacks.onCreateCustomSticker(asset);
         }
@@ -487,7 +497,7 @@ export class StickerStudioModal {
 
   private bindCanvasPointers(): void {
     this.drawCanvas.addEventListener('pointerdown', (e) => {
-      if (this.drawCanvas.width <= 0) return;
+      if (this.drawCanvas.width <= 0 || this.activePointerId !== null) return;
       if (e.button > 0 && e.pointerType === 'mouse') return;
       try {
         this.drawCanvas.setPointerCapture(e.pointerId);
@@ -525,19 +535,30 @@ export class StickerStudioModal {
 
     this.drawCanvas.addEventListener('pointerup', endStroke);
     this.drawCanvas.addEventListener('pointercancel', endStroke);
+    this.drawCanvas.addEventListener('lostpointercapture', endStroke);
   }
 
   private handleCommitCustomSticker(): void {
     if (this.drawCanvas.width <= 0) return;
-    const ctx = this.drawCanvas.getContext('2d');
-    if (!ctx) return;
-
     const w = this.drawCanvas.width;
     const h = this.drawCanvas.height;
-    const raw = ctx.getImageData(0, 0, w, h);
+    const readCanvas = document.createElement('canvas');
+    readCanvas.width = w;
+    readCanvas.height = h;
+    let raw: ImageData;
+    try {
+      const rctx = readCanvas.getContext('2d', { willReadFrequently: true });
+      if (!rctx) return;
+      rctx.drawImage(this.drawCanvas, 0, 0);
+      raw = rctx.getImageData(0, 0, w, h);
+    } finally {
+      readCanvas.width = 0;
+      readCanvas.height = 0;
+    }
     const bounds = extractTrimmedStickerBounds(raw.data, w, h);
     if (!bounds) {
       this.callbacks.onTapFeedback();
+      showInfoToast(this.shell, 'Draw a little bigger to make a sticker!');
       return;
     }
 
@@ -548,27 +569,26 @@ export class StickerStudioModal {
     const workCanvas = document.createElement('canvas');
     workCanvas.width = fitted.canvasWidth;
     workCanvas.height = fitted.canvasHeight;
-    const wctx = workCanvas.getContext('2d');
-    if (!wctx) {
+    let trimmed: ImageData;
+    try {
+      const wctx = workCanvas.getContext('2d', { willReadFrequently: true });
+      if (!wctx) return;
+      wctx.drawImage(
+        this.drawCanvas,
+        bounds.minX,
+        bounds.minY,
+        trimW,
+        trimH,
+        fitted.pad,
+        fitted.pad,
+        fitted.drawWidth,
+        fitted.drawHeight
+      );
+      trimmed = wctx.getImageData(0, 0, fitted.canvasWidth, fitted.canvasHeight);
+    } finally {
       workCanvas.width = 0;
       workCanvas.height = 0;
-      return;
     }
-
-    wctx.drawImage(
-      this.drawCanvas,
-      bounds.minX,
-      bounds.minY,
-      trimW,
-      trimH,
-      fitted.pad,
-      fitted.pad,
-      fitted.drawWidth,
-      fitted.drawHeight
-    );
-    const trimmed = wctx.getImageData(0, 0, fitted.canvasWidth, fitted.canvasHeight);
-    workCanvas.width = 0;
-    workCanvas.height = 0;
 
     const finish = this.activeFinish;
     const seed = (Date.now() ^ (this.customCounter * 2654435761)) >>> 0;
@@ -579,6 +599,7 @@ export class StickerStudioModal {
     });
     if (!dieCut) {
       this.callbacks.onTapFeedback();
+      showInfoToast(this.shell, 'Draw a little bigger to make a sticker!');
       return;
     }
 

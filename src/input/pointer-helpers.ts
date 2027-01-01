@@ -94,6 +94,28 @@ export interface ActiveTouchTakeoverMeta {
   isTrail?: boolean;
 }
 
+export function createTouchTakeoverMeta(
+  pointerId: number,
+  downSample: PointerSampleInput,
+  downEvent: PointerEvent,
+  downMs: number,
+  opts?: { lastX?: number; lastY?: number; arcTravel?: number; isTrail?: boolean }
+): ActiveTouchTakeoverMeta {
+  const lastClientX = opts?.lastX ?? downSample.clientX;
+  const lastClientY = opts?.lastY ?? downSample.clientY;
+  return {
+    pointerId,
+    downSample,
+    downEvent,
+    lastClientX,
+    lastClientY,
+    arcTravel:
+      opts?.arcTravel ?? Math.hypot(lastClientX - downSample.clientX, lastClientY - downSample.clientY),
+    downMs,
+    isTrail: opts?.isTrail,
+  };
+}
+
 export function updateTakeoverMetaTravel(
   meta: ActiveTouchTakeoverMeta | null,
   pointerId: number,
@@ -118,6 +140,54 @@ export function canTakeoverFreshTouch(
   if (!meta || meta.pointerId !== activePointerId || incomingPointerId === activePointerId) return false;
   if (disallowTrail && meta.isTrail) return false;
   return nowMs - meta.downMs <= maxMs && meta.arcTravel < maxTravelPx;
+}
+
+export function canPromoteDeselectedTouch(
+  meta: ActiveTouchTakeoverMeta | null,
+  suppressed: ReadonlySet<number>,
+  sample: PointerSampleInput,
+  allowGesture: boolean,
+  isPalm: boolean
+): meta is ActiveTouchTakeoverMeta {
+  return (
+    meta !== null &&
+    suppressed.size === 1 &&
+    suppressed.has(meta.pointerId) &&
+    sample.pointerId !== meta.pointerId &&
+    allowGesture &&
+    !isPalm &&
+    sample.timestampMs - meta.downMs <= 220
+  );
+}
+
+export function classifyActiveDragDown(params: {
+  activeId: number | null;
+  meta: ActiveTouchTakeoverMeta | null;
+  sample: PointerSampleInput;
+  allowGesture: boolean;
+  isPalm: boolean;
+  maxTravelPx: number;
+  disallowTrail?: boolean;
+}): 'none' | 'pen-cancel' | 'promote' | 'block' {
+  if (params.activeId === null) return 'none';
+  if (params.sample.pointerType === 'pen' && params.meta !== null) return 'pen-cancel';
+  if (
+    params.sample.pointerType === 'touch' &&
+    params.allowGesture &&
+    !params.isPalm &&
+    canTakeoverFreshTouch(
+      params.meta,
+      params.activeId,
+      params.sample.pointerId,
+      params.sample.timestampMs,
+      220,
+      params.maxTravelPx,
+      Boolean(params.disallowTrail)
+    )
+  ) {
+    return 'promote';
+  }
+  return 'block';
 }
 
 export interface ActionDispatchHost {

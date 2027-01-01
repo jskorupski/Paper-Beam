@@ -272,13 +272,13 @@ export class ArtworkSessionManager {
     }
     const pat = this.stack.getActivePatternId();
     if (pat && isCustomAssetRef(pat)) refs.add(pat);
-    const activeColoring = this.stack.getActiveColoringPageId();
-    if (activeColoring?.startsWith('custom-coloring-')) refs.add(activeColoring);
-    const initSnap = this.getInitialSnapshotSafe();
-    if (initSnap.coloringSheetId?.startsWith('custom-coloring-')) refs.add(initSnap.coloringSheetId);
-    const { stickerIds, patternIds } = collectCustomAssetIds({ commands: cmds });
-    for (const id of stickerIds) refs.add(id);
-    for (const id of patternIds) refs.add(id);
+    const hist = this.stack.history?.getAllCommands?.() ?? this.stack.history?.getActiveCommands?.() ?? [];
+    const { stickerIds, patternIds } = collectCustomAssetIds({
+      commands: cmds?.length ? [...hist, ...cmds] : hist,
+      coloringSheetId: this.stack.getActiveColoringPageId(),
+      initialColoringSheetId: this.getInitialSnapshotSafe().coloringSheetId,
+    });
+    for (const id of [...stickerIds, ...patternIds]) refs.add(id);
     return Array.from(refs);
   }
 
@@ -391,6 +391,7 @@ export class ArtworkSessionManager {
         replayVersion: nextReplayVersion,
         ...metaFields,
         ...buildLegacyClearResetOverrideOp(isLegacyClearReset, metaFields),
+        ...(isLegacyClearReset ? { resetReferencedAssets: true } : {}),
         upserts: tileChanges.upserts,
         deletes: tileChanges.deletes,
         replaceAllTiles: delta.replaceAllTiles,
@@ -716,9 +717,7 @@ export class ArtworkSessionManager {
   }
 
   async enforceStorageQuotaGuard(): Promise<void> {
-    const historyCmds =
-      this.stack.history?.getAllCommands?.() ?? this.stack.history?.getActiveCommands?.() ?? [];
-    const protectedSet = new Set<string>(this.collectReferencedAssets(historyCmds));
+    const protectedSet = new Set<string>(this.collectReferencedAssets());
     for (const ref of this.stack.tileUndo?.collectSceneAssetRefs?.() ?? []) {
       if (isCustomAssetRef(ref)) protectedSet.add(ref);
     }

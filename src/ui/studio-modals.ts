@@ -358,9 +358,11 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.session.trackAssetSave(ctx.db.saveStickerAsset(asset));
       placeStickerWithCap(asset.id, asset.finish);
     },
-    onSelectCustomSticker: (asset, finish) => {
-      ctx.stack.registerCustomSticker(asset);
-      placeStickerWithCap(asset.id, finish);
+    onSelectCustomSticker: (asset) => {
+      if (!ctx.stack.stickers.getCustomAsset(asset.id)) {
+        ctx.stack.registerCustomSticker(asset);
+      }
+      placeStickerWithCap(asset.id, asset.finish);
     },
     getCustomStickers: () => ctx.stack.stickers.getTrayCustomAssets(),
     onTapFeedback: tap,

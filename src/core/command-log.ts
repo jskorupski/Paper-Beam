@@ -177,6 +177,15 @@ export class CommandHistory {
     this.cursor = next;
   }
 
+  /** Unwinds the most recent `count` commands at the cursor tip (e.g. cancelled shape trail). */
+  popRecentCommands(count: number): void {
+    if (count <= 0) return;
+    const target = Math.max(0, this.cursor - count);
+    this.commands.length = target;
+    this.cursor = target;
+    this.checkpoints = this.checkpoints.filter((cp) => cp.commandCursor <= this.cursor);
+  }
+
   reset(): void {
     this.commands = [];
     this.cursor = 0;

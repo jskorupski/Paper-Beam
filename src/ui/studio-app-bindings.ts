@@ -401,6 +401,10 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
       const wasOpen = !(document.getElementById('shapes-popover')?.hidden ?? true);
       if (!wasOpen) {
+        if (h.stack.getSelectedStickerId() !== null) {
+          h.stack.selectSticker(null);
+          h.syncColoringUi();
+        }
         h.armDefaultShape();
       }
       h.togglePopover('shapes-popover');

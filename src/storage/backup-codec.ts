@@ -1,5 +1,5 @@
 import { BRUSH_SPECS } from '../core/brush-math';
-import { isCompressedRgbaBuffer } from '../core/rle-codec';
+import { isCompressedRgbaBuffer, isValidCompressedRgbaBuffer } from '../core/rle-codec';
 import type {
   BackupPayloadV1,
   BackupSerializedArtwork,
@@ -62,12 +62,11 @@ function isLayerIdx(value: unknown): value is number {
 
 function isValidAssetRgbaPayload(buf: ArrayBuffer, width: number, height: number): boolean {
   const expectedPixels = width * height;
-  if (buf.byteLength === expectedPixels * 4) return true;
   const bytes = new Uint8Array(buf);
-  if (!isCompressedRgbaBuffer(bytes)) return false;
-  if (bytes[3] === 0x31 && bytes.byteLength < 12) return false;
-  const dv = new DataView(buf);
-  return dv.getUint32(4, true) === expectedPixels;
+  if (isCompressedRgbaBuffer(bytes)) {
+    return isValidCompressedRgbaBuffer(bytes, expectedPixels);
+  }
+  return buf.byteLength === expectedPixels * 4;
 }
 
 function isValidQuantizedPoint(pt: unknown): boolean {

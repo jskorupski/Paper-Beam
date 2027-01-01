@@ -143,7 +143,8 @@ export function createStickerInteractionController(ctx: {
 
       if (drag.mode === 'scale') {
         const dist = Math.hypot(pt.x - drag.startCx, pt.y - drag.startCy);
-        const nextScale = Math.max(0.35, Math.min(3.0, drag.startScale * (dist / drag.startDist)));
+        const minScale = Math.min(0.35, drag.startScale);
+        const nextScale = Math.max(minScale, Math.min(3.0, drag.startScale * (dist / drag.startDist)));
         if (Math.abs(nextScale - drag.startScale) >= 0.01) drag.moved = true;
         ctx.stack.transformSelectedSticker(drag.startCx, drag.startCy, {
           scale: Math.round(nextScale * 1000) / 1000,

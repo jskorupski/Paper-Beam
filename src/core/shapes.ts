@@ -75,14 +75,14 @@ export function traceShapePath(ctx: CanvasRenderingContext2D, kind: ShapeKind, r
       break;
     }
     case 'cloud':
-      ctx.arc(-ax * 0.42, ay * 0.12, ay * 0.46, Math.PI * 0.5, Math.PI * 1.5);
-      ctx.arc(-ax * 0.08, -ay * 0.28, ay * 0.52, Math.PI * 1.0, Math.PI * 1.95);
-      ctx.arc(ax * 0.42, ay * 0.05, ay * 0.48, -Math.PI * 0.45, Math.PI * 0.5);
+      ctx.ellipse(-ax * 0.45, ay * 0.14, ax * 0.42, ay * 0.42, 0, Math.PI * 0.5, 4.525);
+      ctx.ellipse(-ax * 0.05, -ay * 0.22, ax * 0.48, ay * 0.48, 0, 3.229, -0.208);
+      ctx.ellipse(ax * 0.44, ay * 0.12, ax * 0.44, ay * 0.44, 0, -1.619, Math.PI * 0.5);
       ctx.closePath();
       break;
     case 'moon':
-      ctx.arc(0, 0, Math.min(ax, ay), -Math.PI * 0.45, Math.PI * 0.45, true);
-      ctx.arc(ax * 0.35, 0, Math.min(ax, ay) * 0.8, Math.PI * 0.38, -Math.PI * 0.38, false);
+      ctx.ellipse(0, 0, ax, ay, 0, -0.8103, 0.8103, true);
+      ctx.ellipse(ax * 0.35, 0, ax * 0.8, ay * 0.8, 0, 1.1328, -1.1328, false);
       ctx.closePath();
       break;
     case 'flower': {
@@ -98,11 +98,24 @@ export function traceShapePath(ctx: CanvasRenderingContext2D, kind: ShapeKind, r
       break;
     }
     case 'speech_bubble': {
-      const r = Math.min(ax, ay) * 0.32;
-      ctx.roundRect(-ax, -ay * 0.85, ax * 2, ay * 1.45, r);
-      ctx.moveTo(-ax * 0.3, ay * 0.58);
+      const top = -ay * 0.85;
+      const bot = ay * 0.58;
+      const r = Math.min(ax * 0.42, (bot - top) * 0.36);
+      const tailLeft = Math.max(-ax + r + 2, -ax * 0.32);
+      const tailRight = Math.min(ax - r - 2, Math.max(tailLeft + ax * 0.25, ax * 0.05));
+      ctx.moveTo(-ax + r, top);
+      ctx.lineTo(ax - r, top);
+      ctx.quadraticCurveTo(ax, top, ax, top + r);
+      ctx.lineTo(ax, bot - r);
+      ctx.quadraticCurveTo(ax, bot, ax - r, bot);
+      ctx.lineTo(tailRight, bot);
       ctx.lineTo(-ax * 0.52, ay);
-      ctx.lineTo(ax * 0.05, ay * 0.58);
+      ctx.lineTo(tailLeft, bot);
+      ctx.lineTo(-ax + r, bot);
+      ctx.quadraticCurveTo(-ax, bot, -ax, bot - r);
+      ctx.lineTo(-ax, top + r);
+      ctx.quadraticCurveTo(-ax, top, -ax + r, top);
+      ctx.closePath();
       break;
     }
     case 'arrow':
@@ -201,13 +214,13 @@ function renderSingleShape(
   if (cmd.shapeKind === 'rainbow_arc') {
     const bands = ['#EE3233', '#FF7A1A', '#FCD116', '#00A86B', '#00AEEF', '#7B4BB7'];
     const baseR = Math.min(cmd.rx, cmd.ry);
-    const bandW = Math.max(6, (baseR * 0.68) / bands.length);
+    const bandW = Math.max(1.5, (baseR * 0.68) / bands.length);
     ctx.lineCap = 'round';
     for (let i = 0; i < bands.length; i++) {
       ctx.strokeStyle = bands[i];
       ctx.lineWidth = bandW;
       ctx.beginPath();
-      ctx.arc(0, cmd.ry * 0.45, Math.max(8, baseR - i * bandW), Math.PI, 0, false);
+      ctx.arc(0, cmd.ry * 0.45, Math.max(2, baseR - i * bandW), Math.PI, 0, false);
       ctx.stroke();
     }
     ctx.restore();
@@ -239,6 +252,7 @@ export function getShapeSymmetryBoundsList(params: {
   symmetry?: SymmetryMode;
   centerX: number;
   centerY: number;
+  arcDist?: number;
 }): Array<{ minX: number; minY: number; maxX: number; maxY: number }> {
   const maxR = Math.ceil(Math.hypot(params.rx, params.ry) * 1.15) + params.strokeWidth + 16;
   const mode = params.symmetry ?? 'none';
@@ -254,7 +268,7 @@ export function getShapeSymmetryBoundsList(params: {
     params.centerX,
     params.centerY,
     mode,
-    0,
+    params.arcDist ?? 0,
     copies
   );
   const out: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
@@ -273,7 +287,15 @@ export function renderShapeCommand(ctx: CanvasRenderingContext2D, cmd: ShapeComm
   }
   const centerX = cmd.symmetryCenter?.x ?? ctx.canvas.width * 0.5;
   const centerY = cmd.symmetryCenter?.y ?? ctx.canvas.height * 0.5;
-  const count = expandSymmetryPointInto(cmd.cx, cmd.cy, centerX, centerY, mode, 0, SHAPE_SYM_SCRATCH);
+  const count = expandSymmetryPointInto(
+    cmd.cx,
+    cmd.cy,
+    centerX,
+    centerY,
+    mode,
+    cmd.symmetryArcDist ?? 0,
+    SHAPE_SYM_SCRATCH
+  );
   for (let i = 0; i < count; i++) {
     const copy = SHAPE_SYM_SCRATCH[i];
     const { flipX, flipY } = resolveShapeSymmetryFlips(mode, copy.copyIndex);

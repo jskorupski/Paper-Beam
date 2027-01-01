@@ -129,7 +129,9 @@ export class StickerLayerManager {
   }
 
   getTrayCustomAssets(): StickerAsset[] {
-    return [...this.customAssets.values()].filter((a) => a.trayVisible);
+    return [...this.customAssets.values()]
+      .filter((a) => a.trayVisible)
+      .sort((a, b) => b.createdAt - a.createdAt);
   }
 
   hideCustomAssetFromTray(assetId: string): void {
@@ -158,9 +160,9 @@ export class StickerLayerManager {
       }
       instanceId = `stk-inst-${this.nextInstanceSeq++}`;
     }
-    const scale = Math.max(0.25, Math.min(3.0, input.scale ?? 1));
+    const scale = Math.max(0.15, Math.min(3.0, input.scale ?? 1));
     const rotationRad = Number.isFinite(input.rotationRad) ? (input.rotationRad ?? 0) : 0;
-    const finish: StickerFinish = sanitizeStickerFinish(input.finish ?? custom?.finish);
+    const finish: StickerFinish = sanitizeStickerFinish(custom ? custom.finish : input.finish);
 
     const instance: StickerInstance = {
       instanceId,
@@ -197,14 +199,14 @@ export class StickerLayerManager {
       if (cxOrPatch.cx !== undefined) inst.cx = cxOrPatch.cx;
       if (cxOrPatch.cy !== undefined) inst.cy = cxOrPatch.cy;
       if (cxOrPatch.scale !== undefined) {
-        inst.scale = Math.max(0.25, Math.min(3.0, cxOrPatch.scale));
+        inst.scale = Math.max(0.15, Math.min(3.0, cxOrPatch.scale));
       }
       if (cxOrPatch.rotationRad !== undefined) inst.rotationRad = cxOrPatch.rotationRad;
       if (cxOrPatch.finish !== undefined) inst.finish = sanitizeStickerFinish(cxOrPatch.finish);
     } else {
       inst.cx = cxOrPatch;
       if (cy !== undefined) inst.cy = cy;
-      if (scale !== undefined) inst.scale = Math.max(0.25, Math.min(3.0, scale));
+      if (scale !== undefined) inst.scale = Math.max(0.15, Math.min(3.0, scale));
       if (rotationRad !== undefined) inst.rotationRad = rotationRad;
     }
 
@@ -279,8 +281,8 @@ export class StickerLayerManager {
     opaqueOnly = false
   ): 'move' | 'scale' | 'rotate' | null {
     const dims = this.getAssetDimensions(inst.assetId);
-    const scale = Math.max(0.25, inst.scale);
-    const effScale = Math.max(0.15, scale * Math.max(0.15, displayScale));
+    const scale = Math.max(0.15, inst.scale);
+    const cssScale = scale * Math.max(0.15, displayScale);
     const dx = x - inst.cx;
     const dy = y - inst.cy;
     const cos = Math.cos(-inst.rotationRad);
@@ -291,15 +293,20 @@ export class StickerLayerManager {
     const hh = dims.height * 0.5;
 
     if (includeHandles) {
-      const minHalfDim = Math.min(hw, hh);
-      if (Math.hypot(lx, ly) <= minHalfDim * 0.45) {
+      const innerRx = Math.max(1, hw * 0.5);
+      const innerRy = Math.max(1, hh * 0.5);
+      if ((lx / innerRx) ** 2 + (ly / innerRy) ** 2 <= 1) {
         return 'move';
       }
-      const handleR = Math.min(Math.max(28, 24 / effScale), minHalfDim * 0.65);
-      const drawR = Math.max(7, Math.min(18, 7 / Math.max(0.25, effScale)));
+      const handleR = Math.max(28, 22 / cssScale);
+      const drawR = Math.max(7, Math.min(18, 7 / Math.max(0.25, cssScale)));
       const stemOffset = displayScale === 1 ? 26 : Math.max(26, drawR * 2.8);
-      if (Math.hypot(lx, ly - (-hh - stemOffset)) <= handleR + 4) {
-        return 'rotate';
+      let bestHandle: 'scale' | 'rotate' | null = null;
+      let bestDist = Infinity;
+      const rotDist = Math.hypot(lx, ly - (-hh - stemOffset));
+      if (rotDist <= handleR + 4) {
+        bestHandle = 'rotate';
+        bestDist = rotDist;
       }
       const corners: [number, number][] = [
         [-hw, -hh],
@@ -308,10 +315,21 @@ export class StickerLayerManager {
         [-hw, hh],
       ];
       for (const [cx, cy] of corners) {
-        if (Math.hypot(lx - cx, ly - cy) <= handleR) {
-          return 'scale';
+        const d = Math.hypot(lx - cx, ly - cy);
+        if (d <= handleR && d < bestDist) {
+          bestHandle = 'scale';
+          bestDist = d;
         }
       }
+      if (
+        bestHandle === 'scale' &&
+        Math.abs(lx) <= hw * 0.7 &&
+        Math.abs(ly) <= hh * 0.7 &&
+        Math.hypot(lx, ly) < bestDist
+      ) {
+        return 'move';
+      }
+      if (bestHandle) return bestHandle;
     }
 
     if (opaqueOnly) {
@@ -362,11 +380,16 @@ export class StickerLayerManager {
     this.clampInstancesToBounds(width, height);
   }
 
+  private resolveCacheKey(assetId: string, finish: StickerFinish): string {
+    const custom = this.customAssets.get(assetId);
+    return custom ? custom.id : `${assetId}::${finish}`;
+  }
+
   private intersectsDirtyClips(
     inst: StickerInstance,
     dirtyClips: readonly { minX: number; minY: number; maxX: number; maxY: number }[]
   ): boolean {
-    const key = `${inst.assetId}::${inst.finish}`;
+    const key = this.resolveCacheKey(inst.assetId, inst.finish);
     const hit = this.lruCache.get(key);
     const dims = hit ?? this.getAssetDimensions(inst.assetId);
     const shadowPad = hit ? hit.shadowPad : STICKER_SHADOW_PAD_PX;
@@ -510,7 +533,7 @@ export class StickerLayerManager {
   private invalidateCacheForAsset(assetId: string): void {
     const prefix = `${assetId}::`;
     for (const key of [...this.lruCache.keys()]) {
-      if (key.startsWith(prefix)) {
+      if (key === assetId || key.startsWith(prefix)) {
         const entry = this.lruCache.get(key);
         if (entry) {
           entry.canvas.width = 0;
@@ -534,7 +557,7 @@ export class StickerLayerManager {
     if (this.lruCache.size >= STICKER_CACHE_MAX_LRU) {
       const activeKeys = new Set<string>();
       for (const inst of this.instances) {
-        activeKeys.add(`${inst.assetId}::${inst.finish}`);
+        activeKeys.add(this.resolveCacheKey(inst.assetId, inst.finish));
       }
       const cap = Math.min(STICKER_CACHE_ACTIVE_CAP, Math.max(STICKER_CACHE_MAX_LRU, activeKeys.size + 2));
       for (const oldestKey of [...this.lruCache.keys()]) {
@@ -553,7 +576,7 @@ export class StickerLayerManager {
   }
 
   private getOrRasterizeCanvas(assetId: string, finish: StickerFinish): CachedStickerCanvas | null {
-    const key = `${assetId}::${finish}`;
+    const key = this.resolveCacheKey(assetId, finish);
     const hit = this.lruCache.get(key);
     if (hit) {
       if (this.lruCache.size >= STICKER_CACHE_MAX_LRU) {
@@ -572,28 +595,34 @@ export class StickerLayerManager {
       const rawCanvas = document.createElement('canvas');
       rawCanvas.width = custom.width;
       rawCanvas.height = custom.height;
-      const cctx = rawCanvas.getContext('2d');
-      if (!cctx) {
-        rawCanvas.width = 0;
-        rawCanvas.height = 0;
-        return null;
-      }
-      const imgData = cctx.createImageData(custom.width, custom.height);
-      decodeAssetRgbaToBytes(custom.rgbaBytes, imgData.data, custom.width * custom.height);
-      cctx.putImageData(imgData, 0, 0);
-      const alphaBytes = extractAlphaChannel(imgData.data);
-      const baked = bakeStickerShadowCanvas(rawCanvas, custom.width, custom.height);
+      let baked: HTMLCanvasElement | null = null;
+      try {
+        const cctx = rawCanvas.getContext('2d');
+        if (!cctx) return null;
+        const imgData = cctx.createImageData(custom.width, custom.height);
+        decodeAssetRgbaToBytes(custom.rgbaBytes, imgData.data, custom.width * custom.height);
+        cctx.putImageData(imgData, 0, 0);
+        const alphaBytes = extractAlphaChannel(imgData.data);
+        baked = bakeStickerShadowCanvas(rawCanvas, custom.width, custom.height);
 
-      const entry: CachedStickerCanvas = {
-        key,
-        canvas: baked,
-        width: custom.width,
-        height: custom.height,
-        shadowPad: baked === rawCanvas ? 0 : STICKER_SHADOW_PAD_PX,
-        alphaBytes,
-      };
-      this.insertCacheEntry(entry);
-      return entry;
+        const entry: CachedStickerCanvas = {
+          key,
+          canvas: baked,
+          width: custom.width,
+          height: custom.height,
+          shadowPad: baked === rawCanvas ? 0 : STICKER_SHADOW_PAD_PX,
+          alphaBytes,
+        };
+        this.insertCacheEntry(entry);
+        return entry;
+      } catch {
+        return null;
+      } finally {
+        if (baked !== rawCanvas) {
+          rawCanvas.width = 0;
+          rawCanvas.height = 0;
+        }
+      }
     }
 
     const curated = getCuratedStickerById(assetId);

@@ -20,6 +20,7 @@ import {
   type CompressedUndoTile,
   captureCompressedUndoTiles,
   getTouchedUndoTileCoords,
+  restoreCompressedUndoTiles,
   type UndoSceneSnapshot,
 } from './tile-undo';
 
@@ -48,6 +49,7 @@ export type PlaceShapeArgs = [
   number?,
   number?,
   T.SymmetryMode?,
+  number?,
 ];
 
 /** Collects deduplicated CoW tile coordinates covering all symmetry copies of a stamped shape. */
@@ -57,7 +59,7 @@ export function getShapeSymmetryUndoCoords(
   width: number,
   height: number
 ): Array<{ layer: number; tx: number; ty: number }> {
-  const [, cx, cy, rx, ry, , , strokeWidth, , , , , symmetry] = args;
+  const [, cx, cy, rx, ry, , , strokeWidth, , , , , symmetry, symmetryArcDist] = args;
   const boxes = getShapeSymmetryBoundsList({
     cx,
     cy,
@@ -67,6 +69,7 @@ export function getShapeSymmetryUndoCoords(
     symmetry,
     centerX: Math.round(width * 0.5),
     centerY: Math.round(height * 0.5),
+    arcDist: symmetryArcDist,
   });
   const seen = new Set<string>();
   const coords: Array<{ layer: number; tx: number; ty: number }> = [];
@@ -136,7 +139,7 @@ export function stackStampShapeTrailItem(
 ): T.ShapeCommand {
   const { width, height } = c.getLogicalSize();
   const activeLayer = c.getActiveLayerIndex();
-  const [, cx, cy, rx, ry, , , strokeWidth, , , , , symmetry] = args;
+  const [, cx, cy, rx, ry, , , strokeWidth, , , , , symmetry, symmetryArcDist] = args;
   const boxes = getShapeSymmetryBoundsList({
     cx,
     cy,
@@ -146,6 +149,7 @@ export function stackStampShapeTrailItem(
     symmetry,
     centerX: Math.round(width * 0.5),
     centerY: Math.round(height * 0.5),
+    arcDist: symmetryArcDist,
   });
   const missing: Array<{ layer: number; tx: number; ty: number }> = [];
   for (const bounds of boxes) {
@@ -210,6 +214,37 @@ export function stackEndShapeTrail(
     );
     c.renderFull();
     return session.commands;
+  } finally {
+    releaseShapeTrailBackup(session, c.registry);
+  }
+}
+
+/** Rolls back an aborted shape trail: restores L1 pixels, unwinds history, and releases dry backup. */
+export function stackCancelShapeTrail(c: StackMutationCtx, session: ShapeTrailUndoSession): void {
+  try {
+    const { width, height } = c.getLogicalSize();
+    if (session.commands.length > 0) {
+      if (session.useDeferredBackup) {
+        const ctx = c.layerCtxs[session.layerIndex];
+        if (ctx) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.globalAlpha = 1;
+          ctx.clearRect(0, 0, width, height);
+          if (session.dryBackupCanvas) ctx.drawImage(session.dryBackupCanvas, 0, 0);
+          ctx.restore();
+        }
+      }
+      if (session.beforeTilesByKey.size > 0) {
+        restoreCompressedUndoTiles(Array.from(session.beforeTilesByKey.values()), c.layerCtxs, width, height);
+      }
+      for (let i = 0; i < session.layerWasBlankAtStart.length && i < c.layerHasPixels.length; i++) {
+        if (session.layerWasBlankAtStart[i]) c.layerHasPixels[i] = false;
+      }
+      c.getHistory().popRecentCommands(session.commands.length);
+    }
+    c.dirtyTracker.clearTailAndMarkFull();
+    c.renderFull();
   } finally {
     releaseShapeTrailBackup(session, c.registry);
   }

@@ -338,13 +338,16 @@ export class PatternPickerPopover {
       this.syncButtonBadge(btn, patBrushId);
     }
 
-    const bucketBadgeId = resolveToolPatternBadgeId({
-      tier: prefs.tier,
-      target: 'bucket',
-      activeTool: prefs.activeTool,
-      activePatternId,
-      lastUsedPatternId: this.lastUsedPatternId,
-    });
+    const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
+    const bucketBadgeId = shapeArmed
+      ? null
+      : resolveToolPatternBadgeId({
+          tier: prefs.tier,
+          target: 'bucket',
+          activeTool: prefs.activeTool,
+          activePatternId,
+          lastUsedPatternId: this.lastUsedPatternId,
+        });
     for (const btn of document.querySelectorAll<HTMLElement>('.tool-btn[data-tool="bucket"]')) {
       this.syncButtonBadge(btn, bucketBadgeId);
     }
@@ -356,14 +359,16 @@ export class PatternPickerPopover {
         : isCompactTabletViewport() && (prefs.activeTool === 'bucket' || prefs.activeTool === 'eraser')
           ? getPickerRememberedBrushes().compact
           : prefs.activeTool;
-      const activeBadgeId = resolveToolPatternBadgeId({
-        tier: prefs.tier,
-        target: 'active_brush',
-        activeTool: prefs.activeTool,
-        activePatternId,
-        lastUsedPatternId: this.lastUsedPatternId,
-        activeBrushDisplayTool: displayTool,
-      });
+      const activeBadgeId = shapeArmed
+        ? null
+        : resolveToolPatternBadgeId({
+            tier: prefs.tier,
+            target: 'active_brush',
+            activeTool: prefs.activeTool,
+            activePatternId,
+            lastUsedPatternId: this.lastUsedPatternId,
+            activeBrushDisplayTool: displayTool,
+          });
       this.syncButtonBadge(activeBrushBtn, activeBadgeId);
     }
 

@@ -445,7 +445,7 @@ export class StudioApp {
   private disarmShapes = () => {
     this.shapeInteraction.disarm();
     this.renderShapesUi();
-    Desk.syncDeskPopoverTriggers();
+    this.syncToolUi();
   };
   private handleSelectColoringPage = async (pageId: string | null): Promise<void> => {
     this.disarmShapes();

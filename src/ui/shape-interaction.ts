@@ -116,6 +116,7 @@ export class ShapeInteractionController {
   private lastTrailPt: { x: number; y: number } | null = null;
   private trailStepIdx = 0;
   private trailSeed = 1;
+  private trailArcDist = 0;
   private pillBound = false;
 
   constructor(
@@ -184,9 +185,17 @@ export class ShapeInteractionController {
     this.sizePreset = size;
   }
 
+  private clearSelectedStickerIfAny(): void {
+    if (this.stack.getSelectedStickerId?.() != null) {
+      this.stack.selectSticker?.(null);
+      this.onSyncUi();
+    }
+  }
+
   armShape(spec: ArmedShapeSpec): boolean {
     this.armedShape = spec;
     this.lastSelectedShape = spec;
+    this.clearSelectedStickerIfAny();
     this.syncTriggerAttrs();
     return true;
   }
@@ -202,6 +211,7 @@ export class ShapeInteractionController {
       };
     }
     this.armedShape = this.lastSelectedShape;
+    this.clearSelectedStickerIfAny();
     this.syncTriggerAttrs();
     return true;
   }
@@ -383,7 +393,8 @@ export class ShapeInteractionController {
       this.armedShape.stampPath,
       step.rotationRad,
       step.opacity,
-      this.stack.getSymmetryMode()
+      this.stack.getSymmetryMode(),
+      this.trailArcDist
     );
     return Math.max(16, baseR * step.spacingMul);
   }
@@ -398,6 +409,7 @@ export class ShapeInteractionController {
     if (this.dragMode === 'trail') {
       this.stack.beginShapeTrail();
       this.trailStepIdx = 0;
+      this.trailArcDist = 0;
       this.trailSeed = (Math.round(pt.x * 13 + pt.y * 31) ^ 0x517cc1b7) >>> 0;
       this.stampTrailItemAt(pt.x, pt.y, 0);
       this.lastTrailPt = { x: pt.x, y: pt.y };
@@ -451,6 +463,7 @@ export class ShapeInteractionController {
 
         const nextX: number = this.lastTrailPt.x + ux * stepDist;
         const nextY: number = this.lastTrailPt.y + uy * stepDist;
+        this.trailArcDist += stepDist;
         this.stampTrailItemAt(nextX, nextY, moveAngle, step);
         this.lastTrailPt = { x: nextX, y: nextY };
         dist -= stepDist;
@@ -487,6 +500,7 @@ export class ShapeInteractionController {
     const prefs = this.getPrefs();
     if (this.dragMode === 'trail' && this.lastTrailPt) {
       this.lastTrailPt = null;
+      this.trailArcDist = 0;
       const cmds = this.stack.endShapeTrail(prefs.tier);
       this.onSyncUi();
       if (cmds.length > 0) void this.persistCommand(cmds);
@@ -547,9 +561,9 @@ export class ShapeInteractionController {
     this.stack.setTransientShapePreview(null);
     if (this.lastTrailPt) {
       this.lastTrailPt = null;
-      const cmds = this.stack.endShapeTrail(this.getPrefs().tier);
+      this.trailArcDist = 0;
+      this.stack.cancelShapeTrail?.();
       this.onSyncUi();
-      if (cmds.length > 0) void this.persistCommand(cmds);
     }
   }
 }

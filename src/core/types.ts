@@ -141,6 +141,7 @@ export interface ShapeCommand {
   opacity?: number;
   symmetry?: SymmetryMode;
   symmetryCenter?: { x: number; y: number };
+  symmetryArcDist?: number;
   styleMode: ShapeStyleMode;
   strokeWidth: number;
 }

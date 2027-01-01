@@ -43,6 +43,7 @@ export interface CommitArtworkDeltaParams {
   replaceAllTiles?: boolean;
   preserveUpdatedAt?: boolean;
   truncateFromSeq?: number;
+  resetReferencedAssets?: boolean;
   appendCmd?: { seq: number; seed: number; cmd: StudioCommand };
   appendCmds?: Array<{ seq: number; seed: number; cmd: StudioCommand }>;
 }
@@ -165,15 +166,22 @@ export function runIdbTx<T>(
 
 function applyDeltaMetaOnStore(
   artStore: IDBObjectStore,
-  p: CommitArtworkDeltaParams | CommitUndoDeltaParams
+  p: CommitArtworkDeltaParams | CommitUndoDeltaParams,
+  isUndoDelta = false
 ): void {
   const req = artStore.get(p.artworkId);
   req.onsuccess = () => {
     const existing = req.result as StoredArtworkMeta | undefined;
     const now = Date.now();
     const emptyBuf = emptyArrayBuffer();
-    const resetInitial = !existing || (existing.commandCursor ?? 0) === 0;
-    const mergedRefs = new Set<string>(resetInitial ? [] : (existing.referencedAssetIds ?? []));
+    const resetInitial = !existing || (!isUndoDelta && (existing.commandCursor ?? 0) === 0);
+    const resetRefs =
+      !existing ||
+      (!isUndoDelta &&
+        p.commandCursor === 0 &&
+        'resetReferencedAssets' in p &&
+        Boolean(p.resetReferencedAssets));
+    const mergedRefs = new Set<string>(resetRefs ? [] : (existing.referencedAssetIds ?? []));
     for (const ref of p.referencedAssetIds) mergedRefs.add(ref);
     if (p.coloringSheetId?.startsWith('custom-coloring-')) mergedRefs.add(p.coloringSheetId);
     if (p.initialColoringSheetId?.startsWith('custom-coloring-')) {
@@ -342,7 +350,7 @@ export function runCommitUndoDeltaOp(
     'readwrite',
     'commitUndoDelta',
     (tx) => {
-      applyDeltaMetaOnStore(tx.objectStore('artworks'), p);
+      applyDeltaMetaOnStore(tx.objectStore('artworks'), p, true);
       applyTileChangesOnStore(
         tx.objectStore('artwork_tiles'),
         p.artworkId,

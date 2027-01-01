@@ -189,6 +189,15 @@ export function syncDeskPopoverTriggers(): void {
     setAttrIfChanged(railTool, 'aria-pressed', isSel ? 'true' : 'false');
     if (railTool.dataset.tool === 'bucket' && !isSel) {
       toggleClassIfChanged(railTool, 'pattern-active', false);
+      if (railTool.dataset.patternArmed !== undefined) delete railTool.dataset.patternArmed;
+    }
+  }
+  if (shapeArmed) {
+    for (const bucketBtn of document.querySelectorAll?.<HTMLButtonElement>(
+      '#brush-picker-grid .tool-btn[data-tool="bucket"]'
+    ) ?? []) {
+      toggleClassIfChanged(bucketBtn, 'pattern-active', false);
+      if (bucketBtn.dataset.patternArmed !== undefined) delete bucketBtn.dataset.patternArmed;
     }
   }
   for (const [btnId, popId] of map) {
@@ -217,6 +226,7 @@ export function syncDeskPopoverTriggers(): void {
           !shapeArmed && (phone ? true : compactTablet ? !isBucketOrEraser : isExtra || isOpen);
         toggleClassIfChanged(btn, 'active', showBrushActive);
         setAttrIfChanged(btn, 'aria-pressed', showBrushActive ? 'true' : 'false');
+        if (shapeArmed && btn.dataset.patternArmed !== undefined) delete btn.dataset.patternArmed;
       } else if (btnId === 'btn-dock-addons') {
         const activeAddons = isOpen || shapeArmed || drawerOpen;
         toggleClassIfChanged(btn, 'active', activeAddons);
