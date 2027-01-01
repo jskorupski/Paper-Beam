@@ -115,6 +115,9 @@ export class StudioApp {
     this.stack.syncTier(this.prefs.tier);
     this.activeArtworkId = `art-${Date.now()}`;
     this.session = new ArtworkSessionManager(this.db, this.stack);
+    this.session.setOnStorageFull(() =>
+      AppBind.showInfoToast(this.shell, 'Device storage is full — delete old sheets or export a backup.')
+    );
     this.notebooks = new NotebookController({
       db: this.db,
       stack: this.stack,
@@ -535,6 +538,8 @@ export class StudioApp {
         replayPlayer: this.modals.replayPlayer,
         flushIfDirty: () => this.notebooks.flushIfDirty(),
       });
+    } catch {
+      AppBind.showInfoToast(this.shell, 'Could not open Movie Replay.');
     } finally {
       this.replayOpening = false;
     }

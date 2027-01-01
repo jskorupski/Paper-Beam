@@ -394,8 +394,15 @@ html body.reduced-motion #app-shell *::after {
 }
 
 @media print {
-  :root {
+  :root,
+  :root[data-theme="dark"],
+  :root[data-theme="light"],
+  html {
     color-scheme: light;
+    background: #ffffff;
+    background-color: #ffffff;
+    height: auto;
+    overflow: visible;
   }
 
   body #app-shell header,
@@ -420,6 +427,7 @@ html body.reduced-motion #app-shell *::after {
     display: none;
   }
 
+  html,
   body,
   body #app-shell,
   body #app-shell .desk-workspace,
@@ -427,11 +435,13 @@ html body.reduced-motion #app-shell *::after {
   body #app-shell .folio-card,
   body #app-shell .paper-mat {
     background: #ffffff;
+    background-color: #ffffff;
     border: none;
     box-shadow: none;
     display: block;
     width: 100%;
     height: auto;
+    overflow: visible;
     padding: 0;
     margin: 0;
   }

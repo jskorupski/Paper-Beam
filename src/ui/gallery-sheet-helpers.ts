@@ -1,3 +1,4 @@
+import { PAPER_STOCKS } from '../core/color-palettes';
 import type { StoredArtworkMeta } from '../core/types';
 import type { StudioDatabase } from '../storage/studio-db';
 
@@ -97,4 +98,71 @@ export function refreshTopBarSheetsCount(db: StudioDatabase): void {
     .countActiveArtworks()
     .then((count) => syncTopBarSheetsCountBadge(count))
     .catch(() => undefined);
+}
+
+export function createGallerySvgIcon(href: string, className = 'btn-svg'): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', className);
+  const sym = typeof document !== 'undefined' ? document.querySelector(href) : null;
+  const viewBox = sym?.getAttribute('viewBox') ?? (href === '#icon-new-sheet' ? '0 0 48 48' : '0 0 24 24');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', href);
+  svg.appendChild(use);
+  return svg;
+}
+
+export function createGalleryPlaceholderThumb(art: StoredArtworkMeta): SVGSVGElement {
+  const paper = PAPER_STOCKS[art.paperId];
+  const bgHex = paper ? paper.baseHex : '#FCF9F2';
+  const strokeHex = art.paperId === 'starry_midnight' ? '#8CA6DB' : '#CFC3B0';
+
+  const w = Math.max(1, art.width > 0 ? art.width : 1600);
+  const h = Math.max(1, art.height > 0 ? art.height : 1200);
+  const scale = Math.min(160 / w, 160 / h);
+  const vw = Math.max(48, Math.round(w * scale));
+  const vh = Math.max(48, Math.round(h * scale));
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
+  svg.setAttribute('class', 'gallery-thumb-placeholder');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  bg.setAttribute('x', '4');
+  bg.setAttribute('y', '4');
+  bg.setAttribute('width', String(Math.max(8, vw - 8)));
+  bg.setAttribute('height', String(Math.max(8, vh - 8)));
+  bg.setAttribute('rx', '14');
+  bg.setAttribute('fill', bgHex);
+  bg.setAttribute('stroke', strokeHex);
+  bg.setAttribute('stroke-width', '3');
+  svg.appendChild(bg);
+
+  const curve = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  curve.setAttribute(
+    'd',
+    `M${(vw * 0.21).toFixed(1)} ${(vh * 0.67).toFixed(1)} C${(vw * 0.33).toFixed(1)} ${(vh * 0.45).toFixed(1)}, ${(vw * 0.45).toFixed(1)} ${(vh * 0.75).toFixed(1)}, ${(vw * 0.6).toFixed(1)} ${(vh * 0.52).toFixed(1)} C${(vw * 0.68).toFixed(1)} ${(vh * 0.4).toFixed(1)}, ${(vw * 0.75).toFixed(1)} ${(vh * 0.47).toFixed(1)}, ${(vw * 0.8).toFixed(1)} ${(vh * 0.58).toFixed(1)}`
+  );
+  curve.setAttribute('fill', 'none');
+  curve.setAttribute('stroke', '#E86A33');
+  curve.setAttribute('stroke-width', '6');
+  curve.setAttribute('stroke-linecap', 'round');
+  svg.appendChild(curve);
+
+  const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  dot.setAttribute('cx', '52');
+  dot.setAttribute('cy', '40');
+  dot.setAttribute('r', '10');
+  dot.setAttribute('fill', '#FCD116');
+  svg.appendChild(dot);
+
+  return svg;
+}
+
+export function createGalleryHoldProgressRing(): HTMLSpanElement {
+  const ring = document.createElement('span');
+  ring.className = 'hold-border-ring gallery-delete-ring';
+  ring.setAttribute('aria-hidden', 'true');
+  return ring;
 }

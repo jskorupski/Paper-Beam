@@ -12,14 +12,15 @@
 
   const canAttemptRecovery = () => {
     try {
-      const last = Number(window.sessionStorage?.getItem(RECOVERY_KEY) || '0');
+      if (!window.sessionStorage) return false;
+      const last = Number(window.sessionStorage.getItem(RECOVERY_KEY) || '0');
       if (last > 0 && Date.now() - last < RECOVERY_COOLDOWN_MS) {
         return false;
       }
-      window.sessionStorage?.setItem(RECOVERY_KEY, String(Date.now()));
+      window.sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
       return true;
     } catch {
-      return !recoveryInFlight;
+      return false;
     }
   };
 

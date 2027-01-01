@@ -167,20 +167,18 @@ export function runIdbTx<T>(
 function applyDeltaMetaOnStore(
   artStore: IDBObjectStore,
   p: CommitArtworkDeltaParams | CommitUndoDeltaParams,
-  isUndoDelta = false
+  isUndoDelta = false,
+  onAllowed?: () => void
 ): void {
   const req = artStore.get(p.artworkId);
   req.onsuccess = () => {
     const existing = req.result as StoredArtworkMeta | undefined;
+    if (existing?.deletedAt !== undefined) return;
     const now = Date.now();
     const emptyBuf = emptyArrayBuffer();
     const resetInitial = !existing || (!isUndoDelta && (existing.commandCursor ?? 0) === 0);
     const resetRefs =
-      !existing ||
-      (!isUndoDelta &&
-        p.commandCursor === 0 &&
-        'resetReferencedAssets' in p &&
-        Boolean(p.resetReferencedAssets));
+      !existing || (!isUndoDelta && 'resetReferencedAssets' in p && Boolean(p.resetReferencedAssets));
     const mergedRefs = new Set<string>(resetRefs ? [] : (existing.referencedAssetIds ?? []));
     for (const ref of p.referencedAssetIds) mergedRefs.add(ref);
     if (p.coloringSheetId?.startsWith('custom-coloring-')) mergedRefs.add(p.coloringSheetId);
@@ -224,6 +222,7 @@ function applyDeltaMetaOnStore(
       thumbnailRevision: existing?.thumbnailRevision ?? 0,
     };
     artStore.put(next);
+    onAllowed?.();
   };
 }
 
@@ -318,21 +317,23 @@ export async function runCommitArtworkDeltaOp(
       const tileStore = tx.objectStore('artwork_tiles');
       const cmdStore = tx.objectStore('artwork_commands');
 
-      applyDeltaMetaOnStore(artStore, p);
-      applyTileChangesOnStore(tileStore, p.artworkId, p.upserts, p.deletes, p.replaceAllTiles);
-
       let nextSeq = p.commandCursor;
-      if (typeof p.truncateFromSeq === 'number' && p.truncateFromSeq >= 0) {
-        cmdStore.delete(artworkCommandRange(p.artworkId, p.truncateFromSeq));
-        nextSeq = p.truncateFromSeq;
-      }
-      for (const env of encodedEnvelopes) {
-        cmdStore.put(env);
-        nextSeq = Math.max(nextSeq, env.seq + 1);
-      }
+      let committed = false;
+      applyDeltaMetaOnStore(artStore, p, false, () => {
+        committed = true;
+        applyTileChangesOnStore(tileStore, p.artworkId, p.upserts, p.deletes, p.replaceAllTiles);
+        if (typeof p.truncateFromSeq === 'number' && p.truncateFromSeq >= 0) {
+          cmdStore.delete(artworkCommandRange(p.artworkId, p.truncateFromSeq));
+          nextSeq = p.truncateFromSeq;
+        }
+        for (const env of encodedEnvelopes) {
+          cmdStore.put(env);
+          nextSeq = Math.max(nextSeq, env.seq + 1);
+        }
+      });
 
       return () => {
-        nextSeqByArtwork.set(p.artworkId, nextSeq);
+        if (committed) nextSeqByArtwork.set(p.artworkId, nextSeq);
       };
     },
     onInvalidState
@@ -351,14 +352,10 @@ export function runCommitUndoDeltaOp(
     'readwrite',
     'commitUndoDelta',
     (tx) => {
-      applyDeltaMetaOnStore(tx.objectStore('artworks'), p, true);
-      applyTileChangesOnStore(
-        tx.objectStore('artwork_tiles'),
-        p.artworkId,
-        p.upserts,
-        p.deletes,
-        p.replaceAllTiles
-      );
+      const tileStore = tx.objectStore('artwork_tiles');
+      applyDeltaMetaOnStore(tx.objectStore('artworks'), p, true, () => {
+        applyTileChangesOnStore(tileStore, p.artworkId, p.upserts, p.deletes, p.replaceAllTiles);
+      });
       return () => undefined;
     },
     onInvalidState

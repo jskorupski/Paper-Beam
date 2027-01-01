@@ -12,9 +12,12 @@ import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
 import type { ArtworkSessionManager } from './artwork-session';
 import {
+  clearDeletedArtworkPrefsOp,
   clearStaleActivePrefs,
   preSyncPhoneFolioHeaderForMeasurement,
+  rememberActiveNotebookPointerOp,
   resolveScreenMatchedSheetDims,
+  runRestoreFromReplayFallbackOp,
 } from './notebook-helpers';
 
 export { resolveScreenMatchedSheetDims };
@@ -56,6 +59,7 @@ export class NotebookController {
   private lastDeletedActiveId: string | null = null;
   private switchEpoch = 0;
   private loadingSheetCount = 0;
+  private activeSheetLoaded = true;
   private outlineInFlight = false;
   private lastOutlineAt = 0;
 
@@ -84,43 +88,15 @@ export class NotebookController {
   }
 
   private rememberActivePointer(): void {
-    const prefs = this.host.getPrefs();
-    const id = this.host.getActiveArtworkId();
-    const src = this.host.stack.getPersistSnapshotSource?.();
-    const dims = src ? { width: src.width, height: src.height } : this.host.stack.getDimensions();
-    const coloringId = this.host.stack.getActiveColoringPageId();
-    const hasMarks = hasUserSheetMarks(this.host.stack) || this.host.getStoredCommandCount() > 0;
-    let changed = false;
-    if (this.host.getMode() === 'color' || coloringId) {
-      this.draftColorArtworkId = id;
-      if (hasMarks && prefs.activeColorArtworkId !== id) {
-        prefs.activeColorArtworkId = id;
-        changed = true;
-      }
-    } else {
-      this.draftDrawArtworkId = id;
-      if (hasMarks && prefs.activeDrawArtworkId !== id) {
-        prefs.activeDrawArtworkId = id;
-        changed = true;
-      }
-    }
-    if (hasMarks) {
-      if (prefs.lastActiveArtworkId !== id) {
-        prefs.lastActiveArtworkId = id;
-        changed = true;
-      }
-      if (prefs.lastActiveWidth !== dims.width || prefs.lastActiveHeight !== dims.height) {
-        prefs.lastActiveWidth = dims.width;
-        prefs.lastActiveHeight = dims.height;
-        changed = true;
-      }
-      const nextSheet = coloringId ?? undefined;
-      if (prefs.lastActiveColoringSheetId !== nextSheet) {
-        prefs.lastActiveColoringSheetId = nextSheet;
-        changed = true;
-      }
-    }
-    if (changed) savePreferences(prefs);
+    rememberActiveNotebookPointerOp({
+      prefs: this.host.getPrefs(),
+      id: this.host.getActiveArtworkId(),
+      mode: this.host.getMode(),
+      stack: this.host.stack,
+      storedCommandCount: this.host.getStoredCommandCount(),
+      setDraftColorArtworkId: (id) => (this.draftColorArtworkId = id),
+      setDraftDrawArtworkId: (id) => (this.draftDrawArtworkId = id),
+    });
   }
 
   markActiveNotebookPersisted(): void {
@@ -128,8 +104,13 @@ export class NotebookController {
     this.rememberActivePointer();
   }
 
-  private async stashActiveForSwitch(): Promise<void> {
+  private async stashActiveForSwitch(epoch: number): Promise<void> {
+    if (!this.activeSheetLoaded || this.loadingSheetCount > 1) {
+      this.host.session.cancelPendingSnapshot();
+      return;
+    }
     await this.host.session.flushPendingPersistence();
+    if (epoch !== this.switchEpoch || !this.activeSheetLoaded) return;
     this.host.stack.revertPendingRotationOrigin?.(true);
     const activeId = this.host.getActiveArtworkId();
     const cmdCount = this.host.session.hasArtworkState(activeId)
@@ -141,11 +122,24 @@ export class NotebookController {
       return;
     }
     this.rememberActivePointer();
-    await this.host.session.stashActiveToWarmCache(activeId, this.host.getPrefs(), cmdCount);
+    await this.host.session.stashActiveToWarmCache(
+      activeId,
+      this.host.getPrefs(),
+      cmdCount,
+      () => epoch !== this.switchEpoch
+    );
   }
 
   async flushIfDirty(): Promise<void> {
+    const preId = this.host.getActiveArtworkId();
+    const preCmdCount = this.host.session.hasArtworkState(preId)
+      ? this.host.session.getArtworkCommandCursor(preId)
+      : this.host.getStoredCommandCount();
+    if (this.activeSheetLoaded && (hasUserSheetMarks(this.host.stack) || preCmdCount > 0)) {
+      this.rememberActivePointer();
+    }
     await this.host.session.flushPendingPersistence();
+    if (!this.activeSheetLoaded) return;
     const activeId = this.host.getActiveArtworkId();
     const cmdCount = this.host.session.hasArtworkState(activeId)
       ? this.host.session.getArtworkCommandCursor(activeId)
@@ -170,7 +164,7 @@ export class NotebookController {
     if (loaded && this.loadingSheetCount === 0) this.host.onSheetLoaded?.();
   }
 
-  private async restoreFromReplayFallback(
+  private restoreFromReplayFallback(
     id: string,
     replay: StoredArtworkReplay,
     meta: StoredArtworkMeta | null,
@@ -178,48 +172,19 @@ export class NotebookController {
     prefs: StudioPreferences,
     epoch: number
   ): Promise<boolean> {
-    const hasSetColoring = replay.commands.some((c) => c.kind === 'set_coloring');
-    const initColoringId =
-      meta?.initialColoringSheetId !== undefined
-        ? meta.initialColoringSheetId
-        : !hasSetColoring
-          ? (meta?.coloringSheetId ?? null)
-          : null;
-    const initColoringLayout =
-      meta?.initialColoringLayout ?? (!hasSetColoring ? meta?.coloringLayout : undefined);
-    await this.host.session.hydrateAssetsForCommands(
-      replay.commands,
-      meta?.coloringSheetId,
-      meta?.referencedAssetIds,
-      meta?.initialColoringSheetId
-    );
-    if (epoch !== this.switchEpoch) return false;
-    this.host.setActiveArtworkId(id);
-    const initW = meta?.initialWidth ?? meta?.width;
-    const initH = meta?.initialHeight ?? meta?.height;
-    if (initW && initH) this.host.stack.resizeArtboard(initW, initH, tier, false);
-    const initPaper = meta?.initialPaperId ?? meta?.paperId;
-    if (initPaper) this.host.stack.setPaper(initPaper, false);
-    this.host.setStoredCommandCount(replay.commands.length);
-    this.host.session.setArtworkState(
+    return runRestoreFromReplayFallbackOp({
       id,
-      meta?.revision ?? 0,
-      replay.commands.length,
-      meta?.thumbnailRevision ?? 0,
-      meta?.replayVersion ?? 1
-    );
-    const applied = await this.host.stack.replayFromCommands(
-      replay.commands,
+      replay,
+      meta,
       tier,
-      initColoringId,
-      initColoringLayout,
-      () => epoch !== this.switchEpoch
-    );
-    if (!applied || epoch !== this.switchEpoch) return false;
-    if (meta?.lineArtVisible === false) this.host.stack.setLineArtVisible(false);
-    this.host.stack.applyRestoredActiveLayer(tier);
-    void this.host.session.materializeTilesForArtwork(id, prefs, replay.commands.length);
-    return true;
+      prefs,
+      isCancelled: () => epoch !== this.switchEpoch,
+      setActiveSheetLoaded: (loaded) => (this.activeSheetLoaded = loaded),
+      setActiveArtworkId: (artId) => this.host.setActiveArtworkId(artId),
+      setStoredCommandCount: (n) => this.host.setStoredCommandCount(n),
+      stack: this.host.stack,
+      session: this.host.session,
+    });
   }
 
   private async restoreBlankOrColoringMeta(
@@ -233,6 +198,7 @@ export class NotebookController {
       await this.host.session.hydrateAssetsForIds(fallbackColoring, meta?.referencedAssetIds);
       if (epoch !== this.switchEpoch) return false;
     }
+    this.activeSheetLoaded = false;
     this.host.setActiveArtworkId(id);
     this.host.setStoredCommandCount(0);
     this.host.session.setArtworkState(id, 0, 0, 0, meta ? (meta.replayVersion ?? 1) : undefined);
@@ -248,6 +214,7 @@ export class NotebookController {
       if (epoch !== this.switchEpoch) return false;
     }
     if (meta?.lineArtVisible === false) this.host.stack.setLineArtVisible(false);
+    this.activeSheetLoaded = true;
     return true;
   }
 
@@ -264,6 +231,7 @@ export class NotebookController {
       meta.initialColoringSheetId
     );
     if (isCancelled()) return false;
+    this.activeSheetLoaded = false;
     this.host.setActiveArtworkId(meta.id);
     this.host.setStoredCommandCount(cmdCount);
     this.host.session.setArtworkState(
@@ -274,7 +242,9 @@ export class NotebookController {
       meta.replayVersion ?? 1
     );
     try {
-      return await this.host.stack.restoreFromTileBundle(meta, tiles, tier, isCancelled);
+      const ok = await this.host.stack.restoreFromTileBundle(meta, tiles, tier, isCancelled);
+      if (ok && !isCancelled()) this.activeSheetLoaded = true;
+      return ok;
     } catch {
       return false;
     }
@@ -419,7 +389,7 @@ export class NotebookController {
     const epoch = opts?.epoch ?? ++this.switchEpoch;
     if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
     if (!opts?.skipStash) {
-      await this.stashActiveForSwitch();
+      await this.stashActiveForSwitch(epoch);
       if (epoch !== this.switchEpoch) return false;
     }
     this.host.session.cancelPendingSnapshot();
@@ -445,7 +415,12 @@ export class NotebookController {
 
     if (!restored) {
       // 2. O(1) IDB tile bundle load
-      const bundle = await this.host.db.getArtworkFastBundle(id);
+      let bundle: Awaited<ReturnType<StudioDatabase['getArtworkFastBundle']>> = null;
+      try {
+        bundle = await this.host.db.getArtworkFastBundle(id);
+      } catch {
+        bundle = null;
+      }
       if (isCancelled()) return false;
       const useTiles =
         bundle !== null && ((bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0);
@@ -462,8 +437,8 @@ export class NotebookController {
       if (!restored) {
         // 3. Fallback for JSON-backup imported artworks or corrupt tile decode recovery
         const [replay, meta] = await Promise.all([
-          this.host.db.getReplay(id),
-          this.host.db.getArtworkMeta(id),
+          this.host.db.getReplay(id).catch(() => null),
+          this.host.db.getArtworkMeta(id).catch(() => null),
         ]);
         if (isCancelled()) return false;
         if (replay) {
@@ -475,6 +450,7 @@ export class NotebookController {
       }
     }
     if (epoch !== this.switchEpoch) return false;
+    this.activeSheetLoaded = true;
 
     prefs.activePaper = this.host.stack.getActivePaper();
     const isColor = this.host.stack.getActiveColoringPageId() !== null;
@@ -544,7 +520,7 @@ export class NotebookController {
     this.loadingSheetCount += 1;
     try {
       if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
-      await this.stashActiveForSwitch();
+      await this.stashActiveForSwitch(epoch);
       if (epoch !== this.switchEpoch) return;
 
       if (!forceFresh) {
@@ -553,7 +529,11 @@ export class NotebookController {
           if (epoch !== this.switchEpoch) return;
           if (existing) {
             if (existing.id !== this.host.getActiveArtworkId()) {
-              await this.runOpenArtworkById(existing.id, { keepStickerDrawer: true, epoch });
+              await this.runOpenArtworkById(existing.id, {
+                keepStickerDrawer: true,
+                epoch,
+                skipStash: true,
+              });
             } else {
               this.host.setMode('color');
               this.host.shell.dataset.mode = 'color';
@@ -568,9 +548,11 @@ export class NotebookController {
 
       const newId = this.allocateArtworkId('art');
       const dims = this.measureCleanSheetDims(true, pageId.startsWith('custom-coloring-'));
+      this.activeSheetLoaded = false;
       this.prepareFreshSheetState(newId, dims, true, pageId);
       await this.host.stack.setInitialColoringPage(pageId, this.host.getPrefs().tier);
       if (epoch !== this.switchEpoch) return;
+      this.activeSheetLoaded = true;
       this.finishColorSheetSetup();
     } finally {
       this.loadingSheetCount = Math.max(0, this.loadingSheetCount - 1);
@@ -658,10 +640,11 @@ export class NotebookController {
     try {
       if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
       if (!opts?.skipStash) {
-        await this.stashActiveForSwitch();
+        await this.stashActiveForSwitch(epoch);
         if (epoch !== this.switchEpoch) return;
       }
       this.prepareFreshSheetState(this.allocateArtworkId('art'), this.measureCleanSheetDims(false), false);
+      this.activeSheetLoaded = true;
       this.host.applySmartInitialCamera();
       this.host.setMode('draw');
       this.host.shell.dataset.mode = 'draw';
@@ -701,7 +684,7 @@ export class NotebookController {
     this.outlineInFlight = true;
     this.loadingSheetCount += 1;
     try {
-      await this.stashActiveForSwitch();
+      await this.stashActiveForSwitch(epoch);
       if (epoch !== this.switchEpoch) return -1;
       const asset: StickerAsset = {
         id: `custom-coloring-${Date.now()}`,
@@ -715,6 +698,7 @@ export class NotebookController {
       this.host.stack.registerCustomColoringAsset(asset);
       this.host.session.trackAssetSave(this.host.db.saveStickerAsset(asset));
 
+      this.activeSheetLoaded = false;
       this.prepareFreshSheetState(
         this.allocateArtworkId('art'),
         { width: extracted.width, height: extracted.height },
@@ -723,6 +707,7 @@ export class NotebookController {
       );
       await this.host.stack.setInitialColoringPage(asset.id, this.host.getPrefs().tier);
       if (epoch !== this.switchEpoch) return extracted.regionCount;
+      this.activeSheetLoaded = true;
       this.finishColorSheetSetup();
       return extracted.regionCount;
     } finally {
@@ -735,26 +720,9 @@ export class NotebookController {
   handleArtworkDeleted(id: string): void {
     this.host.session.cancelPendingSnapshot();
     this.host.session.deleteArtworkState(id);
-    const prefs = this.host.getPrefs();
-    let changed = false;
-    if (prefs.activeDrawArtworkId === id) {
-      prefs.activeDrawArtworkId = undefined;
-      changed = true;
-    }
-    if (prefs.activeColorArtworkId === id) {
-      prefs.activeColorArtworkId = undefined;
-      changed = true;
-    }
-    if (prefs.lastActiveArtworkId === id) {
-      prefs.lastActiveArtworkId = undefined;
-      prefs.lastActiveWidth = undefined;
-      prefs.lastActiveHeight = undefined;
-      prefs.lastActiveColoringSheetId = undefined;
-      changed = true;
-    }
+    clearDeletedArtworkPrefsOp(this.host.getPrefs(), id);
     if (this.draftDrawArtworkId === id) this.draftDrawArtworkId = null;
     if (this.draftColorArtworkId === id) this.draftColorArtworkId = null;
-    if (changed) savePreferences(prefs);
     if (this.host.getActiveArtworkId() === id) {
       this.lastDeletedActiveId = id;
       void this.openBlankDrawSheet(false, { skipStash: true });

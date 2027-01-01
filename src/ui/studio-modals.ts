@@ -124,6 +124,8 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     onPlayReplay: ctx.launchReplayForArtwork,
     onNewSheet: async () => ctx.startFreshSheet(),
     onTapFeedback: tap,
+    onSoftDeleteArtwork: (id) => ctx.session.softDeleteArtwork(id),
+    onRestoreArtwork: (id) => ctx.session.restoreArtwork(id),
     onDeletedArtwork: (id) => {
       ctx.onArtworkDeleted?.(id);
       ctx.sound.playClearWhoosh();

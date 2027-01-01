@@ -1,4 +1,3 @@
-import { PAPER_STOCKS } from '../core/color-palettes';
 import {
   GALLERY_DELETE_HOLD_MS as CONST_GALLERY_DELETE_HOLD_MS,
   GALLERY_DELETE_UNDO_MS,
@@ -10,6 +9,9 @@ import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { StudioDatabase } from '../storage/studio-db';
 import {
   computeSheetFilterCounts,
+  createGalleryHoldProgressRing as createHoldProgressRing,
+  createGalleryPlaceholderThumb as createPlaceholderThumb,
+  createGallerySvgIcon as createSvgIcon,
   filterAndOrderSheets,
   formatSheetRecency,
   type GallerySheetFilter,
@@ -32,6 +34,8 @@ export interface GalleryViewCallbacks {
   onPlayReplay(id: string, speed?: 1 | 2 | 4): Promise<void>;
   onNewSheet(): Promise<void>;
   onTapFeedback(): void;
+  onSoftDeleteArtwork?: (id: string) => Promise<boolean>;
+  onRestoreArtwork?: (id: string) => Promise<boolean>;
   onDeletedArtwork(id: string): void;
   onRestoredArtwork(id: string): void | Promise<void>;
 }
@@ -40,92 +44,25 @@ export function isNonStandaloneIos(): boolean {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
   const ctrl = getPwaInstallController();
   if (ctrl) {
-    return ctrl.getPlatform() === 'ios-safari';
+    const p = ctrl.getPlatform();
+    return p === 'ios-safari' || p === 'ios-other';
   }
   const navStandalone =
     'standalone' in navigator
       ? Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
       : false;
-  return (
-    detectInstallPlatform(
-      {
-        userAgent: navigator.userAgent,
-        maxTouchPoints: navigator.maxTouchPoints ?? 0,
-        standalone: navStandalone,
-        referrer: typeof document !== 'undefined' ? document.referrer : '',
-        matchDisplayMode: (mode) =>
-          typeof window.matchMedia === 'function' && window.matchMedia(`(display-mode: ${mode})`).matches,
-      },
-      false
-    ) === 'ios-safari'
+  const detected = detectInstallPlatform(
+    {
+      userAgent: navigator.userAgent,
+      maxTouchPoints: navigator.maxTouchPoints ?? 0,
+      standalone: navStandalone,
+      referrer: typeof document !== 'undefined' ? document.referrer : '',
+      matchDisplayMode: (mode) =>
+        typeof window.matchMedia === 'function' && window.matchMedia(`(display-mode: ${mode})`).matches,
+    },
+    false
   );
-}
-
-function createSvgIcon(href: string, className = 'btn-svg'): SVGSVGElement {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', className);
-  const sym = typeof document !== 'undefined' ? document.querySelector(href) : null;
-  const viewBox = sym?.getAttribute('viewBox') ?? (href === '#icon-new-sheet' ? '0 0 48 48' : '0 0 24 24');
-  svg.setAttribute('viewBox', viewBox);
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  use.setAttribute('href', href);
-  svg.appendChild(use);
-  return svg;
-}
-
-function createPlaceholderThumb(art: StoredArtworkMeta): SVGSVGElement {
-  const paper = PAPER_STOCKS[art.paperId];
-  const bgHex = paper ? paper.baseHex : '#FCF9F2';
-  const strokeHex = art.paperId === 'starry_midnight' ? '#8CA6DB' : '#CFC3B0';
-
-  const w = Math.max(1, art.width > 0 ? art.width : 1600);
-  const h = Math.max(1, art.height > 0 ? art.height : 1200);
-  const scale = Math.min(160 / w, 160 / h);
-  const vw = Math.max(48, Math.round(w * scale));
-  const vh = Math.max(48, Math.round(h * scale));
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
-  svg.setAttribute('class', 'gallery-thumb-placeholder');
-  svg.setAttribute('aria-hidden', 'true');
-
-  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-  bg.setAttribute('x', '4');
-  bg.setAttribute('y', '4');
-  bg.setAttribute('width', String(Math.max(8, vw - 8)));
-  bg.setAttribute('height', String(Math.max(8, vh - 8)));
-  bg.setAttribute('rx', '14');
-  bg.setAttribute('fill', bgHex);
-  bg.setAttribute('stroke', strokeHex);
-  bg.setAttribute('stroke-width', '3');
-  svg.appendChild(bg);
-
-  const curve = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  curve.setAttribute(
-    'd',
-    `M${(vw * 0.21).toFixed(1)} ${(vh * 0.67).toFixed(1)} C${(vw * 0.33).toFixed(1)} ${(vh * 0.45).toFixed(1)}, ${(vw * 0.45).toFixed(1)} ${(vh * 0.75).toFixed(1)}, ${(vw * 0.6).toFixed(1)} ${(vh * 0.52).toFixed(1)} C${(vw * 0.68).toFixed(1)} ${(vh * 0.4).toFixed(1)}, ${(vw * 0.75).toFixed(1)} ${(vh * 0.47).toFixed(1)}, ${(vw * 0.8).toFixed(1)} ${(vh * 0.58).toFixed(1)}`
-  );
-  curve.setAttribute('fill', 'none');
-  curve.setAttribute('stroke', '#E86A33');
-  curve.setAttribute('stroke-width', '6');
-  curve.setAttribute('stroke-linecap', 'round');
-  svg.appendChild(curve);
-
-  const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  dot.setAttribute('cx', '52');
-  dot.setAttribute('cy', '40');
-  dot.setAttribute('r', '10');
-  dot.setAttribute('fill', '#FCD116');
-  svg.appendChild(dot);
-
-  return svg;
-}
-
-function createHoldProgressRing(): HTMLSpanElement {
-  const ring = document.createElement('span');
-  ring.className = 'hold-border-ring gallery-delete-ring';
-  ring.setAttribute('aria-hidden', 'true');
-  return ring;
+  return detected === 'ios-safari' || detected === 'ios-other';
 }
 
 /**
@@ -643,7 +580,12 @@ export class GalleryView {
   }
 
   private async handleDuplicate(artworkId: string): Promise<void> {
-    const newId = await this.callbacks.db.duplicateArtwork(artworkId);
+    let newId: string | null = null;
+    try {
+      newId = await this.callbacks.db.duplicateArtwork(artworkId);
+    } catch {
+      return;
+    }
     if (!newId) return;
     if (this.dialog.open) {
       await this.refresh();
@@ -664,7 +606,14 @@ export class GalleryView {
   private async handleConfirmedDelete(artworkId: string): Promise<void> {
     const cardsBefore = Array.from(this.gridEl.querySelectorAll<HTMLElement>('.gallery-card'));
     const deletedIndex = cardsBefore.findIndex((c) => c.dataset.artworkId === artworkId);
-    const deleted = await this.callbacks.db.softDeleteArtwork(artworkId);
+    let deleted = false;
+    try {
+      deleted = this.callbacks.onSoftDeleteArtwork
+        ? await this.callbacks.onSoftDeleteArtwork(artworkId)
+        : await this.callbacks.db.softDeleteArtwork(artworkId);
+    } catch {
+      return;
+    }
     if (!deleted) return;
     this.callbacks.onTapFeedback();
     this.callbacks.onDeletedArtwork(artworkId);
@@ -729,7 +678,14 @@ export class GalleryView {
 
   private async handleUndoDelete(artworkId: string): Promise<void> {
     this.hideUndoToast();
-    const restored = await this.callbacks.db.restoreArtwork(artworkId);
+    let restored = false;
+    try {
+      restored = this.callbacks.onRestoreArtwork
+        ? await this.callbacks.onRestoreArtwork(artworkId)
+        : await this.callbacks.db.restoreArtwork(artworkId);
+    } catch {
+      return;
+    }
     if (!restored) return;
     this.callbacks.onTapFeedback();
     await this.callbacks.onRestoredArtwork(artworkId);

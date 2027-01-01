@@ -3,6 +3,7 @@ import { PARENT_GATE_HOLD_MS } from '../core/constants';
 import type { BackupRestoreResult, PaperId, StudioPreferences, ThemePreference } from '../core/types';
 import { bindTimedHoldPointer, isHoldTargetValid } from '../input/hold-ring';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { MAX_BACKUP_BYTES } from '../storage/backup-codec';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import type { StudioDatabase } from '../storage/studio-db';
 import { getPwaInstallController, populateParentInstallSection } from './pwa-install-controller';
@@ -353,11 +354,11 @@ export class ParentGateModal {
       'btn-parent-print',
       '#icon-print',
       'Print Coloring / Art Sheet',
-      () => {
+      async () => {
         this.callbacks.onTapFeedback();
         try {
           const paperId = this.callbacks.getActivePaper?.() ?? this.callbacks.getPrefs().activePaper;
-          printCurrentArtworkSheet(this.callbacks.getActiveCanvas(), PAPER_STOCKS[paperId].baseHex);
+          await printCurrentArtworkSheet(this.callbacks.getActiveCanvas(), PAPER_STOCKS[paperId].baseHex);
           this.setStatus('Opened print sheet.');
         } catch {
           this.setStatus('Could not open print sheet.');
@@ -415,6 +416,10 @@ export class ParentGateModal {
       const file = restoreInput.files?.[0];
       if (!file) return;
       try {
+        if (file.size > MAX_BACKUP_BYTES) {
+          this.setStatus('Backup file exceeds the 25 MB size limit.');
+          return;
+        }
         const text = await file.text();
         const result = await this.callbacks.onImportBackup(text);
         if (result.ok) {
@@ -513,7 +518,7 @@ export class ParentGateModal {
       async () => {
         this.callbacks.onTapFeedback();
         const ctrl = getPwaUpdateController();
-        if (ctrl?.hasWaitingWorker()) {
+        if (ctrl?.hasWaitingWorker() || ctrl?.needsReloadForNewController()) {
           if (ctrl.applyPendingUpdate()) {
             this.setStatus('Updating PaperBeam...');
           }
@@ -527,7 +532,9 @@ export class ParentGateModal {
     this.syncUpdateButton();
     pwaCtrl?.onWaitingChange((waiting) => {
       this.syncUpdateButton();
-      if (waiting && this.dialog.open) {
+      if (pwaCtrl.needsReloadForNewController() && this.dialog.open) {
+        this.setStatus('Update installed — tap Restart to Finish Update.');
+      } else if (waiting && this.dialog.open) {
         this.setStatus('New version ready — tap Update App Now.');
       } else if (!waiting && statusBanner.textContent === 'Updating PaperBeam...') {
         this.setStatus('App update check finished — no pending update.');
@@ -571,10 +578,13 @@ export class ParentGateModal {
   private syncUpdateButton(): void {
     if (!this.updateBtnEl) return;
     const pwaCtrl = getPwaUpdateController();
+    const needsRestart = pwaCtrl?.needsReloadForNewController() ?? false;
     const waiting = pwaCtrl?.hasWaitingWorker() ?? false;
     const installing = pwaCtrl?.hasInstallingWorker() ?? false;
     let label = 'Check for App Updates';
-    if (waiting) {
+    if (needsRestart) {
+      label = 'Restart to Finish Update';
+    } else if (waiting) {
       label = 'Update App Now';
     } else if (this.updateCheckInFlight) {
       label = 'Checking for Updates...';
@@ -584,7 +594,7 @@ export class ParentGateModal {
     if (this.updateBtnLabelEl) {
       this.updateBtnLabelEl.textContent = label;
     }
-    this.updateBtnEl.classList.toggle('is-update-ready', waiting);
+    this.updateBtnEl.classList.toggle('is-update-ready', waiting || needsRestart);
     this.updateBtnEl.setAttribute('aria-busy', this.updateCheckInFlight ? 'true' : 'false');
   }
 
@@ -593,6 +603,13 @@ export class ParentGateModal {
     if (!pwaCtrl) {
       if (interactive) {
         this.setStatus('App updates are unavailable in this browser session.');
+      }
+      return;
+    }
+    if (pwaCtrl.needsReloadForNewController()) {
+      this.syncUpdateButton();
+      if (interactive) {
+        this.setStatus('Update installed — tap Restart to Finish Update.');
       }
       return;
     }

@@ -19,6 +19,7 @@ export interface PwaUpdateController {
   isStrokeActive(): boolean;
   hasWaitingWorker(): boolean;
   hasInstallingWorker(): boolean;
+  needsReloadForNewController(): boolean;
   applyPendingUpdate(): boolean;
   checkForUpdate(): Promise<PwaUpdateCheckStatus>;
   registerFlushHook(fn: () => Promise<void>): void;
@@ -43,6 +44,7 @@ export class PwaUpdateStateMachine {
   private approved = false;
   private pendingActivationReload = false;
   private reloadTriggered = false;
+  private needsReloadForNewControllerFlag = false;
   private waitingWorker: ServiceWorker | null = null;
   private listeners = new Set<(waiting: boolean) => void>();
 
@@ -88,6 +90,29 @@ export class PwaUpdateStateMachine {
     return this.pendingActivationReload;
   }
 
+  needsReloadForNewController(): boolean {
+    return this.needsReloadForNewControllerFlag;
+  }
+
+  markControllerChangedWithoutReload(): void {
+    this.needsReloadForNewControllerFlag = true;
+    this.notifyListeners();
+  }
+
+  notifyListeners(): void {
+    const has = this.waitingWorker !== null;
+    for (const listener of this.listeners) {
+      listener(has);
+    }
+  }
+
+  approveAndReload(): boolean {
+    if (this.reloadTriggered || this.host.isStrokeActive()) return false;
+    this.approved = true;
+    this.triggerSafeReload();
+    return true;
+  }
+
   onWaitingChange(listener: (waiting: boolean) => void): () => void {
     this.listeners.add(listener);
     listener(this.hasWaitingWorker());
@@ -96,10 +121,7 @@ export class PwaUpdateStateMachine {
 
   setWaitingWorker(worker: ServiceWorker | null): void {
     this.waitingWorker = worker;
-    const has = worker !== null;
-    for (const listener of this.listeners) {
-      listener(has);
-    }
+    this.notifyListeners();
   }
 
   canAutoReloadColdBoot(): boolean {
@@ -400,6 +422,8 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
       }
       if (installing.state === 'installed' && navigator.serviceWorker.controller) {
         handleWaitingDiscovered(installing);
+      } else if (installing.state === 'redundant') {
+        machine.notifyListeners();
       }
     });
   };
@@ -485,8 +509,14 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
       }
       if (machine.canAutoReloadOnControllerChange()) {
         void flushBeforeReload().then(() => {
-          if (machine.canAutoReloadOnControllerChange()) machine.triggerSafeReload();
+          if (machine.canAutoReloadOnControllerChange()) {
+            machine.triggerSafeReload();
+          } else if (hadControllerAtBoot) {
+            machine.markControllerChangedWithoutReload();
+          }
         });
+      } else if (hadControllerAtBoot) {
+        machine.markControllerChangedWithoutReload();
       }
     });
 
@@ -535,8 +565,21 @@ export function initPwaUpdateLifecycle(): PwaUpdateController {
     isStrokeActive,
     hasWaitingWorker: () => machine.hasWaitingWorker(),
     hasInstallingWorker: () => installingWorker !== null || Boolean(activeReg?.installing),
+    needsReloadForNewController: () => machine.needsReloadForNewController(),
     applyPendingUpdate: () => {
-      if (!machine.hasWaitingWorker() || isStrokeActive() || applying) return false;
+      if (isStrokeActive() || applying) return false;
+      if (machine.needsReloadForNewController()) {
+        applying = true;
+        void flushBeforeReload()
+          .then(() => {
+            machine.approveAndReload();
+          })
+          .finally(() => {
+            applying = false;
+          });
+        return true;
+      }
+      if (!machine.hasWaitingWorker()) return false;
       void applyWithFlush('explicit');
       return true;
     },

@@ -158,7 +158,10 @@ export async function loadReplayPayloadOp(params: {
   meta: ReplayArtworkMeta;
 } | null> {
   const { artworkId, db, stack, customPatternsById } = params;
-  const [replay, artMeta] = await Promise.all([db.getReplay(artworkId), db.getArtworkMeta(artworkId)]);
+  const [replay, artMeta] = await Promise.all([
+    db.getReplay(artworkId).catch(() => null),
+    db.getArtworkMeta(artworkId).catch(() => null),
+  ]);
   if (!replay) return null;
   if (artMeta && !isReplayVersionSupported(artMeta.replayVersion)) return null;
   if ((artMeta?.commandCursor ?? 0) > REPLAY_MAX_OPS || replay.commands.length > REPLAY_MAX_OPS) return null;
@@ -220,7 +223,10 @@ export async function buildReplayForOpenOp(params: {
 } | null> {
   const { artworkId, liveCommands, restoredFromTiles, db, stack, customPatternsById, sessionState } = params;
   if (sessionState && !isReplayVersionSupported(sessionState.replayVersion)) return null;
-  const [rawReplay, artMeta] = await Promise.all([db.getReplay(artworkId), db.getArtworkMeta(artworkId)]);
+  const [rawReplay, artMeta] = await Promise.all([
+    db.getReplay(artworkId).catch(() => null),
+    db.getArtworkMeta(artworkId).catch(() => null),
+  ]);
   if (artMeta && !isReplayVersionSupported(artMeta.replayVersion)) return null;
   const live = liveCommands ?? [];
   let cmds: StudioCommand[] | null = null;
@@ -308,20 +314,27 @@ export async function buildReplayForOpenOp(params: {
   };
 }
 
-/** Runs retention + 80% quota pruning while shielding actively referenced assets. */
+/** Runs retention + 80% quota pruning (incl. `coloring_cache` eviction) while shielding live refs. */
 export async function enforceStorageQuotaGuardOp(params: {
   db: StudioDatabase;
   referencedAssets: string[];
   initialColoringSheetId?: string;
+  forceQuotaCleanup?: boolean;
 }): Promise<void> {
   try {
     const protectedIds = new Set<string>(params.referencedAssets);
     if (params.initialColoringSheetId?.startsWith('custom-coloring-')) {
       protectedIds.add(params.initialColoringSheetId);
     }
+    if (params.forceQuotaCleanup) {
+      await params.db.clearColoringCache?.().catch(() => undefined);
+      await params.db.purgeExpiredDeletedArtworks(60_000, protectedIds);
+      return;
+    }
     await params.db.purgeExpiredDeletedArtworks(7 * 24 * 3600 * 1000, protectedIds);
     const est = await params.db.getStorageEstimate();
     if (est.ratio > 0.8) {
+      await params.db.clearColoringCache?.().catch(() => undefined);
       await params.db.purgeExpiredDeletedArtworks(60_000, protectedIds);
     }
   } catch {
@@ -352,7 +365,7 @@ export async function exportStudioBackupOp(params: {
   });
 }
 
-/** Atomically restores a validated studio backup archive, resetting cached session state first. */
+/** Atomically restores a validated studio backup archive, preserving live RAM state on IDB error. */
 export async function importStudioBackupOp(params: {
   jsonText: string;
   db: StudioDatabase;
@@ -365,21 +378,30 @@ export async function importStudioBackupOp(params: {
   if (!parsed.ok) {
     return { ok: false, error: parsed.error, artworks: 0, stickers: 0, patterns: 0 };
   }
-  params.resetSessionState();
-  await params.flushPending();
-  params.resetSessionState();
+  await params.flushPending().catch(() => undefined);
   const restoredPrefs: StudioPreferences = {
     ...parsed.preferences,
     lastActiveWidth: undefined,
     lastActiveHeight: undefined,
   };
-  await params.db.replaceAllRecordsAtomic({
-    artworks: parsed.artworks,
-    replays: parsed.replays,
-    stickers: parsed.stickers,
-    patterns: parsed.patterns,
-    preferences: restoredPrefs,
-  });
+  try {
+    await params.db.replaceAllRecordsAtomic({
+      artworks: parsed.artworks,
+      replays: parsed.replays,
+      stickers: parsed.stickers,
+      patterns: parsed.patterns,
+      preferences: restoredPrefs,
+    });
+  } catch {
+    return {
+      ok: false,
+      error: 'Could not save restored backup to device storage.',
+      artworks: 0,
+      stickers: 0,
+      patterns: 0,
+    };
+  }
+  params.resetSessionState();
   savePreferences(restoredPrefs);
   await params.hydrateCustomAssets();
   await params.onApplyPreferences(restoredPrefs, parsed.artworks.length);
@@ -486,6 +508,7 @@ export async function materializeTilesOp(params: {
   >;
   referencedAssetIds: string[];
   enqueuePersist: <T>(op: () => Promise<T>) => Promise<T>;
+  isDeleted?: () => boolean;
   getState: () => { revision: number; thumbnailRevision: number; replayVersion: number } | undefined;
   setState: (rev: number, cursor: number, thumbRev: number, replayVersion: number) => void;
 }): Promise<void> {
@@ -502,9 +525,11 @@ export async function materializeTilesOp(params: {
   const tilesPromise = stack.captureAllPersistTiles(artworkId);
 
   return params.enqueuePersist(async () => {
+    if (params.isDeleted?.()) return;
     const cur = params.getState();
     if (cur && cur.revision > 0) return;
     const tiles = await tilesPromise;
+    if (params.isDeleted?.()) return;
     const latest = params.getState();
     if (latest && latest.revision > 0) return;
     const replayVersion = latest?.replayVersion ?? 1;

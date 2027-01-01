@@ -1,10 +1,4 @@
-import {
-  COLORING_CACHE_MAX_ENTRIES,
-  CURRENT_REPLAY_VERSION,
-  IDB_NAME,
-  IDB_VERSION,
-  REPLAY_MAX_OPS,
-} from '../core/constants';
+import { COLORING_CACHE_MAX_ENTRIES, CURRENT_REPLAY_VERSION, IDB_NAME, IDB_VERSION } from '../core/constants';
 import type {
   CompiledColoringCacheRow,
   PaperId,
@@ -12,7 +6,6 @@ import type {
   StickerAsset,
   StoredArtworkMeta,
   StoredArtworkReplay,
-  StudioCommand,
   StudioPreferences,
 } from '../core/types';
 import {
@@ -21,7 +14,7 @@ import {
   runPurgeExpiredDeletedArtworksOp,
   runReplaceAllRecordsAtomicOp,
 } from './db-bulk-ops';
-import { decodeStoredCommand, encodeStoredCommand, type StoredCommandEnvelope } from './db-command-codec';
+import { decodeStoredCommand, type StoredCommandEnvelope } from './db-command-codec';
 import {
   type ArtworkFastBundle,
   artworkCommandRange,
@@ -77,29 +70,51 @@ export class StudioDatabase {
 
   private open(): Promise<IDBDatabase> {
     if (this.dbPromise) return this.dbPromise;
+    let req: IDBOpenDBRequest;
+    try {
+      req = indexedDB.open(IDB_NAME, IDB_VERSION);
+    } catch (err) {
+      this.dbPromise = null;
+      return Promise.reject(err);
+    }
     this.dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open(IDB_NAME, IDB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        for (const existingName of Array.from(db.objectStoreNames)) {
-          db.deleteObjectStore(existingName);
-        }
-        const artStore = db.createObjectStore('artworks', { keyPath: 'id' });
-        artStore.createIndex('updatedAt', 'updatedAt', { unique: false });
-        artStore.createIndex('coloringSheetId', 'coloringSheetId', { unique: false });
+        const tx = req.transaction;
+        const ensureStore = (name: string, options: IDBObjectStoreParameters): IDBObjectStore => {
+          if (db.objectStoreNames.contains(name)) {
+            if (!tx) throw new Error(`Missing upgrade transaction for store ${name}`);
+            return tx.objectStore(name);
+          }
+          return db.createObjectStore(name, options);
+        };
+        const ensureIndex = (
+          store: IDBObjectStore,
+          indexName: string,
+          keyPath: string | string[],
+          options?: IDBIndexParameters
+        ): void => {
+          if (!store.indexNames.contains(indexName)) {
+            store.createIndex(indexName, keyPath, options);
+          }
+        };
 
-        db.createObjectStore('artwork_tiles', { keyPath: ['artworkId', 'layer', 'tx', 'ty'] });
-        db.createObjectStore('artwork_commands', { keyPath: ['artworkId', 'seq'] });
-        db.createObjectStore('artwork_thumbnails', { keyPath: 'artworkId' });
-        db.createObjectStore('coloring_cache', { keyPath: 'pageKey' });
+        const artStore = ensureStore('artworks', { keyPath: 'id' });
+        ensureIndex(artStore, 'updatedAt', 'updatedAt', { unique: false });
+        ensureIndex(artStore, 'coloringSheetId', 'coloringSheetId', { unique: false });
 
-        const sStore = db.createObjectStore('stickers', { keyPath: 'id' });
-        sStore.createIndex('createdAt', 'createdAt', { unique: false });
+        ensureStore('artwork_tiles', { keyPath: ['artworkId', 'layer', 'tx', 'ty'] });
+        ensureStore('artwork_commands', { keyPath: ['artworkId', 'seq'] });
+        ensureStore('artwork_thumbnails', { keyPath: 'artworkId' });
+        ensureStore('coloring_cache', { keyPath: 'pageKey' });
 
-        const pStore = db.createObjectStore('patterns', { keyPath: 'id' });
-        pStore.createIndex('createdAt', 'createdAt', { unique: false });
+        const sStore = ensureStore('stickers', { keyPath: 'id' });
+        ensureIndex(sStore, 'createdAt', 'createdAt', { unique: false });
 
-        db.createObjectStore('preferences', { keyPath: 'key' });
+        const pStore = ensureStore('patterns', { keyPath: 'id' });
+        ensureIndex(pStore, 'createdAt', 'createdAt', { unique: false });
+
+        ensureStore('preferences', { keyPath: 'key' });
       };
       req.onsuccess = () => {
         const db = req.result;
@@ -195,162 +210,35 @@ export class StudioDatabase {
     });
   }
 
+  async clearColoringCache(): Promise<void> {
+    return this.withTx('coloring_cache', 'readwrite', 'clearColoringCache', (tx) => {
+      tx.objectStore('coloring_cache').clear();
+      return () => undefined;
+    });
+  }
+
   async saveArtworkThumbnail(
     artworkId: string,
     thumbnailBytes: ArrayBuffer,
     thumbnailRevision: number
   ): Promise<void> {
     return this.withTx(['artworks', 'artwork_thumbnails'], 'readwrite', 'saveArtworkThumbnail', (tx) => {
-      tx.objectStore('artwork_thumbnails').put({
-        artworkId,
-        thumbnailBytes,
-      } satisfies ArtworkThumbnailRow);
       const artStore = tx.objectStore('artworks');
+      const thumbStore = tx.objectStore('artwork_thumbnails');
       const req = artStore.get(artworkId);
       req.onsuccess = () => {
         const existing = req.result as StoredArtworkMeta | undefined;
+        if (existing?.deletedAt !== undefined) return;
+        thumbStore.put({
+          artworkId,
+          thumbnailBytes,
+        } satisfies ArtworkThumbnailRow);
         if (existing) {
           existing.thumbnailRevision = thumbnailRevision;
           artStore.put(existing);
         }
       };
       return () => undefined;
-    });
-  }
-
-  async appendReplayCommand(
-    artworkId: string,
-    cmd: StudioCommand,
-    seed: number,
-    metaSeed: {
-      width: number;
-      height: number;
-      layerCount: number;
-      paperId: PaperId;
-      coloringSheetId?: string;
-      coloringLayout?: StoredArtworkMeta['coloringLayout'];
-    }
-  ): Promise<number> {
-    const encodedCmd = encodeStoredCommand(cmd);
-    return this.withTx(['artwork_commands', 'artworks'], 'readwrite', 'appendReplayCommand', (tx) => {
-      const cmdStore = tx.objectStore('artwork_commands');
-      const artStore = tx.objectStore('artworks');
-      let count = 1;
-
-      const writeAtSeq = (seq: number) => {
-        count = seq + 1;
-        if (seq < REPLAY_MAX_OPS) {
-          cmdStore.put({
-            artworkId,
-            seq,
-            seed,
-            cmd: encodedCmd,
-          } satisfies StoredCommandEnvelope);
-        }
-      };
-
-      const cachedSeq = this.nextSeqByArtwork.get(artworkId);
-      if (cachedSeq !== undefined) {
-        writeAtSeq(cachedSeq);
-      } else {
-        const curReq = cmdStore.openCursor(artworkCommandRange(artworkId), 'prev');
-        curReq.onsuccess = () => {
-          const cursor = curReq.result;
-          writeAtSeq(cursor ? (cursor.value as StoredCommandEnvelope).seq + 1 : 0);
-        };
-      }
-
-      const artReq = artStore.get(artworkId);
-      artReq.onsuccess = () => {
-        const existing = artReq.result as StoredArtworkMeta | undefined;
-        const now = Date.now();
-        const emptyBuf = emptyArrayBuffer();
-        artStore.put({
-          id: artworkId,
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-          width: metaSeed.width,
-          height: metaSeed.height,
-          layerCount: metaSeed.layerCount,
-          paperId: metaSeed.paperId,
-          coloringSheetId: metaSeed.coloringSheetId ?? existing?.coloringSheetId,
-          coloringLayout: metaSeed.coloringLayout ?? existing?.coloringLayout,
-          referencedAssetIds: existing?.referencedAssetIds ?? [],
-          thumbnailBytes: emptyBuf,
-          compositeBytes: emptyBuf,
-          commandCursor: count,
-          replayVersion: existing ? existing.replayVersion : CURRENT_REPLAY_VERSION,
-          revision: (existing?.revision ?? 0) + 1,
-          thumbnailRevision: existing?.thumbnailRevision ?? 0,
-        } satisfies StoredArtworkMeta);
-      };
-
-      return () => {
-        this.nextSeqByArtwork.set(artworkId, count);
-        return count;
-      };
-    });
-  }
-
-  async saveReplayCommands(
-    artworkId: string,
-    commands: readonly StudioCommand[],
-    seed: number,
-    metaSeed: {
-      width: number;
-      height: number;
-      layerCount: number;
-      paperId: PaperId;
-      coloringSheetId?: string;
-      coloringLayout?: StoredArtworkMeta['coloringLayout'];
-    }
-  ): Promise<number> {
-    const capped = Math.min(commands.length, REPLAY_MAX_OPS);
-    const envelopes: StoredCommandEnvelope[] = [];
-    for (let i = 0; i < capped; i++) {
-      envelopes.push({
-        artworkId,
-        seq: i,
-        seed,
-        cmd: encodeStoredCommand(commands[i]),
-      });
-    }
-    return this.withTx(['artwork_commands', 'artworks'], 'readwrite', 'saveReplayCommands', (tx) => {
-      const cmdStore = tx.objectStore('artwork_commands');
-      const artStore = tx.objectStore('artworks');
-
-      cmdStore.delete(artworkCommandRange(artworkId));
-      for (const env of envelopes) cmdStore.put(env);
-
-      const artReq = artStore.get(artworkId);
-      artReq.onsuccess = () => {
-        const existing = artReq.result as StoredArtworkMeta | undefined;
-        const now = Date.now();
-        const emptyBuf = emptyArrayBuffer();
-        artStore.put({
-          id: artworkId,
-          createdAt: existing?.createdAt ?? now,
-          updatedAt: now,
-          width: metaSeed.width,
-          height: metaSeed.height,
-          layerCount: metaSeed.layerCount,
-          paperId: metaSeed.paperId,
-          coloringSheetId: metaSeed.coloringSheetId ?? existing?.coloringSheetId,
-          coloringLayout: metaSeed.coloringLayout ?? existing?.coloringLayout,
-          referencedAssetIds: existing?.referencedAssetIds ?? [],
-          thumbnailBytes: emptyBuf,
-          compositeBytes: emptyBuf,
-          commandCursor: commands.length,
-          replayVersion: existing ? existing.replayVersion : CURRENT_REPLAY_VERSION,
-          revision: (existing?.revision ?? 0) + 1,
-          thumbnailRevision: existing?.thumbnailRevision ?? 0,
-        } satisfies StoredArtworkMeta);
-      };
-
-      return () => {
-        this.nextSeqByArtwork.set(artworkId, capped);
-        return commands.length;
-      };
     });
   }
 
@@ -375,6 +263,7 @@ export class StudioDatabase {
       req.onsuccess = () => {
         const now = Date.now();
         const existing = req.result as StoredArtworkMeta | undefined;
+        if (existing?.deletedAt !== undefined) return;
         store.put({
           ...(existing ?? {
             id: artworkId,

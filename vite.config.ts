@@ -82,6 +82,7 @@ function pwaAutoVersionPlugin(configuredSiteUrl?: string): Plugin {
         }
       }
 
+      hash.update(readFileSync(swPath));
       const shortHash = hash.digest('hex').slice(0, 8);
       let pkgVersion = '0.1.0';
       if (existsSync(pkgPath)) {

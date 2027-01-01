@@ -55,7 +55,13 @@ export async function shareOrDownloadArtworkPng(
 ): Promise<'shared' | 'downloaded' | 'cancelled'> {
   const blob = await flattenCanvasToPngBlob(sourceCanvas, paperColorHex);
 
+  const isCoarsePointer =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+
   if (
+    isCoarsePointer &&
     typeof File !== 'undefined' &&
     typeof navigator !== 'undefined' &&
     typeof navigator.canShare === 'function' &&
@@ -70,7 +76,7 @@ export async function shareOrDownloadArtworkPng(
         });
         return 'shared';
       } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
+        if (typeof err === 'object' && err !== null && 'name' in err && err.name === 'AbortError') {
           return 'cancelled';
         }
       }
@@ -129,11 +135,19 @@ function buildCleanPrintSheetContainer(
   return container;
 }
 
+let activePrintCleanup: (() => void) | null = null;
+let printSessionSeq = 0;
+
 /**
  * Mounts a clean 1x unzoomed light-mat artwork sheet for `@media print` (when `sourceCanvas`
- * is provided), triggers `window.print()`, and tears down the print container on `afterprint`.
+ * is provided), awaits image decode, triggers `window.print()`, and tears down cleanly.
  */
-export function printCurrentArtworkSheet(sourceCanvas?: HTMLCanvasElement, paperColorHex = '#FCF9F2'): void {
+export async function printCurrentArtworkSheet(
+  sourceCanvas?: HTMLCanvasElement,
+  paperColorHex = '#FCF9F2'
+): Promise<void> {
+  activePrintCleanup?.();
+  const seq = ++printSessionSeq;
   const body = document.body;
   document.getElementById('paperbeam-print-sheet')?.remove();
   const printContainer = sourceCanvas ? buildCleanPrintSheetContainer(sourceCanvas, paperColorHex) : null;
@@ -152,12 +166,31 @@ export function printCurrentArtworkSheet(sourceCanvas?: HTMLCanvasElement, paper
   const cleanup = () => {
     if (cleanedUp) return;
     cleanedUp = true;
+    if (activePrintCleanup === cleanup) activePrintCleanup = null;
     window.clearTimeout(fallbackTimer);
     body.classList.remove('is-printing-sheet', 'has-clean-print-sheet');
     printContainer?.remove();
     window.removeEventListener('afterprint', cleanup);
     printMql?.removeEventListener?.('change', onMqlChange);
   };
+  activePrintCleanup = cleanup;
+
+  const printImg = printContainer?.querySelector('img') as HTMLImageElement | null;
+  if (
+    printImg &&
+    typeof printImg.decode === 'function' &&
+    (!printImg.complete || printImg.naturalWidth === 0)
+  ) {
+    let decodeTimer = 0;
+    await Promise.race([
+      printImg.decode().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        decodeTimer = window.setTimeout(resolve, 1500);
+      }),
+    ]);
+    window.clearTimeout(decodeTimer);
+  }
+  if (cleanedUp || seq !== printSessionSeq) return;
 
   window.addEventListener('afterprint', cleanup, { once: true });
   printMql?.addEventListener?.('change', onMqlChange);

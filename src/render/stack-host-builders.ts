@@ -634,8 +634,9 @@ export const sampleStackDisplayColorOp = (s: StackInternalState, x: number, y: n
 
 /** Renders a clean unzoomed export canvas from active stack state (reusing tracked temp surface if scratch is null). */
 export const renderStackCleanExportOp = (s: StackInternalState): HTMLCanvasElement => {
+  const baseInput = { ...buildCompositeBaseFromState(s), registry: s.registry };
   const scratch = s.getPreviewScratch();
-  if (scratch) return renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), scratch);
+  if (scratch) return renderCleanExportToCanvasOp(baseInput, scratch);
   if (!tempCleanExportCanvas) tempCleanExportCanvas = document.createElement('canvas');
   if (tempCleanExportCanvas.width !== s.logicalWidth || tempCleanExportCanvas.height !== s.logicalHeight) {
     tempCleanExportCanvas.width = s.logicalWidth;
@@ -646,7 +647,7 @@ export const renderStackCleanExportOp = (s: StackInternalState): HTMLCanvasEleme
     disposeTempCleanExportCanvas();
     return s.displayCanvas;
   }
-  return renderCleanExportToCanvasOp(buildCompositeBaseFromState(s), {
+  return renderCleanExportToCanvasOp(baseInput, {
     canvas: tempCleanExportCanvas,
     ctx,
   });

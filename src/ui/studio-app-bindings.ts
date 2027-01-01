@@ -108,16 +108,18 @@ export async function openStudioReplayOp(opts: {
   replayPlayer: ReplayPlayer;
   flushIfDirty: () => Promise<void>;
 }): Promise<void> {
-  await opts.flushIfDirty();
+  await opts.flushIfDirty().catch(() => undefined);
   if (opts.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
   opts.stack.releaseTransientCaches();
   const payload = opts.artworkId
-    ? await opts.session.loadReplayPayload(opts.artworkId)
-    : await opts.session.buildReplayForOpen(
-        opts.activeArtworkId,
-        opts.stack.history.getActiveCommands(),
-        opts.stack.isRestoredFromTileBundle()
-      );
+    ? await opts.session.loadReplayPayload(opts.artworkId).catch(() => null)
+    : await opts.session
+        .buildReplayForOpen(
+          opts.activeArtworkId,
+          opts.stack.history.getActiveCommands(),
+          opts.stack.isRestoredFromTileBundle()
+        )
+        .catch(() => null);
   if (opts.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
   if (!payload) {
     showInfoToast(opts.shell, 'Draw something first to watch a movie!');
@@ -126,9 +128,9 @@ export async function openStudioReplayOp(opts: {
   opts.stack.hibernateL1ForReplay?.();
   try {
     await opts.replayPlayer.open(payload.replay, payload.meta, { speed: opts.speed, autoPlay: true });
-  } catch (err) {
+  } catch {
     opts.stack.wakeL1FromReplay?.();
-    throw err;
+    showInfoToast(opts.shell, 'Could not open Movie Replay.');
   }
 }
 

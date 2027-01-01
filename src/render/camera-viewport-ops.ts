@@ -15,6 +15,7 @@ import {
   compositeDisplayFrame,
   computeCanvasFnvHash,
   type DisplayCompositeInput,
+  disposeStarryInkTintCache,
   type LogicalDirtyBounds,
   MAT_BG_DARK,
   MAT_BG_LIGHT,
@@ -334,15 +335,19 @@ export function renderCleanExportToCanvasOp(
   baseInput: Omit<DisplayCompositeInput, 'ctx'>,
   scratch: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }
 ): HTMLCanvasElement {
-  compositeDisplayFrame({
-    ...baseInput,
-    ctx: scratch.ctx,
-    zoom: 1,
-    panX: 0,
-    panY: 0,
-    showLineArt: baseInput.showLineArt ?? true,
-    includeTransientOverlays: false,
-  });
+  try {
+    compositeDisplayFrame({
+      ...baseInput,
+      ctx: scratch.ctx,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+      showLineArt: baseInput.showLineArt ?? true,
+      includeTransientOverlays: false,
+    });
+  } finally {
+    if (!baseInput.registry) disposeStarryInkTintCache();
+  }
   return scratch.canvas;
 }
 
