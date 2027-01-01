@@ -229,3 +229,27 @@ export async function waitForExactStoredCommands(page: Page, count: number): Pro
     .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? -1)
     .toBe(count);
 }
+
+export async function openReplayModal(page: Page): Promise<void> {
+  const topReplay = page.locator('#btn-top-replay');
+  if (await topReplay.isVisible()) {
+    await topReplay.click();
+  } else {
+    await expect(page.locator('#btn-desk-menu')).toBeVisible();
+    await page.locator('#btn-desk-menu').click();
+    await expect(page.locator('#btn-desk-replay')).toBeVisible();
+    await page.locator('#btn-desk-replay').click();
+  }
+  await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+}
+
+export async function waitForReplayComplete(page: Page, minOps = 1): Promise<void> {
+  await page.waitForFunction(
+    (min) => {
+      const sc = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+      return Boolean(sc && Number(sc.max) >= min && Number(sc.value) >= Number(sc.max));
+    },
+    minOps,
+    { timeout: 10_000 }
+  );
+}

@@ -95,7 +95,7 @@ flowchart TD
 
 PaperBeam enforces correctness across five automated layers (see [`docs/AGENT_VERIFICATION_PLAYBOOK.md`](AGENT_VERIFICATION_PLAYBOOK.md)):
 
-1. **Static & Unit Guardrails (`npm run verify:fast`):** Biome lint, 31 Vitest unit suites (codecs, flood fill, tile undo, procedural coloring, shapes/stickers/cutouts/patterns, viewport sync, state sync, doc/architecture integrity), TypeScript typecheck, and single-bundle production build (`<= 1,000 kB`).
+1. **Static & Unit Guardrails (`npm run verify:fast`):** Biome lint, 38 Vitest unit suites (codecs, flood fill, tile undo, procedural coloring, shapes/stickers/cutouts/patterns, viewport sync, state sync, doc/architecture integrity), TypeScript typecheck, and single-bundle production build (`<= 1,000 kB`).
 2. **20-Viewport Matrix Probe (`scripts/ui-probe.ts`):** Automated DOM geometry, hitbox floors, `SHEET-FILL-01`, `BACKING-AR-01`, live resize/URL-bar checks, top-bar stability, overflow/clipping (`CLIP-GUARD-01`), contrast, and concentric corner radii across phones, compact tablets, iPad Pro, Android tablets, split windows, and FHD/ultrawide desktop.
 3. **Real-Gesture CDP Audit (`scripts/ux-interaction-audit.ts`):** 17 end-to-end pointer/touch flows checking pixel hashes, zero live-vs-committed flicker, audio/haptics triggers, `0` external requests, and JPEG filmstrips.
 4. **Artwork Audit (`scripts/artwork-audit.ts`):** Validates all 36 curated and 40 procedural coloring sheets (landscape, portrait, and adaptive `960×1984` / `2112×912` / `2304×816` sky/ground separation), 24 stamps, 72 stickers, 12 patterns, 6 folds, and SVG icon symbols.

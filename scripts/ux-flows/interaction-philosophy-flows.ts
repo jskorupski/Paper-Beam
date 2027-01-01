@@ -211,7 +211,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   if (await page.locator('#btn-desk-menu').isVisible()) {
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-zoom').click();
-    await page.locator('#btn-close-desk-menu').click();
+    await page.locator('#desk-menu-popover').waitFor({ state: 'hidden' });
     await page.waitForTimeout(120);
     const zoomedAfterOpen = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
     const zoomBtnVisible = await page.locator('#btn-phone-zoom').isVisible();

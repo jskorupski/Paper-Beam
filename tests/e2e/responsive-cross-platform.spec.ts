@@ -5,7 +5,32 @@ import {
   auditViewportGeometry,
   VIEWPORT_PRESETS,
 } from '../../scripts/lib/agent-harness';
-import { selectSwatch, selectToolIfInactive, waitForLayoutSettle } from './helpers/studio-e2e-helpers';
+import {
+  selectSwatch,
+  selectToolIfInactive,
+  waitForLayoutSettle,
+  waitForStoredCommands,
+} from './helpers/studio-e2e-helpers';
+
+async function waitForViewportSettle(page: Page, width: number, height: number): Promise<void> {
+  await page.waitForFunction(
+    ([w, h]) => window.innerWidth === w && window.innerHeight === h,
+    [width, height]
+  );
+  await waitForLayoutSettle(page);
+}
+
+async function waitForFillSettled(page: Page, prevCmds: number): Promise<void> {
+  await waitForStoredCommands(page, prevCmds + 1);
+  await page.waitForFunction(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return false;
+    const { width, height } = dbg.getDimensions();
+    const px = dbg.readCanvasPixel(Math.round(width * 0.5), Math.round(height * 0.5));
+    return px[0] < 220 || px[1] < 220 || px[2] < 220;
+  });
+  await waitForLayoutSettle(page);
+}
 
 async function assertPhoneZoomToggle(page: Page, isPhone: boolean): Promise<void> {
   const zoomBtn = page.locator('#btn-phone-zoom');
@@ -13,7 +38,7 @@ async function assertPhoneZoomToggle(page: Page, isPhone: boolean): Promise<void
     await expect(zoomBtn).not.toBeVisible();
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-zoom').click();
-    await page.locator('#btn-close-desk-menu').click();
+    await expect(page.locator('#desk-menu-popover')).toBeHidden();
     await expect(zoomBtn).toBeVisible();
     await expect(zoomBtn).toHaveAttribute('aria-pressed', 'true');
     await expect(zoomBtn).toHaveClass(/active/);
@@ -89,7 +114,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       const preset = VIEWPORT_PRESETS[key];
       await page.setViewportSize({ width: preset.width, height: preset.height });
       await applySimulatedSafeArea(page, preset.safeArea);
-      await page.waitForTimeout(60);
+      await waitForViewportSettle(page, preset.width, preset.height);
 
       const report = await auditViewportGeometry(page, preset.name, {
         state: 'play-default',
@@ -165,7 +190,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       const isPhone = preset.width <= 699 || (preset.height <= 450 && preset.width > preset.height);
       await page.setViewportSize({ width: preset.width, height: preset.height });
       await applySimulatedSafeArea(page, preset.safeArea);
-      await page.waitForTimeout(50);
+      await waitForViewportSettle(page, preset.width, preset.height);
 
       if (isPhone) {
         await page.locator('#btn-desk-menu').click();
@@ -258,7 +283,14 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
         },
         { t: tier, th: theme, high: hc }
       );
-      await page.waitForTimeout(30);
+      await page.waitForFunction(
+        ({ t, th, high }) =>
+          document.getElementById('app-shell')?.dataset.tier === t &&
+          document.documentElement.dataset.theme === th &&
+          document.body.classList.contains('high-contrast') === high,
+        { t: tier, th: theme, high: hc }
+      );
+      await waitForLayoutSettle(page);
       const railInfo = await page.evaluate(() => {
         const dot = document.getElementById('rail-size-dot');
         const rail = document.getElementById('tool-rail');
@@ -277,7 +309,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       window.__STUDIO_DEBUG__?.setHighContrast(false);
     });
 
-    // 2. Light+HC and Dark+HC Gallery active filter button has distinct fg/bg colors
+    // 2. Light+HC and Dark+HC Gallery active filter button passes real WCAG >= 4.5:1 contrast
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((t) => {
         window.__STUDIO_DEBUG__?.setThemePreference(t);
@@ -285,14 +317,33 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
         window.__STUDIO_DEBUG__?.openGallery();
       }, theme);
       await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
-      const filterColors = await page.evaluate(() => {
+      await waitForLayoutSettle(page);
+      const hcContrast = await auditThemeContrast(page, theme);
+      expect(hcContrast.violations, `${theme}+HC gallery WCAG contrast`).toEqual([]);
+      expect(hcContrast.passed, `${theme}+HC gallery passed`).toBe(true);
+      const filterRatio = await page.evaluate(() => {
         const active = document.querySelector<HTMLElement>('.gallery-filter-btn.active');
-        if (!active) return null;
+        if (!active) return 0;
+        const parse = (raw: string) => {
+          const m = raw.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i);
+          return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+        };
+        const lum = (rgb: number[]) => {
+          const ch = rgb.map((v) => {
+            const s = v / 255;
+            return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        };
         const cs = getComputedStyle(active);
-        return { color: cs.color, bg: cs.backgroundColor };
+        const fg = parse(cs.color);
+        const bg = parse(cs.backgroundColor);
+        if (!fg || !bg) return 0;
+        const l1 = lum(fg);
+        const l2 = lum(bg);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
       });
-      expect(filterColors, `${theme}+HC active gallery filter`).not.toBeNull();
-      expect(filterColors?.color, `${theme}+HC active filter fg != bg`).not.toBe(filterColors?.bg);
+      expect(filterRatio, `${theme}+HC active filter contrast >= 4.5`).toBeGreaterThanOrEqual(4.5);
       await page.locator('#btn-close-gallery').click();
     }
     await page.evaluate(() => {
@@ -303,7 +354,10 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     // 3. 1024x768 Studio: closed #layers-popover stays display:none and #brush-popover clears 2-row #color-tray-popover
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
-    await page.waitForTimeout(80);
+    await page.waitForFunction(
+      () => window.innerWidth === 1024 && document.getElementById('app-shell')?.dataset.tier === 'studio'
+    );
+    await waitForLayoutSettle(page);
     await expect(page.locator('#layers-popover')).toBeHidden();
     await page.locator('#btn-rail-brush-size').click();
     await page.locator('#brush-popover').waitFor({ state: 'visible' });
@@ -337,7 +391,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       [744, 1010],
     ] as const) {
       await page.setViewportSize({ width: w, height: h });
-      await page.waitForTimeout(80);
+      await waitForViewportSettle(page, w, h);
       const clearOverlap = await page.evaluate(() => {
         const clear = document.getElementById('btn-clear-trigger')?.getBoundingClientRect();
         const right = document.querySelector<HTMLElement>('.top-group-right')?.getBoundingClientRect();
@@ -357,21 +411,21 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
 
     // 5. Square 800x800 keeps No Spill, Fit All, and Layers visible in #compact-top-context
     await page.setViewportSize({ width: 800, height: 800 });
-    await page.waitForTimeout(80);
+    await waitForViewportSettle(page, 800, 800);
     await expect(page.locator('#compact-top-context #btn-stay-inside')).toBeVisible();
     await expect(page.locator('#compact-top-context #btn-phone-zoom')).toBeVisible();
     await expect(page.locator('#compact-top-context #btn-layers')).toBeVisible();
 
     // 6. Narrow landscape 900x800 Studio Coloring keeps Pattern tool, Outline, and Lines reachable
     await page.setViewportSize({ width: 900, height: 800 });
-    await page.waitForTimeout(80);
+    await waitForViewportSettle(page, 900, 800);
     await expect(page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]')).toBeVisible();
     await expect(page.locator('#btn-tablet-outline')).toBeVisible();
     await expect(page.locator('#btn-tablet-ink-lines')).toBeVisible();
 
     // 7. Gap 640x480 phone landscape opens #sticker-studio-drawer without collapsing #studio-canvas height
     await page.setViewportSize({ width: 640, height: 480 });
-    await page.waitForTimeout(80);
+    await waitForViewportSettle(page, 640, 480);
     await page.locator('#btn-dock-addons').click();
     await page.locator('#btn-mode-stickers').click();
     await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
@@ -384,7 +438,13 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     // 8. Left-Handed phone landscape (844x390) anchors #symmetry-popover & #color-tray-popover beside right rail
     await page.setViewportSize({ width: 844, height: 390 });
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setLeftHanded(true));
-    await page.waitForTimeout(80);
+    await page.waitForFunction(
+      () =>
+        window.innerWidth === 844 &&
+        window.innerHeight === 390 &&
+        document.body.classList.contains('left-handed')
+    );
+    await waitForLayoutSettle(page);
     await page.locator('#btn-dock-mirror').click();
     await page.locator('#symmetry-popover').waitFor({ state: 'visible' });
     const symGap = await page.evaluate(() => {
@@ -443,11 +503,12 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     const canvasBox915 = await page.locator('#studio-canvas').boundingBox();
     expect(canvasBox915).not.toBeNull();
     if (!canvasBox915) return;
+    const cmdsBeforeMint = (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0;
     await page.mouse.click(
       canvasBox915.x + canvasBox915.width * 0.5,
       canvasBox915.y + canvasBox915.height * 0.5
     );
-    await page.waitForTimeout(350);
+    await waitForFillSettled(page, cmdsBeforeMint);
 
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(0));
     await expect(layersLabel).toHaveText('L1/2');
@@ -465,11 +526,13 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'cobalt');
+    const cmdsBeforeCobalt =
+      (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0;
     await page.mouse.click(
       canvasBox915.x + canvasBox915.width * 0.5,
       canvasBox915.y + canvasBox915.height * 0.5
     );
-    await page.waitForTimeout(350);
+    await waitForFillSettled(page, cmdsBeforeCobalt);
 
     await selectToolIfInactive(page, 'crayon');
     await selectSwatch(page, 'cobalt');
@@ -619,9 +682,10 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       const box = await page.locator('#studio-canvas').boundingBox();
       expect(box).not.toBeNull();
       if (!box) return;
+      const cmdsBeforeSliverFill =
+        (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0;
       await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
-      await page.waitForTimeout(350);
-      await waitForLayoutSettle(page);
+      await waitForFillSettled(page, cmdsBeforeSliverFill);
 
       const sliverInfo = await page.evaluate(() => {
         const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;

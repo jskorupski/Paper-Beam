@@ -63,6 +63,7 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
     await waitForLayoutSettle(page);
 
     const savedId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
+    expect(savedId).not.toBe('');
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(0);
 
     // Open a fresh Blank sheet, then re-open the saved artwork from My Art -> must land on L2 (1)

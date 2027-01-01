@@ -19,7 +19,7 @@ import { EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
 describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
   const repoRoot = path.resolve(process.cwd());
 
-  it('ARCH-ERGONOMICS-01 & RULE-BUDGET-01: enforces <= 800 lines, <= 45 KB file caps, AGENTS.md <= 23.5 KB, and REPO-PORTABILITY-01', () => {
+  it('ARCH-ERGONOMICS-01 & RULE-BUDGET-01: enforces <= 800 lines, <= 45 KB file caps, AGENTS.md <= 14 KB, and REPO-PORTABILITY-01', () => {
     const trackedExtensions = new Set([
       '.ts',
       '.mts',
@@ -63,7 +63,7 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
 
     const violations: string[] = [];
     const portabilityViolations: string[] = [];
-    const forbiddenPatterns: Array<{ label: string; regex: RegExp; skipSelf?: boolean }> = [
+    const forbiddenPatterns: Array<{ label: string; regex: RegExp }> = [
       { label: 'macOS user home path', regex: /\/Users\/[A-Za-z0-9][A-Za-z0-9._-]*/ },
       { label: 'Linux user home path', regex: /\/home\/[A-Za-z0-9][A-Za-z0-9._-]*/ },
       { label: 'Windows user home path', regex: /[A-Za-z]:\\Users\\[A-Za-z0-9][A-Za-z0-9._-]*/ },
@@ -235,6 +235,13 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
 
     const interactDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'INTERACTION_PHILOSOPHY.md'), 'utf8');
     expect(interactDoc).not.toContain('ignores Symmetry');
+    expect(interactDoc).toContain('#btn-gallery-new-sheet');
+
+    const childUxDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'CHILD_UX_AND_STUDIO_TIERS.md'), 'utf8');
+    expect(childUxDoc).toContain('AUDIO_LIMITER_DBFS');
+    expect(childUxDoc).toContain('AUDIO_FOLEY_CHANNELS');
+    expect(childUxDoc).toContain('AUDIO_CHIME_POLYPHONY');
+    expect(childUxDoc).not.toContain('<= 1160px');
 
     const playbookDoc = fs.readFileSync(
       path.join(repoRoot, 'docs', 'AGENT_VERIFICATION_PLAYBOOK.md'),
@@ -312,12 +319,17 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       'btn-close-sticker-studio',
       'btn-close-color-tray',
       'btn-close-brush-popover',
+      'btn-close-shapes-popover',
+      'btn-close-symmetry-popover',
       'btn-close-addons-popover',
       'btn-close-paper-popover',
     ]) {
       const btnMatch = indexHtml.match(new RegExp(`id="${id}"[\\s\\S]*?<\\/button>`));
-      expect(btnMatch?.[0]).toContain('#icon-check');
+      expect(btnMatch?.[0], `${id} uses #icon-check`).toContain('#icon-check');
     }
+
+    const layersViewSrc = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'layers-popover-view.ts'), 'utf8');
+    expect(layersViewSrc).toMatch(/btn-close-layers-popover[\s\S]*?#icon-check/);
 
     for (const id of [
       'btn-close-coloring-picker',
@@ -326,7 +338,16 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       'btn-close-install-help',
     ]) {
       const btnMatch = indexHtml.match(new RegExp(`id="${id}"[\\s\\S]*?<\\/button>`));
-      expect(btnMatch?.[0]).toContain('#icon-close');
+      expect(btnMatch?.[0], `${id} uses #icon-close`).toContain('#icon-close');
+    }
+
+    for (const [rel, id] of [
+      ['src/ui/gallery-view.ts', 'btn-close-gallery'],
+      ['src/ui/parent-gate-modal.ts', 'btn-close-parent-gate'],
+      ['src/render/replay-ui-builder.ts', 'btn-close-replay'],
+    ] as const) {
+      const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+      expect(src, `${id} in ${rel} uses #icon-close`).toMatch(new RegExp(`${id}[\\s\\S]*?#icon-close`));
     }
   });
 
@@ -436,7 +457,12 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       `${['coloring', 'registry'].join('-')}`,
       `${'Studio '}Studio`,
       `${'Draw'}↔${'Color'}`,
+      `${['append', 'Replay', 'Command'].join('')}`,
+      `${['.box', 'scroll', 'body'].join('-')}`,
+      `${'1.35'}×`,
+      `${'<= 1160'}px`,
     ];
+    const staleBtnGalleryNewRe = new RegExp(`#${['btn', 'gallery', 'new'].join('-')}(?!-sheet)\\b`);
     for (const relDoc of docFiles) {
       const docAbs = path.join(repoRoot, relDoc);
       const docDir = path.dirname(docAbs);
@@ -444,6 +470,7 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       for (const term of staleTerms) {
         expect(raw, `Stale doc term "${term}" in ${relDoc}`).not.toContain(term);
       }
+      expect(raw, `Stale #btn-gallery-new ID in ${relDoc}`).not.toMatch(staleBtnGalleryNewRe);
       const noCode = raw.replace(/```[\s\S]*?```/g, '');
       for (const linkMatch of noCode.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)) {
         const target = linkMatch[1].split('#')[0].trim();
@@ -469,13 +496,23 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       { prefix: '`src/input/`', ext: '.ts', dir: 'src/input' },
       { prefix: '`src/storage/`', ext: '.ts', dir: 'src/storage' },
       { prefix: '`src/audio/`', ext: '.ts', dir: 'src/audio' },
+      { prefix: '`src/ui/`', ext: '.ts', dir: 'src/ui' },
     ];
     for (const { prefix, ext, dir } of dirChecks) {
       const row = agentsRaw.split('\n').find((line) => line.startsWith(`| ${prefix}`));
       expect(row, `Missing AGENTS.md Section 3 row for ${prefix}`).toBeTruthy();
+      const listed = new Set<string>();
       for (const mod of row?.matchAll(/`([a-z0-9-]+)`/g) ?? []) {
+        listed.add(mod[1]);
         const candidate = path.join(repoRoot, dir, `${mod[1]}${ext}`);
         expect(fs.existsSync(candidate), `Dead module in AGENTS.md ${prefix}: ${mod[1]}`).toBe(true);
+      }
+      const onDisk = fs
+        .readdirSync(path.join(repoRoot, dir), { withFileTypes: true })
+        .filter((e) => e.isFile() && e.name.endsWith(ext))
+        .map((e) => e.name.slice(0, -ext.length));
+      for (const modName of onDisk) {
+        expect(listed.has(modName), `Missing module in AGENTS.md ${prefix}: ${modName}`).toBe(true);
       }
     }
 

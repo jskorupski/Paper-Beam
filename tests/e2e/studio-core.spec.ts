@@ -5,9 +5,11 @@ import {
   openBoxControl,
   openCreativeMode,
   openDeskMenuTrigger,
+  openReplayModal,
   selectSwatch,
   selectToolIfInactive,
   waitForLayoutSettle,
+  waitForReplayComplete,
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
 
@@ -390,20 +392,8 @@ test.describe('PaperBeam Studio Core Flows', () => {
     await dragStroke(page, cx - rx * 0.4, cy, cx + rx * 0.4, cy);
 
     // 3. Direct Front-and-Center Replay on active 5-stroke Draw sheet BEFORE sheet fork
-    const topReplay = page.locator('#btn-top-replay');
-    if (await topReplay.isVisible()) {
-      await topReplay.click();
-      await expect(page.locator('#replay-dialog[open]')).toBeVisible();
-      await page.locator('#btn-close-replay').click();
-    } else if (await page.locator('#btn-desk-menu').isVisible()) {
-      await page.locator('#btn-desk-menu').click();
-      const deskReplay = page.locator('#btn-desk-replay');
-      if (await deskReplay.isVisible()) {
-        await deskReplay.click();
-        await expect(page.locator('#replay-dialog[open]')).toBeVisible();
-        await page.locator('#btn-close-replay').click();
-      }
-    }
+    await openReplayModal(page);
+    await page.locator('#btn-close-replay').click();
 
     const regionCount = await page.evaluate(
       () => window.__STUDIO_DEBUG__?.convertDrawingToColoringPage() ?? 0
@@ -418,11 +408,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
     await page.locator('.gallery-play-btn').first().click();
     await expect(page.locator('#replay-dialog[open]')).toBeVisible();
     await page.locator('[data-replay-speed="4"]').click();
-    await page.waitForFunction(
-      () =>
-        Number((document.getElementById('replay-scrubber') as HTMLInputElement | null)?.value ?? '0') >= 1,
-      { timeout: 5000 }
-    );
+    await waitForReplayComplete(page, 1);
     const replayNonBlank = await page.evaluate(() => {
       const c = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
       if (!c) return false;
@@ -452,7 +438,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
     expect(externalRequests).toEqual([]);
   });
 
-  test('Play tier hides lone Brights tab; Replay preserves crayon+marker+eraser strokes and scales cleanly', async ({
+  test('Play tier shows Brights and Softs tabs (Mix hidden); Replay preserves crayon, marker, and eraser pixel removal', async ({
     page,
   }) => {
     await waitForStudioReady(page);
@@ -474,56 +460,83 @@ test.describe('PaperBeam Studio Core Flows', () => {
       await page.locator('#btn-close-color-tray').click();
     }
 
-    // 2. Draw with crayon -> switch to marker -> switch to eraser -> immediate Movie Replay
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox) return;
+    // 2. Draw with crayon -> switch to marker -> switch to eraser -> verify pixel removal & Movie Replay
+    const sr = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(sr).not.toBeNull();
+    if (!sr) return;
+    const strokeFrac = (x0: number, y0: number, x1: number, y1: number) =>
+      dragStroke(
+        page,
+        sr.left + sr.width * x0,
+        sr.top + sr.height * y0,
+        sr.left + sr.width * x1,
+        sr.top + sr.height * y1
+      );
 
-    const cx = canvasBox.x + canvasBox.width * 0.5;
-    const cy = canvasBox.y + canvasBox.height * 0.5;
     await selectToolIfInactive(page, 'crayon');
     await selectSwatch(page, 'vermilion');
-    await dragStroke(page, cx - 90, cy - 40, cx + 90, cy - 40);
+    await strokeFrac(0.25, 0.42, 0.75, 0.42);
+    const beforeErase = await page.evaluate(() => {
+      const d = window.__STUDIO_DEBUG__;
+      if (!d) return [255, 255, 255, 255];
+      const { width: w, height: h } = d.getDimensions();
+      return d.readCanvasPixel(Math.round(w * 0.45), Math.round(h * 0.42));
+    });
+    expect(beforeErase[0], 'Vermilion crayon painted before erase').toBeGreaterThan(beforeErase[2] + 35);
 
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'cyan');
-    await dragStroke(page, cx - 90, cy + 40, cx + 90, cy + 40);
+    await strokeFrac(0.25, 0.58, 0.75, 0.58);
 
     await selectToolIfInactive(page, 'eraser');
-    await dragStroke(page, cx - 20, cy - 50, cx - 20, cy + 50);
-
-    const replayBtn = page.locator('#btn-top-replay');
-    if (await replayBtn.isVisible()) {
-      await replayBtn.click();
-    } else {
-      await page.locator('#btn-desk-menu').click();
-      await page.locator('#btn-desk-replay').click();
-    }
-    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
-
-    const replayMetrics = await page.evaluate(() => {
-      const scrub = document.getElementById('replay-scrubber') as HTMLInputElement | null;
-      const rc = document.getElementById('replay-canvas')?.getBoundingClientRect();
-      const stage = document.getElementById('canvas-stage')?.getBoundingClientRect();
+    await strokeFrac(0.45, 0.34, 0.45, 0.66);
+    await waitForLayoutSettle(page);
+    const afterErase = await page.evaluate(() => {
+      const d = window.__STUDIO_DEBUG__;
+      if (!d) return null;
+      const { width: w, height: h } = d.getDimensions();
       return {
-        maxOps: Number(scrub?.max ?? '0'),
-        replayW: rc?.width ?? 0,
-        replayH: rc?.height ?? 0,
-        stageW: stage?.width ?? 0,
-        vw: window.innerWidth,
-        vh: window.innerHeight,
+        erased: d.readCanvasPixel(Math.round(w * 0.45), Math.round(h * 0.42)),
+        intact: d.readCanvasPixel(Math.round(w * 0.66), Math.round(h * 0.42)),
       };
     });
-    expect(replayMetrics.maxOps).toBeGreaterThanOrEqual(3);
-    if (replayMetrics.vw < 700) {
-      expect(replayMetrics.replayW).toBeGreaterThanOrEqual(replayMetrics.vw * 0.8);
-    } else {
-      expect(replayMetrics.replayW).toBeGreaterThanOrEqual(replayMetrics.stageW * 0.8);
-    }
+    expect(afterErase?.erased[0] ?? 0, 'Erased intersection returned to paper').toBeGreaterThan(230);
+    expect(afterErase?.erased[2] ?? 0).toBeGreaterThan(220);
+    expect(afterErase?.intact[0] ?? 0, 'Untouched crayon stays painted').toBeGreaterThan(
+      (afterErase?.intact[2] ?? 0) + 35
+    );
+
+    await openReplayModal(page);
+    await page.locator('[data-replay-speed="4"]').click();
+    await waitForReplayComplete(page, 3);
+    const rm = await page.evaluate(() => {
+      const scrub = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+      const rcEl = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+      const rctx = rcEl?.getContext('2d');
+      const px = (xf: number, yf: number) =>
+        rcEl && rctx
+          ? Array.from(
+              rctx.getImageData(Math.round(rcEl.width * xf), Math.round(rcEl.height * yf), 1, 1).data
+            )
+          : [0, 0, 0, 0];
+      return {
+        maxOps: Number(scrub?.max ?? '0'),
+        replayW: rcEl?.getBoundingClientRect().width ?? 0,
+        stageW: document.getElementById('canvas-stage')?.getBoundingClientRect().width ?? 0,
+        vw: window.innerWidth,
+        erasedPx: px(0.45, 0.42),
+        intactPx: px(0.66, 0.42),
+      };
+    });
+    expect(rm.maxOps).toBeGreaterThanOrEqual(3);
+    expect(rm.erasedPx[0], 'Replay preserves erased gap').toBeGreaterThan(230);
+    expect(rm.erasedPx[2]).toBeGreaterThan(220);
+    expect(rm.intactPx[0], 'Replay preserves untouched vermilion').toBeGreaterThan(rm.intactPx[2] + 35);
+    expect(rm.replayW).toBeGreaterThanOrEqual((rm.vw < 700 ? rm.vw : rm.stageW) * 0.8);
     await page.locator('#btn-close-replay').click();
   });
 
-  test('Peek Sketchbook Ribbon creates a new sheet in 1 tap and switches back to the last sheet', async ({
+  test('Unified My Art browser and + New sheet switcher create and switch sheets cleanly', async ({
     page,
   }) => {
     await waitForStudioReady(page);

@@ -20,12 +20,13 @@ import {
 } from '../../src/render/command-runner';
 import { performStackSetLayerStyle, type StackInternalState } from '../../src/render/stack-host-builders';
 import { restoreStackFromTileBundleOp } from '../../src/render/stack-tile-ops';
-import { createDefaultPreferences } from '../../src/storage/prefs-store';
+import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
 import {
   getPickerRememberedBrushes,
   isCompactTabletViewport,
   isPhoneViewport,
   isPortraitPhoneViewport,
+  syncToolButtonsUi,
 } from '../../src/ui/desk-toolbar';
 import { isShapeAllowedForTier } from '../../src/ui/shape-interaction';
 import {
@@ -146,7 +147,6 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
   });
 
   it('clamps smudge radius to <= 48px and samples canvas hex colors accurately', () => {
-    expect(MAX_SMUDGE_RADIUS_PX).toBeLessThanOrEqual(48);
     expect(MAX_SMUDGE_RADIUS_PX).toBe(48);
 
     const opaque = createMockCtx([238, 50, 51, 255]);
@@ -310,9 +310,12 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     });
     const prevDoc = globalThis.document;
     const prevWin = globalThis.window;
-    globalThis.window = {
-      matchMedia: () => ({ matches: true }),
-    } as unknown as Window & typeof globalThis;
+    let prefersDark = true;
+    const mqlTarget = new EventTarget();
+    Object.defineProperty(mqlTarget, 'matches', { configurable: true, get: () => prefersDark });
+    const winTarget = new EventTarget();
+    Object.defineProperty(winTarget, 'matchMedia', { configurable: true, value: () => mqlTarget });
+    globalThis.window = winTarget as unknown as Window & typeof globalThis;
     globalThis.document = {
       documentElement: { dataset: {} },
       querySelector: (selector: string) => {
@@ -352,6 +355,15 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
       expect(attrs.get('theme-color-dark')).toBe('#120E0B');
       expect(attrs.get('color-scheme')).toBe('light dark');
       expect(attrs.get('apple-status')).toBe('default');
+
+      // System on a light OS resolves to light while preserving dark media meta tag
+      prefersDark = false;
+      expect(applyThemePreference('system', false)).toBe('light');
+      expect(attrs.get('theme-color')).toBe('#F4ECE0');
+      expect(attrs.get('theme-color-dark')).toBe('#3F3832');
+      expect(applyThemePreference('system', true)).toBe('light');
+      expect(attrs.get('theme-color')).toBe('#EBE3D5');
+      expect(attrs.get('theme-color-dark')).toBe('#120E0B');
     } finally {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
@@ -422,6 +434,23 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
   });
 
   it('clamps previousDrawingTool, brushSizePx, shapes/stamps, and Create layer bounds on tier downgrade', () => {
+    // Prime remembered picker brushes to Studio/Create-only tools before downgrading to Play
+    const prevWin = globalThis.window;
+    const prevDoc = globalThis.document;
+    globalThis.window = { innerWidth: 800, innerHeight: 800 } as unknown as Window & typeof globalThis;
+    globalThis.document = {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    } as unknown as Document;
+    try {
+      syncToolButtonsUi('fineliner');
+      expect(getPickerRememberedBrushes()).toEqual({ compact: 'fineliner', extra: 'fineliner' });
+    } finally {
+      globalThis.window = prevWin;
+      globalThis.document = prevDoc;
+    }
+
     const prefs = {
       ...createDefaultPreferences(),
       tier: 'studio' as const,
@@ -436,9 +465,21 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(clampBrushSizeForTier('play', 72)).toBe(48);
     expect(clampBrushSizeForTier('create', 72)).toBe(72);
 
-    const remembered = getPickerRememberedBrushes();
-    expect(resolveToolForTier('play', remembered.compact)).toBe(remembered.compact);
-    expect(resolveToolForTier('play', remembered.extra)).toBe(remembered.extra);
+    expect(getPickerRememberedBrushes()).toEqual({ compact: 'crayon', extra: 'chalk' });
+
+    // sanitizePreferences() clamps persisted activeTool & brushSizePx against tier on cold boot
+    const sanPlay = sanitizePreferences({ tier: 'play', activeTool: 'pattern_brush', brushSizePx: 96 });
+    expect(sanPlay.activeTool).toBe('crayon');
+    expect(sanPlay.brushSizePx).toBe(48);
+    const sanCreate = sanitizePreferences({ tier: 'create', activeTool: 'smudge', brushSizePx: 96 });
+    expect(sanCreate.activeTool).toBe('crayon');
+    expect(sanCreate.brushSizePx).toBe(72);
+    const sanCreateOk = sanitizePreferences({ tier: 'create', activeTool: 'pattern_brush', brushSizePx: 72 });
+    expect(sanCreateOk.activeTool).toBe('pattern_brush');
+    expect(sanCreateOk.brushSizePx).toBe(72);
+    const sanStudio = sanitizePreferences({ tier: 'studio', activeTool: 'fineliner', brushSizePx: 96 });
+    expect(sanStudio.activeTool).toBe('fineliner');
+    expect(sanStudio.brushSizePx).toBe(96);
 
     expect(resolveToolAfterEyedropper('create', 'fineliner')).toBe('crayon');
     expect(resolveToolAfterEyedropper('create', 'pattern_brush')).toBe('pattern_brush');
@@ -483,7 +524,6 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
     expect(resolveActiveLayerForTier('create', 3, [true, false, true], 2, [true, false, true])).toBe(2);
     expect(resolveActiveLayerForTier('create', 3, [true, true, true], 2, [true, true, false])).toBe(1);
     expect(getSafeDowngradedLayerIndex(3, [true, true, true], 'create', [true, false, true])).toBe(2);
-    expect(Math.min(3, MAX_PAINT_LAYERS_BY_TIER.create)).toBe(2);
 
     // Wave 6b: Play binds to topmost visible populated layer (stays on L1 when L2 is empty, keeps populated L3)
     expect(resolveActiveLayerForTier('play', 2, [true, true], 1, [true, false])).toBe(0);
