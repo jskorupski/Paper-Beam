@@ -50,6 +50,7 @@ for (let n = 0; n < 256; n++) {
 }
 
 const VALID_TILINGS = new Set<PatternTilingMode>(['grid', 'brick', 'half_drop', 'kaleidoscope']);
+const VALID_BACKUP_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 
 function isValidAssetRgbaPayload(buf: ArrayBuffer, width: number, height: number): boolean {
   const expectedPixels = width * height;
@@ -229,7 +230,7 @@ function decodeArtworkRecord(raw: unknown): StoredArtworkMeta | null {
   if (!isPlainObject(raw)) return null;
   if (
     typeof raw.id !== 'string' ||
-    raw.id.length === 0 ||
+    !VALID_BACKUP_ID_RE.test(raw.id) ||
     !isFiniteNum(raw.createdAt) ||
     !isFiniteNum(raw.updatedAt) ||
     !isValidDim(raw.width) ||
@@ -387,7 +388,7 @@ function decodeReplayRecord(raw: unknown): StoredArtworkReplay | null {
   if (!isPlainObject(raw)) return null;
   if (
     typeof raw.artworkId !== 'string' ||
-    raw.artworkId.length === 0 ||
+    !VALID_BACKUP_ID_RE.test(raw.artworkId) ||
     !isFiniteNum(raw.seed) ||
     !Array.isArray(raw.commands)
   ) {
@@ -438,7 +439,7 @@ function decodePatternRecord(raw: unknown): PatternAsset | null {
   if (!isPlainObject(raw)) return null;
   if (
     typeof raw.id !== 'string' ||
-    raw.id.length === 0 ||
+    !VALID_BACKUP_ID_RE.test(raw.id) ||
     !isFiniteNum(raw.createdAt) ||
     typeof raw.trayVisible !== 'boolean' ||
     !isValidDim(raw.width, MAX_PATTERN_DIM_PX) ||

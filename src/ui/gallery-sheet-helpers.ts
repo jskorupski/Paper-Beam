@@ -1,6 +1,8 @@
 import { PAPER_STOCKS } from '../core/color-palettes';
 import type { StoredArtworkMeta } from '../core/types';
+import { attachHoldInterruptListeners, bindTimedHoldPointer, isHoldTargetValid } from '../input/hold-ring';
 import type { StudioDatabase } from '../storage/studio-db';
+import { detectInstallPlatform, getPwaInstallController } from './pwa-install-controller';
 
 export type GallerySheetFilter = 'all' | 'drawings' | 'coloring';
 
@@ -165,4 +167,191 @@ export function createGalleryHoldProgressRing(): HTMLSpanElement {
   ring.className = 'hold-border-ring gallery-delete-ring';
   ring.setAttribute('aria-hidden', 'true');
   return ring;
+}
+
+/** Computes a lightweight signature for diff-caching gallery thumbnail ObjectURLs. */
+export function getArtworkThumbSig(art: StoredArtworkMeta): string {
+  const buf = art.thumbnailBytes;
+  const len = buf?.byteLength ?? 0;
+  if (len === 0) return '';
+  const u8 = new Uint8Array(buf);
+  return `${len}:${art.thumbnailRevision ?? 0}:${art.updatedAt}:${u8[0]}:${u8[len >> 1]}:${u8[len - 1]}`;
+}
+
+export function isNonStandaloneIos(): boolean {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') return false;
+  const ctrl = getPwaInstallController();
+  if (ctrl) {
+    const p = ctrl.getPlatform();
+    return p === 'ios-safari' || p === 'ios-other';
+  }
+  const navStandalone =
+    'standalone' in navigator
+      ? Boolean((navigator as Navigator & { standalone?: boolean }).standalone)
+      : false;
+  const detected = detectInstallPlatform(
+    {
+      userAgent: navigator.userAgent,
+      maxTouchPoints: navigator.maxTouchPoints ?? 0,
+      standalone: navStandalone,
+      referrer: typeof document !== 'undefined' ? document.referrer : '',
+      matchDisplayMode: (mode) =>
+        typeof window.matchMedia === 'function' && window.matchMedia(`(display-mode: ${mode})`).matches,
+    },
+    false
+  );
+  return detected === 'ios-safari' || detected === 'ios-other';
+}
+
+export function createGalleryEmptyNode(
+  kind: 'empty' | 'filter',
+  activeFilter: GallerySheetFilter,
+  onAction: () => void,
+  bindTap: (btn: HTMLButtonElement, fn: () => void) => void
+): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = kind === 'empty' ? 'gallery-empty-state' : 'gallery-empty-state gallery-empty-filter';
+  if (kind === 'empty') {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'clay-btn sheets-new-btn gallery-empty-new-btn';
+    btn.dataset.touchRole = 'primary';
+    btn.setAttribute('aria-label', 'Start a New Drawing');
+    btn.appendChild(createGallerySvgIcon('#icon-plus-new'));
+    bindTap(btn, onAction);
+    wrap.appendChild(btn);
+    return wrap;
+  }
+  const msg = document.createElement('p');
+  msg.className = 'gallery-empty-msg';
+  msg.textContent = activeFilter === 'coloring' ? 'No coloring sheets yet.' : 'No freehand drawings yet.';
+  const showAllBtn = document.createElement('button');
+  showAllBtn.type = 'button';
+  showAllBtn.className = 'clay-btn gallery-filter-btn';
+  showAllBtn.dataset.touchRole = 'primary';
+  showAllBtn.textContent = 'Show All Sheets';
+  bindTap(showAllBtn, onAction);
+  wrap.append(msg, showAllBtn);
+  return wrap;
+}
+
+export function renderGalleryUndoToastDom(
+  toast: HTMLElement,
+  stackLength: number,
+  onUndo: () => void,
+  bindTap: (btn: HTMLButtonElement, fn: () => void) => void
+): HTMLButtonElement {
+  toast.innerHTML = '';
+  const label = document.createElement('span');
+  label.className = 'undo-toast-label';
+  label.textContent = stackLength > 1 ? `Deleted (${stackLength})` : 'Deleted';
+  toast.appendChild(label);
+
+  const undoBtn = document.createElement('button');
+  undoBtn.type = 'button';
+  undoBtn.id = 'btn-undo-delete';
+  undoBtn.className = 'clay-btn undo-toast-btn';
+  undoBtn.dataset.touchRole = 'primary';
+  undoBtn.setAttribute('aria-label', 'Undo Delete');
+  undoBtn.appendChild(createGallerySvgIcon('#icon-undo'));
+  const undoText = document.createElement('span');
+  undoText.className = 'undo-toast-btn-text';
+  undoText.textContent = 'Undo';
+  undoBtn.appendChild(undoText);
+
+  bindTap(undoBtn, () => {
+    if (undoBtn.disabled) return;
+    undoBtn.disabled = true;
+    onUndo();
+  });
+  toast.appendChild(undoBtn);
+  toast.hidden = false;
+  return undoBtn;
+}
+
+export function bindGalleryHoldToDeleteButton(opts: {
+  button: HTMLButtonElement;
+  shell: HTMLElement;
+  durationMs: number;
+  getActiveCancel: () => (() => void) | null;
+  setActiveCancel: (cancel: (() => void) | null) => void;
+  cancelActiveHold: () => void;
+  onComplete: () => void;
+}): void {
+  const { button, shell, durationMs, getActiveCancel, setActiveCancel, cancelActiveHold, onComplete } = opts;
+  let kbdActive = false;
+  let kbdStartedAt = 0;
+  let kbdRafId: number | null = null;
+  let detachKbdInterrupts: (() => void) | null = null;
+
+  const cancelKbdHold = (): void => {
+    if (kbdRafId !== null) {
+      cancelAnimationFrame(kbdRafId);
+      kbdRafId = null;
+    }
+    detachKbdInterrupts?.();
+    detachKbdInterrupts = null;
+    if (kbdActive) {
+      kbdActive = false;
+      button.classList.remove('is-holding');
+      button.style.setProperty('--hold-deg', '0deg');
+    }
+    if (getActiveCancel() === cancelKbdHold) setActiveCancel(null);
+  };
+
+  const cancelPointerHold = bindTimedHoldPointer({
+    button,
+    shell,
+    durationMs,
+    onStart: (cancel) => {
+      const prev = getActiveCancel();
+      if (prev && prev !== cancel) prev();
+      setActiveCancel(cancel);
+    },
+    onCancel: () => {
+      if (getActiveCancel() === cancelPointerHold) setActiveCancel(null);
+    },
+    onComplete,
+  });
+
+  const stepKbdHold = (): void => {
+    if (!kbdActive) return;
+    if (!isHoldTargetValid(button, shell)) {
+      cancelKbdHold();
+      return;
+    }
+    const progress = Math.min(1, Math.max(0, (performance.now() - kbdStartedAt) / durationMs));
+    button.style.setProperty('--hold-deg', `${Math.round(progress * 360)}deg`);
+    if (progress >= 1) {
+      cancelKbdHold();
+      onComplete();
+      return;
+    }
+    kbdRafId = requestAnimationFrame(stepKbdHold);
+  };
+
+  button.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    if (e.repeat || !isHoldTargetValid(button, shell) || kbdActive) return;
+    cancelActiveHold();
+    kbdActive = true;
+    kbdStartedAt = performance.now();
+    setActiveCancel(cancelKbdHold);
+    detachKbdInterrupts = attachHoldInterruptListeners({
+      button,
+      getActivePointerId: () => null,
+      isActive: () => kbdActive,
+      onCancel: cancelKbdHold,
+    });
+    button.style.setProperty('--hold-deg', '8deg');
+    button.classList.add('is-holding');
+    kbdRafId = requestAnimationFrame(stepKbdHold);
+  });
+  button.addEventListener('keyup', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && kbdActive) cancelKbdHold();
+  });
+  button.addEventListener('blur', () => {
+    if (kbdActive) cancelKbdHold();
+  });
 }

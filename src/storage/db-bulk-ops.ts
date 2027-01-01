@@ -101,9 +101,13 @@ export async function runDuplicateArtworkOp(params: {
   bundle: ArtworkFastBundle | null;
   nextSeqByArtwork: Map<string, number>;
   onInvalidState?: () => void;
-}): Promise<string> {
+}): Promise<string | null> {
   const { db, meta, replay, bundle, nextSeqByArtwork, onInvalidState } = params;
-  const newId = `art-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const suffix =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const newId = `art-${suffix}`;
   const now = Date.now();
   const encodedEnvelopes: StoredCommandEnvelope[] = [];
   if (replay) {
@@ -122,36 +126,44 @@ export async function runDuplicateArtworkOp(params: {
     'readwrite',
     'duplicateArtwork',
     (tx) => {
-      const emptyBuf = emptyArrayBuffer();
-      tx.objectStore('artworks').put({
-        ...meta,
-        id: newId,
-        createdAt: now,
-        updatedAt: now,
-        deletedAt: undefined,
-        commandCursor: replay ? replay.commands.length : 0,
-        thumbnailBytes: emptyBuf,
-        compositeBytes: emptyBuf,
-      } satisfies StoredArtworkMeta);
-      if (meta.thumbnailBytes.byteLength > 0) {
-        tx.objectStore('artwork_thumbnails').put({
-          artworkId: newId,
-          thumbnailBytes: meta.thumbnailBytes,
-        } satisfies ArtworkThumbnailRow);
-      }
-      if (bundle) {
-        const tileStore = tx.objectStore('artwork_tiles');
-        for (const tile of bundle.tiles) {
-          tileStore.put({ ...tile, artworkId: newId } satisfies StoredTileRecord);
+      let createdId: string | null = null;
+      const artStore = tx.objectStore('artworks');
+      const checkReq = artStore.get(meta.id);
+      checkReq.onsuccess = () => {
+        const current = checkReq.result as StoredArtworkMeta | undefined;
+        if (!current || current.deletedAt) return;
+        createdId = newId;
+        const emptyBuf = emptyArrayBuffer();
+        artStore.put({
+          ...meta,
+          id: newId,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: undefined,
+          commandCursor: replay ? replay.commands.length : 0,
+          thumbnailBytes: emptyBuf,
+          compositeBytes: emptyBuf,
+        } satisfies StoredArtworkMeta);
+        if (meta.thumbnailBytes.byteLength > 0) {
+          tx.objectStore('artwork_thumbnails').put({
+            artworkId: newId,
+            thumbnailBytes: meta.thumbnailBytes,
+          } satisfies ArtworkThumbnailRow);
         }
-      }
-      if (encodedEnvelopes.length > 0) {
-        const cmdStore = tx.objectStore('artwork_commands');
-        for (const env of encodedEnvelopes) cmdStore.put(env);
-      }
+        if (bundle) {
+          const tileStore = tx.objectStore('artwork_tiles');
+          for (const tile of bundle.tiles) {
+            tileStore.put({ ...tile, artworkId: newId } satisfies StoredTileRecord);
+          }
+        }
+        if (encodedEnvelopes.length > 0) {
+          const cmdStore = tx.objectStore('artwork_commands');
+          for (const env of encodedEnvelopes) cmdStore.put(env);
+        }
+      };
       return () => {
-        if (replay) nextSeqByArtwork.set(newId, replay.commands.length);
-        return newId;
+        if (createdId && replay) nextSeqByArtwork.set(createdId, replay.commands.length);
+        return createdId;
       };
     },
     onInvalidState

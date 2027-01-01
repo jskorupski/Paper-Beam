@@ -311,19 +311,40 @@ export class StudioDatabase {
   async listArtworks(includeDeleted = false): Promise<StoredArtworkMeta[]> {
     return this.withTx(['artworks', 'artwork_thumbnails'], 'readonly', 'listArtworks', (tx) => {
       const aReq = tx.objectStore('artworks').getAll();
-      const tReq = tx.objectStore('artwork_thumbnails').getAll();
-      return () => {
-        const rows = (aReq.result as StoredArtworkMeta[] | undefined) ?? [];
-        const thumbRows = (tReq.result as ArtworkThumbnailRow[] | undefined) ?? [];
-        const thumbById = new Map<string, ArrayBuffer>();
-        for (const tr of thumbRows) thumbById.set(tr.artworkId, tr.thumbnailBytes);
-        const filtered = (includeDeleted ? rows : rows.filter((r) => !r.deletedAt)).map((r) => ({
-          ...r,
-          thumbnailBytes: thumbById.get(r.id) ?? r.thumbnailBytes,
-          compositeBytes: emptyArrayBuffer(),
-        }));
-        return filtered.sort((a, b) => b.updatedAt - a.updatedAt);
+      const thumbStore = tx.objectStore('artwork_thumbnails');
+      let result: StoredArtworkMeta[] = [];
+      aReq.onsuccess = () => {
+        const allRows = (aReq.result as StoredArtworkMeta[] | undefined) ?? [];
+        const rows = includeDeleted ? allRows : allRows.filter((r) => !r.deletedAt);
+        if (includeDeleted) {
+          const tReq = thumbStore.getAll();
+          tReq.onsuccess = () => {
+            const thumbById = new Map<string, ArrayBuffer>();
+            for (const tr of (tReq.result as ArtworkThumbnailRow[] | undefined) ?? []) {
+              thumbById.set(tr.artworkId, tr.thumbnailBytes);
+            }
+            result = rows
+              .map((r) => ({
+                ...r,
+                thumbnailBytes: thumbById.get(r.id) ?? r.thumbnailBytes,
+                compositeBytes: emptyArrayBuffer(),
+              }))
+              .sort((a, b) => b.updatedAt - a.updatedAt);
+          };
+          return;
+        }
+        result = rows
+          .map((r) => ({ ...r, compositeBytes: emptyArrayBuffer() }))
+          .sort((a, b) => b.updatedAt - a.updatedAt);
+        for (const item of result) {
+          const tReq = thumbStore.get(item.id);
+          tReq.onsuccess = () => {
+            const tr = tReq.result as ArtworkThumbnailRow | undefined;
+            if (tr) item.thumbnailBytes = tr.thumbnailBytes;
+          };
+        }
       };
+      return () => result;
     });
   }
 
@@ -396,7 +417,7 @@ export class StudioDatabase {
       this.getReplay(id),
       this.getArtworkFastBundle(id),
     ]);
-    if (!meta) return null;
+    if (!meta || meta.deletedAt) return null;
     return runDuplicateArtworkOp({
       db: await this.open(),
       meta,
