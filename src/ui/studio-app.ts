@@ -52,11 +52,14 @@ export class StudioApp {
   private previousDrawingTool: BrushToolId = 'crayon';
   private lastActiveSymmetry: SymmetryMode = 'mirror_x';
   private recentColors: string[] = ['#EE3233', '#00AEEF', '#275DAD'];
-  private lastViewportClass = Desk.isPhoneViewport()
-    ? 'phone'
-    : Desk.isCompactTabletViewport()
-      ? 'compact'
-      : 'tablet';
+  private lastViewportClass: 'phone-portrait' | 'phone-landscape' | 'compact' | 'tablet' =
+    Desk.isPhoneViewport()
+      ? Desk.isPortraitPhoneViewport()
+        ? 'phone-portrait'
+        : 'phone-landscape'
+      : Desk.isCompactTabletViewport()
+        ? 'compact'
+        : 'tablet';
   private lastFillPan: { x: number; y: number } = { x: 0, y: 0 };
   private activeArtworkId: string;
   private storedCommandCount = 0;
@@ -347,7 +350,9 @@ export class StudioApp {
     const onViewportChange = () => {
       VpSync.syncSheetContextMounts(this.stack.getActiveColoringPageId() !== null);
       const nextClass = Desk.isPhoneViewport()
-        ? 'phone'
+        ? Desk.isPortraitPhoneViewport()
+          ? 'phone-portrait'
+          : 'phone-landscape'
         : Desk.isCompactTabletViewport()
           ? 'compact'
           : 'tablet';

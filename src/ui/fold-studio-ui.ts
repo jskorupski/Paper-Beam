@@ -87,15 +87,16 @@ export class FoldStudioModal {
   private previewRafId = 0;
   private cachedLiveCanvas: HTMLCanvasElement | null = null;
   private cachedLiveKey = '';
+  private committing = false;
 
-  private onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => void;
+  private onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => boolean;
   private onTapFeedback: () => void;
   private onCutFeedback: () => void;
 
   constructor(
     shell: HTMLElement,
     callbacks: {
-      onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => void;
+      onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => boolean;
       onTapFeedback: () => void;
       onCutFeedback: () => void;
     }
@@ -226,21 +227,34 @@ export class FoldStudioModal {
       if (this.ops.length > 0) {
         this.ops.pop();
         this.onTapFeedback();
-        this.syncControls();
         this.redrawPreview();
+        this.syncControls();
       }
     });
 
     bindTactileButtonTap(commit, this.shell, () => {
+      if (!this.dialog.open || this.committing) return;
       if (this.ops.length === 0 || this.lastKeptRatio < FOLD_MIN_AREA_RATIO) {
         this.onTapFeedback();
         return;
       }
-      const committedMode = this.foldMode;
-      const committedColor = this.getEffectivePaperStyle();
-      const committedOps = [...this.ops];
-      this.close();
-      this.onCommit(committedMode, committedColor, committedOps);
+      this.committing = true;
+      try {
+        const committedMode = this.foldMode;
+        const committedColor = this.getEffectivePaperStyle();
+        const committedOps = [...this.ops];
+        const ok = this.onCommit(committedMode, committedColor, committedOps);
+        if (ok === false) {
+          if (this.statusHintEl) {
+            this.statusHintEl.textContent = 'Sticker sheet is full! Remove one to add more.';
+            this.statusHintEl.hidden = false;
+          }
+          return;
+        }
+        this.close();
+      } finally {
+        this.committing = false;
+      }
     });
 
     this.bindCanvasPointers();
@@ -248,6 +262,12 @@ export class FoldStudioModal {
       'resize',
       () => {
         this.cachedPreviewRect = null;
+        const isCompactPhone =
+          window.innerWidth <= 699 || (window.innerHeight <= 450 && window.innerWidth > window.innerHeight);
+        if (!isCompactPhone && this.liveColEl?.classList.contains('is-expanded')) {
+          this.liveColEl.classList.remove('is-expanded');
+          this.liveColEl.setAttribute('aria-expanded', 'false');
+        }
       },
       { passive: true }
     );
@@ -293,6 +313,7 @@ export class FoldStudioModal {
     this.liveColEl?.setAttribute('aria-expanded', 'false');
     this.ops = [];
     this.activeSnip = [];
+    this.committing = false;
     this.lastKeptRatio = 1;
     this.cachedPreviewRect = null;
     this.cancelScheduledPreview();
@@ -314,7 +335,9 @@ export class FoldStudioModal {
 
   close(): void {
     this.activePointerId = null;
+    this.ops = [];
     this.activeSnip = [];
+    this.committing = false;
     this.touchScissorReticlePt = null;
     this.cachedPreviewRect = null;
     this.cancelScheduledPreview();
@@ -533,8 +556,10 @@ export class FoldStudioModal {
       rect = { left: measured.left, top: measured.top, width: measured.width, height: measured.height };
       if (rect.width > 0 && rect.height > 0) this.cachedPreviewRect = rect;
     }
-    // Safety Scissors lift tip `36px` above finger on touch (`CHILD-ERGONOMICS-01`)
-    const adjustedY = isTouch && this.useScissors ? clientY - 36 : clientY;
+    // Safety Scissors lift tip `36px` above finger on touch, tapering smoothly near bottom so bottom crease & apex stay reachable (`CHILD-ERGONOMICS-01`)
+    const rawRelY = (clientY - rect.top) / Math.max(1, rect.height);
+    const liftTaper = Math.max(0, Math.min(1, (0.96 - rawRelY) / 0.24));
+    const adjustedY = isTouch && this.useScissors ? clientY - 36 * liftTaper : clientY;
     const nx = (clientX - rect.left) / Math.max(1, rect.width);
     const ny = (adjustedY - rect.top) / Math.max(1, rect.height);
     const w = Math.max(1, this.previewCanvas.width);
@@ -578,6 +603,12 @@ export class FoldStudioModal {
         this.syncControls();
         return;
       }
+      if (this.ops.length >= MAX_FOLD_CUT_OPS) {
+        this.onTapFeedback();
+        this.syncControls();
+        return;
+      }
+      if (this.activePointerId !== null) return;
       this.activePointerId = e.pointerId;
       try {
         this.previewCanvas.setPointerCapture(e.pointerId);
@@ -621,14 +652,18 @@ export class FoldStudioModal {
       this.redrawPreview();
     };
 
-    this.previewCanvas.addEventListener('pointerup', finishSnip);
-    this.previewCanvas.addEventListener('pointercancel', () => {
+    const cancelSnip = (e: PointerEvent) => {
+      if (this.activePointerId !== e.pointerId) return;
       this.activePointerId = null;
       this.cachedPreviewRect = null;
       this.activeSnip = [];
       this.touchScissorReticlePt = null;
       this.redrawPreview();
-    });
+    };
+
+    this.previewCanvas.addEventListener('pointerup', finishSnip);
+    this.previewCanvas.addEventListener('pointercancel', cancelSnip);
+    this.previewCanvas.addEventListener('lostpointercapture', cancelSnip);
   }
 
   private redrawPreview(): void {

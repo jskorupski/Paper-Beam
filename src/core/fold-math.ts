@@ -398,24 +398,73 @@ function nearestPointOnSegment(pt: Point2D, a: Point2D, b: Point2D): Point2D {
   return { x: Math.round(a.x + t * abx), y: Math.round(a.y + t * aby) };
 }
 
+function getRadialSectorSpec(
+  mode: FoldMode,
+  size: number
+): { cx: number; cy: number; r: number; ang: number } | null {
+  if (mode !== 'fold_6' && mode !== 'fold_8') return null;
+  const pad = Math.round(size * 0.0625);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  return { cx, cy, r: cx - pad, ang: mode === 'fold_6' ? Math.PI / 3 : Math.PI / 4 };
+}
+
+function isPointInFoldWedge(pt: Point2D, mode: FoldMode, size: number, poly: readonly Point2D[]): boolean {
+  const sector = getRadialSectorSpec(mode, size);
+  if (sector) {
+    const dx = pt.x - sector.cx;
+    const dy = pt.y - sector.cy;
+    if (dx < 0 || dy > 0) return false;
+    if (dx * dx + dy * dy > sector.r * sector.r) return false;
+    return Math.atan2(dx, -dy) <= sector.ang + 1e-6;
+  }
+  return pointInPolygon(pt, poly);
+}
+
+function nearestPointOnFoldBoundary(
+  pt: Point2D,
+  mode: FoldMode,
+  size: number,
+  poly: readonly Point2D[]
+): { point: Point2D; dist: number } {
+  let bestDist = Number.POSITIVE_INFINITY;
+  let bestPt: Point2D = { x: Math.round(pt.x), y: Math.round(pt.y) };
+  const consider = (cand: Point2D) => {
+    const dist = Math.hypot(cand.x - pt.x, cand.y - pt.y);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestPt = cand;
+    }
+  };
+  const sector = getRadialSectorSpec(mode, size);
+  if (sector) {
+    consider(nearestPointOnSegment(pt, poly[0], poly[1]));
+    consider(nearestPointOnSegment(pt, poly[0], poly[2]));
+    const dx = pt.x - sector.cx;
+    const dy = pt.y - sector.cy;
+    const rawAng = Math.atan2(dx, -dy);
+    const clampedAng = Math.max(0, Math.min(sector.ang, rawAng));
+    consider({
+      x: Math.round(sector.cx + sector.r * Math.sin(clampedAng)),
+      y: Math.round(sector.cy - sector.r * Math.cos(clampedAng)),
+    });
+    return { point: bestPt, dist: bestDist };
+  }
+  for (let i = 0; i < poly.length; i++) {
+    consider(nearestPointOnSegment(pt, poly[i], poly[(i + 1) % poly.length]));
+  }
+  return { point: bestPt, dist: bestDist };
+}
+
 /**
  * Resolves a wedge tap/click: returns `pt` if inside the folded sheet, snaps near-edge taps onto
  * the perimeter so scalloped border punches are effortless, and ignores far-away outer mat taps.
  */
 export function resolveFoldTapPoint(pt: Point2D, mode: FoldMode, snapRadius = 48): Point2D | null {
   const poly = getFoldWedgePolygon(mode, FOLD_WEDGE_SIZE);
-  if (pointInPolygon(pt, poly)) return pt;
-  let bestDist = Number.POSITIVE_INFINITY;
-  let bestPt: Point2D | null = null;
-  for (let i = 0; i < poly.length; i++) {
-    const candidate = nearestPointOnSegment(pt, poly[i], poly[(i + 1) % poly.length]);
-    const dist = Math.hypot(candidate.x - pt.x, candidate.y - pt.y);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestPt = candidate;
-    }
-  }
-  return bestDist <= snapRadius ? bestPt : null;
+  if (isPointInFoldWedge(pt, mode, FOLD_WEDGE_SIZE, poly)) return pt;
+  const nearest = nearestPointOnFoldBoundary(pt, mode, FOLD_WEDGE_SIZE, poly);
+  return nearest.dist <= snapRadius ? nearest.point : null;
 }
 
 /**
@@ -438,22 +487,10 @@ export function normalizeScissorSnip(
   if (span < 12) return null;
 
   const poly = getFoldWedgePolygon(mode, size);
-  const nearEdge = (pt: Point2D): boolean => {
-    let minD = Number.POSITIVE_INFINITY;
-    for (let i = 0; i < poly.length; i++) {
-      const a = poly[i];
-      const b = poly[(i + 1) % poly.length];
-      const abx = b.x - a.x;
-      const aby = b.y - a.y;
-      const lenSq = abx * abx + aby * aby || 1;
-      const t = Math.max(0, Math.min(1, ((pt.x - a.x) * abx + (pt.y - a.y) * aby) / lenSq));
-      const d = Math.hypot(pt.x - (a.x + t * abx), pt.y - (a.y + t * aby));
-      if (d < minD) minD = d;
-    }
-    return minD <= 28;
-  };
+  const nearOrOutsideEdge = (pt: Point2D): boolean =>
+    !isPointInFoldWedge(pt, mode, size, poly) || nearestPointOnFoldBoundary(pt, mode, size, poly).dist <= 28;
 
-  const bothNearEdge = nearEdge(first) && nearEdge(last);
+  const bothNearEdge = nearOrOutsideEdge(first) && nearOrOutsideEdge(last);
   return {
     kind: 'snip',
     points: clean,
@@ -548,17 +585,35 @@ export function pruneDetachedCutoutScraps(
     }
   }
 
+  const hasKeptNeighbor = (idx: number): boolean => {
+    if (bestLabel <= 0) return false;
+    const x = idx % width;
+    const y = (idx / width) | 0;
+    const y0 = Math.max(0, y - 1);
+    const y1 = Math.min(height - 1, y + 1);
+    const x0 = Math.max(0, x - 1);
+    const x1 = Math.min(width - 1, x + 1);
+    for (let ny = y0; ny <= y1; ny++) {
+      const row = ny * width;
+      for (let nx = x0; nx <= x1; nx++) {
+        if (labels[row + nx] === bestLabel) return true;
+      }
+    }
+    return false;
+  };
+
   let prunedPixels = 0;
   for (let i = 0; i < total; i++) {
     const lbl = labels[i];
-    if (lbl > 0 && lbl !== bestLabel) {
-      const o = i * 4;
-      rgba[o] = 0;
-      rgba[o + 1] = 0;
-      rgba[o + 2] = 0;
-      rgba[o + 3] = 0;
-      prunedPixels++;
-    }
+    if (lbl === bestLabel && bestLabel > 0) continue;
+    const o = i * 4;
+    if (rgba[o + 3] === 0) continue;
+    if (lbl === 0 && hasKeptNeighbor(i)) continue;
+    rgba[o] = 0;
+    rgba[o + 1] = 0;
+    rgba[o + 2] = 0;
+    rgba[o + 3] = 0;
+    prunedPixels++;
   }
 
   return {

@@ -2,7 +2,9 @@ import { getWetCommitAlpha } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
 import { hexToRgba } from '../core/prng';
 import type { SampledDab } from '../core/spline';
+import type { PatternTilingMode } from '../core/types';
 import type { RegionClipMask } from './coloring-layer-controller';
+import { disposeExpandedPatternCaches, getExpandedPatternCanvas } from './pattern-bucket-fill';
 import { maskTileCtxWithClip, type StrokeTileEntry } from './wet-tile-pool';
 
 let patternFeatherCanvas: HTMLCanvasElement | null = null;
@@ -36,6 +38,7 @@ export function disposePatternWetCaches(): void {
     c.height = 0;
   }
   softTintedSprites.clear();
+  disposeExpandedPatternCaches();
 }
 
 function getSoftBaseMask(profile: SoftRadialProfile): HTMLCanvasElement | null {
@@ -128,15 +131,19 @@ function getCachedPatternBrushPattern(
   ctx: CanvasRenderingContext2D,
   tile: HTMLCanvasElement
 ): CanvasPattern | null {
+  const rawTiling = tile.dataset?.patternTiling as PatternTilingMode | undefined;
+  const tiling: PatternTilingMode =
+    rawTiling === 'brick' || rawTiling === 'half_drop' || rawTiling === 'kaleidoscope' ? rawTiling : 'grid';
+  const repeatCanvas = getExpandedPatternCanvas(tile, tiling);
   let map = patternBrushCache.get(ctx);
   if (!map) {
     map = new WeakMap<HTMLCanvasElement, CanvasPattern>();
     patternBrushCache.set(ctx, map);
   }
-  const existing = map.get(tile);
+  const existing = map.get(repeatCanvas);
   if (existing) return existing;
-  const created = ctx.createPattern(tile, 'repeat');
-  if (created) map.set(tile, created);
+  const created = ctx.createPattern(repeatCanvas, 'repeat');
+  if (created) map.set(repeatCanvas, created);
   return created;
 }
 

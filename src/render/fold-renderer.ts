@@ -189,14 +189,41 @@ function tracePunchPath(
   }
 }
 
+function traceRadialSectorArcPath(
+  ctx: CanvasRenderingContext2D,
+  mode: 'fold_6' | 'fold_8',
+  scale: number,
+  offsetX = 0,
+  offsetY = 0,
+  extraRadiusWedgePx = 0
+): void {
+  const pad = Math.round(FOLD_WEDGE_SIZE * 0.0625);
+  const wCx = FOLD_WEDGE_SIZE * 0.5;
+  const wCy = FOLD_WEDGE_SIZE * 0.5;
+  const wR = wCx - pad + extraRadiusWedgePx;
+  const ang = mode === 'fold_6' ? Math.PI / 3 : Math.PI / 4;
+  const scx = wCx * scale + offsetX;
+  const scy = wCy * scale + offsetY;
+  const sr = wR * scale;
+  ctx.beginPath();
+  ctx.moveTo(scx, scy);
+  ctx.lineTo(scx, scy - sr);
+  ctx.arc(scx, scy, sr, -Math.PI / 2, -Math.PI / 2 + ang, false);
+  ctx.closePath();
+}
+
 function carveSingleCutOp(
   ctx: CanvasRenderingContext2D,
   op: FoldCutOp,
   scale: number,
-  clipPoly?: readonly { x: number; y: number }[]
+  clipPoly?: readonly { x: number; y: number }[],
+  radialClipMode?: 'fold_6' | 'fold_8'
 ): void {
   ctx.save();
-  if (clipPoly && clipPoly.length >= 3) {
+  if (radialClipMode) {
+    traceRadialSectorArcPath(ctx, radialClipMode, scale, 0, 0, 4);
+    ctx.clip();
+  } else if (clipPoly && clipPoly.length >= 3) {
     ctx.beginPath();
     ctx.moveTo(clipPoly[0].x * scale, clipPoly[0].y * scale);
     for (let i = 1; i < clipPoly.length; i++) {
@@ -213,7 +240,7 @@ function carveSingleCutOp(
     if (op.safetySlit) {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = Math.max(12, 20 * scale);
+      ctx.lineWidth = Math.max(2, 20 * scale);
       ctx.strokeStyle = '#000';
       ctx.beginPath();
       ctx.moveTo(op.points[0].x * scale, op.points[0].y * scale);
@@ -227,7 +254,7 @@ function carveSingleCutOp(
       for (let i = 1; i < op.points.length; i++) {
         ctx.lineTo(op.points[i].x * scale, op.points[i].y * scale);
       }
-      ctx.lineWidth = Math.max(14, 24 * scale);
+      ctx.lineWidth = Math.max(2, 24 * scale);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = '#000';
@@ -274,11 +301,17 @@ export function renderFoldedWedgePreview(
   }));
   const { hex } = parseFoldPaperStyle(paperColor);
 
+  const radialMode = mode === 'fold_6' || mode === 'fold_8' ? mode : null;
+  const traceWedgeOutline = () => {
+    if (radialMode) traceRadialSectorArcPath(ctx, radialMode, view.scale, view.offsetX, view.offsetY);
+    else drawPolygonPath(ctx, poly);
+  };
+
   // Subtle stacked folded-paper edge sheets underneath so thickness feels tactile
   for (const shift of [8, 4]) {
     ctx.save();
     ctx.translate(shift * 0.7, shift);
-    drawPolygonPath(ctx, poly);
+    traceWedgeOutline();
     ctx.fillStyle = hex;
     ctx.globalAlpha = shift === 8 ? 0.22 : 0.42;
     ctx.fill();
@@ -289,7 +322,7 @@ export function renderFoldedWedgePreview(
   }
 
   ctx.save();
-  drawPolygonPath(ctx, poly);
+  traceWedgeOutline();
   ctx.clip();
 
   fillCraftPaperSurface(ctx, canvasSize, canvasSize, paperColor);
@@ -351,7 +384,7 @@ export function renderFoldedWedgePreview(
 
   // Outer perimeter & bold dashed terracotta folded-crease spine lines
   ctx.save();
-  drawPolygonPath(ctx, poly);
+  traceWedgeOutline();
   ctx.strokeStyle = 'rgba(45, 36, 28, 0.42)';
   ctx.lineWidth = 2;
   ctx.stroke();
@@ -442,7 +475,7 @@ export function buildUnfoldedCutoutCanvas(
           ctx.rotate(ang);
           ctx.scale(sx, 1);
           ctx.translate(-cx, -cy);
-          carveSingleCutOp(ctx, op, scale, wedgePoly);
+          carveSingleCutOp(ctx, op, scale, wedgePoly, mode);
           ctx.restore();
         }
       }

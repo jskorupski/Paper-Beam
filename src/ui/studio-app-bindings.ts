@@ -1,5 +1,6 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
+import { getStarterPatternById } from '../content/starter-patterns';
 import { SIZE_HIDDEN_TOOLS, SIZE_PEBBLE_PX } from '../core/brush-math';
 import type { BrushToolId, StudioCommand, StudioMode, StudioPreferences } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
@@ -17,7 +18,7 @@ import {
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { PatternStudioModal } from './pattern-maker-ui';
-import type { PatternPickerPopover } from './pattern-picker-popover';
+import { DEFAULT_PATTERN_SWATCH_ID, type PatternPickerPopover } from './pattern-picker-popover';
 import { getPwaInstallController } from './pwa-install-controller';
 import type { StickerInteractionController } from './sticker-interaction';
 import type { StickerStudioModal } from './sticker-maker-ui';
@@ -224,6 +225,11 @@ export function ensurePatternBrushArmedOp(
   }
   const fallbackId = patternPicker.getLastUsedPatternId();
   const customAsset = session.getVisibleCustomPatterns().find((p) => p.id === fallbackId);
+  if (!customAsset && !getStarterPatternById(fallbackId)) {
+    patternPicker.resetLastUsedPatternId?.(DEFAULT_PATTERN_SWATCH_ID);
+    stack.setActivePattern(DEFAULT_PATTERN_SWATCH_ID, undefined);
+    return;
+  }
   stack.setActivePattern(fallbackId, customAsset);
 }
 

@@ -313,20 +313,20 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       if (ctx.stack.stickers.getInstances().length >= MAX_STICKERS_PER_SHEET) {
         ctx.sound.playUndoCue(false);
         showInfoToast(ctx.shell, 'Sticker sheet is full! Remove one to add more.');
-        return;
+        return false;
       }
       const cutoutAsset = buildCutoutStickerAsset(foldMode, paperColor, ops);
       if (cutoutAsset) {
         ctx.stack.registerCustomSticker(cutoutAsset);
         ctx.session.trackAssetSave(ctx.db.saveStickerAsset(cutoutAsset));
-        placeStickerWithCap(cutoutAsset.id, 'matte', 1.75);
-        return;
+        return placeStickerWithCap(cutoutAsset.id, 'matte', 1.75);
       }
       const cmd = ctx.stack.stampFoldCutout(foldMode, paperColor, ops, ctx.getPrefs().tier);
       bucketPop();
       ctx.syncUndoRedoUi();
       ctx.syncFolioHeader();
       void ctx.persistCommand(cmd);
+      return true;
     },
     onTapFeedback: tap,
     onCutFeedback: bucketPop,
@@ -374,7 +374,12 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       const p = ctx.getPrefs();
       ctx.stack.setActivePattern(result.patternId, result.starterId ? undefined : result.asset);
       if (!result.starterId) {
-        ctx.session.pruneOverflowCustomPatterns(MAX_TRAY_CUSTOM_PATTERNS - 1);
+        const alreadyVisible = ctx.session
+          .getVisibleCustomPatterns()
+          .some((pat) => pat.id === result.patternId);
+        if (!alreadyVisible) {
+          ctx.session.pruneOverflowCustomPatterns(MAX_TRAY_CUSTOM_PATTERNS - 1);
+        }
         ctx.session.trackAssetSave(ctx.db.savePatternAsset(result.asset), result.asset);
       }
       p.activeTool = resolveToolAfterPatternCommit(p.activeTool);

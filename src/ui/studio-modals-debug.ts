@@ -14,6 +14,7 @@ export async function applyRestoredBackupState(
   syncPaletteTabsUi?: () => void
 ): Promise<void> {
   ctx.setPrefs(restored);
+  modals.patternPicker.resetLastUsedPatternId();
   ctx.stack.setStayInsideLines(restored.stayInsideLines);
   ctx.stack.setPaper(restored.activePaper, false);
   ctx.setTier(restored.tier);

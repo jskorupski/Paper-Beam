@@ -34,6 +34,8 @@
   font-weight: 800;
   color: var(--espresso-ink);
   white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 #fold-live-unfolded-canvas {
@@ -540,27 +542,27 @@ body.high-contrast .surprise-floating-reroll {
   .fold-studio-card .fold-previews-row {
     position: relative;
     display: flex;
+    align-items: flex-start;
     justify-content: center;
     width: 100%;
-    gap: 6px;
+    gap: 8px;
   }
 
   .fold-studio-card .fold-preview-col {
-    width: 100%;
+    width: auto;
+    flex: 0 1 auto;
   }
 
   .fold-studio-card #fold-preview-canvas {
-    width: clamp(164px, min(64vw, 34dvh), 248px);
-    height: clamp(164px, min(64vw, 34dvh), 248px);
+    width: clamp(148px, min(54vw, 30dvh), 216px);
+    height: clamp(148px, min(54vw, 30dvh), 216px);
   }
 
   .fold-studio-card .fold-live-col {
-    position: absolute;
-    top: 6px;
-    right: 6px;
-    padding: 5px;
+    position: static;
+    flex: 0 0 auto;
+    padding: 6px;
     gap: 3px;
-    z-index: 4;
     cursor: pointer;
     box-shadow: 0 4px 12px var(--clay-shadow);
   }
@@ -571,22 +573,25 @@ body.high-contrast .surprise-floating-reroll {
   }
 
   .fold-studio-card #fold-live-unfolded-canvas {
-    width: 66px;
-    height: 66px;
+    width: 68px;
+    height: 68px;
   }
 
   .fold-studio-card .fold-live-col.is-expanded {
+    position: absolute;
     inset: 0;
     margin: auto;
     width: fit-content;
     height: fit-content;
-    padding: 10px;
+    max-width: calc(100% - 8px);
+    max-height: calc(100% - 4px);
+    padding: 8px;
     z-index: 8;
   }
 
   .fold-studio-card .fold-live-col.is-expanded #fold-live-unfolded-canvas {
-    width: 176px;
-    height: 176px;
+    width: clamp(124px, min(46vw, 36dvh), 164px);
+    height: clamp(124px, min(46vw, 36dvh), 164px);
   }
 
   .fold-tool-mode-bar,

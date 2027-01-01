@@ -217,6 +217,16 @@ const expandedPatternCanvasCache = new WeakMap<
   HTMLCanvasElement,
   Map<PatternTilingMode, HTMLCanvasElement>
 >();
+const allocatedExpandedCanvases = new Set<HTMLCanvasElement>();
+
+/** Releases all cached GPU-expanded brick/half-drop pattern repeat canvases (`CANVAS-MEM-01`). */
+export function disposeExpandedPatternCaches(): void {
+  for (const canvas of allocatedExpandedCanvases) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  allocatedExpandedCanvases.clear();
+}
 
 const patternRgbaCache = new WeakMap<
   HTMLCanvasElement,
@@ -251,7 +261,7 @@ function buildExpandedPatternCanvas(
 }
 
 /** Returns a GPU-ready repeat canvas for `tiling` without triggering `getImageData` readbacks. */
-function getExpandedPatternCanvas(
+export function getExpandedPatternCanvas(
   patternTile: HTMLCanvasElement,
   tiling: PatternTilingMode
 ): HTMLCanvasElement {
@@ -262,6 +272,7 @@ function getExpandedPatternCanvas(
   const existing = byTiling?.get(tiling);
   if (existing && existing.width > 0 && existing.height > 0) return existing;
   const canvas = buildExpandedPatternCanvas(patternTile, tiling, false);
+  allocatedExpandedCanvases.add(canvas);
   if (!byTiling) {
     byTiling = new Map();
     expandedPatternCanvasCache.set(patternTile, byTiling);

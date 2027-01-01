@@ -405,14 +405,15 @@ export function stampPatternTileDab(
   tileSize = PATTERN_TILE_SIZE
 ): void {
   const scale = tileSize / PATTERN_TILE_SIZE;
-  const radius = Math.min(Math.max(2, sizePx * 0.5 * scale), MAX_PATTERN_DAB_RADIUS_PX * scale);
-  const positions = getWrappedStampPositions(x * scale, y * scale, radius, tiling, tileSize);
+  const maxR = MAX_PATTERN_DAB_RADIUS_PX * scale;
+  const radius = Math.min(Math.max(2, sizePx * 0.5 * scale), maxR);
+  const rng = createPrng(seed);
+  const jitterR = Math.min(maxR, radius * (0.94 + rng.nextFloat() * 0.12));
+  const positions = getWrappedStampPositions(x * scale, y * scale, Math.ceil(jitterR) + 1, tiling, tileSize);
 
   ctx.save();
   ctx.fillStyle = color;
   for (const pos of positions) {
-    const rng = createPrng(seed);
-    const jitterR = radius * (0.94 + rng.nextFloat() * 0.12);
     ctx.beginPath();
     ctx.arc(pos.x, pos.y, jitterR, 0, Math.PI * 2);
     ctx.fill();

@@ -139,6 +139,7 @@ export class PatternStudioModal {
 
     bindTactileButtonTap(clearBtn, this.shell, () => {
       if (this.strokes.length === 0 && this.bgHex === DEFAULT_PATTERN_BG) return;
+      this.activePointerId = null;
       this.strokes = [];
       this.activeStroke = null;
       this.bgHex = DEFAULT_PATTERN_BG;
@@ -202,6 +203,7 @@ export class PatternStudioModal {
 
   close(): void {
     this.activePointerId = null;
+    this.strokes = [];
     this.activeStroke = null;
     this.cachedDrawRect = null;
     this.drawCanvas.width = 0;
@@ -379,7 +381,7 @@ export class PatternStudioModal {
     };
 
     this.drawCanvas.addEventListener('pointerdown', (e) => {
-      if (this.drawCanvas.width <= 0) return;
+      if (this.drawCanvas.width <= 0 || this.activePointerId !== null) return;
       if (e.button > 0) return;
       try {
         this.drawCanvas.setPointerCapture(e.pointerId);
@@ -467,6 +469,7 @@ export class PatternStudioModal {
   }
 
   private commitCurrentPattern(): void {
+    if (!this.dialog.open) return;
     if (this.activeStroke) {
       this.strokes.push(this.activeStroke);
       this.activeStroke = null;
