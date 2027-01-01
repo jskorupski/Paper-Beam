@@ -213,7 +213,7 @@ export class NotebookController {
       await this.host.stack.setInitialColoringPage(fallbackColoring, tier, meta?.coloringLayout);
       if (epoch !== this.switchEpoch) return false;
     }
-    if (meta?.lineArtVisible === false) this.host.stack.setLineArtVisible(false);
+    if (tier === 'studio' && meta?.lineArtVisible === false) this.host.stack.setLineArtVisible(false);
     this.activeSheetLoaded = true;
     return true;
   }

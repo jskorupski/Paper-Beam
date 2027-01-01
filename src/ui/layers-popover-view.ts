@@ -2,6 +2,7 @@ import { PAPER_STOCKS } from '../core/color-palettes';
 import type { LayerBlendMode, PaperId, StudioPreferences } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
+import { captureFocusWithin, findActiveDeskPopoverTrigger, focusNoScroll } from './a11y-focus-helpers';
 import { setElementHidden, svgNode } from './desk-toolbar';
 
 export interface LayersPopoverViewCallbacks {
@@ -93,6 +94,7 @@ export function renderLayersPopoverView(
   );
   const rowCount = Math.max(effectiveCount, Math.min(Math.max(1, info.count), info.activeIndex + 1));
   const paperId = info.paperId ?? prefs.activePaper;
+  const restoreFocus = captureFocusWithin(pop);
   for (const c of pop.querySelectorAll<HTMLCanvasElement>('.layer-thumb-canvas')) {
     c.width = 0;
     c.height = 0;
@@ -112,8 +114,10 @@ export function renderLayersPopoverView(
   doneBtn.setAttribute('aria-label', 'Close Layers');
   doneBtn.appendChild(createSvgUse('#icon-check'));
   bindTactileButtonTap(doneBtn, shell, () => {
+    const trigger = findActiveDeskPopoverTrigger();
     callbacks.closePopovers();
     callbacks.onTapFeedback();
+    if (trigger) focusNoScroll(trigger);
   });
   head.append(title, doneBtn);
   pop.appendChild(head);
@@ -201,6 +205,7 @@ export function renderLayersPopoverView(
       moveBtn.type = 'button';
       moveBtn.className = move.blocked ? 'clay-btn layer-move-btn is-disabled' : 'clay-btn layer-move-btn';
       moveBtn.dataset.touchRole = 'primary';
+      moveBtn.dataset.layerMove = `${i}-${move.dir}`;
       moveBtn.disabled = move.blocked;
       moveBtn.setAttribute('aria-label', `Move Layer ${i + 1} ${move.label}`);
       moveBtn.appendChild(createSvgUse(move.dir === 'up' ? '#icon-chevron-up' : '#icon-chevron-down'));
@@ -224,6 +229,7 @@ export function renderLayersPopoverView(
 
     const styleBar = document.createElement('div');
     styleBar.className = 'layer-style-strip';
+    styleBar.setAttribute('role', 'group');
     styleBar.setAttribute('aria-label', `Layer ${activeIdx + 1} Style`);
 
     const opGroup = document.createElement('div');
@@ -307,4 +313,5 @@ export function renderLayersPopoverView(
 
   scrollBody.appendChild(list);
   pop.appendChild(scrollBody);
+  restoreFocus();
 }

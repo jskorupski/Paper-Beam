@@ -8,6 +8,7 @@ import {
 import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
 import type { ColoringPageDef, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { hasOtherOpenDialog, prepDialogReturn } from './a11y-focus-helpers';
 
 export interface ColoringPickerOptions {
   getActivePageId?: () => string | null;
@@ -89,6 +90,7 @@ export class ColoringPickerModal {
   }
 
   open(): void {
+    if (this.dialog.open || hasOtherOpenDialog(this.dialog)) return;
     this.selectionLocked = false;
     if (!this.gridBuilt || this.gridContainer.childElementCount === 0) {
       this.renderGrid();
@@ -98,6 +100,7 @@ export class ColoringPickerModal {
     }
     this.gridContainer.scrollTop = 0;
     if (!this.dialog.open) {
+      prepDialogReturn(this.dialog, ['btn-quick-new-sheet', 'btn-sheets-ribbon']);
       this.dialog.showModal();
     }
   }
@@ -111,7 +114,10 @@ export class ColoringPickerModal {
   private syncActivePageCard(): void {
     const activePageId = this.options.getActivePageId?.() ?? null;
     for (const [pageId, card] of this.pageCardById) {
-      card.classList.toggle('active', pageId === activePageId);
+      const isActive = pageId === activePageId;
+      card.classList.toggle('active', isActive);
+      if (isActive) card.setAttribute('aria-current', 'true');
+      else card.removeAttribute('aria-current');
     }
   }
 
@@ -249,10 +255,12 @@ export class ColoringPickerModal {
     for (const page of FLAT_COLORING_TEMPLATES) {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = page.id === activePageId ? 'coloring-card-btn active' : 'coloring-card-btn';
+      const isActive = page.id === activePageId;
+      card.className = isActive ? 'coloring-card-btn active' : 'coloring-card-btn';
       card.dataset.touchRole = 'primary';
       card.dataset.pageId = page.id;
       card.setAttribute('aria-label', `Coloring sheet: ${page.title}`);
+      if (isActive) card.setAttribute('aria-current', 'true');
 
       const isPortraitVp = typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
       const usePortrait = isPortraitVp && Boolean(page.portraitSvgBody);

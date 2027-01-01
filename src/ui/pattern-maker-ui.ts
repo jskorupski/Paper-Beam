@@ -9,6 +9,12 @@ import {
   renderTiledPatternPreview,
   stampPatternTileDab,
 } from '../render/pattern-renderer';
+import {
+  captureFocusWithin,
+  hasOtherOpenDialog,
+  isLightSwatchHex,
+  prepDialogReturn,
+} from './a11y-focus-helpers';
 
 const TILING_META: Record<PatternTilingMode, { label: string; short: string; icon: string }> = {
   grid: { label: 'Grid Pattern Tiling', short: 'Grid', icon: '#icon-sym-quad' },
@@ -17,13 +23,13 @@ const TILING_META: Record<PatternTilingMode, { label: string; short: string; ico
   kaleidoscope: { label: 'Kaleidoscope Mirror Tiling', short: 'Mirror', icon: '#icon-sym-radial8' },
 };
 
-const PATTERN_BG_SWATCHES: ReadonlyArray<{ id: string; hex: string; label: string }> = [
-  { id: 'cream', hex: '#FCF9F2', label: 'Warm Cream Background' },
-  { id: 'sky', hex: '#DDF3FF', label: 'Sky Blue Background' },
-  { id: 'mint', hex: '#DCF7E8', label: 'Mint Leaf Background' },
-  { id: 'blush', hex: '#FFE4EC', label: 'Blush Pink Background' },
-  { id: 'sun', hex: '#FFF2C2', label: 'Sunbeam Background' },
-  { id: 'night', hex: '#1E2542', label: 'Night Sky Background' },
+const PATTERN_BG_SWATCHES: ReadonlyArray<{ id: string; hex: string; label: string; shapeHint: string }> = [
+  { id: 'cream', hex: '#FCF9F2', label: 'Warm Cream Background', shapeHint: 'diamond' },
+  { id: 'sky', hex: '#DDF3FF', label: 'Sky Blue Background', shapeHint: 'circle' },
+  { id: 'mint', hex: '#DCF7E8', label: 'Mint Leaf Background', shapeHint: 'square' },
+  { id: 'blush', hex: '#FFE4EC', label: 'Blush Pink Background', shapeHint: 'triangle' },
+  { id: 'sun', hex: '#FFF2C2', label: 'Sunbeam Background', shapeHint: 'star' },
+  { id: 'night', hex: '#1E2542', label: 'Night Sky Background', shapeHint: 'hex' },
 ];
 
 const DEFAULT_PATTERN_BG = '#FCF9F2';
@@ -172,6 +178,7 @@ export class PatternStudioModal {
   }
 
   open(tier: StudioTier): void {
+    if (this.dialog.open || hasOtherOpenDialog(this.dialog)) return;
     this.activeTier = tier;
     const allowed = getPatternTilingsForTier(tier);
     if (allowed.length > 0 && !allowed.includes(this.tiling)) {
@@ -197,6 +204,7 @@ export class PatternStudioModal {
     this.syncActionButtons();
 
     if (!this.dialog.open) {
+      prepDialogReturn(this.dialog, ['btn-dock-addons', 'btn-active-brush', 'btn-rail-brush-size']);
       this.dialog.showModal();
     }
   }
@@ -252,6 +260,7 @@ export class PatternStudioModal {
   private renderBgRow(): void {
     const container = this.bgRowEl;
     if (!container) return;
+    const restoreFocus = captureFocusWithin(container);
     container.innerHTML = '';
 
     const label = document.createElement('span');
@@ -266,6 +275,8 @@ export class PatternStudioModal {
       btn.className = active ? 'swatch-btn pattern-bg-btn active' : 'swatch-btn pattern-bg-btn';
       btn.dataset.touchRole = 'primary';
       btn.dataset.patternBg = bg.id;
+      btn.dataset.shapeHint = bg.shapeHint;
+      btn.dataset.swatchTone = isLightSwatchHex(bg.hex) ? 'light' : 'dark';
       btn.setAttribute('aria-label', bg.label);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
       btn.style.setProperty('background', bg.hex);
@@ -279,9 +290,11 @@ export class PatternStudioModal {
       });
       container.appendChild(btn);
     }
+    restoreFocus();
   }
 
   private renderColorRow(): void {
+    const restoreFocus = captureFocusWithin(this.colorRowEl);
     this.colorRowEl.innerHTML = '';
     const swatches = getSwatchesForTier(this.activeTier);
     if (!swatches.some((s) => s.hex === this.activeColor)) {
@@ -308,6 +321,7 @@ export class PatternStudioModal {
       });
       this.colorRowEl.appendChild(btn);
     }
+    restoreFocus();
   }
 
   private syncTilingButtons(): void {

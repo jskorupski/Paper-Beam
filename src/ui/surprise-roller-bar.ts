@@ -3,6 +3,7 @@ import {
   isProceduralColoringId,
   PROCEDURAL_THEMES,
   type ProceduralTheme,
+  parseProceduralRecipe,
   tierToComplexity,
 } from '../content/procedural-coloring';
 import type { StudioMode, StudioTier } from '../core/types';
@@ -25,6 +26,9 @@ const THEME_LABELS = new Map<ProceduralTheme, string>(PROCEDURAL_THEMES.map((t) 
 export class SurpriseRollerBar {
   private rerollBtn: HTMLButtonElement;
   private selectedTheme: ProceduralTheme | null = null;
+  private anyThemeExplicit = false;
+  private lastSyncedPageId: string | null = null;
+  private lastRolledPageId: string | null = null;
   private rolling = false;
 
   constructor(
@@ -64,29 +68,52 @@ export class SurpriseRollerBar {
 
   setTheme(theme: ProceduralTheme | null): void {
     this.selectedTheme = theme;
+    this.anyThemeExplicit = theme === null;
   }
 
   async roll(theme?: ProceduralTheme): Promise<string> {
+    if (this.rolling) return this.opts.getActivePageId() ?? '';
     if (theme !== undefined) {
       this.selectedTheme = theme;
+      this.anyThemeExplicit = false;
     }
+    this.rolling = true;
+    this.rerollBtn.disabled = true;
+    this.rerollBtn.classList.add('is-disabled');
+    this.rerollBtn.setAttribute('aria-busy', 'true');
     const page = createSurpriseColoringPage({
       theme: theme ?? this.selectedTheme ?? undefined,
       complexity: tierToComplexity(this.opts.getTier()),
       excludeId: this.opts.getActivePageId(),
     });
-    if (this.rolling) return page.id;
-    this.rolling = true;
+    this.lastRolledPageId = page.id;
     try {
       this.opts.onTapFeedback();
       await this.opts.onRerollPage(page.id);
       return page.id;
     } finally {
       this.rolling = false;
+      this.rerollBtn.disabled = false;
+      this.rerollBtn.classList.remove('is-disabled');
+      this.rerollBtn.setAttribute('aria-busy', 'false');
     }
   }
 
   sync(state: { mode: StudioMode; activeColoringPageId: string | null; hasMarks: boolean }): void {
+    if (state.activeColoringPageId !== this.lastSyncedPageId) {
+      this.lastSyncedPageId = state.activeColoringPageId;
+      const id = state.activeColoringPageId;
+      if (id && isProceduralColoringId(id)) {
+        if (id !== this.lastRolledPageId) {
+          const parsed = parseProceduralRecipe(id);
+          if (parsed) this.selectedTheme = this.anyThemeExplicit ? null : parsed.theme;
+          this.anyThemeExplicit = false;
+        }
+      } else {
+        this.selectedTheme = null;
+        this.anyThemeExplicit = false;
+      }
+    }
     const visible =
       state.mode === 'color' && isProceduralColoringId(state.activeColoringPageId) && !state.hasMarks;
     if (this.rerollBtn.hidden !== !visible) {

@@ -1,6 +1,7 @@
 import { getSymmetryModesForTier } from '../core/fold-math';
 import type { StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { captureFocusWithin } from './a11y-focus-helpers';
 
 const SYMMETRY_META: Record<SymmetryMode, { label: string; shortLabel: string; icon: string }> = {
   none: { label: 'Symmetry Off (Normal)', shortLabel: 'Off', icon: '#icon-sym-none' },
@@ -76,6 +77,7 @@ export class SymmetryPopover {
   }
 
   render(tier: StudioTier, activeMode: SymmetryMode): void {
+    const restoreFocus = captureFocusWithin(this.container);
     this.container.innerHTML = '';
     for (const mode of getSymmetryModesForTier(tier)) {
       const btn = document.createElement('button');
@@ -113,5 +115,6 @@ export class SymmetryPopover {
       });
       this.container.appendChild(btn);
     }
+    restoreFocus();
   }
 }

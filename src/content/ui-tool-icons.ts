@@ -267,7 +267,7 @@ export const UI_TOOL_ICON_SYMBOLS = `
     <path d="M7 39.5h32" stroke="#B5A186" stroke-width="3" stroke-linecap="round"/>
   </symbol>
   <symbol id="icon-clear-sheet" viewBox="0 0 48 48" fill="none">
-    <path d="M18 11V8.5A2.5 2.5 0 0 1 20.5 6h7A2.5 2.5 0 0 1 30 8.5V11" stroke="#2D231B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M18 11V8.5A2.5 2.5 0 0 1 20.5 6h7A2.5 2.5 0 0 1 30 8.5V11" stroke="var(--icon-line, #2D231B)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
     <rect x="8.5" y="11" width="31" height="5.5" rx="2.5" fill="#D95D39" stroke="#2D231B" stroke-width="2.3"/>
     <path d="M12.5 16.5h23l-2.4 22a3.5 3.5 0 0 1-3.5 3.1H18.4a3.5 3.5 0 0 1-3.5-3.1Z" fill="#FFFDF8" stroke="#2D231B" stroke-width="2.3" stroke-linejoin="round"/>
     <path d="M19 22.5v13M24 22.5v13M29 22.5v13" stroke="var(--icon-shackle, #6C5B4D)" stroke-width="2.5" stroke-linecap="round"/>

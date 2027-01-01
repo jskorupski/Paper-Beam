@@ -14,6 +14,7 @@ import { installViewportGuard } from '../input/viewport-guard';
 import { CanvasStack } from '../render/canvas-stack';
 import { loadPreferences, savePreferences, savePreferencesDebounced } from '../storage/prefs-store';
 import { StudioDatabase } from '../storage/studio-db';
+import { hasOtherOpenDialog, prepDialogReturn } from './a11y-focus-helpers';
 import { ArtworkSessionManager } from './artwork-session';
 import { renderDynamicDeskControls } from './desk-tool-grid';
 import type { PaletteTabId } from './desk-toolbar';
@@ -53,13 +54,7 @@ export class StudioApp {
   private lastActiveSymmetry: SymmetryMode = 'mirror_x';
   private recentColors: string[] = ['#EE3233', '#00AEEF', '#275DAD'];
   private lastViewportClass: 'phone-portrait' | 'phone-landscape' | 'compact' | 'tablet' =
-    Desk.isPhoneViewport()
-      ? Desk.isPortraitPhoneViewport()
-        ? 'phone-portrait'
-        : 'phone-landscape'
-      : Desk.isCompactTabletViewport()
-        ? 'compact'
-        : 'tablet';
+    AppBind.resolveViewportClass();
   private lastFillPan: { x: number; y: number } = { x: 0, y: 0 };
   private activeArtworkId: string;
   private storedCommandCount = 0;
@@ -89,13 +84,8 @@ export class StudioApp {
     this.viewportGrid = stage.querySelector<HTMLElement>('.paper-viewport-grid') ?? stage;
     this.paperMat = stage.querySelector<HTMLElement>('.paper-mat') ?? stage;
     this.prefs = loadPreferences();
-    if (
-      !['eyedropper', 'eraser', 'smudge', 'bucket', 'pattern_brush', 'rainbow_glitter'].includes(
-        this.prefs.activeTool
-      )
-    ) {
-      this.previousDrawingTool = this.prefs.activeTool;
-    }
+    const nonBrush = ['eyedropper', 'eraser', 'smudge', 'bucket', 'pattern_brush', 'rainbow_glitter'];
+    if (!nonBrush.includes(this.prefs.activeTool)) this.previousDrawingTool = this.prefs.activeTool;
     this.sound = new SoundEngine(this.prefs.sfxEnabled);
     this.haptics = new HapticsController(this.sound, this.prefs.hapticsEnabled);
     VpSync.preApplyColdBootLayoutPrefs(shell, this.prefs);
@@ -190,12 +180,7 @@ export class StudioApp {
         await this.notebooks.handleArtworkRestored(id);
         this.refreshSheetsCount();
       },
-      onChromePrefsChanged: () => {
-        this.markPendingViewportFit?.();
-        this.stack.invalidateCachedRect();
-        this.syncDisplay?.(true);
-        this.flushPendingViewportFit?.();
-      },
+      onChromePrefsChanged: () => this.onChromePrefsChanged(),
       persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
       openBlankDrawSheet: () => this.notebooks.openBlankDrawSheet(false, { skipStash: true }),
       convertDrawingToColoringPage: () => this.notebooks.convertDrawingToColoringSheet(),
@@ -279,13 +264,12 @@ export class StudioApp {
       onBucketFill: (x, y) => {
         this.ensureActiveLayerVisibleForMark();
         const cmd = this.stack.applyBucketFill(x, y, this.prefs.activeColor, this.prefs.tier, false);
-        if (cmd) {
-          this.sound.playBucketPop();
-          this.haptics.trigger('bucket');
-          this.syncUndoRedoUi();
-          this.syncColoringUi();
-          void this.persistCommand(cmd);
-        }
+        if (!cmd) return;
+        this.sound.playBucketPop();
+        this.haptics.trigger('bucket');
+        this.syncUndoRedoUi();
+        this.syncColoringUi();
+        void this.persistCommand(cmd);
       },
       onEyedropperSample: (x, y) => {
         const hex = this.stack.sampleDisplayColorAt(x, y);
@@ -318,10 +302,8 @@ export class StudioApp {
       const nextZoomed = this.stack.getZoom() > 1.01;
       if (nextZoomed !== this.lastCameraZoomed) {
         this.lastCameraZoomed = nextZoomed;
-        if (this.cameraUiRaf !== 0) {
-          cancelAnimationFrame(this.cameraUiRaf);
-          this.cameraUiRaf = 0;
-        }
+        if (this.cameraUiRaf !== 0) cancelAnimationFrame(this.cameraUiRaf);
+        this.cameraUiRaf = 0;
         this.panRailCtrl.sync();
         flushCameraUi();
         return;
@@ -333,13 +315,15 @@ export class StudioApp {
       });
     };
     this.applyBodyPrefs();
+    AppBind.ensureInfoToast(this.shell);
     installThemeListeners(
       () => this.prefs.themePreference,
       (pref) => {
         this.prefs.themePreference = pref;
         this.modals.parentGate.syncFromPrefs();
       },
-      () => this.prefs.highContrast
+      () => this.prefs.highContrast,
+      (synced) => this.handleCrossTabPrefs(synced)
     );
     this.syncColorTrayForViewport(true);
     this.syncPaletteTabsUi();
@@ -352,13 +336,7 @@ export class StudioApp {
     this.syncColoringUi();
     const onViewportChange = () => {
       VpSync.syncSheetContextMounts(this.stack.getActiveColoringPageId() !== null);
-      const nextClass = Desk.isPhoneViewport()
-        ? Desk.isPortraitPhoneViewport()
-          ? 'phone-portrait'
-          : 'phone-landscape'
-        : Desk.isCompactTabletViewport()
-          ? 'compact'
-          : 'tablet';
+      const nextClass = AppBind.resolveViewportClass();
       if (nextClass !== this.lastViewportClass) {
         this.lastViewportClass = nextClass;
         this.syncColorTrayForViewport(true);
@@ -391,12 +369,7 @@ export class StudioApp {
       onViewportClassCheck: onViewportChange,
       syncPanRail: () => this.panRailCtrl.sync(),
       syncColoringUi: () => this.syncColoringUi(),
-      onEscape: () => {
-        if (this.modals.stickerStudio.isOpen()) return this.modals.stickerStudio.close();
-        const trigger = Modals.findActiveDeskPopoverTrigger();
-        this.closePopovers();
-        if (trigger && !trigger.hidden && trigger.offsetParent !== null) trigger.focus();
-      },
+      onEscape: () => AppBind.handleStudioEscapeOp(this.modals.stickerStudio, this.closePopovers),
       onHideFlush: () => {
         if (this.stack.getActiveStrokeCount() === 0) void this.notebooks.flushIfDirty();
       },
@@ -416,6 +389,27 @@ export class StudioApp {
       getStoredCommandCount: () => this.storedCommandCount,
       syncPaletteTabsUi: () => this.syncPaletteTabsUi(),
     });
+  }
+
+  private handleCrossTabPrefs(synced: StudioPreferences): void {
+    AppBind.applyCrossTabPreferencesOp({
+      prefs: this.prefs,
+      synced,
+      applyBodyPrefs: this.applyBodyPrefs,
+      syncTierFromStorage: (tier) => this.setTier(tier, false),
+      syncTierUi: () => this.modals.tierController.sync(this.activePaletteTab),
+      closeTierDialogIfLocked: () => this.modals.tierController.close(),
+      syncParentGate: () => this.modals.parentGate.syncFromPrefs(),
+      syncMuteUi: this.syncMuteUi,
+      onChromeChanged: () => this.onChromePrefsChanged(),
+    });
+  }
+
+  private onChromePrefsChanged(): void {
+    this.markPendingViewportFit?.();
+    this.stack.invalidateCachedRect();
+    this.syncDisplay?.(true);
+    this.flushPendingViewportFit?.();
   }
 
   private syncColorTrayForViewport = (resetPhoneHidden: boolean) =>
@@ -484,24 +478,23 @@ export class StudioApp {
       this.session.persistCommand(this.activeArtworkId, cmd, this.prefs),
       true
     );
-
   private persistUndoRedo = () =>
     this.finishPersist(
       this.activeArtworkId,
       this.session.persistUndoRedoOrReorder(this.activeArtworkId, this.prefs)
     );
-
   private persistSceneMetaOnly = async (): Promise<void> => {
     if (!hasUserSheetMarks(this.stack) && this.storedCommandCount === 0) return;
-    const targetId = this.activeArtworkId;
     try {
-      await this.session.persistSceneMetaOnly(targetId, this.prefs);
+      await this.session.persistSceneMetaOnly(this.activeArtworkId, this.prefs);
     } catch {
       // Non-fatal in private browsing without IDB
     }
   };
 
   private async startFreshSheet(): Promise<void> {
+    if (hasOtherOpenDialog()) return;
+    prepDialogReturn('coloring-picker-dialog', ['btn-quick-new-sheet', 'btn-sheets-ribbon'], null, true);
     this.disarmShapes();
     this.closePopovers();
     this.modals.stickerStudio.close();
@@ -537,6 +530,10 @@ export class StudioApp {
         session: this.session,
         replayPlayer: this.modals.replayPlayer,
         flushIfDirty: () => this.notebooks.flushIfDirty(),
+        closePopovers: () => {
+          this.closePopovers();
+        },
+        closeStickerDrawer: () => this.modals.stickerStudio.close(),
       });
     } catch {
       AppBind.showInfoToast(this.shell, 'Could not open Movie Replay.');
@@ -703,52 +700,43 @@ export class StudioApp {
   private syncUndoRedoUi = () => Desk.syncUndoRedoButtons(this.stack.canUndo(), this.stack.canRedo());
   private syncMuteUi = () => Desk.syncMuteButtonUi(this.prefs.sfxEnabled);
 
-  private onPopoverShown(id: string): void {
+  private onPopoverShown = (id: string): void => {
     if (id === 'layers-popover') this.modals.tierController.renderLayersPopover();
     if (id === 'brush-popover') {
       this.modals.patternPicker.onBrushPopoverOpen(this.prefs, this.stack.getActivePatternId());
     }
-  }
-
-  private openPopover(id: string): void {
-    if (id !== 'color-tray-popover') this.closeDesktopMixIfOpen();
-    this.modals.stickerStudio.close();
-    Desk.closeDeskPopovers(id);
-    const el = document.getElementById(id);
-    if (el) el.hidden = false;
-    this.onPopoverShown(id);
-    Desk.syncDeskPopoverTriggers();
-  }
-
-  private togglePopover(id: string): void {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const wasHidden = el.hidden;
-    this.closePopovers();
-    const keepTray = (id === 'color-tray-popover' || id === 'desk-menu-popover') && !Desk.isPhoneViewport();
-    el.hidden = keepTray ? false : !wasHidden;
-    if (!el.hidden) this.onPopoverShown(id);
-    Desk.syncDeskPopoverTriggers();
-  }
+  };
+  private openPopover = (id: string): void =>
+    AppBind.openDeskPopoverOp(id, {
+      closeDesktopMix: () => this.closeDesktopMixIfOpen(),
+      closeStickerDrawer: () => this.modals.stickerStudio.close(),
+      onShown: this.onPopoverShown,
+    });
+  private togglePopover = (id: string): void =>
+    AppBind.toggleDeskPopoverOp(id, {
+      closePopovers: this.closePopovers,
+      onShown: this.onPopoverShown,
+    });
 
   private refreshSheetsCount = (): void => refreshTopBarSheetsCount(this.db);
-
   private closeDesktopMixIfOpen(): boolean {
-    if ((this.activePaletteTab === 'mix' && !Desk.isPhoneViewport()) || Modals.isDesktopMixPanelVisible()) {
-      this.activePaletteTab = 'brights';
-      this.syncPaletteTabsUi();
-      this.renderSwatches();
-      VpSync.syncPaintDishHeightVar(this.shell);
-      this.stack.invalidateCachedRect();
-      VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
-      return true;
+    if (
+      !((this.activePaletteTab === 'mix' && !Desk.isPhoneViewport()) || Modals.isDesktopMixPanelVisible())
+    ) {
+      return false;
     }
-    return false;
+    this.activePaletteTab = 'brights';
+    this.syncPaletteTabsUi();
+    this.renderSwatches();
+    VpSync.syncPaintDishHeightVar(this.shell);
+    this.stack.invalidateCachedRect();
+    VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
+    return true;
   }
 
-  private closePopovers = () => {
-    Desk.closeDeskPopovers();
-    this.closeDesktopMixIfOpen();
+  private closePopovers = (): boolean => {
+    const a = Desk.closeDeskPopovers();
+    return this.closeDesktopMixIfOpen() || a;
   };
   private prepareToolForFreshSheet(): void {
     AppBind.prepareFreshSheetToolStateOp({
@@ -773,9 +761,9 @@ export class StudioApp {
     this.modals.tierController.sync(this.activePaletteTab);
     this.refreshSheetsCount();
   }
-  private setTier(tier: StudioTier): void {
+  private setTier(tier: StudioTier, persist = true): void {
     this.previousDrawingTool = VpSync.clampTierDowngradePrefs(tier, this.prefs, this.previousDrawingTool);
-    savePreferences(this.prefs);
+    if (persist) savePreferences(this.prefs);
     if (tier === 'play') {
       if (this.stack.getActivePatternId() !== null) this.stack.setActivePattern(null);
       if (this.stack.getZoom() > 1.01) this.stack.setZoom(1, 0, 0);

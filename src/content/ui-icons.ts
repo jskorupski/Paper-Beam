@@ -274,9 +274,9 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="M8.5 10.5H6a2 2 0 0 0-2 2V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6.5a2 2 0 0 0-2-2h-2.5"/>
   </symbol>
   <symbol id="icon-surprise-question" viewBox="0 0 48 48" fill="none">
-    <path d="M16.5 17.5a8.5 8.5 0 0 1 16.5 2.5c0 4.5-4.2 6.2-6.8 8.3-1.4 1.1-2 2.2-2 4.2" stroke="#6B4EA8" stroke-width="5.8" stroke-linecap="round"/>
-    <path d="M16.5 17.5a8.5 8.5 0 0 1 16.5 2.5c0 4.5-4.2 6.2-6.8 8.3-1.4 1.1-2 2.2-2 4.2" stroke="#2D231B" stroke-width="2" stroke-linecap="round"/>
-    <circle cx="24.2" cy="39.5" r="3.4" fill="#6B4EA8" stroke="#2D231B" stroke-width="2"/>
+    <path d="M16.5 17.5a8.5 8.5 0 0 1 16.5 2.5c0 4.5-4.2 6.2-6.8 8.3-1.4 1.1-2 2.2-2 4.2" stroke="var(--surprise-plum-ink, currentColor)" stroke-width="5.8" stroke-linecap="round"/>
+    <path d="M16.5 17.5a8.5 8.5 0 0 1 16.5 2.5c0 4.5-4.2 6.2-6.8 8.3-1.4 1.1-2 2.2-2 4.2" stroke="var(--icon-line, #2D231B)" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="24.2" cy="39.5" r="3.4" fill="var(--surprise-plum-ink, currentColor)" stroke="var(--icon-line, #2D231B)" stroke-width="2"/>
     <path d="m38 9 1.1 2.8 2.9 1.1-2.9 1.1L38 16.8l-1.1-2.8-2.9-1.1 2.9-1.1Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.2" stroke-linejoin="round"/>
     <path d="m10 31 .9 2.2 2.1.8-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.8Z" fill="#FCD116" stroke="#2D231B" stroke-width="1.1" stroke-linejoin="round"/>
   </symbol>

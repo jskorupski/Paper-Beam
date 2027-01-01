@@ -12,16 +12,22 @@ import { buildCutoutStickerAsset } from '../render/cutout-craft';
 import { ReplayPlayer } from '../render/replay-player';
 import { flushPendingPreferences, savePreferences, savePreferencesDebounced } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
+import {
+  findActiveDeskPopoverTrigger,
+  hasOtherOpenDialog,
+  rememberDialogReturnFocus,
+  resolveVisibleReturnTrigger,
+} from './a11y-focus-helpers';
 import type { ArtworkSessionManager } from './artwork-session';
 import { ColoringPickerModal } from './coloring-picker';
 import { syncRailBrushSizeButton } from './desk-tool-grid';
 import {
   closeDeskPopovers,
   hexToHsv,
-  isCompactTabletViewport,
   isPhoneViewport,
   makeRangeInput,
   type PaletteTabId,
+  shouldHighlightSolidSwatch,
   svgNode,
 } from './desk-toolbar';
 import { FoldStudioModal } from './fold-studio-ui';
@@ -140,6 +146,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   const tierController = new TierController(ctx.shell, {
     getPrefs: ctx.getPrefs,
     getPaletteTab: ctx.getPaletteTab,
+    hasActivePattern: () => ctx.stack.getActivePatternId() !== null,
     onSwitchTier: ctx.setTier,
     onSelectBrushSizePx: (px) => {
       const p = ctx.getPrefs();
@@ -248,6 +255,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       ctx.closePopovers();
       closeFloatingDrawers();
     },
+    onBeforeRefreshStorage: () => ctx.flushIfDirty(),
     onTapFeedback: tap,
   });
 
@@ -397,6 +405,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     },
   });
 
+  let patternMakerOpening = false;
   const patternPicker = new PatternPickerPopover(ctx.shell, {
     getActivePatternId: () => ctx.stack.getActivePatternId(),
     getCustomPatterns: () => ctx.session.getVisibleCustomPatterns(),
@@ -417,13 +426,24 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       tap();
     },
     onOpenPatternMaker: () => {
+      if (patternMakerOpening || hasOtherOpenDialog()) return;
+      patternMakerOpening = true;
+      const ret = resolveVisibleReturnTrigger(null, ['btn-active-brush', 'btn-rail-brush-size']);
       ctx.closePopovers();
       closeFloatingDrawers();
       tap();
-      void ctx.session.ensureCustomAssetsHydrated().then(() => {
-        if (ctx.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
-        patternStudio.open(ctx.getPrefs().tier);
-      });
+      void ctx.session
+        .ensureCustomAssetsHydrated()
+        .then(() => {
+          if (ctx.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
+          ctx.closePopovers();
+          closeFloatingDrawers();
+          rememberDialogReturnFocus('pattern-studio-dialog', ret);
+          patternStudio.open(ctx.getPrefs().tier);
+        })
+        .finally(() => {
+          patternMakerOpening = false;
+        });
     },
     onTapFeedback: tap,
   });
@@ -444,7 +464,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   return bundle;
 }
 
-export { bindAppDebugApi, closeAllStudioDialogs };
+export { bindAppDebugApi, closeAllStudioDialogs, findActiveDeskPopoverTrigger };
 
 export function isDesktopMixPanelVisible(): boolean {
   if (isPhoneViewport()) return false;
@@ -485,61 +505,6 @@ export function dismissOpenDeskPopoverIfAny(closeDesktopMix?: () => void): boole
     return true;
   }
   return false;
-}
-
-export function findActiveDeskPopoverTrigger(): HTMLElement | null {
-  const phone = isPhoneViewport();
-  const compactTablet = isCompactTabletViewport();
-  const candidates: ReadonlyArray<readonly [string, () => HTMLElement | null]> = [
-    ['addons-popover', () => document.getElementById('btn-dock-addons')],
-    ['paper-popover', () => document.getElementById('btn-paper-sheet')],
-    ['desk-menu-popover', () => document.getElementById('btn-desk-menu')],
-    [
-      'shapes-popover',
-      () =>
-        phone
-          ? document.getElementById('btn-dock-addons')
-          : compactTablet
-            ? document.getElementById('btn-compact-shapes')
-            : document.getElementById('btn-tablet-shapes'),
-    ],
-    [
-      'symmetry-popover',
-      () =>
-        phone || compactTablet
-          ? document.getElementById('btn-dock-mirror')
-          : document.getElementById('btn-tablet-mirror'),
-    ],
-    [
-      'layers-popover',
-      () => {
-        const btn = document.getElementById('btn-layers');
-        if (btn && btn.offsetParent !== null) return btn;
-        return phone ? document.getElementById('btn-desk-menu') : btn;
-      },
-    ],
-    [
-      'brush-popover',
-      () =>
-        (phone || compactTablet
-          ? document.getElementById('btn-active-brush')
-          : (document.getElementById('btn-rail-brush-size') ??
-            document.querySelector<HTMLElement>('.tool-btn.active'))) ??
-        document.getElementById('btn-active-brush'),
-    ],
-  ];
-  for (const [popId, getBtn] of candidates) {
-    const pop = document.getElementById(popId);
-    if (pop && !pop.hidden) {
-      const trigger = getBtn();
-      return trigger && trigger.offsetParent !== null ? trigger : document.getElementById('btn-paper-sheet');
-    }
-  }
-  if (isPhoneViewport()) {
-    const tray = document.getElementById('color-tray-popover');
-    if (tray && !tray.hidden) return document.getElementById('btn-color-pot');
-  }
-  return null;
 }
 
 export {
@@ -596,8 +561,14 @@ export function renderStudioColorMixer(
     closePopovers: () => void;
     onTapFeedback: () => void;
     onRerender: () => void;
+    hasActivePattern?: boolean;
   }
 ): void {
+  const allowSolidActive = shouldHighlightSolidSwatch(
+    prefs.activeTool,
+    prefs.rainbowSubMode,
+    Boolean(hooks.hasActivePattern)
+  );
   const colorMixer = document.createElement('div');
   colorMixer.className = 'studio-color-mixer';
   const hueRow = document.createElement('div');
@@ -633,18 +604,24 @@ export function renderStudioColorMixer(
   );
   const savedRow = document.createElement('div');
   savedRow.className = 'studio-saved-swatches';
-  const syncSavedRowSelection = (hex: string) => {
+  const sbCells: HTMLButtonElement[] = [];
+  const syncMixerSelection = (hex: string, allowSolid = true) => {
     const upper = hex.toUpperCase();
+    for (const cell of sbCells) {
+      const active = allowSolid && cell.dataset.hex?.toUpperCase() === upper;
+      cell.classList.toggle('active', active);
+      cell.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
     for (const btn of savedRow.querySelectorAll<HTMLButtonElement>(
       '.studio-saved-swatch[data-saved-swatch]'
     )) {
-      const active = btn.dataset.savedSwatch?.toUpperCase() === upper;
+      const active = allowSolid && btn.dataset.savedSwatch?.toUpperCase() === upper;
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     }
     const white = savedRow.querySelector<HTMLButtonElement>('[data-swatch-id="white"]');
     if (white) {
-      const isWhite = upper === '#FFFFFF';
+      const isWhite = allowSolid && upper === '#FFFFFF';
       white.classList.toggle('active', isWhite);
       white.setAttribute('aria-pressed', isWhite ? 'true' : 'false');
     }
@@ -652,20 +629,23 @@ export function renderStudioColorMixer(
 
   const sbGrid = document.createElement('div');
   sbGrid.className = 'studio-sb-grid';
-  const sbCells: HTMLButtonElement[] = [];
-  for (const sample of SB_SAMPLES) {
+  for (let i = 0; i < SB_SAMPLES.length; i++) {
+    const sample = SB_SAMPLES[i];
     const hex = hsvToHex(activeHue, sample.s, sample.v);
+    const isCellActive = allowSolidActive && hex.toUpperCase() === prefs.activeColor.toUpperCase();
     const cell = document.createElement('button');
     cell.type = 'button';
-    cell.className = 'studio-sb-cell';
+    cell.className = isCellActive ? 'studio-sb-cell active' : 'studio-sb-cell';
     cell.dataset.touchRole = 'primary';
+    cell.dataset.sbIndex = String(i);
     cell.dataset.hex = hex;
     cell.setAttribute('aria-label', `Select Shade ${hex}`);
+    cell.setAttribute('aria-pressed', isCellActive ? 'true' : 'false');
     cell.style.setProperty('background-color', hex);
     bindTactileButtonTap(cell, shell, () => {
       const picked = cell.dataset.hex ?? hex;
       centerDot.setAttribute('fill', picked);
-      syncSavedRowSelection(picked);
+      syncMixerSelection(picked, true);
       hooks.onSelectColorHex(picked);
       hooks.onTapFeedback();
     });
@@ -690,13 +670,13 @@ export function renderStudioColorMixer(
     const nextHex = hsvToHex(nextHue, 0.88, 0.94);
     centerDot.setAttribute('fill', nextHex);
     updateSbCellsInPlace(nextHue);
-    syncSavedRowSelection(nextHex);
+    syncMixerSelection(nextHex, true);
     hooks.onSelectColorHex(nextHex, true);
   });
   hueInput.addEventListener('change', () => {
     const nextHue = Number(hueInput.value);
     const nextHex = hsvToHex(nextHue, 0.88, 0.94);
-    syncSavedRowSelection(nextHex);
+    syncMixerSelection(nextHex, true);
     hooks.onSelectColorHex(nextHex, false);
     flushPendingPreferences();
   });
@@ -724,7 +704,6 @@ export function renderStudioColorMixer(
   bindTactileButtonTap(saveBtn, shell, () => {
     hooks.onSaveCustomSwatch(prefs.activeColor);
     hooks.onTapFeedback();
-    hooks.onRerender();
   });
   savedRow.appendChild(saveBtn);
 
@@ -748,8 +727,9 @@ export function renderStudioColorMixer(
       savedRow.appendChild(swBtn);
       continue;
     }
-    const isActive = savedHex.toUpperCase() === prefs.activeColor.toUpperCase();
+    const isActive = allowSolidActive && savedHex.toUpperCase() === prefs.activeColor.toUpperCase();
     swBtn.className = isActive ? 'studio-saved-swatch active' : 'studio-saved-swatch';
+    swBtn.dataset.savedSlot = String(i);
     swBtn.dataset.savedSwatch = savedHex;
     swBtn.setAttribute('aria-label', `Saved Color Swatch ${i + 1}`);
     swBtn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
@@ -766,7 +746,7 @@ export function renderStudioColorMixer(
 
   const whiteBtn = document.createElement('button');
   whiteBtn.type = 'button';
-  const isWhiteActive = prefs.activeColor.toUpperCase() === '#FFFFFF';
+  const isWhiteActive = allowSolidActive && prefs.activeColor.toUpperCase() === '#FFFFFF';
   whiteBtn.className = isWhiteActive ? 'swatch-btn active' : 'swatch-btn';
   whiteBtn.dataset.touchRole = 'primary';
   whiteBtn.dataset.swatchId = 'white';

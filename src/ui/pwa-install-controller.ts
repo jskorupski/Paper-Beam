@@ -1,3 +1,5 @@
+import { hasOtherOpenDialog, prepDialogReturn } from './a11y-focus-helpers';
+
 /**
  * Zero-clutter Cross-Platform PWA Install Coordinator.
  * Captures `beforeinstallprompt` early, detects iOS/iPadOS/Android/macOS Safari vs standalone states,
@@ -34,7 +36,7 @@ export interface PwaInstallController {
   canPromptNatively: () => boolean;
   shouldShowDeskInstallMenu: () => boolean;
   triggerNativeInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
-  openInstallHelpDialog: () => void;
+  openInstallHelpDialog: (returnTrigger?: HTMLElement | null) => void;
   closeInstallHelpDialog: () => void;
   onChange: (listener: (platform: InstallPlatform) => void) => () => void;
 }
@@ -158,10 +160,14 @@ export function initPwaInstallController(): PwaInstallController {
     }
   };
 
-  const openInstallHelpDialog = () => {
+  const openInstallHelpDialog = (returnTrigger?: HTMLElement | null) => {
     const dlg = typeof document !== 'undefined' ? document.getElementById('install-help-dialog') : null;
-    if (!(dlg instanceof HTMLDialogElement)) return;
+    if (!(dlg instanceof HTMLDialogElement) || hasOtherOpenDialog(dlg)) return;
     const isAltIos = computePlatform() === 'ios-other';
+    const heading = dlg.querySelector<HTMLElement>('.parent-gate-title');
+    if (heading) {
+      heading.textContent = isAltIos ? 'Open in Safari to Install' : 'Add PaperBeam to Home Screen';
+    }
     const stepsList = document.getElementById('install-help-steps');
     if (stepsList) {
       stepsList.hidden = isAltIos;
@@ -170,6 +176,7 @@ export function initPwaInstallController(): PwaInstallController {
     if (altNote) {
       altNote.hidden = !isAltIos;
     }
+    prepDialogReturn(dlg, ['btn-desk-menu'], returnTrigger, Boolean(returnTrigger));
     if (!dlg.open) {
       dlg.showModal();
     }
@@ -187,6 +194,9 @@ export function initPwaInstallController(): PwaInstallController {
       try {
         await promptEvent.prompt();
         const choice = await promptEvent.userChoice;
+        if (choice.outcome === 'accepted') {
+          installedInSession = true;
+        }
         notify();
         return choice.outcome;
       } catch {
@@ -272,7 +282,7 @@ export function populateParentInstallSection(opts: {
   if (platform === 'ios-other') {
     titleEl.textContent = 'Open in Safari to Install on iOS';
     bodyEl.textContent =
-      'In-app browsers on iPhone/iPad cannot install web apps directly. Open this link in Safari, then tap Share → Add to Home Screen for full-screen offline use.';
+      'Alternate and in-app browsers on iPhone/iPad (such as Chrome, Firefox, or Edge) cannot install web apps directly. Open this link in Safari, then tap Share → Add to Home Screen for full-screen offline use.';
     installBtn.hidden = true;
     return;
   }

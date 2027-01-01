@@ -8,6 +8,12 @@ import { attachHoldInterruptListeners, bindTimedHoldPointer, isHoldTargetValid }
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { StudioDatabase } from '../storage/studio-db';
 import {
+  bindRovingTablist,
+  hasOtherOpenDialog,
+  prepDialogReturn,
+  syncRovingTablist,
+} from './a11y-focus-helpers';
+import {
   computeSheetFilterCounts,
   createGalleryHoldProgressRing as createHoldProgressRing,
   createGalleryPlaceholderThumb as createPlaceholderThumb,
@@ -153,6 +159,14 @@ export class GalleryView {
       ['drawings', 'Drawings'],
       ['coloring', 'Coloring'],
     ];
+    const applyFilter = (next: GallerySheetFilter | undefined) => {
+      if (!next || next === this.activeFilter) return;
+      this.callbacks.onTapFeedback();
+      this.activeFilter = next;
+      this.syncFilterButtonsUi();
+      this.revokeObjectUrls();
+      this.renderArtworks(this.allArtworks);
+    };
     for (const [filterKey, label] of filterDefs) {
       const fBtn = document.createElement('button');
       fBtn.type = 'button';
@@ -164,18 +178,15 @@ export class GalleryView {
       fBtn.dataset.touchRole = 'primary';
       fBtn.setAttribute('role', 'tab');
       fBtn.setAttribute('aria-selected', filterKey === this.activeFilter ? 'true' : 'false');
+      fBtn.setAttribute('aria-controls', 'gallery-artworks-panel');
       fBtn.textContent = label;
-      bindTactileButtonTap(fBtn, this.shell, () => {
-        if (this.activeFilter === filterKey) return;
-        this.callbacks.onTapFeedback();
-        this.activeFilter = filterKey;
-        this.syncFilterButtonsUi();
-        this.revokeObjectUrls();
-        this.renderArtworks(this.allArtworks);
-      });
+      bindTactileButtonTap(fBtn, this.shell, () => applyFilter(filterKey));
       this.filterButtons.set(filterKey, fBtn);
       filterBar.appendChild(fBtn);
     }
+    bindRovingTablist(filterBar, (tabBtn) =>
+      applyFilter(tabBtn.dataset.galleryFilter as GallerySheetFilter | undefined)
+    );
     header.appendChild(filterBar);
 
     const headerActions = document.createElement('div');
@@ -220,8 +231,10 @@ export class GalleryView {
     this.card.appendChild(nudgeSlotEl);
 
     const gridEl = document.createElement('div');
+    gridEl.id = 'gallery-artworks-panel';
     gridEl.className = 'gallery-grid explicit-scroll';
     gridEl.dataset.allowScroll = 'y';
+    gridEl.setAttribute('role', 'tabpanel');
     gridEl.setAttribute('aria-label', 'Saved Artworks');
     this.card.appendChild(gridEl);
 
@@ -242,12 +255,15 @@ export class GalleryView {
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
       btn.textContent = labels[key];
     }
+    syncRovingTablist(this.card.querySelector('.gallery-filter-bar'));
   }
 
   async open(): Promise<void> {
+    if (hasOtherOpenDialog(this.dialog)) return;
     this.activeFilter = 'all';
     this.syncFilterButtonsUi();
     if (!this.dialog.open) {
+      prepDialogReturn(this.dialog, ['btn-sheets-ribbon', 'btn-desk-menu']);
       this.dialog.showModal();
     }
     await this.refresh();

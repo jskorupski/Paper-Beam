@@ -4,9 +4,10 @@ import {
   MAX_STUDIO_BRUSH_SIZE_PX,
   MIN_STUDIO_BRUSH_SIZE_PX,
   OPACITY_HIDDEN_TOOLS,
+  SIZE_PEBBLE_PX,
 } from '../core/brush-math';
 import { PREFS_STORAGE_KEY } from '../core/constants';
-import type { BrushEdgeMode, BrushToolId, StudioPreferences } from '../core/types';
+import type { BrushEdgeMode, BrushToolId, StudioPreferences, StudioTier } from '../core/types';
 import {
   EXPANDED_ARTBOARD_MAX_PIXELS,
   MAX_ARTBOARD_DIM,
@@ -45,6 +46,26 @@ export function createDefaultPreferences(): StudioPreferences {
   };
 }
 
+/** Downgrades Studio/Create-only brushes cleanly to `'crayon'` for the given tier. */
+export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushToolId {
+  if (
+    tier === 'play' &&
+    (tool === 'eyedropper' || tool === 'pattern_brush' || tool === 'fineliner' || tool === 'smudge')
+  ) {
+    return 'crayon';
+  }
+  if (tier === 'create' && (tool === 'fineliner' || tool === 'smudge')) return 'crayon';
+  return tool;
+}
+
+function clampPersistedSizeForTier(tier: StudioTier, sizePx: number): number {
+  return tier === 'play'
+    ? Math.min(sizePx, SIZE_PEBBLE_PX.l)
+    : tier === 'create'
+      ? Math.min(sizePx, SIZE_PEBBLE_PX.xl)
+      : sizePx;
+}
+
 /** Validates untrusted JSON/storage preferences field-by-field while preserving valid settings. */
 export function sanitizePreferences(raw: unknown): StudioPreferences {
   const defaults = createDefaultPreferences();
@@ -72,10 +93,11 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
     rawLastW / rawLastH >= 0.34 &&
     rawLastW / rawLastH <= 3.3;
 
-  const activeTool =
+  const rawTool =
     typeof obj.activeTool === 'string' && Object.hasOwn(BRUSH_SPECS, obj.activeTool)
       ? (obj.activeTool as BrushToolId)
       : 'crayon';
+  const activeTool = resolveToolForTier(tier, rawTool);
   const legacyOpacity =
     typeof obj.brushOpacity === 'number' && obj.brushOpacity >= 0.1 && obj.brushOpacity <= 1
       ? obj.brushOpacity
@@ -130,12 +152,14 @@ export function sanitizePreferences(raw: unknown): StudioPreferences {
       typeof obj.activeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.activeColor)
         ? obj.activeColor
         : '#EE3233',
-    brushSizePx:
+    brushSizePx: clampPersistedSizeForTier(
+      tier,
       typeof obj.brushSizePx === 'number' &&
-      obj.brushSizePx >= MIN_STUDIO_BRUSH_SIZE_PX &&
-      obj.brushSizePx <= MAX_STUDIO_BRUSH_SIZE_PX
+        obj.brushSizePx >= MIN_STUDIO_BRUSH_SIZE_PX &&
+        obj.brushSizePx <= MAX_STUDIO_BRUSH_SIZE_PX
         ? obj.brushSizePx
-        : 26,
+        : 26
+    ),
     brushOpacity: legacyOpacity,
     brushEdge: legacyEdge,
     toolOpacities,

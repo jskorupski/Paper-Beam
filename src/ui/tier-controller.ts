@@ -15,6 +15,13 @@ import { bindTactileButtonTap } from '../input/pointer-controller';
 import { resolveActiveLayerForTier, resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import { flushPendingPreferences } from '../storage/prefs-store';
 import {
+  captureFocusWithin,
+  focusFirstInContainer,
+  hasOtherOpenDialog,
+  rememberDialogReturnFocus,
+  resolveVisibleReturnTrigger,
+} from './a11y-focus-helpers';
+import {
   hexToHsv,
   makeRangeInput,
   type PaletteTabId,
@@ -30,6 +37,7 @@ export const TIER_HOLD_MS = TIER_SWITCH_HOLD_MS;
 export interface TierControllerCallbacks {
   getPrefs(): StudioPreferences;
   getPaletteTab?: () => PaletteTabId;
+  hasActivePattern?: () => boolean;
   onSwitchTier(tier: StudioTier): void;
   onSelectBrushSizePx(px: number): void;
   onSelectOpacity(alpha: number): void;
@@ -149,6 +157,7 @@ export class TierController {
   private cancelPointerHold: (() => void) | null = null;
   private lockBumpTimer = 0;
   private holdHintTimer = 0;
+  private announceRaf = 0;
   private activeHue: number;
 
   constructor(shell: HTMLElement, callbacks: TierControllerCallbacks) {
@@ -194,9 +203,21 @@ export class TierController {
   }
 
   private announceCue(msg: string): void {
-    if (!this.tierLiveEl) return;
-    this.tierLiveEl.textContent = '';
-    this.tierLiveEl.textContent = msg;
+    const live = this.tierLiveEl;
+    if (!live) return;
+    if (this.announceRaf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.announceRaf);
+      this.announceRaf = 0;
+    }
+    live.textContent = '';
+    if (typeof requestAnimationFrame === 'function') {
+      this.announceRaf = requestAnimationFrame(() => {
+        this.announceRaf = 0;
+        live.textContent = msg;
+      });
+    } else {
+      live.textContent = msg;
+    }
   }
 
   private showHoldHint(text: string, locked: boolean): void {
@@ -270,6 +291,7 @@ export class TierController {
     });
 
     btn.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
       if (this.shell.dataset.strokeActive === 'true') return;
@@ -296,24 +318,34 @@ export class TierController {
       if (wasHidden) {
         setElementHidden(this.layersPopoverEl, false);
         this.renderLayersPopover();
+        focusFirstInContainer(this.layersPopoverEl);
       }
       syncDeskPopoverTriggers();
       this.callbacks.onTapFeedback();
     });
   }
 
+  private notifyLocked(): void {
+    this.pulseLockedBump();
+    this.showHoldHint('Locked', true);
+    this.announceCue('Studio level locked in Parent Area');
+    this.callbacks.onLockedTierBump();
+  }
+
   open(): void {
     this.cancelPointerHold?.();
+    if (this.dialog?.open || hasOtherOpenDialog(this.dialog)) return;
     const prefs = this.callbacks.getPrefs();
     if (prefs.tierLocked) {
-      this.pulseLockedBump();
-      this.callbacks.onLockedTierBump();
+      this.notifyLocked();
       return;
     }
+    const returnTrigger = resolveVisibleReturnTrigger(this.tierBtn, ['btn-desk-menu']);
     this.callbacks.closeFloatingDrawers?.();
     this.callbacks.closePopovers();
     this.renderDialogCards(prefs.tier);
     if (this.dialog && !this.dialog.open) {
+      rememberDialogReturnFocus(this.dialog, returnTrigger);
       this.dialog.showModal();
     }
   }
@@ -353,25 +385,14 @@ export class TierController {
       });
     }
 
-    const mobileBtn = document.getElementById('btn-mobile-tier');
-    if (mobileBtn) {
-      mobileBtn.setAttribute(
-        'aria-label',
-        `Choose Studio Level: ${tierName}${prefs.tierLocked ? ' (Locked)' : ''}`
-      );
-      mobileBtn.dataset.locked = prefs.tierLocked ? 'true' : 'false';
-      mobileBtn.classList.toggle('is-locked', prefs.tierLocked);
-      mobileBtn.querySelectorAll('.tier-pip').forEach((pip, idx) => {
-        pip.classList.toggle('active', idx < activeCount);
-      });
-    }
-
     const deskMenuBtn = document.getElementById('btn-desk-menu');
     if (deskMenuBtn) {
       deskMenuBtn.setAttribute(
         'aria-label',
         `Studio Desk Menu (${tierName}${prefs.tierLocked ? ', Locked' : ''})`
       );
+      deskMenuBtn.dataset.locked = prefs.tierLocked ? 'true' : 'false';
+      deskMenuBtn.classList.toggle('is-locked', prefs.tierLocked);
       const deskIconUse = document.querySelector('#desk-menu-tier-icon > use');
       if (deskIconUse) deskIconUse.setAttribute('href', TIER_ICON_IDS[prefs.tier]);
       const deskLabelEl = document.getElementById('desk-menu-tier-label');
@@ -447,6 +468,11 @@ export class TierController {
 
       btn.append(pipRow, ageBadge, iconStrip);
       bindTactileButtonTap(btn, this.shell, () => {
+        if (this.callbacks.getPrefs().tierLocked) {
+          this.close();
+          this.notifyLocked();
+          return;
+        }
         this.close();
         this.callbacks.onSwitchTier(spec.tier);
         this.callbacks.onTapFeedback();
@@ -460,6 +486,7 @@ export class TierController {
   renderBrushControls(prefs = this.callbacks.getPrefs()): void {
     const container = this.brushControlsEl;
     if (!container) return;
+    const restoreFocus = captureFocusWithin(container);
     container.innerHTML = '';
 
     if (prefs.tier === 'play') {
@@ -534,6 +561,7 @@ export class TierController {
       }
 
       container.appendChild(row);
+      restoreFocus();
       return;
     }
 
@@ -662,11 +690,13 @@ export class TierController {
     }
 
     container.appendChild(slidersCol);
+    restoreFocus();
   }
 
   renderColorControls(prefs = this.callbacks.getPrefs(), paletteTab: PaletteTabId = 'brights'): void {
     const container = this.colorControlsEl;
     if (!container) return;
+    const restoreFocus = captureFocusWithin(container);
     container.innerHTML = '';
 
     if (prefs.tier !== 'studio' || paletteTab !== 'mix') {
@@ -684,7 +714,9 @@ export class TierController {
       closePopovers: () => this.callbacks.closePopovers(),
       onTapFeedback: () => this.callbacks.onTapFeedback(),
       onRerender: () => this.renderColorControls(this.callbacks.getPrefs(), 'mix'),
+      hasActivePattern: this.callbacks.hasActivePattern?.() ?? false,
     });
+    restoreFocus();
   }
 
   renderLayersPopover(): void {

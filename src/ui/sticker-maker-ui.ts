@@ -12,6 +12,15 @@ import {
 import { compressAssetRgbaBuffer, decodeAssetRgbaToBytes } from '../core/rle-codec';
 import type { CuratedStickerDef, StickerAsset, StickerFinish, StudioTier, ThemeId } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import {
+  bindRovingTablist,
+  captureFocusWithin,
+  findStickerDrawerTrigger,
+  focusFirstInContainer,
+  focusNoScroll,
+  hasOtherOpenDialog,
+  syncRovingTablist,
+} from './a11y-focus-helpers';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
 import { showInfoToast } from './studio-app-bindings';
 
@@ -123,6 +132,15 @@ export class StickerStudioModal {
       this.callbacks.onTapFeedback();
       this.setSubTab('own');
     });
+    this.packTabBtn.setAttribute('aria-controls', 'sticker-pack-pane');
+    this.ownTabBtn.setAttribute('aria-controls', 'sticker-own-pane');
+    this.packPane.setAttribute('role', 'tabpanel');
+    this.ownPane.setAttribute('role', 'tabpanel');
+    bindRovingTablist(document.getElementById('sticker-mode-switch'), (tabBtn) => {
+      const sub = tabBtn.dataset.stickerSubtab === 'own' ? 'own' : 'pack';
+      this.callbacks.onTapFeedback();
+      this.setSubTab(sub);
+    });
 
     const finishEls = drawer.querySelectorAll<HTMLButtonElement>('[data-sticker-finish]');
     for (const btn of finishEls) {
@@ -140,6 +158,7 @@ export class StickerStudioModal {
     bindTactileButtonTap(closeBtn, this.shell, () => {
       this.callbacks.onTapFeedback();
       this.close();
+      focusNoScroll(findStickerDrawerTrigger());
     });
 
     bindTactileButtonTap(this.clearBtn, this.shell, () => {
@@ -188,6 +207,7 @@ export class StickerStudioModal {
     this.ownTabBtn.classList.toggle('active', !isPack);
     this.packTabBtn.setAttribute('aria-selected', isPack ? 'true' : 'false');
     this.ownTabBtn.setAttribute('aria-selected', isPack ? 'false' : 'true');
+    syncRovingTablist(document.getElementById('sticker-mode-switch'));
     this.activePointerId = null;
     this.lastPoint = null;
     this.cachedDrawRect = null;
@@ -198,7 +218,20 @@ export class StickerStudioModal {
     }
   }
 
+  private syncTriggerButtons(open: boolean): void {
+    const val = open ? 'true' : 'false';
+    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers', 'btn-compact-stickers']) {
+      const btn = document.getElementById(id);
+      if (!btn) continue;
+      btn.classList.toggle('active', open);
+      btn.setAttribute('aria-controls', 'sticker-studio-drawer');
+      btn.setAttribute('aria-expanded', val);
+      btn.setAttribute('aria-pressed', val);
+    }
+  }
+
   open(tier: StudioTier = 'play'): void {
+    if (hasOtherOpenDialog()) return;
     this.activeTier = tier;
     this.hasDrawnInk = false;
     this.activePointerId = null;
@@ -216,15 +249,10 @@ export class StickerStudioModal {
 
     this.drawer.hidden = false;
     this.shell.dataset.stickerDrawerOpen = 'true';
-    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers', 'btn-compact-stickers']) {
-      const btn = document.getElementById(id);
-      if (btn) {
-        btn.classList.add('active');
-        btn.setAttribute('aria-pressed', 'true');
-      }
-    }
+    this.syncTriggerButtons(true);
     syncDeskPopoverTriggers();
     this.onVisibilityChange?.(true);
+    focusFirstInContainer(this.drawer);
   }
 
   close(): void {
@@ -232,13 +260,7 @@ export class StickerStudioModal {
     this.teardownBuffers();
     this.drawer.hidden = true;
     this.shell.dataset.stickerDrawerOpen = 'false';
-    for (const id of ['btn-mode-stickers', 'btn-tablet-stickers', 'btn-compact-stickers']) {
-      const btn = document.getElementById(id);
-      if (btn) {
-        btn.classList.remove('active');
-        btn.setAttribute('aria-pressed', 'false');
-      }
-    }
+    this.syncTriggerButtons(false);
     syncDeskPopoverTriggers();
     if (wasOpen) this.onVisibilityChange?.(false);
   }
@@ -291,7 +313,8 @@ export class StickerStudioModal {
   }
 
   private renderThemeTabs(): void {
-    this.tabsEl.removeAttribute('role');
+    const restoreFocus = captureFocusWithin(this.tabsEl);
+    this.tabsEl.setAttribute('role', 'group');
     this.tabsEl.innerHTML = '';
     for (const theme of STUDIO_THEMES) {
       const btn = document.createElement('button');
@@ -321,9 +344,11 @@ export class StickerStudioModal {
       });
       this.tabsEl.appendChild(btn);
     }
+    restoreFocus();
   }
 
   private renderGalleryGrid(): void {
+    const restoreFocus = captureFocusWithin(this.gridEl);
     this.teardownGridThumbCanvases();
 
     // Show user-created custom stickers in the tray first
@@ -428,9 +453,11 @@ export class StickerStudioModal {
       });
       this.gridEl.appendChild(btn);
     }
+    restoreFocus();
   }
 
   private renderColorRow(): void {
+    const restoreFocus = captureFocusWithin(this.colorRowEl);
     this.colorRowEl.innerHTML = '';
     const swatches = getSwatchesForTier(this.activeTier);
     for (const swatch of swatches) {
@@ -453,6 +480,7 @@ export class StickerStudioModal {
       });
       this.colorRowEl.appendChild(btn);
     }
+    restoreFocus();
   }
 
   private clientToCanvas(clientX: number, clientY: number): { x: number; y: number } {

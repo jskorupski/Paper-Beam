@@ -55,6 +55,13 @@ export function bindAppDebugApi(
     syncPaletteTabsUi: () => void;
   }
 ): void {
+  const setPref = (apply: (p: ReturnType<StudioModalsContext['getPrefs']>) => void, chrome = false) => {
+    const p = ctx.getPrefs();
+    apply(p);
+    savePreferences(p);
+    ctx.applyBodyPrefs();
+    if (chrome) ctx.onChromePrefsChanged?.();
+  };
   installStudioDebugApi({
     getTier: () => ctx.getPrefs().tier,
     setTier: ctx.setTier,
@@ -68,32 +75,27 @@ export function bindAppDebugApi(
       if (mode === 'pattern') modals.patternStudio.open(ctx.getPrefs().tier);
       if (mode === 'gallery') void modals.galleryView.open();
     },
-    setHighContrast: (enabled) => {
-      ctx.getPrefs().highContrast = enabled;
-      ctx.applyBodyPrefs();
-      ctx.onChromePrefsChanged?.();
-    },
-    setReducedMotion: (enabled) => {
-      ctx.getPrefs().reducedMotion = enabled;
-      ctx.applyBodyPrefs();
-    },
-    setColorShapeHelpers: (enabled) => {
-      ctx.getPrefs().colorShapeHelpers = enabled;
-      ctx.applyBodyPrefs();
-    },
-    setLeftHanded: (enabled) => {
-      ctx.getPrefs().leftHanded = enabled;
-      ctx.applyBodyPrefs();
-      ctx.onChromePrefsChanged?.();
-    },
+    setHighContrast: (enabled) =>
+      setPref((p) => {
+        p.highContrast = enabled;
+      }, true),
+    setReducedMotion: (enabled) =>
+      setPref((p) => {
+        p.reducedMotion = enabled;
+      }),
+    setColorShapeHelpers: (enabled) =>
+      setPref((p) => {
+        p.colorShapeHelpers = enabled;
+      }),
+    setLeftHanded: (enabled) =>
+      setPref((p) => {
+        p.leftHanded = enabled;
+      }, true),
     getThemePreference: () => ctx.getPrefs().themePreference,
-    setThemePreference: (pref) => {
-      const p = ctx.getPrefs();
-      p.themePreference = pref;
-      savePreferences(p);
-      ctx.applyBodyPrefs();
-      ctx.onChromePrefsChanged?.();
-    },
+    setThemePreference: (pref) =>
+      setPref((p) => {
+        p.themePreference = pref;
+      }, true),
     getResolvedTheme: () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'),
     setOrientation: ctx.setOrientation,
     getActiveArtworkId: extra.getActiveArtworkId,
@@ -135,6 +137,7 @@ export function bindAppDebugApi(
     setActivePatternId: (patternId) => {
       ctx.stack.setActivePattern(patternId);
       ctx.syncToolUi();
+      ctx.renderSwatches();
     },
     fillWithPattern: (patternId, x, y) => {
       const p = ctx.getPrefs();

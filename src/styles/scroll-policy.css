@@ -39,9 +39,22 @@
 
 /* High-contrast scrollbar overrides (OS prefers-contrast + in-app High Contrast mode) */
 @media (prefers-contrast: more) {
-  :root {
+  :root,
+  :root[data-theme="light"] {
     --scrollbar-thumb: #1b365d;
     --scrollbar-track: #ffffff;
+  }
+
+  :root[data-theme="dark"] {
+    --scrollbar-thumb: #ffe082;
+    --scrollbar-track: #120e0b;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --scrollbar-thumb: #ffe082;
+    --scrollbar-track: #120e0b;
   }
 }
 
@@ -129,7 +142,11 @@ body.high-contrast {
 .parent-gate-body::before {
   inset-block-start: 0;
   margin-block-end: -12px;
-  background: radial-gradient(farthest-side at 50% 0, rgba(45, 35, 27, 0.22), transparent);
+  background: radial-gradient(
+    farthest-side at 50% 0,
+    color-mix(in srgb, var(--espresso-ink) 22%, transparent),
+    transparent
+  );
 }
 
 .box-scroll-body::after,
@@ -140,7 +157,11 @@ body.high-contrast {
 .parent-gate-body::after {
   inset-block-end: 0;
   margin-block-start: -12px;
-  background: radial-gradient(farthest-side at 50% 100%, rgba(45, 35, 27, 0.22), transparent);
+  background: radial-gradient(
+    farthest-side at 50% 100%,
+    color-mix(in srgb, var(--espresso-ink) 22%, transparent),
+    transparent
+  );
 }
 
 @container scroll-state(scrollable: block-start) {
@@ -216,8 +237,17 @@ body.high-contrast {
   background:
     linear-gradient(var(--ceramic-cream) 30%, transparent) top / 100% 24px no-repeat local,
     linear-gradient(transparent, var(--ceramic-cream) 70%) bottom / 100% 24px no-repeat local,
-    radial-gradient(farthest-side at 50% 0, rgba(45, 35, 27, 0.18), transparent) top / 100% 10px no-repeat,
-    radial-gradient(farthest-side at 50% 100%, rgba(45, 35, 27, 0.18), transparent) bottom / 100% 10px
-    no-repeat,
+    radial-gradient(
+      farthest-side at 50% 0,
+      color-mix(in srgb, var(--espresso-ink) 18%, transparent),
+      transparent
+    )
+    top / 100% 10px no-repeat,
+    radial-gradient(
+      farthest-side at 50% 100%,
+      color-mix(in srgb, var(--espresso-ink) 18%, transparent),
+      transparent
+    )
+    bottom / 100% 10px no-repeat,
     var(--ceramic-cream);
 }

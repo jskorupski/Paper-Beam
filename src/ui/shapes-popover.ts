@@ -2,6 +2,7 @@ import { SCENE_STAMPS } from '../content/scene-stamps';
 import { getShapesForTier } from '../core/shapes';
 import type { ShapeKind, ShapeStyleMode, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
+import { captureFocusWithin } from './a11y-focus-helpers';
 import {
   type ArmedShapeSpec,
   getAllowedShapeModesForTier,
@@ -91,6 +92,7 @@ export function renderShapesPopover(params: {
 }): void {
   const grid = document.getElementById('shapes-popover-grid');
   if (!grid) return;
+  const restoreFocus = captureFocusWithin(grid);
   grid.innerHTML = '';
 
   const controlsBar = document.createElement('div');
@@ -209,4 +211,5 @@ export function renderShapesPopover(params: {
   }
 
   grid.appendChild(itemsRow);
+  restoreFocus();
 }

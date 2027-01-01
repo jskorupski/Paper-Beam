@@ -6,6 +6,15 @@ import type { BrushToolId, StudioCommand, StudioMode, StudioPreferences } from '
 import type { CanvasStack } from '../render/canvas-stack';
 import type { ReplayPlayer } from '../render/replay-player';
 import { savePreferences } from '../storage/prefs-store';
+import {
+  findActiveDeskPopoverTrigger,
+  findStickerDrawerTrigger,
+  focusFirstInContainer,
+  focusNoScroll,
+  hasOtherOpenDialog,
+  rememberDialogReturnFocus,
+  resolveVisibleReturnTrigger,
+} from './a11y-focus-helpers';
 import type { ArtworkSessionManager } from './artwork-session';
 import type { ColoringPickerModal } from './coloring-picker';
 import type { DeskToolbarActions, PaletteTabId } from './desk-toolbar';
@@ -14,6 +23,8 @@ import {
   getPickerRememberedBrushes,
   isCompactTabletViewport,
   isPhoneViewport,
+  isPortraitPhoneViewport,
+  syncDeskPopoverTriggers,
 } from './desk-toolbar';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
@@ -61,7 +72,7 @@ export interface StudioAppActionHost {
   syncPopoverUi: () => void;
   openPopover: (id: string) => void;
   togglePopover: (id: string) => void;
-  closePopovers: () => void;
+  closePopovers: () => boolean;
   handleSelectColoringPage: (pageId: string | null) => Promise<void>;
   disarmShapes: () => void;
   armDefaultShape: () => boolean;
@@ -78,8 +89,10 @@ export interface StudioAppActionHost {
 }
 
 let infoToastTimerId = 0;
+let infoToastRafId = 0;
 
-export function showInfoToast(shell: HTMLElement, message: string): void {
+/** Pre-mounts the polite `#studio-info-toast` live region so AT observes the very first message. */
+export function ensureInfoToast(shell: HTMLElement): HTMLElement {
   let toast = document.getElementById('studio-info-toast');
   if (!toast) {
     toast = document.createElement('div');
@@ -87,14 +100,123 @@ export function showInfoToast(shell: HTMLElement, message: string): void {
     toast.className = 'studio-info-toast';
     toast.setAttribute('role', 'status');
     toast.setAttribute('aria-live', 'polite');
+    toast.hidden = true;
     shell.appendChild(toast);
   }
-  toast.textContent = message;
+  return toast;
+}
+
+export function showInfoToast(shell: HTMLElement, message: string): void {
+  const existed = Boolean(document.getElementById('studio-info-toast'));
+  const toast = ensureInfoToast(shell);
+  if (infoToastRafId && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(infoToastRafId);
+    infoToastRafId = 0;
+  }
   toast.hidden = false;
+  if (!existed && typeof requestAnimationFrame === 'function') {
+    toast.textContent = '';
+    infoToastRafId = requestAnimationFrame(() => {
+      infoToastRafId = 0;
+      toast.textContent = message;
+    });
+  } else {
+    toast.textContent = message;
+  }
   if (infoToastTimerId) window.clearTimeout(infoToastTimerId);
   infoToastTimerId = window.setTimeout(() => {
-    if (toast) toast.hidden = true;
+    toast.hidden = true;
   }, 3500);
+}
+
+/** Classifies the active viewport into one of the four responsive layout classes. */
+export function resolveViewportClass(): 'phone-portrait' | 'phone-landscape' | 'compact' | 'tablet' {
+  if (isPhoneViewport()) return isPortraitPhoneViewport() ? 'phone-portrait' : 'phone-landscape';
+  return isCompactTabletViewport() ? 'compact' : 'tablet';
+}
+
+/** Opens a desk popover, closing sibling panels and moving keyboard focus into it. */
+export function openDeskPopoverOp(
+  id: string,
+  h: { closeDesktopMix: () => boolean; closeStickerDrawer: () => void; onShown: (id: string) => void }
+): void {
+  if (id !== 'color-tray-popover') h.closeDesktopMix();
+  h.closeStickerDrawer();
+  closeDeskPopovers(id);
+  const el = document.getElementById(id);
+  const wasHidden = el?.hidden ?? true;
+  if (el) el.hidden = false;
+  h.onShown(id);
+  syncDeskPopoverTriggers();
+  if (el && wasHidden) focusFirstInContainer(el);
+}
+
+/** Toggles a desk popover and moves keyboard focus into it when transitioning open. */
+export function toggleDeskPopoverOp(
+  id: string,
+  h: { closePopovers: () => boolean; onShown: (id: string) => void }
+): void {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const wasHidden = el.hidden;
+  h.closePopovers();
+  const keepTray = (id === 'color-tray-popover' || id === 'desk-menu-popover') && !isPhoneViewport();
+  el.hidden = keepTray ? false : !wasHidden;
+  if (!el.hidden) h.onShown(id);
+  syncDeskPopoverTriggers();
+  if (!el.hidden && wasHidden && !keepTray) focusFirstInContainer(el);
+}
+
+/** Handles global Escape dismissal with focus restoration only when an overlay actually closed. */
+export function handleStudioEscapeOp(
+  stickerStudio: { isOpen: () => boolean; close: () => void },
+  closePopovers: () => boolean
+): void {
+  if (stickerStudio.isOpen()) {
+    stickerStudio.close();
+    focusNoScroll(findStickerDrawerTrigger());
+    return;
+  }
+  const trigger = findActiveDeskPopoverTrigger();
+  if (closePopovers() && trigger) focusNoScroll(trigger);
+}
+
+/** Syncs cross-tab `localStorage` preferences without echoing writes back to storage. */
+export function applyCrossTabPreferencesOp(opts: {
+  prefs: StudioPreferences;
+  synced: StudioPreferences;
+  applyBodyPrefs: () => void;
+  syncTierFromStorage: (tier: StudioPreferences['tier']) => void;
+  syncTierUi: () => void;
+  closeTierDialogIfLocked: () => void;
+  syncParentGate: () => void;
+  syncMuteUi: () => void;
+  onChromeChanged: () => void;
+}): void {
+  const { prefs, synced } = opts;
+  const chromeChanged =
+    prefs.themePreference !== synced.themePreference ||
+    prefs.highContrast !== synced.highContrast ||
+    prefs.leftHanded !== synced.leftHanded;
+  const tierChanged = prefs.tier !== synced.tier;
+  prefs.themePreference = synced.themePreference;
+  prefs.highContrast = synced.highContrast;
+  prefs.reducedMotion = synced.reducedMotion;
+  prefs.colorShapeHelpers = synced.colorShapeHelpers;
+  prefs.leftHanded = synced.leftHanded;
+  prefs.sfxEnabled = synced.sfxEnabled;
+  prefs.hapticsEnabled = synced.hapticsEnabled;
+  prefs.tierLocked = synced.tierLocked;
+  if (prefs.tierLocked) opts.closeTierDialogIfLocked();
+  if (tierChanged) {
+    opts.syncTierFromStorage(synced.tier);
+  } else {
+    opts.applyBodyPrefs();
+    opts.syncTierUi();
+    opts.syncMuteUi();
+    opts.syncParentGate();
+    if (chromeChanged) opts.onChromeChanged();
+  }
 }
 
 /** Opens Movie Replay with post-await stroke/dialog guards and friendly empty-replay feedback. */
@@ -107,9 +229,12 @@ export async function openStudioReplayOp(opts: {
   session: ArtworkSessionManager;
   replayPlayer: ReplayPlayer;
   flushIfDirty: () => Promise<void>;
+  closePopovers?: () => void;
+  closeStickerDrawer?: () => void;
 }): Promise<void> {
+  const returnTrigger = resolveVisibleReturnTrigger(null, ['btn-top-replay', 'btn-desk-menu']);
   await opts.flushIfDirty().catch(() => undefined);
-  if (opts.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+  if (opts.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
   opts.stack.releaseTransientCaches();
   const payload = opts.artworkId
     ? await opts.session.loadReplayPayload(opts.artworkId).catch(() => null)
@@ -120,11 +245,14 @@ export async function openStudioReplayOp(opts: {
           opts.stack.isRestoredFromTileBundle()
         )
         .catch(() => null);
-  if (opts.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
+  if (opts.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
   if (!payload) {
     showInfoToast(opts.shell, 'Draw something first to watch a movie!');
     return;
   }
+  opts.closePopovers?.();
+  opts.closeStickerDrawer?.();
+  rememberDialogReturnFocus('replay-dialog', returnTrigger);
   opts.stack.hibernateL1ForReplay?.();
   try {
     await opts.replayPlayer.open(payload.replay, payload.meta, { speed: opts.speed, autoPlay: true });
@@ -237,9 +365,41 @@ export function ensurePatternBrushArmedOp(
 
 export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarActions {
   let galleryOpening = false;
+  let stickerOpening = false;
+  let patternOpening = false;
   const tapFeedback = () => {
     h.sound.playButtonTap();
     h.haptics.trigger('tap');
+  };
+  const openAsyncDialog = (
+    key: 'pattern' | 'gallery',
+    dlgId: string,
+    fallbacks: readonly string[],
+    prepare: () => Promise<unknown>,
+    onOpen: () => unknown,
+    disarm = false
+  ) => {
+    const busy = key === 'pattern' ? patternOpening : galleryOpening;
+    if (busy || hasOtherOpenDialog()) return;
+    if (key === 'pattern') patternOpening = true;
+    else galleryOpening = true;
+    const ret = resolveVisibleReturnTrigger(null, fallbacks);
+    h.closePopovers();
+    if (disarm) h.disarmShapes();
+    h.stickerStudio.close();
+    tapFeedback();
+    void prepare()
+      .then(() => {
+        if (h.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
+        h.closePopovers();
+        h.stickerStudio.close();
+        rememberDialogReturnFocus(dlgId, ret);
+        return onOpen();
+      })
+      .finally(() => {
+        if (key === 'pattern') patternOpening = false;
+        else galleryOpening = false;
+      });
   };
 
   return {
@@ -358,34 +518,50 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       }
     },
     onOpenFoldStudio: () => {
+      if (hasOtherOpenDialog()) return;
+      const ret = resolveVisibleReturnTrigger(null, [
+        'btn-tablet-cutout',
+        'btn-compact-cutout',
+        'btn-dock-addons',
+      ]);
       h.closePopovers();
       h.disarmShapes();
       h.stickerStudio.close();
       tapFeedback();
+      rememberDialogReturnFocus('fold-studio-dialog', ret);
       h.foldStudio.open(h.getPrefs().tier);
     },
     onOpenStickerStudio: () => {
       h.closePopovers();
       h.disarmShapes();
       tapFeedback();
-      if (h.stickerStudio.isOpen()) h.stickerStudio.close();
-      else {
-        void h.session.ensureCustomAssetsHydrated().then(() => {
-          if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
-          h.stickerStudio.open(h.getPrefs().tier);
-        });
+      if (h.stickerStudio.isOpen()) {
+        h.stickerStudio.close();
+        focusNoScroll(findStickerDrawerTrigger());
+        return;
       }
+      if (stickerOpening || hasOtherOpenDialog()) return;
+      stickerOpening = true;
+      void h.session
+        .ensureCustomAssetsHydrated()
+        .then(() => {
+          if (h.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
+          h.closePopovers();
+          h.stickerStudio.open(h.getPrefs().tier);
+        })
+        .finally(() => {
+          stickerOpening = false;
+        });
     },
-    onOpenPatternStudio: () => {
-      h.closePopovers();
-      h.disarmShapes();
-      h.stickerStudio.close();
-      tapFeedback();
-      void h.session.ensureCustomAssetsHydrated().then(() => {
-        if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
-        h.patternStudio.open(h.getPrefs().tier);
-      });
-    },
+    onOpenPatternStudio: () =>
+      openAsyncDialog(
+        'pattern',
+        'pattern-studio-dialog',
+        ['btn-dock-addons', 'btn-active-brush'],
+        () => h.session.ensureCustomAssetsHydrated(),
+        () => h.patternStudio.open(h.getPrefs().tier),
+        true
+      ),
     onToggleSymmetryPopover: () => {
       h.stickerStudio.close();
       tapFeedback();
@@ -397,6 +573,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.togglePopover('symmetry-popover');
     },
     onToggleStayInside: () => {
+      if (!h.stack.isLineArtVisible()) return;
       const prefs = h.getPrefs();
       prefs.stayInsideLines = !prefs.stayInsideLines;
       savePreferences(prefs);
@@ -559,6 +736,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onTogglePhoneZoom: () => {
       h.clearAutoFillPending?.();
+      h.closePopovers();
       const zoomed = h.stack.getZoom() > 1.01;
       if (zoomed) {
         h.setLastFillPan(h.stack.getPan());
@@ -571,23 +749,16 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.syncColoringUi();
       tapFeedback();
     },
-    onOpenGallery: () => {
-      if (galleryOpening) return;
-      galleryOpening = true;
-      h.closePopovers();
-      h.stickerStudio.close();
-      tapFeedback();
-      void h
-        .flushIfDirty()
-        .then(() => {
-          if (h.shell.dataset.strokeActive === 'true' || document.querySelector('dialog[open]')) return;
-          return h.galleryView.open();
-        })
-        .finally(() => {
-          galleryOpening = false;
-        });
-    },
+    onOpenGallery: () =>
+      openAsyncDialog(
+        'gallery',
+        'gallery-dialog',
+        ['btn-sheets-ribbon', 'btn-desk-menu'],
+        () => h.flushIfDirty(),
+        () => h.galleryView.open()
+      ),
     onOpenCurrentReplay: () => {
+      if (hasOtherOpenDialog()) return;
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();
@@ -604,19 +775,24 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     },
     onDeleteSelectedSticker: () => h.stickerInteraction.deleteSelected(),
     onInstallApp: () => {
+      if (hasOtherOpenDialog()) return;
+      const ret = resolveVisibleReturnTrigger(null, ['btn-desk-menu']);
       h.closePopovers();
+      h.stickerStudio.close();
       tapFeedback();
       const install = getPwaInstallController();
       if (!install) return;
       if (install.canPromptNatively()) {
         void install.triggerNativeInstall();
       } else {
-        install.openInstallHelpDialog();
+        install.openInstallHelpDialog(ret);
       }
     },
     onClosePopovers: () => {
-      h.closePopovers();
+      const trigger = findActiveDeskPopoverTrigger();
+      const closed = h.closePopovers();
       tapFeedback();
+      if (closed && trigger) focusNoScroll(trigger);
     },
     onTapFeedback: () => h.sound.playButtonTap(),
   };

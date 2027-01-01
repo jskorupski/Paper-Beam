@@ -7,6 +7,8 @@ import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
 import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
+import { resolveToolForTier } from '../storage/prefs-store';
+import { syncRovingTablist } from './a11y-focus-helpers';
 import type { ArtworkSessionManager } from './artwork-session';
 import {
   clampPickerRememberedBrushes,
@@ -25,19 +27,7 @@ import { hasUserSheetMarks } from './notebook-controller';
 import type { ParentGateModal } from './parent-gate-modal';
 import { applyThemePreference } from './theme-controller';
 
-export { shouldHighlightSolidSwatch };
-
-const PLAY_TOOLS = new Set<BrushToolId>([
-  'crayon',
-  'marker',
-  'watercolor',
-  'rainbow_glitter',
-  'chalk',
-  'spray',
-  'bucket',
-  'eraser',
-]);
-const CREATE_TOOLS = new Set<BrushToolId>([...PLAY_TOOLS, 'eyedropper', 'pattern_brush']);
+export { resolveToolForTier, shouldHighlightSolidSwatch };
 
 const NON_MARKING_TOOLS = new Set<BrushToolId>(['eraser', 'eyedropper', 'smudge']);
 
@@ -55,13 +45,6 @@ export function buildPointerControllerParams(p: StudioPreferences, stack: Canvas
     allowTwoFingerPan: stack.getZoom() > 1,
     maxPinchZoom: p.tier === 'play' ? 2.5 : 4,
   };
-}
-
-/** Downgrades Studio/Create-only brushes cleanly to `'crayon'` when entering an earlier tier. */
-export function resolveToolForTier(tier: StudioTier, tool: BrushToolId): BrushToolId {
-  if (tier === 'play' && !PLAY_TOOLS.has(tool)) return 'crayon';
-  if (tier === 'create' && !CREATE_TOOLS.has(tool)) return 'crayon';
-  return tool;
 }
 
 /** Resolves the active tool after picking a solid swatch (exiting Rainbow Swirl & Pattern Brush safely per tier). */
@@ -104,6 +87,7 @@ export function syncPaletteTabsDom(
     tabBtn.classList.toggle('active', active);
     tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
+  syncRovingTablist(document.getElementById('palette-tabs'));
   syncPaletteCycleButton(nextTab);
   setElementHidden(rack, isMix);
   return nextTab;
@@ -628,13 +612,9 @@ export function syncPaletteCycleButton(activeTab: PaletteTabId): void {
   const dots = btn.querySelector<HTMLElement>('.palette-dots');
   const label = document.getElementById('palette-cycle-label');
   const isSofts = activeTab === 'softs';
-  if (dots) {
-    dots.classList.toggle('palette-dots-soft', isSofts);
-    dots.classList.toggle('palette-dots-bright', !isSofts);
-  }
-  if (label) {
-    label.textContent = isSofts ? 'Softs' : 'Brights';
-  }
+  dots?.classList.toggle('palette-dots-soft', isSofts);
+  dots?.classList.toggle('palette-dots-bright', !isSofts);
+  if (label) label.textContent = isSofts ? 'Softs' : 'Brights';
   btn.classList.toggle('active', activeTab !== 'mix');
   btn.setAttribute('aria-pressed', activeTab !== 'mix' ? 'true' : 'false');
 }

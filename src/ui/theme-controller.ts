@@ -1,5 +1,5 @@
 import { PREFS_STORAGE_KEY } from '../core/constants';
-import type { ResolvedTheme, ThemePreference } from '../core/types';
+import type { ResolvedTheme, StudioPreferences, ThemePreference } from '../core/types';
 import { sanitizePreferences } from '../storage/prefs-store';
 
 const THEME_COLOR_LIGHT = '#F4ECE0';
@@ -93,7 +93,8 @@ export function applyThemePreference(pref: ThemePreference, highContrast = false
 export function installThemeListeners(
   getPref: () => ThemePreference,
   onThemeUpdated: (pref: ThemePreference, resolved: ResolvedTheme) => void,
-  getHighContrast: () => boolean = () => false
+  getHighContrast: () => boolean = () => false,
+  onCrossTabPrefs?: (synced: StudioPreferences, resolved: ResolvedTheme) => void
 ): () => void {
   if (typeof window === 'undefined') {
     return () => undefined;
@@ -112,7 +113,11 @@ export function installThemeListeners(
     try {
       const parsed = e.newValue ? sanitizePreferences(JSON.parse(e.newValue)) : sanitizePreferences(null);
       const resolved = applyThemePreference(parsed.themePreference, parsed.highContrast);
-      onThemeUpdated(parsed.themePreference, resolved);
+      if (onCrossTabPrefs) {
+        onCrossTabPrefs(parsed, resolved);
+      } else {
+        onThemeUpdated(parsed.themePreference, resolved);
+      }
     } catch {
       // Ignore malformed cross-tab payload
     }

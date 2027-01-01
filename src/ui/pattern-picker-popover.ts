@@ -12,13 +12,8 @@ import {
   renderStarterPatternTile,
   renderTiledPatternPreview,
 } from '../render/pattern-renderer';
-import {
-  createStrokeIcon,
-  getPickerRememberedBrushes,
-  isCompactTabletViewport,
-  isPhoneViewport,
-  setElementHidden,
-} from './desk-toolbar';
+import { captureFocusWithin } from './a11y-focus-helpers';
+import { createStrokeIcon, resolveActiveBrushDisplayTool, setElementHidden } from './desk-toolbar';
 
 export const DEFAULT_PATTERN_SWATCH_ID = 'pat-polka';
 export const PATTERN_ADD_ITEM_ID = '__add__';
@@ -236,6 +231,7 @@ export class PatternPickerPopover {
         const grid = document.createElement('div');
         grid.id = 'brush-pattern-grid';
         grid.className = 'brush-pattern-grid';
+        grid.setAttribute('role', 'group');
         grid.setAttribute('aria-label', 'Available Patterns');
 
         const pager = document.createElement('div');
@@ -363,11 +359,7 @@ export class PatternPickerPopover {
 
     const activeBrushBtn = document.getElementById('btn-active-brush');
     if (activeBrushBtn) {
-      const displayTool: BrushToolId = isPhoneViewport()
-        ? prefs.activeTool
-        : isCompactTabletViewport() && (prefs.activeTool === 'bucket' || prefs.activeTool === 'eraser')
-          ? getPickerRememberedBrushes().compact
-          : prefs.activeTool;
+      const displayTool = resolveActiveBrushDisplayTool(prefs.activeTool);
       const activeBadgeId = shapeArmed
         ? null
         : resolveToolPatternBadgeId({
@@ -526,6 +518,7 @@ export class PatternPickerPopover {
     pageSize: number
   ): void {
     if (!this.gridEl) return;
+    const restoreFocus = captureFocusWithin(this.gridEl);
     this.releaseGridCanvases();
 
     const customById = new Map<string, { asset: PatternAsset; index: number }>();
@@ -573,6 +566,7 @@ export class PatternPickerPopover {
     }
 
     this.syncPagerControls(totalPages);
+    restoreFocus();
   }
 
   private appendSolidCard(isActive: boolean, activeHex: string): void {

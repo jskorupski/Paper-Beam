@@ -6,6 +6,7 @@ import { bindTactileButtonTap } from '../input/pointer-controller';
 import { MAX_BACKUP_BYTES } from '../storage/backup-codec';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import type { StudioDatabase } from '../storage/studio-db';
+import { focusNoScroll, hasOtherOpenDialog, prepDialogReturn } from './a11y-focus-helpers';
 import { getPwaInstallController, populateParentInstallSection } from './pwa-install-controller';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
 import { getSystemTheme } from './theme-controller';
@@ -23,6 +24,7 @@ export interface ParentGateCallbacks {
   onImportBackup(json: string): Promise<BackupRestoreResult>;
   onTapFeedback(): void;
   onBeforeOpen?: () => void;
+  onBeforeRefreshStorage?: () => Promise<void>;
 }
 
 type BooleanPrefKey =
@@ -69,7 +71,9 @@ function createIconSvg(iconHref: string, resolveSymbolViewBox = false): SVGSVGEl
   return svg;
 }
 
-function formatMb(bytes: number): string {
+function formatStorageSize(bytes: number): string {
+  const gb = bytes / (1024 * 1024 * 1024);
+  if (gb >= 1) return gb >= 10 ? `${gb.toFixed(0)} GB` : `${gb.toFixed(1)} GB`;
   const mb = bytes / (1024 * 1024);
   return mb >= 10 ? `${mb.toFixed(0)} MB` : `${mb.toFixed(1)} MB`;
 }
@@ -90,7 +94,9 @@ export class ParentGateModal {
   private toggleInputs = new Map<BooleanPrefKey, HTMLInputElement>();
   private themeButtons = new Map<ThemePreference, HTMLButtonElement>();
   private storageLabelEl: HTMLElement | null = null;
+  private storageTrackEl: HTMLElement | null = null;
   private storageFillEl: HTMLElement | null = null;
+  private storageSeq = 0;
   private statusEl: HTMLElement | null = null;
   private updateBtnEl: HTMLButtonElement | null = null;
   private updateBtnLabelEl: HTMLSpanElement | null = null;
@@ -158,6 +164,7 @@ export class ParentGateModal {
     });
 
     this.gateBtn.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
       if (e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
       if (this.dialog.open || !isHoldTargetValid(this.gateBtn, this.shell)) return;
@@ -451,6 +458,11 @@ export class ParentGateModal {
 
     const storageTrack = document.createElement('div');
     storageTrack.className = 'parent-storage-track';
+    storageTrack.setAttribute('role', 'progressbar');
+    storageTrack.setAttribute('aria-label', 'Local Storage Usage');
+    storageTrack.setAttribute('aria-valuemin', '0');
+    storageTrack.setAttribute('aria-valuemax', '100');
+    storageTrack.setAttribute('aria-valuenow', '0');
     const storageFill = document.createElement('div');
     storageFill.className = 'parent-storage-fill';
     storageFill.style.setProperty('width', '0%');
@@ -458,6 +470,7 @@ export class ParentGateModal {
     storageTrack.appendChild(storageFill);
     storageCard.append(storageText, storageTrack);
     this.storageLabelEl = storageText;
+    this.storageTrackEl = storageTrack;
     this.storageFillEl = storageFill;
 
     const tipCard = document.createElement('section');
@@ -480,8 +493,13 @@ export class ParentGateModal {
       async () => {
         this.callbacks.onTapFeedback();
         const outcome = await pwaInstall?.triggerNativeInstall();
-        if (outcome === 'accepted') {
-          this.setStatus('Installing PaperBeam for offline use...');
+        if (outcome === 'accepted' || outcome === 'dismissed') {
+          this.setStatus(
+            outcome === 'accepted'
+              ? 'Installing PaperBeam for offline use...'
+              : 'Install dismissed — you can install anytime from your browser menu.'
+          );
+          focusNoScroll(document.getElementById('btn-close-parent-gate'));
         }
       }
     );
@@ -684,20 +702,34 @@ export class ParentGateModal {
 
   private async refreshStorageMeter(): Promise<void> {
     if (!this.storageLabelEl || !this.storageFillEl) return;
+    const seq = ++this.storageSeq;
+    await this.callbacks.onBeforeRefreshStorage?.().catch(() => undefined);
+    if (seq !== this.storageSeq || !this.dialog.open) return;
     const est = await this.callbacks.db.getStorageEstimate();
+    if (seq !== this.storageSeq) return;
     if (est.quotaBytes > 0) {
-      const pct = Math.min(100, Math.max(2, Math.round(est.ratio * 100)));
-      this.storageLabelEl.textContent = `Local Storage: ${formatMb(est.usageBytes)} used of ${formatMb(est.quotaBytes)} (${pct}%)`;
-      this.storageFillEl.style.setProperty('width', `${pct}%`);
+      const rawPct = Math.min(100, Math.max(0, Math.round(est.ratio * 100)));
+      const textPct = est.usageBytes === 0 ? '0%' : rawPct === 0 ? '<1%' : `${rawPct}%`;
+      const barPct = est.usageBytes === 0 ? 0 : Math.max(2, rawPct);
+      const usedText = formatStorageSize(est.usageBytes);
+      const quotaText = formatStorageSize(est.quotaBytes);
+      this.storageLabelEl.textContent = `Local Storage: ${usedText} used of ${quotaText} (${textPct})`;
+      this.storageFillEl.style.setProperty('width', `${barPct}%`);
+      this.storageTrackEl?.setAttribute('aria-valuenow', String(rawPct));
+      this.storageTrackEl?.setAttribute('aria-valuetext', `${usedText} of ${quotaText} (${textPct})`);
     } else {
       this.storageLabelEl.textContent = 'Local Storage: Active (on-device IndexedDB)';
       this.storageFillEl.style.setProperty('width', '8%');
+      this.storageTrackEl?.removeAttribute('aria-valuenow');
+      this.storageTrackEl?.setAttribute('aria-valuetext', 'Active');
     }
   }
 
   open(): void {
-    this.callbacks.onBeforeOpen?.();
     this.cancelHold();
+    if (this.dialog.open || hasOtherOpenDialog(this.dialog)) return;
+    prepDialogReturn(this.dialog, ['btn-desk-menu'], this.gateBtn, true);
+    this.callbacks.onBeforeOpen?.();
     this.renderCard();
     this.syncToggleStates();
     this.syncUpdateButton();

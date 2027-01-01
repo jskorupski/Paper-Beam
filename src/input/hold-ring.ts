@@ -29,6 +29,16 @@ export function isHoldTargetValid(button: HTMLElement, shell: HTMLElement): bool
   if (!button.isConnected) return false;
   const closest = typeof button.closest === 'function' ? button.closest.bind(button) : null;
   if (closest && closest('[hidden]') !== null) return false;
+  if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+    const openDialog = document.querySelector('dialog[open]');
+    if (openDialog) {
+      const insideOpen =
+        typeof openDialog.contains === 'function'
+          ? openDialog.contains(button)
+          : Boolean(closest && closest('dialog[open]') === openDialog);
+      if (!insideOpen) return false;
+    }
+  }
   if (
     typeof button.offsetParent !== 'undefined' &&
     button.offsetParent === null &&

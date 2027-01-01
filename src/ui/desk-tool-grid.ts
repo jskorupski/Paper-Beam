@@ -79,6 +79,7 @@ export function syncRailBrushSizeButton(prefs: StudioPreferences): void {
   const btn = el as HTMLButtonElement;
   const state = formatRailBrushSizeState(prefs);
   if (btn.disabled !== state.disabled) btn.disabled = state.disabled;
+  btn.classList.toggle('is-disabled', state.disabled);
   btn.setAttribute('aria-disabled', state.disabled ? 'true' : 'false');
   btn.setAttribute('aria-label', state.ariaLabel);
   const dot = document.getElementById('rail-size-dot');
@@ -356,4 +357,65 @@ export function renderDynamicDeskControls(): void {
     span.textContent = spec.label;
     chip.append(svg, span);
   }
+}
+
+/** Updates `--active-color` on the mobile color pot or studio shell root. */
+export function syncActiveColorVar(shell: HTMLElement, hex: string): void {
+  const target = document.getElementById('btn-color-pot') ?? shell;
+  if (target.style.getPropertyValue('--active-color') !== hex) {
+    target.style.setProperty('--active-color', hex);
+  }
+}
+
+const scrollCueRafByEl = new WeakMap<HTMLElement, number>();
+
+/** Toggles `.can-scroll-end` fade hint when a scrollable toolbar tray has remaining items. */
+export function syncContainerScrollCue(el: HTMLElement | null): void {
+  if (!el) return;
+  const horizontal = el.scrollWidth > el.clientWidth + 4;
+  const vertical = el.scrollHeight > el.clientHeight + 4;
+  const hasMoreX = horizontal && el.scrollLeft + el.clientWidth < el.scrollWidth - 6;
+  const hasMoreY = vertical && el.scrollTop + el.clientHeight < el.scrollHeight - 6;
+  const active = hasMoreX || hasMoreY;
+  if (el.classList.contains('can-scroll-end') !== active) el.classList.toggle('can-scroll-end', active);
+}
+
+/** Coalesces rapid `scroll` events on toolbar trays to one `.can-scroll-end` check per animation frame. */
+export function scheduleContainerScrollCue(el: HTMLElement | null): void {
+  if (!el) return;
+  if (typeof requestAnimationFrame !== 'function') {
+    syncContainerScrollCue(el);
+    return;
+  }
+  if (scrollCueRafByEl.has(el)) return;
+  const rafId = requestAnimationFrame(() => {
+    scrollCueRafByEl.delete(el);
+    syncContainerScrollCue(el);
+  });
+  scrollCueRafByEl.set(el, rafId);
+}
+
+/** Updates disabled state and styling on docked Undo/Redo controls. */
+export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
+  for (const [id, enabled] of [
+    ['btn-undo', canUndo],
+    ['btn-redo', canRedo],
+  ] as const) {
+    const btn = document.getElementById(id);
+    if (!(btn instanceof HTMLButtonElement)) continue;
+    if (btn.hidden) btn.hidden = false;
+    if (btn.disabled !== !enabled) btn.disabled = !enabled;
+    if (btn.classList.contains('is-disabled') !== !enabled) btn.classList.toggle('is-disabled', !enabled);
+    const val = enabled ? 'false' : 'true';
+    if (btn.getAttribute('aria-disabled') !== val) btn.setAttribute('aria-disabled', val);
+  }
+}
+
+export function syncMuteButtonUi(sfxEnabled: boolean): void {
+  const muteBtn = document.getElementById('btn-mute');
+  if (!muteBtn) return;
+  muteBtn.setAttribute('aria-pressed', sfxEnabled ? 'true' : 'false');
+  muteBtn.classList.toggle('muted', !sfxEnabled);
+  const useEl = muteBtn.querySelector('use');
+  if (useEl) useEl.setAttribute('href', sfxEnabled ? '#icon-sound-on' : '#icon-sound-off');
 }

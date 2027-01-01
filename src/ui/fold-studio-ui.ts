@@ -15,6 +15,14 @@ import {
   type FoldPaperFinish,
   renderFoldedWedgePreview,
 } from '../render/fold-renderer';
+import {
+  bindRovingTablist,
+  captureFocusWithin,
+  hasOtherOpenDialog,
+  prepDialogReturn,
+  syncRovingTablist,
+} from './a11y-focus-helpers';
+import { isPhoneViewport } from './desk-toolbar';
 
 const FOLD_PAPER_SWATCHES: ReadonlyArray<{
   id: string;
@@ -153,12 +161,20 @@ export class FoldStudioModal {
     this.undoBtn = undo;
     this.commitBtn = commit;
 
+    const previewPanel = this.dialog.querySelector?.<HTMLElement>('.fold-previews-row') ?? null;
+    if (previewPanel) {
+      if (!previewPanel.id) previewPanel.id = 'fold-previews-panel';
+      previewPanel.setAttribute('role', 'tabpanel');
+    }
+    bindRovingTablist(this.modeTabsEl, (tabBtn) => {
+      const mode = tabBtn.dataset.foldMode as FoldMode | undefined;
+      if (mode) this.selectFoldMode(mode);
+    });
+
     if (this.liveColEl) {
+      this.syncLiveColInteractivity();
       const toggleLiveExpand = () => {
-        if (
-          window.innerWidth <= 699 ||
-          (window.innerHeight <= 450 && window.innerWidth > window.innerHeight)
-        ) {
+        if (isPhoneViewport()) {
           const expanded = this.liveColEl?.classList.toggle('is-expanded') ?? false;
           this.liveColEl?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
           this.cachedPreviewRect = null;
@@ -168,6 +184,7 @@ export class FoldStudioModal {
       this.liveColEl.addEventListener('click', toggleLiveExpand);
       this.liveColEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
+          if (!isPhoneViewport()) return;
           e.preventDefault();
           toggleLiveExpand();
         }
@@ -262,12 +279,7 @@ export class FoldStudioModal {
       'resize',
       () => {
         this.cachedPreviewRect = null;
-        const isCompactPhone =
-          window.innerWidth <= 699 || (window.innerHeight <= 450 && window.innerWidth > window.innerHeight);
-        if (!isCompactPhone && this.liveColEl?.classList.contains('is-expanded')) {
-          this.liveColEl.classList.remove('is-expanded');
-          this.liveColEl.setAttribute('aria-expanded', 'false');
-        }
+        this.syncLiveColInteractivity();
       },
       { passive: true }
     );
@@ -296,7 +308,37 @@ export class FoldStudioModal {
       : (Object.keys(PUNCH_META) as FoldPunchKind[]);
   }
 
+  private selectFoldMode(mode: FoldMode): void {
+    if (this.foldMode !== mode) {
+      this.foldMode = mode;
+      this.ops = [];
+      this.activeSnip = [];
+    }
+    this.onTapFeedback();
+    this.renderModeTabs();
+    this.redrawPreview();
+    this.syncControls();
+  }
+
+  private syncLiveColInteractivity(): void {
+    const col = this.liveColEl;
+    if (!col) return;
+    if (isPhoneViewport()) {
+      col.setAttribute('role', 'button');
+      col.setAttribute('tabindex', '0');
+      col.setAttribute('aria-label', 'Expand Cutout Preview');
+      col.setAttribute('aria-expanded', col.classList.contains('is-expanded') ? 'true' : 'false');
+    } else {
+      col.removeAttribute('role');
+      col.removeAttribute('tabindex');
+      col.removeAttribute('aria-label');
+      col.classList.remove('is-expanded');
+      col.setAttribute('aria-expanded', 'false');
+    }
+  }
+
   open(tier: StudioTier): void {
+    if (this.dialog.open || hasOtherOpenDialog(this.dialog)) return;
     this.activeTier = tier;
     const allowed = getFoldModesForTier(tier);
     if (tier === 'play') {
@@ -310,7 +352,7 @@ export class FoldStudioModal {
       if (tier !== 'studio') this.paperFinish = 'solid';
     }
     this.liveColEl?.classList.remove('is-expanded');
-    this.liveColEl?.setAttribute('aria-expanded', 'false');
+    this.syncLiveColInteractivity();
     this.ops = [];
     this.activeSnip = [];
     this.committing = false;
@@ -329,6 +371,7 @@ export class FoldStudioModal {
     this.redrawPreview();
     this.syncControls();
     if (!this.dialog.open) {
+      prepDialogReturn(this.dialog, ['btn-tablet-cutout', 'btn-compact-cutout', 'btn-dock-addons']);
       this.dialog.showModal();
     }
   }
@@ -341,18 +384,13 @@ export class FoldStudioModal {
     this.touchScissorReticlePt = null;
     this.cachedPreviewRect = null;
     this.cancelScheduledPreview();
-    // Release preview backing stores on close (`CANVAS-MEM-01`)
-    this.previewCanvas.width = 0;
-    this.previewCanvas.height = 0;
-    if (this.liveUnfoldedCanvas) {
-      this.liveUnfoldedCanvas.width = 0;
-      this.liveUnfoldedCanvas.height = 0;
+    for (const el of [this.previewCanvas, this.liveUnfoldedCanvas, this.cachedLiveCanvas]) {
+      if (el) {
+        el.width = 0;
+        el.height = 0;
+      }
     }
-    if (this.cachedLiveCanvas) {
-      this.cachedLiveCanvas.width = 0;
-      this.cachedLiveCanvas.height = 0;
-      this.cachedLiveCanvas = null;
-    }
+    this.cachedLiveCanvas = null;
     this.cachedLiveKey = '';
     this.liveColEl?.classList.remove('is-expanded');
     this.liveColEl?.setAttribute('aria-expanded', 'false');
@@ -362,6 +400,7 @@ export class FoldStudioModal {
   }
 
   private renderModeTabs(): void {
+    const restoreFocus = captureFocusWithin(this.modeTabsEl);
     this.modeTabsEl.innerHTML = '';
     for (const mode of getFoldModesForTier(this.activeTier)) {
       const btn = document.createElement('button');
@@ -373,6 +412,7 @@ export class FoldStudioModal {
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-label', FOLD_MODE_META[mode].label);
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      btn.setAttribute('aria-controls', 'fold-previews-panel');
 
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('class', 'btn-svg');
@@ -388,22 +428,15 @@ export class FoldStudioModal {
       lbl.textContent = FOLD_MODE_META[mode].short;
       btn.appendChild(lbl);
 
-      bindTactileButtonTap(btn, this.shell, () => {
-        if (this.foldMode !== mode) {
-          this.foldMode = mode;
-          this.ops = [];
-          this.activeSnip = [];
-        }
-        this.onTapFeedback();
-        this.renderModeTabs();
-        this.redrawPreview();
-        this.syncControls();
-      });
+      bindTactileButtonTap(btn, this.shell, () => this.selectFoldMode(mode));
       this.modeTabsEl.appendChild(btn);
     }
+    syncRovingTablist(this.modeTabsEl);
+    restoreFocus();
   }
 
   private renderPunchButtons(): void {
+    const restoreFocus = captureFocusWithin(this.punchRowEl);
     this.punchRowEl.innerHTML = '';
     const punches = this.getVisiblePunches();
     if (!punches.includes(this.activePunch)) {
@@ -442,9 +475,11 @@ export class FoldStudioModal {
       });
       this.punchRowEl.appendChild(btn);
     }
+    restoreFocus();
   }
 
   private renderPaperRow(): void {
+    const restoreFocus = captureFocusWithin(this.paperRowEl);
     this.paperRowEl.innerHTML = '';
     for (const sw of FOLD_PAPER_SWATCHES) {
       const btn = document.createElement('button');
@@ -467,6 +502,7 @@ export class FoldStudioModal {
       });
       this.paperRowEl.appendChild(btn);
     }
+    restoreFocus();
   }
 
   private syncControls(): void {

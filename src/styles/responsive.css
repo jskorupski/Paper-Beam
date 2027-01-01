@@ -153,6 +153,10 @@
     height: 56px;
     min-height: 56px;
     padding: 0;
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-cycle:not(.active),
+  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-mix:not(.active) {
     border-color: var(--walnut-outline);
     background: var(--ceramic-cream);
   }
@@ -164,11 +168,6 @@
   #app-shell[data-tier="studio"] .color-tray-popover #palette-tabs {
     border-color: transparent;
     background: transparent;
-  }
-
-  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-mix {
-    border-color: var(--walnut-outline);
-    background: var(--ceramic-cream);
   }
 }
 
