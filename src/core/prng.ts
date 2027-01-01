@@ -33,18 +33,42 @@ export function deriveSeed(baseSeed: number, salt: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
+const HEX_RGBA_CACHE_CAP = 32;
+const hexRgbaCache = new Map<string, [number, number, number, number]>();
+let lastHexKey = '';
+let lastHexTuple: [number, number, number, number] | null = null;
+
 export function hexToRgba(hex: string): [number, number, number, number] {
+  if (hex === lastHexKey && lastHexTuple) {
+    return lastHexTuple;
+  }
+  const cached = hexRgbaCache.get(hex);
+  if (cached) {
+    lastHexKey = hex;
+    lastHexTuple = cached;
+    return cached;
+  }
   const clean = hex.replace('#', '').trim();
+  let tuple: [number, number, number, number];
   if (clean.length === 3) {
     const r = Number.parseInt(clean[0] + clean[0], 16);
     const g = Number.parseInt(clean[1] + clean[1], 16);
     const b = Number.parseInt(clean[2] + clean[2], 16);
-    return [r, g, b, 255];
+    tuple = [r, g, b, 255];
+  } else {
+    const r = Number.parseInt(clean.slice(0, 2), 16) || 0;
+    const g = Number.parseInt(clean.slice(2, 4), 16) || 0;
+    const b = Number.parseInt(clean.slice(4, 6), 16) || 0;
+    tuple = [r, g, b, 255];
   }
-  const r = Number.parseInt(clean.slice(0, 2), 16) || 0;
-  const g = Number.parseInt(clean.slice(2, 4), 16) || 0;
-  const b = Number.parseInt(clean.slice(4, 6), 16) || 0;
-  return [r, g, b, 255];
+  if (hexRgbaCache.size >= HEX_RGBA_CACHE_CAP) {
+    const oldest = hexRgbaCache.keys().next().value;
+    if (oldest !== undefined) hexRgbaCache.delete(oldest);
+  }
+  hexRgbaCache.set(hex, tuple);
+  lastHexKey = hex;
+  lastHexTuple = tuple;
+  return tuple;
 }
 
 export function hslToCss(hueDeg: number, satPct = 90, lightPct = 54, alpha = 1): string {

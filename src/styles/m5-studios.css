@@ -14,6 +14,7 @@
 }
 
 .hold-border-ring {
+  display: none;
   position: absolute;
   inset: 0;
   border-radius: inherit;
@@ -40,6 +41,7 @@
 .gallery-delete-btn.is-holding .hold-border-ring,
 #btn-tier.is-holding .hold-border-ring,
 #btn-parent-gate.is-holding .hold-border-ring {
+  display: block;
   opacity: 1;
 }
 

@@ -19,6 +19,7 @@ import type {
 } from '../core/types';
 import { disposeAdvancedBrushCaches } from './advanced-brushes';
 import { disposeReusableDabScratch } from './brush-renderer';
+import { disposePixelProbeScratch } from './camera-viewport-ops';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import {
   convertLayersToColoringPageOp,
@@ -50,6 +51,7 @@ export function disposeAllTransientRenderCaches(registry?: CanvasSurfaceRegistry
   disposeTileUndoScratch();
   disposeRleScratch();
   releaseFloodScratch();
+  disposePixelProbeScratch();
 }
 
 /**

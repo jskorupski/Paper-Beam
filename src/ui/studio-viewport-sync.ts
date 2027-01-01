@@ -21,6 +21,7 @@ import {
   resolveToolAfterEyedropper,
   resolveToolForTier,
   resolveToolOnColorSelect,
+  schedulePaintDishHeightVar,
   shouldHighlightSolidSwatch,
   syncBrightsRackSelection,
   syncPaintDishHeightVar,
@@ -39,6 +40,7 @@ export {
   resolveToolAfterEyedropper,
   resolveToolForTier,
   resolveToolOnColorSelect,
+  schedulePaintDishHeightVar,
   shouldHighlightSolidSwatch,
   syncBrightsRackSelection,
   syncPaintDishHeightVar,
@@ -85,13 +87,19 @@ export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stac
 }
 
 /** Syncs `#studio-canvas` backing buffer directly to its rendered CSS content box to prevent stretching. */
-export function syncCanvasBackingToDom(paperMat: HTMLElement, stack: CanvasStack): void {
+export function syncCanvasBackingToDom(paperMat: HTMLElement, stack: CanvasStack): boolean {
   const canvasEl =
     document.getElementById('studio-canvas') ?? paperMat.querySelector('#studio-canvas') ?? paperMat;
   const r = canvasEl.getBoundingClientRect();
   if (r.width > 20 && r.height > 20) {
-    stack.syncDisplayViewportSize(r.width, r.height, window.devicePixelRatio || 1);
+    return stack.syncDisplayViewportSize(r.width, r.height, window.devicePixelRatio || 1, {
+      left: r.left,
+      top: r.top,
+      width: r.width,
+      height: r.height,
+    });
   }
+  return false;
 }
 
 /** Matches display backing resolution and triggers non-destructive orientation resizing/expansion. */
@@ -115,11 +123,13 @@ function syncPaperMatAndEmptyArtboard(params: {
   const metrics = measureViewportGridMetrics(params.viewportGrid, params.stack);
   const zoomed = params.stack.getZoom() > 1.01;
   if (!zoomed && !params.isSheetLoading && metrics.innerWidth > 20 && metrics.innerHeight > 20) {
+    let resized = false;
     const current = params.stack.getDimensions();
     if (params.canResizeBlankSheet) {
       const target = computeScreenMatchedArtboard(metrics.innerWidth, metrics.innerHeight);
       if (current.width !== target.width || current.height !== target.height) {
         params.stack.resizeArtboard(target.width, target.height, params.tier);
+        resized = true;
       }
     } else if (
       params.allowRotationExpand &&
@@ -134,6 +144,7 @@ function syncPaperMatAndEmptyArtboard(params: {
       const curAr = current.width / current.height;
       if (Math.max(dispAr / curAr, curAr / dispAr) > 1.035) {
         params.onEmptyColoringOrientationChange?.(target.width, target.height);
+        resized = true;
       }
     } else if (
       (params.allowRotationExpand || params.allowSameOrientationFit) &&
@@ -149,10 +160,13 @@ function syncPaperMatAndEmptyArtboard(params: {
       );
       if (expanded) {
         params.onExpandedArtboard?.();
+        resized = true;
       }
     }
-    params.stack.invalidateCachedRect();
-    return { metrics: measureViewportGridMetrics(params.viewportGrid, params.stack) };
+    if (resized) {
+      params.stack.invalidateCachedRect();
+      return { metrics: measureViewportGridMetrics(params.viewportGrid, params.stack) };
+    }
   }
   return { metrics };
 }
@@ -175,7 +189,7 @@ function syncStudioViewportLayout(params: {
   onEmptyColoringOrientationChange: (width: number, height: number) => void;
   onExpandedArtboard: () => void;
   onBeforeSync?: () => void;
-  onAfterSync: (coverChanged: boolean) => void;
+  onAfterSync: (coverChanged: boolean) => boolean;
 }): { metrics: CachedGridMetrics } {
   params.onBeforeSync?.();
   const ready =
@@ -201,11 +215,12 @@ function syncStudioViewportLayout(params: {
     onEmptyColoringOrientationChange: params.onEmptyColoringOrientationChange,
     onExpandedArtboard: params.onExpandedArtboard,
   });
-  params.onAfterSync(metrics.coverRatio > 1.18 !== prevCover);
-  // Re-sync display backing after header/pan-rail changes inside `onAfterSync` so DOM box never stretches
-  syncCanvasBackingToDom(params.paperMat, params.stack);
-  syncPaintDishHeightVar(params.shell);
-  params.stack.invalidateCachedRect();
+  const layoutShifted = Boolean(params.onAfterSync(metrics.coverRatio > 1.18 !== prevCover));
+  // Re-sync display backing only when header/pan-rail changes inside `onAfterSync` altered the canvas box
+  if (layoutShifted) {
+    syncCanvasBackingToDom(params.paperMat, params.stack);
+  }
+  schedulePaintDishHeightVar(params.shell);
   return { metrics };
 }
 
@@ -213,6 +228,7 @@ export interface StudioViewportObserverHandle {
   scheduleViewportSync: (isWindowResize?: boolean) => void;
   flushPendingViewportFit: () => void;
   markPendingViewportFit: () => void;
+  dispose: () => void;
 }
 
 /** Attaches rAF-coalesced resize observers plus settled orientation-change detection and blocked-fit latch. */
@@ -226,6 +242,8 @@ function attachStudioViewportObservers(params: {
   onScrollOrResize?: () => void;
   onHideFlush?: () => void;
 }): StudioViewportObserverHandle {
+  const abort = new AbortController();
+  const { signal } = abort;
   const readVisualH = () => Math.round(window.visualViewport?.height ?? window.innerHeight);
   const readMatSize = () => {
     const r = params.paperMat.getBoundingClientRect();
@@ -233,15 +251,18 @@ function attachStudioViewportObservers(params: {
   };
   let resizeRaf = 0;
   let rotationSettleTimer = 0;
+  let pendingWindowResize = false;
   let lastVpW = window.innerWidth;
   let lastVpH = window.innerHeight;
   let lastVisualH = readVisualH();
-  let { w: lastMatW, h: lastMatH } = readMatSize();
+  let lastMatW = 0;
+  let lastMatH = 0;
   let pendingViewportFit = false;
 
   const isCurrentlyBlocked = () => Boolean(params.isBlocked?.());
   const runSettledFit = () => {
     rotationSettleTimer = 0;
+    if (signal.aborted) return;
     lastVpW = window.innerWidth;
     lastVpH = window.innerHeight;
     lastVisualH = readVisualH();
@@ -261,7 +282,7 @@ function attachStudioViewportObservers(params: {
   };
 
   const flushPendingViewportFit = () => {
-    if (isCurrentlyBlocked()) return;
+    if (signal.aborted || isCurrentlyBlocked()) return;
     const mat = readMatSize();
     const matChanged = Math.abs(mat.w - lastMatW) > 1 || Math.abs(mat.h - lastMatH) > 1;
     if (!pendingViewportFit && !matChanged) return;
@@ -275,36 +296,48 @@ function attachStudioViewportObservers(params: {
   };
 
   const scheduleViewportSync = (isWindowResize = false) => {
+    if (signal.aborted) return;
     params.stack.invalidateCachedRect();
-    const curW = window.innerWidth;
-    const curH = window.innerHeight;
-    const curVisualH = readVisualH();
-    const mat = readMatSize();
-    const vpChanged = curW !== lastVpW || curH !== lastVpH || curVisualH !== lastVisualH;
-    const matChanged =
-      mat.w > 20 && mat.h > 20 && (Math.abs(mat.w - lastMatW) > 1 || Math.abs(mat.h - lastMatH) > 1);
-    if (isWindowResize || vpChanged || matChanged) {
+    if (isWindowResize) {
+      pendingWindowResize = true;
       if (isCurrentlyBlocked()) pendingViewportFit = true;
-      lastVpW = curW;
-      lastVpH = curH;
-      lastVisualH = curVisualH;
-      lastMatW = mat.w;
-      lastMatH = mat.h;
-      window.clearTimeout(rotationSettleTimer);
-      rotationSettleTimer = window.setTimeout(runSettledFit, 110);
     }
     if (resizeRaf !== 0) return;
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = 0;
+      if (signal.aborted) return;
+      const hadWindowResize = pendingWindowResize;
+      pendingWindowResize = false;
+      const curW = window.innerWidth;
+      const curH = window.innerHeight;
+      const curVisualH = readVisualH();
+      const mat = readMatSize();
+      const vpChanged = curW !== lastVpW || curH !== lastVpH || curVisualH !== lastVisualH;
+      const matChanged =
+        mat.w > 20 && mat.h > 20 && (Math.abs(mat.w - lastMatW) > 1 || Math.abs(mat.h - lastMatH) > 1);
+      if (hadWindowResize || vpChanged || matChanged) {
+        if (isCurrentlyBlocked()) pendingViewportFit = true;
+        lastVpW = curW;
+        lastVpH = curH;
+        lastVisualH = curVisualH;
+        lastMatW = mat.w;
+        lastMatH = mat.h;
+        window.clearTimeout(rotationSettleTimer);
+        rotationSettleTimer = window.setTimeout(runSettledFit, 110);
+      }
       params.syncDisplay(false);
     });
   };
 
   const toolRailEl = document.getElementById('tool-rail');
-  toolRailEl?.addEventListener('scroll', () => scheduleContainerScrollCue(toolRailEl), { passive: true });
-  params.rack.addEventListener('scroll', () => scheduleContainerScrollCue(params.rack), { passive: true });
-  window.addEventListener('resize', () => scheduleViewportSync(true), { passive: true });
-  window.visualViewport?.addEventListener('resize', () => scheduleViewportSync(true), { passive: true });
+  toolRailEl?.addEventListener('scroll', () => scheduleContainerScrollCue(toolRailEl), {
+    passive: true,
+    signal,
+  });
+  params.rack.addEventListener('scroll', () => scheduleContainerScrollCue(params.rack), {
+    passive: true,
+    signal,
+  });
   window.addEventListener(
     'orientationchange',
     () => {
@@ -312,15 +345,21 @@ function attachStudioViewportObservers(params: {
       window.clearTimeout(rotationSettleTimer);
       rotationSettleTimer = window.setTimeout(runSettledFit, 95);
     },
-    { passive: true }
+    { passive: true, signal }
   );
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
-      params.onEscape();
-    }
-  });
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        params.onEscape();
+      }
+    },
+    { signal }
+  );
+  let matObserver: ResizeObserver | null = null;
+  let trayObserver: ResizeObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
-    const matObserver = new ResizeObserver(() => scheduleViewportSync(false));
+    matObserver = new ResizeObserver(() => scheduleViewportSync(false));
     matObserver.observe(params.paperMat);
     const canvasEl = params.stack.getDisplayCanvas();
     if (canvasEl && canvasEl !== params.paperMat) {
@@ -328,22 +367,37 @@ function attachStudioViewportObservers(params: {
     }
     const colorTrayEl = document.getElementById('color-tray-popover');
     if (colorTrayEl) {
-      const trayObserver = new ResizeObserver(() => syncPaintDishHeightVar());
+      trayObserver = new ResizeObserver(() => schedulePaintDishHeightVar());
       trayObserver.observe(colorTrayEl);
     }
   }
   if (params.onHideFlush) {
     const flushOnHide = params.onHideFlush;
-    window.addEventListener('pagehide', flushOnHide, { passive: true });
+    window.addEventListener('pagehide', flushOnHide, { passive: true, signal });
     document.addEventListener(
       'visibilitychange',
       () => {
         if (document.visibilityState === 'hidden') flushOnHide();
       },
-      { passive: true }
+      { passive: true, signal }
     );
   }
-  return { scheduleViewportSync, flushPendingViewportFit, markPendingViewportFit };
+  return {
+    scheduleViewportSync,
+    flushPendingViewportFit,
+    markPendingViewportFit,
+    dispose: () => {
+      abort.abort();
+      if (resizeRaf !== 0) {
+        cancelAnimationFrame(resizeRaf);
+        resizeRaf = 0;
+      }
+      window.clearTimeout(rotationSettleTimer);
+      rotationSettleTimer = 0;
+      matObserver?.disconnect();
+      trayObserver?.disconnect();
+    },
+  };
 }
 
 /**
@@ -467,7 +521,7 @@ export function syncColorTrayForViewport(hasColoring: boolean, resetPhoneHidden:
     else if (resetPhoneHidden) el.hidden = true;
   }
   syncDeskPopoverTriggers();
-  syncPaintDishHeightVar();
+  schedulePaintDishHeightVar();
 }
 
 /** Wires viewport resize observers, blocked-fit latching, sticker drawer flush, and dialog close guard. */
@@ -488,15 +542,16 @@ export function wireStudioViewportLifecycle(params: {
   onEmptyColoringOrientationChange: (w: number, h: number) => void;
   onExpandedArtboard: () => void;
   onViewportClassCheck: () => void;
-  syncPanRail: () => void;
+  syncPanRail: () => boolean;
   syncColoringUi: () => void;
   onEscape: () => void;
   onHideFlush: () => void;
-  installGuard: (onResize: () => void, onClose: () => void) => void;
+  installGuard: (onResize: () => void, onClose: () => void) => { dispose: () => void } | undefined;
 }): {
   syncDisplay: (allowRotationExpand?: boolean, allowSameOrientationFit?: boolean) => void;
   flushPendingViewportFit: () => void;
   markPendingViewportFit: () => void;
+  dispose: () => void;
 } {
   const syncDisplay = (allowRotationExpand = false, allowSameOrientationFit = false) => {
     const next = syncStudioViewportLayout({
@@ -517,9 +572,9 @@ export function wireStudioViewportLifecycle(params: {
       onExpandedArtboard: params.onExpandedArtboard,
       onBeforeSync: params.onViewportClassCheck,
       onAfterSync: (coverChanged) => {
-        params.syncPanRail();
+        const railsChanged = Boolean(params.syncPanRail());
         if (coverChanged) params.syncColoringUi();
-        params.onViewportClassCheck();
+        return railsChanged || coverChanged;
       },
     });
     params.setPrevMetrics(next.metrics);
@@ -545,7 +600,7 @@ export function wireStudioViewportLifecycle(params: {
     syncCanvasBackingToDom(params.paperMat, params.stack);
     vpObs.flushPendingViewportFit();
   });
-  params.installGuard(
+  const guardHandle = params.installGuard(
     () => vpObs.scheduleViewportSync(true),
     () => vpObs.flushPendingViewportFit()
   );
@@ -553,5 +608,9 @@ export function wireStudioViewportLifecycle(params: {
     syncDisplay,
     flushPendingViewportFit: vpObs.flushPendingViewportFit,
     markPendingViewportFit: vpObs.markPendingViewportFit,
+    dispose: () => {
+      vpObs.dispose();
+      guardHandle?.dispose();
+    },
   };
 }

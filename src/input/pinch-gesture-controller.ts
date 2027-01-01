@@ -98,21 +98,31 @@ export class PinchGestureController {
     }
   }
 
+  refreshRect(canvas: HTMLCanvasElement | null | undefined): void {
+    if (!this.anchor || !canvas) return;
+    const r = canvas.getBoundingClientRect();
+    if (r.width > 20 && r.height > 20) {
+      this.anchor.canvasRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+    }
+    if (canvas.width > 0 && canvas.height > 0) {
+      this.anchor.displayWidth = canvas.width;
+      this.anchor.displayHeight = canvas.height;
+    }
+  }
+
   private flush(stack: CanvasStack): void {
     if (!this.anchor || !this.pendingFrame) return;
     const { anchor } = this;
     const { span, midX, midY } = this.pendingFrame;
     this.pendingFrame = null;
     const canvas = stack.getDisplayCanvas();
-    if (canvas) {
-      const r = canvas.getBoundingClientRect();
-      if (r.width > 20 && r.height > 20) {
-        anchor.canvasRect = { left: r.left, top: r.top, width: r.width, height: r.height };
-      }
-      if (canvas.width > 0 && canvas.height > 0) {
-        anchor.displayWidth = canvas.width;
-        anchor.displayHeight = canvas.height;
-      }
+    if (
+      canvas &&
+      canvas.width > 0 &&
+      canvas.height > 0 &&
+      (canvas.width !== anchor.displayWidth || canvas.height !== anchor.displayHeight)
+    ) {
+      this.refreshRect(canvas);
     }
 
     const nextZoom = anchor.pinchZoomEnabled

@@ -65,18 +65,54 @@ export function syncSymmetryModifierButtons(mode: SymmetryMode): void {
  */
 export class SymmetryPopover {
   private container: HTMLElement;
+  private popoverEl: HTMLElement | null;
   private shell: HTMLElement;
   private onSelect: (mode: SymmetryMode) => void;
+  private renderedTier: StudioTier | null = null;
+  private renderedMode: SymmetryMode | null = null;
 
   constructor(shell: HTMLElement, containerId: string, onSelect: (mode: SymmetryMode) => void) {
     const el = document.getElementById(containerId);
     if (!el) throw new Error(`Missing symmetry popover container #${containerId}`);
     this.container = el;
+    this.popoverEl =
+      (typeof el.closest === 'function' ? el.closest<HTMLElement>('.desk-popover') : null) ??
+      document.getElementById('symmetry-popover');
     this.shell = shell;
     this.onSelect = onSelect;
   }
 
-  render(tier: StudioTier, activeMode: SymmetryMode): void {
+  private isHidden(): boolean {
+    const pop = this.popoverEl ?? document.getElementById('symmetry-popover');
+    if (pop) return Boolean(pop.hidden);
+    return Boolean(this.container.hidden);
+  }
+
+  render(tier: StudioTier, activeMode: SymmetryMode, force = false): void {
+    if (!force && this.isHidden()) return;
+    const hasButtons = (this.container.childElementCount ?? this.container.children?.length ?? 0) > 0;
+    if (!force && this.renderedTier === tier && this.renderedMode === activeMode && hasButtons) {
+      return;
+    }
+    if (
+      !force &&
+      this.renderedTier === tier &&
+      hasButtons &&
+      typeof this.container.querySelectorAll === 'function'
+    ) {
+      const buttons = this.container.querySelectorAll<HTMLButtonElement>('[data-symmetry-mode]');
+      if (buttons.length > 0) {
+        this.renderedMode = activeMode;
+        for (const btn of buttons) {
+          const active = btn.dataset.symmetryMode === activeMode;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
+        return;
+      }
+    }
+    this.renderedTier = tier;
+    this.renderedMode = activeMode;
     const restoreFocus = captureFocusWithin(this.container);
     this.container.innerHTML = '';
     for (const mode of getSymmetryModesForTier(tier)) {
@@ -111,7 +147,7 @@ export class SymmetryPopover {
 
       bindTactileButtonTap(btn, this.shell, () => {
         // Clicking an already-active symmetry mode turns symmetry off for quick toggling
-        this.onSelect(mode !== 'none' && active ? 'none' : mode);
+        this.onSelect(mode !== 'none' && this.renderedMode === mode ? 'none' : mode);
       });
       this.container.appendChild(btn);
     }

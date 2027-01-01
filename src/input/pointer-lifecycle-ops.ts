@@ -26,6 +26,8 @@ export interface PointerLifecycleHost {
   readonly strokeSession: StrokeInputSession;
   readonly extendBatcher: StrokeExtendBatcher;
   readonly pinchCtrl: PinchGestureController;
+  viewportWidth?: number;
+  viewportHeight?: number;
   getActiveStickerDragPointerId(): number | null;
   setActiveStickerDragPointerId(id: number | null): void;
   getActiveShapePointerId(): number | null;
@@ -190,7 +192,17 @@ export function handlePointerEndOp(
   const w = Number.isFinite(e.width) ? e.width : 0;
   const h = Number.isFinite(e.height) ? e.height : 0;
   const actions = host.machine.handleUp(
-    buildPointerSampleInput(e.pointerId, pType, clientX, clientY, w, h, nowMs)
+    buildPointerSampleInput(
+      e.pointerId,
+      pType,
+      clientX,
+      clientY,
+      w,
+      h,
+      nowMs,
+      host.viewportWidth,
+      host.viewportHeight
+    )
   );
   host.dispatchActions(actions, e, host.callbacks.getParams(), nowMs);
   host.downClientPos.delete(e.pointerId);

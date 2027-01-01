@@ -150,17 +150,15 @@ export interface DabGeometry {
   toothThreshold: number;
 }
 
-/**
- * Computes responsive dab geometry from pressure, stylus tilt, and finger velocity.
- */
-export function computeDabGeometry(
+export function computeDabGeometryInto(
   tool: BrushToolId,
   baseSizePx: number,
   baseOpacity: number,
   pressure: number,
   tiltMag: number,
   tiltAzimuth: number,
-  velocityPxPerMs: number
+  velocityPxPerMs: number,
+  out: DabGeometry
 ): DabGeometry {
   const spec = BRUSH_SPECS[tool];
   const baseRadius = Math.max(1.5, baseSizePx * 0.5);
@@ -193,13 +191,36 @@ export function computeDabGeometry(
     Math.min(1, spec.defaultAlpha * baseOpacity * (0.65 + 0.35 * effectivePressure))
   );
 
-  return {
-    radiusX,
-    radiusY,
-    angleRad: tiltAzimuth,
-    alpha,
-    toothThreshold,
-  };
+  out.radiusX = radiusX;
+  out.radiusY = radiusY;
+  out.angleRad = tiltAzimuth;
+  out.alpha = alpha;
+  out.toothThreshold = toothThreshold;
+  return out;
+}
+
+/**
+ * Computes responsive dab geometry from pressure, stylus tilt, and finger velocity.
+ */
+export function computeDabGeometry(
+  tool: BrushToolId,
+  baseSizePx: number,
+  baseOpacity: number,
+  pressure: number,
+  tiltMag: number,
+  tiltAzimuth: number,
+  velocityPxPerMs: number
+): DabGeometry {
+  return computeDabGeometryInto(
+    tool,
+    baseSizePx,
+    baseOpacity,
+    pressure,
+    tiltMag,
+    tiltAzimuth,
+    velocityPxPerMs,
+    { radiusX: 0, radiusY: 0, angleRad: 0, alpha: 1, toothThreshold: 0 }
+  );
 }
 
 /**

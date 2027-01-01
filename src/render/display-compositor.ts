@@ -510,15 +510,17 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
       }
       ctx.restore();
     } else {
-      ctx.save();
-      ctx.globalCompositeOperation = layerBlendOp;
-      ctx.globalAlpha = layerAlpha;
-      for (const rc of drawRegions) {
-        const rw = Math.max(1, rc.maxX - rc.minX);
-        const rh = Math.max(1, rc.maxY - rc.minY);
-        ctx.drawImage(input.layers[i], rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+      if (input.layerHasPixels?.[i] !== false) {
+        ctx.save();
+        ctx.globalCompositeOperation = layerBlendOp;
+        ctx.globalAlpha = layerAlpha;
+        for (const rc of drawRegions) {
+          const rw = Math.max(1, rc.maxX - rc.minX);
+          const rh = Math.max(1, rc.maxY - rc.minY);
+          ctx.drawImage(input.layers[i], rc.minX, rc.minY, rw, rh, rc.minX, rc.minY, rw, rh);
+        }
+        ctx.restore();
       }
-      ctx.restore();
       for (const stroke of layerStrokes) {
         if (stroke.tool === 'eraser' || getWetCompositeOp(stroke.tool, stroke.color) === 'destination-out') {
           continue;
@@ -627,12 +629,13 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
     ctx.restore();
   }
 
-  if (showOverlays) {
+  if (showOverlays && input.ripples.length > 0) {
     const now = performance.now();
-    const activeRipples = input.ripples.filter((r) => now - r.startedAt < r.durationMs);
-    input.ripples.length = 0;
-    for (const r of activeRipples) {
-      input.ripples.push(r);
+    let writeIdx = 0;
+    for (let i = 0; i < input.ripples.length; i++) {
+      const r = input.ripples[i];
+      if (now - r.startedAt >= r.durationMs) continue;
+      input.ripples[writeIdx++] = r;
       const t = (now - r.startedAt) / r.durationMs;
       ctx.save();
       ctx.strokeStyle = r.color;
@@ -643,6 +646,7 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
       ctx.stroke();
       ctx.restore();
     }
+    input.ripples.length = writeIdx;
   }
 
   ctx.restore();

@@ -31,6 +31,8 @@ export interface SmudgeDabOptions {
 }
 
 const smudgeSlots = new Map<number, SmudgeSlot>();
+let lastSmudgeSeed = Number.NaN;
+let lastSmudgeSlot: SmudgeSlot | null = null;
 let smudgeMaskCanvas: HTMLCanvasElement | null = null;
 let smudgeSampleCanvas: HTMLCanvasElement | null = null;
 let smudgeSampleCtx: CanvasRenderingContext2D | null = null;
@@ -45,13 +47,14 @@ export function nextSmudgeRunId(): number {
 export function resetSmudgeCache(): void {
   smudgeRunCounter += 1;
   for (const slot of smudgeSlots.values()) {
+    if (slot.lastSeed === -1) continue;
     slot.lastSeed = -1;
     slot.lastDabIndex = -1;
     slot.lastRunId = -1;
     slot.ctx.setTransform(1, 0, 0, 1, 0, 0);
     slot.ctx.clearRect(0, 0, slot.canvas.width, slot.canvas.height);
   }
-  if (smudgePreviewSlot) {
+  if (smudgePreviewSlot && smudgePreviewSlot.lastSeed !== -1) {
     smudgePreviewSlot.lastSeed = -1;
     smudgePreviewSlot.lastDabIndex = -1;
     smudgePreviewSlot.lastRunId = -1;
@@ -72,6 +75,8 @@ export function disposeSmudgeCaches(): void {
     slot.canvas.height = 0;
   }
   smudgeSlots.clear();
+  lastSmudgeSeed = Number.NaN;
+  lastSmudgeSlot = null;
   smudgeMaskCanvas = null;
   smudgeSampleCanvas = null;
   smudgeSampleCtx = null;
@@ -152,10 +157,15 @@ export function cloneSmudgeSlotToPreview(seed: number): boolean {
 
 function getSmudgePickup(seed: number): SmudgeSlot | null {
   if (typeof document === 'undefined') return null;
+  if (lastSmudgeSlot && lastSmudgeSeed === seed) {
+    return lastSmudgeSlot;
+  }
   const existing = smudgeSlots.get(seed);
   if (existing) {
     smudgeSlots.delete(seed);
     smudgeSlots.set(seed, existing);
+    lastSmudgeSeed = seed;
+    lastSmudgeSlot = existing;
     return existing;
   }
   if (smudgeSlots.size >= MAX_SMUDGE_SLOTS) {
@@ -164,12 +174,18 @@ function getSmudgePickup(seed: number): SmudgeSlot | null {
       const oldest = smudgeSlots.get(oldestKey);
       smudgeSlots.delete(oldestKey);
       if (oldest) {
+        if (lastSmudgeSlot === oldest) {
+          lastSmudgeSeed = Number.NaN;
+          lastSmudgeSlot = null;
+        }
         oldest.lastSeed = -1;
         oldest.lastDabIndex = -1;
         oldest.lastRunId = -1;
         oldest.ctx.setTransform(1, 0, 0, 1, 0, 0);
         oldest.ctx.clearRect(0, 0, oldest.canvas.width, oldest.canvas.height);
         smudgeSlots.set(seed, oldest);
+        lastSmudgeSeed = seed;
+        lastSmudgeSlot = oldest;
         return oldest;
       }
     }
@@ -181,6 +197,8 @@ function getSmudgePickup(seed: number): SmudgeSlot | null {
   if (!ctx) return null;
   const slot: SmudgeSlot = { canvas, ctx, lastSeed: -1, lastDabIndex: -1, lastRunId: -1 };
   smudgeSlots.set(seed, slot);
+  lastSmudgeSeed = seed;
+  lastSmudgeSlot = slot;
   return slot;
 }
 

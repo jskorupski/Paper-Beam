@@ -3,9 +3,11 @@ import type { BrushToolId } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import { PinchGestureController } from './pinch-gesture-controller';
 import {
+  type ActionDispatchHost,
   type ActiveBrushParams,
   type ActiveTouchTakeoverMeta,
   buildPointerSampleInput,
+  type CoalescedMoveHost,
   canPromoteDeselectedTouch,
   createTouchTakeoverMeta,
   dispatchPointerMachineActions,
@@ -60,7 +62,11 @@ export class PointerController {
   private strokeSession = new StrokeInputSession();
   private extendBatcher: StrokeExtendBatcher;
   private pinchCtrl = new PinchGestureController();
+  private vpWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
+  private vpHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
   private lifecycleHost: PointerLifecycleHost;
+  private actionDispatchHost: ActionDispatchHost;
+  private coalescedMoveHost: CoalescedMoveHost;
 
   private clearPendingStickerCandidate(): PendingStickerCandidate | null {
     const pending = this.pendingStickerCandidate;
@@ -120,6 +126,8 @@ export class PointerController {
       strokeSession: this.strokeSession,
       extendBatcher: this.extendBatcher,
       pinchCtrl: this.pinchCtrl,
+      viewportWidth: this.vpWidth,
+      viewportHeight: this.vpHeight,
       getActiveStickerDragPointerId: () => this.activeStickerDragPointerId,
       setActiveStickerDragPointerId: (id) => {
         this.activeStickerDragPointerId = id;
@@ -147,6 +155,30 @@ export class PointerController {
       ownsPointer: (pid) => this.ownsPointer(pid),
       dispatchActions: (acts, ev, prms, ts) => this.dispatchActions(acts, ev, prms, ts),
       feedDownSampleToMachine: (s, ev, prms, pan) => this.feedDownSampleToMachine(s, ev, prms, pan),
+      syncToolbarLock: () => this.syncToolbarLock(),
+    };
+    this.actionDispatchHost = {
+      canvas: this.canvas,
+      stack: this.stack,
+      callbacks: this.callbacks,
+      strokeSession: this.strokeSession,
+      extendBatcher: this.extendBatcher,
+      pinchCtrl: this.pinchCtrl,
+      downClientPos: this.downClientPos,
+      fireTapOnlyTool: (tool, cx, cy) => this.fireTapOnlyTool(tool, cx, cy),
+      syncToolbarLock: () => this.syncToolbarLock(),
+    };
+    this.coalescedMoveHost = {
+      machine: this.machine,
+      stack: this.stack,
+      strokeSession: this.strokeSession,
+      extendBatcher: this.extendBatcher,
+      downClientPos: this.downClientPos,
+      viewportWidth: this.vpWidth,
+      viewportHeight: this.vpHeight,
+      ownsPointer: (pid) => this.ownsPointer(pid),
+      recordLastClientPos: (pid, x, y) => this.recordLastClientPos(pid, x, y),
+      dispatchActions: (acts, ev, prms, ts) => this.dispatchActions(acts, ev, prms, ts),
       syncToolbarLock: () => this.syncToolbarLock(),
     };
     this.attachListeners();
@@ -248,28 +280,27 @@ export class PointerController {
     params: ActiveBrushParams = this.callbacks.getParams(),
     fallbackNowMs = performance.now()
   ): void {
-    dispatchPointerMachineActions(
-      {
-        canvas: this.canvas,
-        stack: this.stack,
-        callbacks: this.callbacks,
-        strokeSession: this.strokeSession,
-        extendBatcher: this.extendBatcher,
-        pinchCtrl: this.pinchCtrl,
-        downClientPos: this.downClientPos,
-        fireTapOnlyTool: (tool, cx, cy) => this.fireTapOnlyTool(tool, cx, cy),
-        syncToolbarLock: () => this.syncToolbarLock(),
-      },
-      actions,
-      e,
-      params,
-      fallbackNowMs
-    );
+    dispatchPointerMachineActions(this.actionDispatchHost, actions, e, params, fallbackNowMs);
   }
+
+  private syncViewportDims = (): void => {
+    if (typeof window === 'undefined') return;
+    this.vpWidth = window.innerWidth;
+    this.vpHeight = window.innerHeight;
+    this.lifecycleHost.viewportWidth = this.vpWidth;
+    this.lifecycleHost.viewportHeight = this.vpHeight;
+    this.coalescedMoveHost.viewportWidth = this.vpWidth;
+    this.coalescedMoveHost.viewportHeight = this.vpHeight;
+    if (this.pinchCtrl.isActive()) this.pinchCtrl.refreshRect(this.canvas);
+  };
 
   private attachListeners(): void {
     const signal = this.listenerAbort.signal;
     attachCanvasEdgeDefense(this.stage, this.canvas, signal);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', this.syncViewportDims, { passive: true, signal });
+      window.visualViewport?.addEventListener('resize', this.syncViewportDims, { passive: true, signal });
+    }
 
     this.canvas.addEventListener(
       'pointerdown',
@@ -287,7 +318,9 @@ export class PointerController {
           e.clientY,
           Number.isFinite(e.width) ? e.width : 0,
           Number.isFinite(e.height) ? e.height : 0,
-          nowMs
+          nowMs,
+          this.vpWidth,
+          this.vpHeight
         );
 
         let promotedPendingCandidate = false;
@@ -582,22 +615,7 @@ export class PointerController {
           this.dispatchActions(downActs, pending.downEvent, params);
         }
 
-        processCoalescedPointerMove(
-          {
-            machine: this.machine,
-            stack: this.stack,
-            strokeSession: this.strokeSession,
-            extendBatcher: this.extendBatcher,
-            downClientPos: this.downClientPos,
-            ownsPointer: (pid) => this.ownsPointer(pid),
-            recordLastClientPos: (pid, x, y) => this.recordLastClientPos(pid, x, y),
-            dispatchActions: (acts, ev, prms, ts) => this.dispatchActions(acts, ev, prms, ts),
-            syncToolbarLock: () => this.syncToolbarLock(),
-          },
-          e,
-          params,
-          moveNowMs
-        );
+        processCoalescedPointerMove(this.coalescedMoveHost, e, params, moveNowMs);
       },
       { signal }
     );

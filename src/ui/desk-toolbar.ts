@@ -184,9 +184,14 @@ export function syncDeskPopoverTriggers(): void {
       btn.classList.toggle('popover-open', isOpen);
       setAttrIfChanged(btn, 'aria-pressed', symOn ? 'true' : 'false');
     } else if (btnId === 'btn-active-brush') {
-      const isBucketOrEraser = Boolean(
-        document.querySelector('.tool-btn[data-tool="bucket"].active, .tool-btn[data-tool="eraser"].active')
-      );
+      const isBucketOrEraser =
+        selectedBrushTool !== undefined
+          ? selectedBrushTool === 'bucket' || selectedBrushTool === 'eraser'
+          : Boolean(
+              document.querySelector(
+                '.tool-btn[data-tool="bucket"].active, .tool-btn[data-tool="eraser"].active'
+              )
+            );
       const isExtra = btn.dataset.extraBrushActive === 'true';
       const brushToolActive = !shapeArmed && (phone ? true : compactTablet ? !isBucketOrEraser : isExtra);
       toggleClassIfChanged(
@@ -318,8 +323,8 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: Symme
             : preset === 'xl'
               ? px >= 60
               : false;
-    el.classList.toggle('active', active);
-    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+    toggleClassIfChanged(el, 'active', active);
+    setAttrIfChanged(el, 'aria-pressed', active ? 'true' : 'false');
   }
   const pebblesRow = document.getElementById('brush-size-pebbles-row');
   if (pebblesRow) {
@@ -331,8 +336,8 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: Symme
   }
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-rainbow-sub]')) {
     const active = el.dataset.rainbowSub === prefs.rainbowSubMode;
-    el.classList.toggle('active', active);
-    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+    toggleClassIfChanged(el, 'active', active);
+    setAttrIfChanged(el, 'aria-pressed', active ? 'true' : 'false');
   }
   for (const btn of document.querySelectorAll<HTMLElement>('.tool-btn[data-tool="rainbow_glitter"]')) {
     const pips = btn.querySelectorAll<HTMLElement>('.pips-2-mini .pip');
@@ -341,8 +346,8 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: Symme
   }
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-paper-stock]')) {
     const active = el.dataset.paperStock === prefs.activePaper;
-    el.classList.toggle('active', active);
-    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+    toggleClassIfChanged(el, 'active', active);
+    setAttrIfChanged(el, 'aria-pressed', active ? 'true' : 'false');
   }
   syncSymmetryModifierButtons(symmetryMode);
   syncRailBrushSizeButton(prefs);

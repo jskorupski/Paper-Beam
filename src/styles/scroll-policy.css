@@ -179,7 +179,7 @@ body.high-contrast {
   }
 }
 
-@supports not (container-type: scroll-state) {
+@supports (not (container-type: scroll-state)) and (animation-timeline: scroll()) {
   .brush-scroll-body::before,
   .brush-scroll-body::after,
   .sticker-maker-panel::before,
@@ -218,25 +218,10 @@ body.high-contrast {
   }
 }
 
-/* Scrollability local/scroll background shadow hints on multi-column CSS Grid lists */
+/* Clean themed scroll backgrounds on multi-column CSS Grid lists (zero background-attachment: local CPU repaints) */
 .coloring-pages-grid,
 .sticker-gallery-grid,
 .gallery-grid {
   padding-right: 6px;
-  background:
-    linear-gradient(var(--ceramic-cream) 30%, transparent) top / 100% 24px no-repeat local,
-    linear-gradient(transparent, var(--ceramic-cream) 70%) bottom / 100% 24px no-repeat local,
-    radial-gradient(
-      farthest-side at 50% 0,
-      color-mix(in srgb, var(--espresso-ink) 18%, transparent),
-      transparent
-    )
-    top / 100% 10px no-repeat,
-    radial-gradient(
-      farthest-side at 50% 100%,
-      color-mix(in srgb, var(--espresso-ink) 18%, transparent),
-      transparent
-    )
-    bottom / 100% 10px no-repeat,
-    var(--ceramic-cream);
+  background-color: var(--ceramic-cream);
 }

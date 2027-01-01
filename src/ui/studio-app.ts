@@ -256,8 +256,8 @@ export class StudioApp {
         this.syncToolUi();
         this.syncColoringUi();
       }
-      Desk.syncContainerScrollCue(document.getElementById('tool-rail'));
-      Desk.syncContainerScrollCue(this.rack);
+      Desk.scheduleContainerScrollCue(document.getElementById('tool-rail'));
+      Desk.scheduleContainerScrollCue(this.rack);
     };
     const vpLife = VpSync.wireStudioViewportLifecycle({
       shell: this.shell,
@@ -544,7 +544,11 @@ export class StudioApp {
   private onPopoverShown = (id: string): void => {
     if (id === 'layers-popover') this.modals.tierController.renderLayersPopover();
     if (id === 'brush-popover') {
+      this.modals.tierController.renderBrushControls(this.prefs);
       this.modals.patternPicker.onBrushPopoverOpen(this.prefs, this.stack.getActivePatternId());
+    }
+    if (id === 'symmetry-popover') {
+      this.modals.symmetryPopover.render(this.prefs.tier, this.stack.getSymmetryMode());
     }
   };
   private openPopover = (id: string): void =>
@@ -569,7 +573,7 @@ export class StudioApp {
     this.activePaletteTab = 'brights';
     this.syncPaletteTabsUi();
     this.renderSwatches();
-    VpSync.syncPaintDishHeightVar(this.shell);
+    VpSync.schedulePaintDishHeightVar(this.shell);
     this.stack.invalidateCachedRect();
     VpSync.syncCanvasBackingToDom(this.paperMat, this.stack);
     return true;
@@ -620,6 +624,6 @@ export class StudioApp {
     this.applyBodyPrefs();
     this.syncAllUi();
     this.syncDisplay?.(true);
-    Desk.syncContainerScrollCue(document.getElementById('tool-rail'));
+    Desk.scheduleContainerScrollCue(document.getElementById('tool-rail'));
   }
 }

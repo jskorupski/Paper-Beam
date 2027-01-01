@@ -25,7 +25,16 @@ export function isIosStandalonePwa(): boolean {
   );
 }
 
-export function installViewportGuard(onResizeCallback: () => void, onDialogClose?: () => void): void {
+export interface ViewportGuardHandle {
+  dispose: () => void;
+}
+
+export function installViewportGuard(
+  onResizeCallback: () => void,
+  onDialogClose?: () => void
+): ViewportGuardHandle {
+  const abort = new AbortController();
+  const { signal } = abort;
   let orientTimer = 0;
   let resumeTimer = 0;
   let lastInnerWidth = window.innerWidth;
@@ -46,37 +55,64 @@ export function installViewportGuard(onResizeCallback: () => void, onDialogClose
   };
 
   syncHeight();
-  window.addEventListener('resize', () => syncHeight(false));
-  window.addEventListener('pageshow', () => syncHeight(false));
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
+  window.addEventListener('resize', () => syncHeight(false), { passive: true, signal });
+  window.addEventListener('pageshow', () => syncHeight(false), { passive: true, signal });
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (document.visibilityState === 'visible') {
+        syncHeight(false);
+        window.clearTimeout(resumeTimer);
+        resumeTimer = window.setTimeout(() => syncHeight(false), 120);
+      }
+    },
+    { passive: true, signal }
+  );
+  window.addEventListener(
+    'orientationchange',
+    () => {
       syncHeight(false);
-      window.clearTimeout(resumeTimer);
-      resumeTimer = window.setTimeout(() => syncHeight(false), 120);
-    }
-  });
-  window.addEventListener('orientationchange', () => {
-    syncHeight(false);
-    window.clearTimeout(orientTimer);
-    orientTimer = window.setTimeout(() => syncHeight(false), 140);
-  });
-  window.visualViewport?.addEventListener('resize', () => syncHeight(false));
-  document.addEventListener('close', () => requestAnimationFrame(() => syncHeight(true)), true);
+      window.clearTimeout(orientTimer);
+      orientTimer = window.setTimeout(() => syncHeight(false), 140);
+    },
+    { passive: true, signal }
+  );
+  window.visualViewport?.addEventListener('resize', () => syncHeight(false), { passive: true, signal });
+  document.addEventListener(
+    'close',
+    () => {
+      if (signal.aborted) return;
+      requestAnimationFrame(() => {
+        if (!signal.aborted) syncHeight(true);
+      });
+    },
+    { capture: true, signal }
+  );
 
   // Prevent Safari pinch/gesture zoom & desktop ctrl+wheel zoom (touch-action handles touch scrolling on compositor)
   const prevent = (e: Event) => e.preventDefault();
-  document.addEventListener('gesturestart', prevent, { passive: false });
-  document.addEventListener('gesturechange', prevent, { passive: false });
-  document.addEventListener('gestureend', prevent, { passive: false });
+  document.addEventListener('gesturestart', prevent, { passive: false, signal });
+  document.addEventListener('gesturechange', prevent, { passive: false, signal });
+  document.addEventListener('gestureend', prevent, { passive: false, signal });
   if (typeof window.matchMedia !== 'function' || window.matchMedia('(pointer: fine)').matches) {
     window.addEventListener(
       'wheel',
       (e) => {
         if (e.ctrlKey) e.preventDefault();
       },
-      { passive: false }
+      { passive: false, signal }
     );
   }
+
+  return {
+    dispose: () => {
+      abort.abort();
+      window.clearTimeout(orientTimer);
+      window.clearTimeout(resumeTimer);
+      orientTimer = 0;
+      resumeTimer = 0;
+    },
+  };
 }
 
 /** Attaches `#canvas-stage`-scoped Safari edge-swipe/Scribble prevention and canvas touchmove lock. */

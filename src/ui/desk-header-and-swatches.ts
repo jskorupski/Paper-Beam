@@ -8,7 +8,7 @@ import {
   isLightSwatchHex,
   isPhoneViewport,
 } from './a11y-focus-helpers';
-import { PAPER_SHORT_NAMES, SYMMETRY_SHORT_NAMES, syncContainerScrollCue } from './desk-tool-grid';
+import { PAPER_SHORT_NAMES, SYMMETRY_SHORT_NAMES, scheduleContainerScrollCue } from './desk-tool-grid';
 import {
   setAttrIfChanged,
   setElementHidden,
@@ -202,6 +202,15 @@ export function shouldHighlightSolidSwatch(
   return true;
 }
 
+interface SwatchRackMemoState {
+  tab: PaletteTabId;
+  recentKey: string;
+  onSelectColor: (hex: string) => void;
+  onSelectRainbowSwirl: () => void;
+}
+
+const swatchRackMemo = new WeakMap<HTMLElement, SwatchRackMemoState>();
+
 /** Renders the desktop/mobile swatch strip for Brights (with Rainbow Swirl) or Softs + recent colors. */
 export function renderDeskSwatches(
   rack: HTMLElement,
@@ -215,8 +224,6 @@ export function renderDeskSwatches(
     onSelectRainbowSwirl: () => void;
   }
 ): void {
-  const restoreFocus = captureFocusWithin(rack);
-  rack.innerHTML = '';
   const whiteSwatch = SWATCH_PALETTE.find((s) => s.id === 'white');
   const effectiveTab: PaletteTabId =
     opts.paletteTab === 'mix' && prefs.tier !== 'studio' ? 'brights' : opts.paletteTab;
@@ -226,29 +233,69 @@ export function renderDeskSwatches(
     prefs.rainbowSubMode,
     Boolean(opts.hasActivePattern)
   );
+  const targetHex = prefs.activeColor.toUpperCase();
+  const isRainbow = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
 
+  let softList: SwatchDef[] | null = null;
+  let recentExtra: string[] = [];
+  let recentKey = '';
   if (effectiveTab === 'softs') {
-    const softList = SWATCH_PALETTE.filter((s) => s.tab === 'pastel' || s.tab === 'nature');
+    softList = SWATCH_PALETTE.filter((s) => s.tab === 'pastel' || s.tab === 'nature');
     const softHexSet = new Set(softList.map((s) => s.hex.toUpperCase()));
     if (whiteSwatch) softHexSet.add(whiteSwatch.hex.toUpperCase());
+    recentExtra = opts.recentColors.filter((hex) => !softHexSet.has(hex.toUpperCase())).slice(0, 3);
+    recentKey = recentExtra.map((hex) => hex.toUpperCase()).join(',');
+  }
 
+  const prevMemo = swatchRackMemo.get(rack);
+  const hasButtons = (rack.childElementCount ?? rack.children?.length ?? 0) > 0;
+  if (
+    prevMemo &&
+    prevMemo.tab === effectiveTab &&
+    prevMemo.recentKey === recentKey &&
+    hasButtons &&
+    typeof rack.querySelectorAll === 'function'
+  ) {
+    prevMemo.onSelectColor = opts.onSelectColor;
+    prevMemo.onSelectRainbowSwirl = opts.onSelectRainbowSwirl;
+    for (const btn of rack.querySelectorAll<HTMLButtonElement>('.swatch-btn')) {
+      const active =
+        btn.dataset.swatchId === 'rainbow-swirl'
+          ? isRainbow
+          : allowSolidActive && btn.dataset.swatchHex === targetHex;
+      toggleClassIfChanged(btn, 'active', active);
+      setAttrIfChanged(btn, 'aria-pressed', active ? 'true' : 'false');
+    }
+    return;
+  }
+
+  const memo: SwatchRackMemoState = {
+    tab: effectiveTab,
+    recentKey,
+    onSelectColor: opts.onSelectColor,
+    onSelectRainbowSwirl: opts.onSelectRainbowSwirl,
+  };
+  swatchRackMemo.set(rack, memo);
+
+  const restoreFocus = captureFocusWithin(rack);
+  rack.innerHTML = '';
+
+  if (effectiveTab === 'softs' && softList) {
     for (const sw of softList) {
-      const isActive = allowSolidActive && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const isActive = allowSolidActive && sw.hex.toUpperCase() === targetHex;
       appendSwatchButton(rack, shell, sw, isActive, () => {
-        opts.onSelectColor(sw.hex);
+        memo.onSelectColor(sw.hex);
       });
     }
     if (whiteSwatch) {
-      const isWhiteActive =
-        allowSolidActive && whiteSwatch.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const isWhiteActive = allowSolidActive && whiteSwatch.hex.toUpperCase() === targetHex;
       appendSwatchButton(rack, shell, whiteSwatch, isWhiteActive, () => {
-        opts.onSelectColor(whiteSwatch.hex);
+        memo.onSelectColor(whiteSwatch.hex);
       });
     }
     const recentShapes: readonly SwatchDef['shapeHint'][] = ['circle', 'triangle', 'square'];
-    const recentExtra = opts.recentColors.filter((hex) => !softHexSet.has(hex.toUpperCase())).slice(0, 3);
     recentExtra.forEach((hex, idx) => {
-      const isActive = allowSolidActive && hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const isActive = allowSolidActive && hex.toUpperCase() === targetHex;
       const recSw: SwatchDef = {
         id: `recent-${idx}`,
         hex,
@@ -257,21 +304,20 @@ export function renderDeskSwatches(
         tab: 'pastel',
       };
       const recBtn = appendSwatchButton(rack, shell, recSw, isActive, () => {
-        opts.onSelectColor(hex);
+        memo.onSelectColor(hex);
       });
       recBtn.dataset.swatchTone = isLightSwatchHex(hex) ? 'light' : 'dark';
     });
   } else {
     const coreSwatches = SWATCH_PALETTE.filter((s) => s.tab === 'play');
     for (const sw of coreSwatches) {
-      const isActive = allowSolidActive && sw.hex.toUpperCase() === prefs.activeColor.toUpperCase();
+      const isActive = allowSolidActive && sw.hex.toUpperCase() === targetHex;
       appendSwatchButton(rack, shell, sw, isActive, () => {
-        opts.onSelectColor(sw.hex);
+        memo.onSelectColor(sw.hex);
       });
     }
     const rainbowBtn = document.createElement('button');
     rainbowBtn.type = 'button';
-    const isRainbow = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
     rainbowBtn.className = isRainbow ? 'swatch-btn active' : 'swatch-btn';
     rainbowBtn.dataset.touchRole = 'primary';
     rainbowBtn.dataset.swatchId = 'rainbow-swirl';
@@ -282,11 +328,11 @@ export function renderDeskSwatches(
       'conic-gradient(#ee3233, #ff7a1a, #fcd116, #00a86b, #00aeef, #7b4bb7, #ff69b4, #ee3233)'
     );
     bindTactileButtonTap(rainbowBtn, shell, () => {
-      opts.onSelectRainbowSwirl();
+      memo.onSelectRainbowSwirl();
     });
     rack.appendChild(rainbowBtn);
   }
 
-  syncContainerScrollCue(rack);
+  scheduleContainerScrollCue(rack);
   restoreFocus();
 }

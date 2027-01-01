@@ -1,9 +1,9 @@
-import { BRUSH_SPECS, computeDabGeometry, computeRainbowHue } from '../core/brush-math';
+import { BRUSH_SPECS, computeDabGeometryInto, computeRainbowHue, type DabGeometry } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba, hslToCss } from '../core/prng';
 import type { RegionClipMask } from '../core/region-mask';
 import type { SampledDab } from '../core/spline';
 import type { BrushEdgeMode, BrushToolId, RainbowSubMode } from '../core/types';
-import { getSoftRadialSprite, renderAdvancedBrushDab } from './advanced-brushes';
+import { type AdvancedDabParams, getSoftRadialSprite, renderAdvancedBrushDab } from './advanced-brushes';
 import {
   disposeReusableDabScratch,
   drawRoundedRectNib,
@@ -138,6 +138,30 @@ function renderCrayonDabDirect(
   ctx.restore();
 }
 
+const dabGeomScratch: DabGeometry = {
+  radiusX: 4,
+  radiusY: 4,
+  angleRad: 0,
+  alpha: 1,
+  toothThreshold: 60,
+};
+const advPrecomputedScratch: NonNullable<AdvancedDabParams['precomputed']> = {
+  radiusX: 4,
+  radiusY: 4,
+  alpha: 1,
+  angleRad: 0,
+  rng: undefined,
+};
+const advParamsScratch: AdvancedDabParams = {
+  tool: 'chalk',
+  color: '#000000',
+  sizePx: 20,
+  opacity: 1,
+  strokeSeed: 0,
+  dabIndex: 0,
+  precomputed: advPrecomputedScratch,
+};
+
 /**
  * Stamps one deterministic dab onto `ctx` (either a Paint Layer or a WetTilePool tile shifted by `originX, originY`).
  */
@@ -150,14 +174,15 @@ export function renderBrushDab(
 ): void {
   const lx = dab.x - originX;
   const ly = dab.y - originY;
-  const geom = computeDabGeometry(
+  const geom = computeDabGeometryInto(
     params.tool,
     params.sizePx,
     params.opacity,
     dab.p,
     dab.t,
     dab.a,
-    dab.velocityPxPerMs
+    dab.velocityPxPerMs,
+    dabGeomScratch
   );
 
   switch (params.tool) {
@@ -358,39 +383,33 @@ export function renderBrushDab(
     case 'fineliner':
     case 'smudge':
     case 'pattern_brush': {
-      const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
       const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
-      renderAdvancedBrushDab(
-        ctx,
-        dab,
-        {
-          tool: params.tool,
-          color: params.color,
-          sizePx: params.sizePx,
-          opacity: params.opacity,
-          brushEdge: params.brushEdge,
-          strokeSeed: params.strokeSeed,
-          dabIndex: params.dabIndex,
-          prevX: params.prevX,
-          prevY: params.prevY,
-          patternTile: params.patternTile,
-          sourceLayerCtx: params.sourceLayerCtx,
-          clipMask: params.clipMask,
-          wetTileLookup: params.wetTileLookup,
-          maskOutputToClip: params.maskOutputToClip,
-          useSmudgePreviewSlot: params.useSmudgePreviewSlot,
-          smudgeRunId: params.smudgeRunId,
-          precomputed: {
-            radiusX: geom.radiusX,
-            radiusY: geom.radiusY,
-            alpha: geom.alpha,
-            angleRad: moveAngle,
-            rng,
-          },
-        },
-        originX,
-        originY
-      );
+      advPrecomputedScratch.radiusX = geom.radiusX;
+      advPrecomputedScratch.radiusY = geom.radiusY;
+      advPrecomputedScratch.alpha = geom.alpha;
+      advPrecomputedScratch.angleRad = moveAngle;
+      advPrecomputedScratch.rng = undefined;
+      advParamsScratch.tool = params.tool;
+      advParamsScratch.color = params.color;
+      advParamsScratch.sizePx = params.sizePx;
+      advParamsScratch.opacity = params.opacity;
+      advParamsScratch.brushEdge = params.brushEdge;
+      advParamsScratch.strokeSeed = params.strokeSeed;
+      advParamsScratch.dabIndex = params.dabIndex;
+      advParamsScratch.prevX = params.prevX;
+      advParamsScratch.prevY = params.prevY;
+      advParamsScratch.patternTile = params.patternTile;
+      advParamsScratch.sourceLayerCtx = params.sourceLayerCtx;
+      advParamsScratch.clipMask = params.clipMask;
+      advParamsScratch.wetTileLookup = params.wetTileLookup;
+      advParamsScratch.maskOutputToClip = params.maskOutputToClip;
+      advParamsScratch.useSmudgePreviewSlot = params.useSmudgePreviewSlot;
+      advParamsScratch.smudgeRunId = params.smudgeRunId;
+      renderAdvancedBrushDab(ctx, dab, advParamsScratch, originX, originY);
+      advParamsScratch.patternTile = undefined;
+      advParamsScratch.sourceLayerCtx = undefined;
+      advParamsScratch.clipMask = undefined;
+      advParamsScratch.wetTileLookup = undefined;
       return;
     }
 

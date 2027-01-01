@@ -32,6 +32,12 @@ export class PanRailController {
   private scrubThumbPx = 44;
   private trackSpanH = 0;
   private trackSpanV = 0;
+  private lastThumbSizeH = '';
+  private lastThumbTxH = '';
+  private lastAriaNowH = '';
+  private lastThumbSizeV = '';
+  private lastThumbTyV = '';
+  private lastAriaNowV = '';
   private lastGridW = 0;
   private lastGridH = 0;
   private lastMatW = 1;
@@ -282,10 +288,30 @@ export class PanRailController {
     }
   }
 
+  private ensureTrackSpans(
+    showH: boolean,
+    showV: boolean,
+    wasVisibleH: boolean,
+    wasVisibleV: boolean,
+    fallbackH: number,
+    fallbackV: number
+  ): void {
+    const needH = showH && (this.trackSpanH <= 0 || !wasVisibleH);
+    const needV = showV && (this.trackSpanV <= 0 || !wasVisibleV);
+    // Batch both track layout reads before any thumb style writes to avoid read->write->read reflows.
+    const measuredH = needH && this.trackH ? this.trackH.clientWidth : 0;
+    const measuredV = needV && this.trackV ? this.trackV.clientHeight : 0;
+    if (needH) {
+      this.trackSpanH = measuredH > 0 ? measuredH : Math.max(44, fallbackH - 4);
+    }
+    if (needV) {
+      this.trackSpanV = measuredV > 0 ? measuredV : Math.max(44, fallbackV - 4);
+    }
+  }
+
   private applyRailState(
     axis: 'x' | 'y',
     rail: HTMLElement | null,
-    track: HTMLElement | null,
     thumb: HTMLElement | null,
     visible: boolean,
     thumbRatio: number,
@@ -299,19 +325,47 @@ export class PanRailController {
       rail.hidden = nextHidden;
     }
     if (thumb && visible) {
-      let span = axis === 'x' ? this.trackSpanH : this.trackSpanV;
-      if (span <= 0 || !prevVisible) {
-        const measured = track ? (axis === 'x' ? track.clientWidth : track.clientHeight) : 0;
-        span = measured > 0 ? measured : Math.max(44, fallbackSpan - 4);
-        if (axis === 'x') this.trackSpanH = span;
-        else this.trackSpanV = span;
-      }
+      const span =
+        axis === 'x'
+          ? this.trackSpanH > 0
+            ? this.trackSpanH
+            : Math.max(44, fallbackSpan - 4)
+          : this.trackSpanV > 0
+            ? this.trackSpanV
+            : Math.max(44, fallbackSpan - 4);
       const thumbPx = Math.max(44, Math.min(span, span * thumbRatio));
       const txPx = Math.round(Math.max(0, span - thumbPx) * norm * 10) / 10;
       const pct = Math.round(thumbRatio * 1000) / 10;
-      thumb.style.setProperty('--thumb-size', `${pct}%`);
-      thumb.style.setProperty(axis === 'x' ? '--thumb-tx' : '--thumb-ty', `${txPx}px`);
-      rail.setAttribute('aria-valuenow', String(Math.round(norm * 100)));
+      const sizeStr = `${pct}%`;
+      const txStr = `${txPx}px`;
+      const ariaStr = String(Math.round(norm * 100));
+      if (axis === 'x') {
+        if (sizeStr !== this.lastThumbSizeH) {
+          this.lastThumbSizeH = sizeStr;
+          thumb.style.setProperty('--thumb-size', sizeStr);
+        }
+        if (txStr !== this.lastThumbTxH) {
+          this.lastThumbTxH = txStr;
+          thumb.style.setProperty('--thumb-tx', txStr);
+        }
+        if (ariaStr !== this.lastAriaNowH) {
+          this.lastAriaNowH = ariaStr;
+          rail.setAttribute('aria-valuenow', ariaStr);
+        }
+      } else {
+        if (sizeStr !== this.lastThumbSizeV) {
+          this.lastThumbSizeV = sizeStr;
+          thumb.style.setProperty('--thumb-size', sizeStr);
+        }
+        if (txStr !== this.lastThumbTyV) {
+          this.lastThumbTyV = txStr;
+          thumb.style.setProperty('--thumb-ty', txStr);
+        }
+        if (ariaStr !== this.lastAriaNowV) {
+          this.lastAriaNowV = ariaStr;
+          rail.setAttribute('aria-valuenow', ariaStr);
+        }
+      }
     }
     if (visible && !prevVisible) this.pulseEntrance(rail);
     return visible;
@@ -342,10 +396,17 @@ export class PanRailController {
         normX: ov.normX,
         normY: ov.normY,
       };
+      this.ensureTrackSpans(
+        this.prevVisibleH,
+        this.prevVisibleV,
+        this.prevVisibleH,
+        this.prevVisibleV,
+        this.lastMatW,
+        this.lastMatH
+      );
       this.applyRailState(
         'x',
         this.railH,
-        this.trackH,
         this.thumbH,
         this.prevVisibleH,
         ov.thumbRatioX,
@@ -356,7 +417,6 @@ export class PanRailController {
       this.applyRailState(
         'y',
         this.railV,
-        this.trackV,
         this.thumbV,
         this.prevVisibleV,
         ov.thumbRatioY,
@@ -400,27 +460,28 @@ export class PanRailController {
     if (this.railV && this.railV.hidden !== !layout.showV) {
       this.railV.hidden = !layout.showV;
     }
+    const fallbackH = layout.showV ? Math.max(44, grid.width - slot) : grid.width;
+    const fallbackV = layout.showH ? Math.max(44, grid.height - slot) : grid.height;
+    this.ensureTrackSpans(layout.showH, layout.showV, wasVisibleH, wasVisibleV, fallbackH, fallbackV);
     this.prevVisibleH = this.applyRailState(
       'x',
       this.railH,
-      this.trackH,
       this.thumbH,
       layout.showH,
       layout.thumbRatioX,
       layout.normX,
-      this.prevVisibleH,
-      layout.showV ? Math.max(44, grid.width - slot) : grid.width
+      wasVisibleH,
+      fallbackH
     );
     this.prevVisibleV = this.applyRailState(
       'y',
       this.railV,
-      this.trackV,
       this.thumbV,
       layout.showV,
       layout.thumbRatioY,
       layout.normY,
-      this.prevVisibleV,
-      layout.showH ? Math.max(44, grid.height - slot) : grid.height
+      wasVisibleV,
+      fallbackV
     );
     return this.prevVisibleH !== wasVisibleH || this.prevVisibleV !== wasVisibleV;
   }

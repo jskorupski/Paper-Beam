@@ -175,6 +175,8 @@ export function syncBrightsRackSelection(
   }
 }
 
+let paintDishHeightRaf = 0;
+
 /** Publishes the live docked Paint Dish height onto `#app-shell` so bottom popovers clear 1- or 2-row dishes. */
 export function syncPaintDishHeightVar(
   shell: HTMLElement | null = document.getElementById('app-shell')
@@ -192,6 +194,22 @@ export function syncPaintDishHeightVar(
       shell.style.setProperty('--paint-dish-height', val);
     }
   }
+}
+
+/** Coalesces `--paint-dish-height` measurements onto one rAF to avoid post-write forced reflows. */
+export function schedulePaintDishHeightVar(
+  shell: HTMLElement | null = document.getElementById('app-shell')
+): void {
+  if (!shell) return;
+  if (typeof requestAnimationFrame !== 'function') {
+    syncPaintDishHeightVar(shell);
+    return;
+  }
+  if (paintDishHeightRaf !== 0) return;
+  paintDishHeightRaf = requestAnimationFrame(() => {
+    paintDishHeightRaf = 0;
+    syncPaintDishHeightVar(shell);
+  });
 }
 
 const lastAppliedThemeHc = new WeakMap<HTMLElement, { theme: string; hc: boolean }>();
@@ -244,7 +262,7 @@ export function applyStudioBodyPrefs(params: {
   sound.setEnabled(prefs.sfxEnabled);
   haptics.setEnabled(prefs.hapticsEnabled);
   parentGate.syncFromPrefs();
-  syncPaintDishHeightVar(shell);
+  schedulePaintDishHeightVar(shell);
   stack?.invalidateCachedRect();
   if (visualThemeChanged) stack?.redraw(true);
 }

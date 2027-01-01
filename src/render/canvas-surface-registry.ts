@@ -70,6 +70,12 @@ export class CanvasSurfaceRegistry {
   trackBitmap(id: string, bitmap: ImageBitmap): void {
     this.releaseBitmap(id);
     const bytes = bitmap.width * bitmap.height * 4;
+    const projected = this.getTotalBytes() + bytes;
+    if (projected > MAX_BACKING_STORE_BYTES) {
+      throw new Error(
+        `CANVAS-MEM-01 budget exceeded tracking bitmap "${id}" (${Math.round(projected / 1048576)}MB > 96MB)`
+      );
+    }
     this.bitmaps.set(id, { bitmap, bytes });
   }
 

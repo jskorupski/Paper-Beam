@@ -337,6 +337,8 @@ export interface CoalescedMoveHost {
   strokeSession: StrokeInputSession;
   extendBatcher: StrokeExtendBatcher;
   downClientPos: Map<number, { x: number; y: number }>;
+  viewportWidth?: number;
+  viewportHeight?: number;
   ownsPointer: (pointerId: number) => boolean;
   recordLastClientPos: (pointerId: number, x: number, y: number) => void;
   dispatchActions: (
@@ -398,7 +400,17 @@ export function processCoalescedPointerMove(
       host.machine.refreshPenActivity(sampleTs);
     }
     const actions = host.machine.handleMove(
-      buildPointerSampleInput(e.pointerId, pType, sampleX, sampleY, sampleW, sampleH, sampleTs),
+      buildPointerSampleInput(
+        e.pointerId,
+        pType,
+        sampleX,
+        sampleY,
+        sampleW,
+        sampleH,
+        sampleTs,
+        host.viewportWidth,
+        host.viewportHeight
+      ),
       { pinchZoomEnabled: params.pinchZoomEnabled, allowTwoFingerPan }
     );
     if (host.machine.isPalmRejected(e.pointerId)) {
@@ -453,7 +465,9 @@ export function buildPointerSampleInput(
   clientY: number,
   width: number,
   height: number,
-  timestampMs: number
+  timestampMs: number,
+  viewportWidth = window.innerWidth,
+  viewportHeight = window.innerHeight
 ): PointerSampleInput {
   return {
     pointerId,
@@ -463,8 +477,8 @@ export function buildPointerSampleInput(
     width,
     height,
     timestampMs,
-    viewportWidth: window.innerWidth,
-    viewportHeight: window.innerHeight,
+    viewportWidth,
+    viewportHeight,
   };
 }
 

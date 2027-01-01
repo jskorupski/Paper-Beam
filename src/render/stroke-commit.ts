@@ -52,6 +52,7 @@ export function commitWetToolStroke(params: {
       clipMask,
       strokeCacheId: pointerId >= 0 ? pointerId : undefined,
       getNeighborVersion: (tx, ty) => wetPool.getStrokeTile(pointerId, tx, ty)?.version ?? -1,
+      populateCache: false,
     });
     if (pointerId >= 0) clearWatercolorStrokeCache(pointerId);
     wetPool.rollbackStroke(pointerId);

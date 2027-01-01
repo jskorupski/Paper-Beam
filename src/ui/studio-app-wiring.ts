@@ -253,26 +253,30 @@ export function createStudioPanRailAndCameraSync(h: StudioWiringHost): PanRailCo
   });
   let cameraUiRaf = 0;
   let lastCameraZoomed = false;
+  let pendingZoomTransition = false;
   const flushCameraUi = () => {
     h.syncColoringUi();
-    h.stack.invalidateCachedRect();
     VpSync.syncCanvasBackingToDom(h.paperMat, h.stack);
+  };
+  const runCameraUiTick = () => {
+    cameraUiRaf = 0;
+    const zoomedChanged = pendingZoomTransition;
+    pendingZoomTransition = false;
+    const railsChanged = panRailCtrl.sync();
+    if (zoomedChanged || railsChanged) flushCameraUi();
   };
   h.stack.onCameraChange = () => {
     const nextZoomed = h.stack.getZoom() > 1.01;
     if (nextZoomed !== lastCameraZoomed) {
       lastCameraZoomed = nextZoomed;
-      if (cameraUiRaf !== 0) cancelAnimationFrame(cameraUiRaf);
-      cameraUiRaf = 0;
-      panRailCtrl.sync();
-      flushCameraUi();
+      pendingZoomTransition = true;
+    }
+    if (typeof requestAnimationFrame !== 'function') {
+      runCameraUiTick();
       return;
     }
     if (cameraUiRaf !== 0) return;
-    cameraUiRaf = requestAnimationFrame(() => {
-      cameraUiRaf = 0;
-      if (panRailCtrl.sync()) flushCameraUi();
-    });
+    cameraUiRaf = requestAnimationFrame(runCameraUiTick);
   };
   return panRailCtrl;
 }

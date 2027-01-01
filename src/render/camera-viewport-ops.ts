@@ -151,6 +151,46 @@ export function getSheetClientRectOp(h: ViewportCameraHost): {
   };
 }
 
+let pixelProbeCanvas: HTMLCanvasElement | null = null;
+let pixelProbeCtx: CanvasRenderingContext2D | null = null;
+let pixelProbeDoc: Document | null = null;
+
+function getPixelProbeCtx(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (
+    !pixelProbeCanvas ||
+    !pixelProbeCtx ||
+    pixelProbeDoc !== document ||
+    pixelProbeCanvas.width !== 1 ||
+    pixelProbeCanvas.height !== 1
+  ) {
+    const c = document.createElement('canvas');
+    c.width = 1;
+    c.height = 1;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    if (!ctx) {
+      c.width = 0;
+      c.height = 0;
+      return null;
+    }
+    pixelProbeCanvas = c;
+    pixelProbeCtx = ctx;
+    pixelProbeDoc = document;
+  }
+  return pixelProbeCtx;
+}
+
+/** Releases the shared 1×1 pixel-probe scratch canvas used for eyedropper & readback checks. */
+export function disposePixelProbeScratch(): void {
+  if (pixelProbeCanvas) {
+    pixelProbeCanvas.width = 0;
+    pixelProbeCanvas.height = 0;
+  }
+  pixelProbeCanvas = null;
+  pixelProbeCtx = null;
+  pixelProbeDoc = null;
+}
+
 /** Reads a single RGBA display pixel at logical `(lx, ly)` without demoting `#studio-canvas`. */
 export function readPixelWithCameraOp(
   h: ViewportCameraHost,
@@ -162,19 +202,13 @@ export function readPixelWithCameraOp(
   const pt = logicalToDisplayPoint(getCameraTransformOp(h), lx, ly);
   const ix = Math.max(0, Math.min(dw - 1, Math.round(pt.x)));
   const iy = Math.max(0, Math.min(dh - 1, Math.round(pt.y)));
-  const tmp = document.createElement('canvas');
-  tmp.width = 1;
-  tmp.height = 1;
-  try {
-    const rCtx = tmp.getContext('2d', { willReadFrequently: true });
-    if (!rCtx) return [0, 0, 0, 255];
-    rCtx.drawImage(h.displayCanvas, ix, iy, 1, 1, 0, 0, 1, 1);
-    const d = rCtx.getImageData(0, 0, 1, 1).data;
-    return [d[0], d[1], d[2], d[3]];
-  } finally {
-    tmp.width = 0;
-    tmp.height = 0;
-  }
+  const rCtx = getPixelProbeCtx();
+  if (!rCtx) return [0, 0, 0, 255];
+  if (typeof rCtx.setTransform === 'function') rCtx.setTransform(1, 0, 0, 1, 0, 0);
+  if (typeof rCtx.clearRect === 'function') rCtx.clearRect(0, 0, 1, 1);
+  rCtx.drawImage(h.displayCanvas, ix, iy, 1, 1, 0, 0, 1, 1);
+  const d = rCtx.getImageData(0, 0, 1, 1).data;
+  return [d[0], d[1], d[2], d[3]];
 }
 
 /**
@@ -284,6 +318,8 @@ export function renderStackFrameOp(params: {
   rippleCount: number;
   symmetryGuideFade: SymmetryGuideFadeController;
   symmetryActiveShape?: boolean;
+  onScheduleHoldWake?: (delayMs: number) => void;
+  onCancelHoldWake?: () => void;
 }): boolean {
   const {
     camHost,
@@ -295,18 +331,33 @@ export function renderStackFrameOp(params: {
     rippleCount,
     symmetryGuideFade,
     symmetryActiveShape,
+    onScheduleHoldWake,
+    onCancelHoldWake,
   } = params;
+  const hasContentDirty = dirtyTracker.fullFrameDirty || dirtyTracker.dirtyRects.length > 0;
   const guide = includeTransientOverlays
     ? symmetryGuideFade.step(
         symmetryMode,
         Boolean(symmetryActiveShape) || hasActiveSymmetricStroke(activeStrokes, symmetryMode)
       )
     : { opacity: 0, animating: false, changed: false };
+  const holdRemainingMs = includeTransientOverlays ? symmetryGuideFade.getHoldRemainingMs() : 0;
+  if (
+    includeTransientOverlays &&
+    holdRemainingMs > 0 &&
+    !guide.changed &&
+    rippleCount === 0 &&
+    !hasContentDirty
+  ) {
+    onScheduleHoldWake?.(holdRemainingMs);
+    return false;
+  }
+  const guideForcesFull = guide.changed || (guide.animating && holdRemainingMs === 0);
   const dirtyRects = dirtyTracker.consumeCompositeRects(
     includeTransientOverlays,
     activeStrokes.size,
     symmetryMode,
-    rippleCount + (guide.animating || guide.changed ? 1 : 0)
+    rippleCount + (guideForcesFull ? 1 : 0)
   );
   const { hasActiveRipples } = renderViewportCompositeOp(
     camHost,
@@ -314,6 +365,14 @@ export function renderStackFrameOp(params: {
     includeTransientOverlays,
     dirtyRects
   );
+  if (includeTransientOverlays && !hasActiveRipples && holdRemainingMs > 0 && onScheduleHoldWake) {
+    dirtyTracker.finishRender(false);
+    onScheduleHoldWake(holdRemainingMs);
+    return false;
+  }
+  if (holdRemainingMs === 0) {
+    onCancelHoldWake?.();
+  }
   const keepAnimating = hasActiveRipples || guide.animating;
   dirtyTracker.finishRender(keepAnimating);
   return includeTransientOverlays && keepAnimating;
@@ -351,35 +410,29 @@ export function sampleDisplayColorOp(
 ): string | null {
   const px = Math.max(0, Math.min(width - 1, Math.round(x)));
   const py = Math.max(0, Math.min(height - 1, Math.round(y)));
-  const probe = document.createElement('canvas');
-  probe.width = 1;
-  probe.height = 1;
-  try {
-    const pCtx = probe.getContext('2d', { willReadFrequently: true });
-    if (!pCtx) return null;
-    compositeDisplayFrame({
-      ...baseInput,
-      ctx: pCtx,
-      displayWidth: undefined,
-      displayHeight: undefined,
-      outputWidth: undefined,
-      outputHeight: undefined,
-      zoom: 1,
-      panX: 0,
-      panY: 0,
-      showLineArt: baseInput.showLineArt ?? true,
-      includeTransientOverlays: false,
-      ripples: [],
-      transientShapePreview: null,
-      dirtyLogicalRect: null,
-      dirtyLogicalRects: null,
-      samplePoint: { x: px, y: py },
-    });
-    return sampleCanvasHexColor(pCtx, 0, 0, 1, 1);
-  } finally {
-    probe.width = 0;
-    probe.height = 0;
-  }
+  const pCtx = getPixelProbeCtx();
+  if (!pCtx) return null;
+  if (typeof pCtx.setTransform === 'function') pCtx.setTransform(1, 0, 0, 1, 0, 0);
+  if (typeof pCtx.clearRect === 'function') pCtx.clearRect(0, 0, 1, 1);
+  compositeDisplayFrame({
+    ...baseInput,
+    ctx: pCtx,
+    displayWidth: undefined,
+    displayHeight: undefined,
+    outputWidth: undefined,
+    outputHeight: undefined,
+    zoom: 1,
+    panX: 0,
+    panY: 0,
+    showLineArt: baseInput.showLineArt ?? true,
+    includeTransientOverlays: false,
+    ripples: [],
+    transientShapePreview: null,
+    dirtyLogicalRect: null,
+    dirtyLogicalRects: null,
+    samplePoint: { x: px, y: py },
+  });
+  return sampleCanvasHexColor(pCtx, 0, 0, 1, 1);
 }
 
 /** Adapts internal stack references into a `DisplayCompositeInput` payload. */

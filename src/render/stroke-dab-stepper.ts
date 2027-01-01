@@ -3,7 +3,7 @@ import { WET_TILE_SIZE } from '../core/constants';
 import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
 import type { RegionClipMask } from '../core/region-mask';
 import type { BrushEdgeMode, BrushToolId, QuantizedPoint, RainbowSubMode, SymmetryMode } from '../core/types';
-import { renderBrushDab } from './brush-renderer';
+import { type DabRenderParams, renderBrushDab } from './brush-renderer';
 import type { StrokeTileEntry, WetTilePool } from './wet-tile-pool';
 
 /**
@@ -61,6 +61,26 @@ interface QueuedWetDab {
 
 const symCopyScratch: SymmetryCopy[] = [];
 const tileEntryScratch: StrokeTileEntry[] = [];
+const copyDabScratch: DabSample = { x: 0, y: 0, p: 0.5, t: 0, a: 0, arcDist: 0, velocityPxPerMs: 0 };
+const renderParamsScratch: DabRenderParams = {
+  tool: 'crayon',
+  subMode: 'rainbow',
+  color: '#000000',
+  sizePx: 20,
+  opacity: 1,
+  slotIndex: 0,
+  strokeSeed: 0,
+  dabIndex: 0,
+};
+const tileQueuesScratch = new Map<StrokeTileEntry, QueuedWetDab[]>();
+const queuedWetDabArrayPool: QueuedWetDab[][] = [];
+
+function clearDabRenderScratchRefs(): void {
+  renderParamsScratch.patternTile = undefined;
+  renderParamsScratch.sourceLayerCtx = undefined;
+  renderParamsScratch.clipMask = undefined;
+  renderParamsScratch.wetTileLookup = undefined;
+}
 
 function updatePrevCopy(
   prevCopies: Map<number, { x: number; y: number }> | undefined,
@@ -121,29 +141,57 @@ export function stampStrokeDab(params: {
     symCopyScratch
   );
   const margin = params.isWet ? getWetTileDabMarginPx(params.tool, params.sizePx) : 0;
+  const isSmudge = params.tool === 'smudge';
+  const wetOpacity = params.isWet ? getWetDabOpacity(params.tool, params.opacity) : params.opacity;
+  const eraseAsMask = params.tool === 'eraser';
+  const wetTileLookup =
+    params.isWet && isSmudge
+      ? (tx: number, ty: number) =>
+          params.wetPool.getStrokeTile(params.poolStrokeId, tx, ty)?.tile.canvas ?? null
+      : undefined;
+
+  renderParamsScratch.tool = params.tool;
+  renderParamsScratch.subMode = params.subMode;
+  renderParamsScratch.color = params.color;
+  renderParamsScratch.sizePx = params.sizePx;
+  renderParamsScratch.opacity = wetOpacity;
+  renderParamsScratch.brushEdge = params.brushEdge;
+  renderParamsScratch.slotIndex = params.slotIndex;
+  renderParamsScratch.dabIndex = params.dabIndex;
+  renderParamsScratch.patternTile = params.patternTile;
+  renderParamsScratch.eraseAsMask = params.isWet ? eraseAsMask : undefined;
+  renderParamsScratch.sourceLayerCtx = params.isWet && isSmudge ? params.layerCtx : undefined;
+  renderParamsScratch.clipMask = isSmudge ? params.clipMask : undefined;
+  renderParamsScratch.wetTileLookup = wetTileLookup;
+  renderParamsScratch.maskOutputToClip = undefined;
+  renderParamsScratch.useSmudgePreviewSlot = undefined;
+  renderParamsScratch.smudgeRunId = params.smudgeRunId;
+
+  copyDabScratch.p = params.dab.p;
+  copyDabScratch.t = params.dab.t;
+  copyDabScratch.arcDist = params.dab.arcDist;
+  copyDabScratch.velocityPxPerMs = params.dab.velocityPxPerMs;
 
   for (let ci = 0; ci < copyCount; ci++) {
     const copy = symCopyScratch[ci];
-    const copyDab: DabSample = {
-      ...params.dab,
-      x: copy.x,
-      y: copy.y,
-      a: params.dab.a + copy.angleDeltaRad,
-    };
+    copyDabScratch.x = copy.x;
+    copyDabScratch.y = copy.y;
+    copyDabScratch.a = params.dab.a + copy.angleDeltaRad;
     // Decorrelate deterministic PRNG textures across mirrored arms without losing replay determinism.
     const copySeed =
       copy.copyIndex === 0 ? params.seed : (params.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
     const prevCopy = params.prevCopies?.get(copy.copyIndex);
-    const copyPrevX = prevCopy ? prevCopy.x : copy.copyIndex === 0 ? params.prevX : undefined;
-    const copyPrevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? params.prevY : undefined;
+    renderParamsScratch.strokeSeed = copySeed;
+    renderParamsScratch.prevX = prevCopy ? prevCopy.x : copy.copyIndex === 0 ? params.prevX : undefined;
+    renderParamsScratch.prevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? params.prevY : undefined;
 
     if (params.isWet) {
       const touchedCount = params.wetPool.touchBoundsInto(
         params.poolStrokeId,
-        copyDab.x - margin,
-        copyDab.y - margin,
-        copyDab.x + margin,
-        copyDab.y + margin,
+        copyDabScratch.x - margin,
+        copyDabScratch.y - margin,
+        copyDabScratch.x + margin,
+        copyDabScratch.y + margin,
         params.logicalWidth,
         params.logicalHeight,
         tileEntryScratch
@@ -153,54 +201,19 @@ export function stampStrokeDab(params: {
         entry.version += 1;
         renderBrushDab(
           entry.tile.ctx,
-          copyDab,
-          {
-            tool: params.tool,
-            subMode: params.subMode,
-            color: params.color,
-            sizePx: params.sizePx,
-            opacity: getWetDabOpacity(params.tool, params.opacity),
-            brushEdge: params.brushEdge,
-            slotIndex: params.slotIndex,
-            strokeSeed: copySeed,
-            dabIndex: params.dabIndex,
-            prevX: copyPrevX,
-            prevY: copyPrevY,
-            patternTile: params.patternTile,
-            eraseAsMask: params.tool === 'eraser',
-            sourceLayerCtx: params.tool === 'smudge' ? params.layerCtx : undefined,
-            clipMask: params.tool === 'smudge' ? params.clipMask : undefined,
-            wetTileLookup:
-              params.tool === 'smudge'
-                ? (tx, ty) => params.wetPool.getStrokeTile(params.poolStrokeId, tx, ty)?.tile.canvas ?? null
-                : undefined,
-            smudgeRunId: params.smudgeRunId,
-          },
+          copyDabScratch,
+          renderParamsScratch,
           entry.tx * WET_TILE_SIZE,
           entry.ty * WET_TILE_SIZE
         );
       }
     } else {
-      renderBrushDab(params.layerCtx, copyDab, {
-        tool: params.tool,
-        subMode: params.subMode,
-        color: params.color,
-        sizePx: params.sizePx,
-        opacity: params.opacity,
-        brushEdge: params.brushEdge,
-        slotIndex: params.slotIndex,
-        strokeSeed: copySeed,
-        dabIndex: params.dabIndex,
-        prevX: copyPrevX,
-        prevY: copyPrevY,
-        patternTile: params.patternTile,
-        clipMask: params.tool === 'smudge' ? params.clipMask : undefined,
-        smudgeRunId: params.smudgeRunId,
-      });
+      renderBrushDab(params.layerCtx, copyDabScratch, renderParamsScratch);
     }
 
     updatePrevCopy(params.prevCopies, copy.copyIndex, copy.x, copy.y);
   }
+  clearDabRenderScratchRefs();
 }
 
 export function stampDabBatch(params: {
@@ -236,9 +249,40 @@ export function stampDabBatch(params: {
   if (!isWet || params.tool === 'smudge' || (dabs.length === 1 && symmetry === 'none')) {
     let prevX = params.initialPrevX;
     let prevY = params.initialPrevY;
+    const singleParams = {
+      layerCtx: params.layerCtx,
+      wetPool: params.wetPool,
+      poolStrokeId: params.poolStrokeId,
+      tool: params.tool,
+      subMode: params.subMode,
+      color: params.color,
+      patternTile: params.patternTile,
+      sizePx: params.sizePx,
+      opacity: params.opacity,
+      brushEdge: params.brushEdge,
+      slotIndex: params.slotIndex,
+      seed: params.seed,
+      dabIndex: params.startDabIndex,
+      dab: dabs[0],
+      prevX,
+      prevY,
+      prevCopies: params.prevCopies,
+      isWet: params.isWet,
+      hasClipMask: params.hasClipMask,
+      clipMask: params.clipMask,
+      smudgeRunId: params.smudgeRunId,
+      logicalWidth: params.logicalWidth,
+      logicalHeight: params.logicalHeight,
+      symmetry: params.symmetry,
+      symmetryCenter: params.symmetryCenter,
+    };
     for (let i = 0; i < dabs.length; i++) {
       const dab = dabs[i];
-      stampStrokeDab({ ...params, dabIndex: params.startDabIndex + i, dab, prevX, prevY });
+      singleParams.dabIndex = params.startDabIndex + i;
+      singleParams.dab = dab;
+      singleParams.prevX = prevX;
+      singleParams.prevY = prevY;
+      stampStrokeDab(singleParams);
       prevX = dab.x;
       prevY = dab.y;
     }
@@ -247,7 +291,7 @@ export function stampDabBatch(params: {
 
   // Group wet dabs per tile so each tile canvas FBO stays bound across all symmetry arms & dabs
   const margin = getWetTileDabMarginPx(params.tool, params.sizePx);
-  const tileQueues = new Map<StrokeTileEntry, QueuedWetDab[]>();
+  tileQueuesScratch.clear();
   let prevX = params.initialPrevX;
   let prevY = params.initialPrevY;
 
@@ -265,7 +309,15 @@ export function stampDabBatch(params: {
     );
     for (let ci = 0; ci < copyCount; ci++) {
       const copy = symCopyScratch[ci];
-      const copyDab: DabSample = { ...dab, x: copy.x, y: copy.y, a: dab.a + copy.angleDeltaRad };
+      const copyDab: DabSample = {
+        x: copy.x,
+        y: copy.y,
+        p: dab.p,
+        t: dab.t,
+        a: dab.a + copy.angleDeltaRad,
+        arcDist: dab.arcDist,
+        velocityPxPerMs: dab.velocityPxPerMs,
+      };
       const copySeed =
         copy.copyIndex === 0 ? params.seed : (params.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
       const prevCopy = params.prevCopies.get(copy.copyIndex);
@@ -291,10 +343,10 @@ export function stampDabBatch(params: {
       };
       for (let ti = 0; ti < touchedCount; ti++) {
         const entry = tileEntryScratch[ti];
-        let q = tileQueues.get(entry);
+        let q = tileQueuesScratch.get(entry);
         if (!q) {
-          q = [];
-          tileQueues.set(entry, q);
+          q = queuedWetDabArrayPool.pop() ?? [];
+          tileQueuesScratch.set(entry, q);
         }
         q.push(item);
       }
@@ -304,36 +356,40 @@ export function stampDabBatch(params: {
     prevY = dab.y;
   }
 
-  for (const [entry, queue] of tileQueues) {
+  renderParamsScratch.tool = params.tool;
+  renderParamsScratch.subMode = params.subMode;
+  renderParamsScratch.color = params.color;
+  renderParamsScratch.sizePx = params.sizePx;
+  renderParamsScratch.opacity = getWetDabOpacity(params.tool, params.opacity);
+  renderParamsScratch.brushEdge = params.brushEdge;
+  renderParamsScratch.slotIndex = params.slotIndex;
+  renderParamsScratch.patternTile = params.patternTile;
+  renderParamsScratch.eraseAsMask = params.tool === 'eraser';
+  renderParamsScratch.sourceLayerCtx = undefined;
+  renderParamsScratch.clipMask = undefined;
+  renderParamsScratch.wetTileLookup = undefined;
+  renderParamsScratch.maskOutputToClip = undefined;
+  renderParamsScratch.useSmudgePreviewSlot = undefined;
+  renderParamsScratch.smudgeRunId = undefined;
+
+  for (const [entry, queue] of tileQueuesScratch) {
     entry.version += 1;
     const originX = entry.tx * WET_TILE_SIZE;
     const originY = entry.ty * WET_TILE_SIZE;
     const tileCtx = entry.tile.ctx;
     for (let qi = 0; qi < queue.length; qi++) {
       const item = queue[qi];
-      renderBrushDab(
-        tileCtx,
-        item.dab,
-        {
-          tool: params.tool,
-          subMode: params.subMode,
-          color: params.color,
-          sizePx: params.sizePx,
-          opacity: getWetDabOpacity(params.tool, params.opacity),
-          brushEdge: params.brushEdge,
-          slotIndex: params.slotIndex,
-          strokeSeed: item.seed,
-          dabIndex: item.dabIndex,
-          prevX: item.prevX,
-          prevY: item.prevY,
-          patternTile: params.patternTile,
-          eraseAsMask: params.tool === 'eraser',
-        },
-        originX,
-        originY
-      );
+      renderParamsScratch.strokeSeed = item.seed;
+      renderParamsScratch.dabIndex = item.dabIndex;
+      renderParamsScratch.prevX = item.prevX;
+      renderParamsScratch.prevY = item.prevY;
+      renderBrushDab(tileCtx, item.dab, renderParamsScratch, originX, originY);
     }
+    queue.length = 0;
+    if (queuedWetDabArrayPool.length < 64) queuedWetDabArrayPool.push(queue);
   }
+  tileQueuesScratch.clear();
+  clearDabRenderScratchRefs();
 }
 
 /**

@@ -43,6 +43,14 @@ export class SymmetryGuideFadeController {
     return this.opacity;
   }
 
+  getPhase(): SymmetryGuidePhase {
+    return this.phase;
+  }
+
+  getHoldRemainingMs(nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()): number {
+    return this.phase === 'holding' ? Math.max(0, this.holdUntilMs - nowMs) : 0;
+  }
+
   reset(): void {
     this.raw = 0;
     this.opacity = 0;

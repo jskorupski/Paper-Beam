@@ -7,14 +7,28 @@ const RIM_PAD_PX = 2;
 const PADDED_TILE_DIM = WET_TILE_SIZE + RIM_PAD_PX * 2;
 const MAX_CACHED_PAIR_POOL = 96;
 const WARM_FREE_PAIR_RESERVE = 24;
-const MAX_TAIL_TILE_POOL = 48;
+export const MAX_TAIL_TILE_POOL = 48;
 export const IDLE_TAIL_TILE_POOL_CAP = 24;
+
+const CARDINAL_NEIGHBORS: ReadonlyArray<readonly [number, number]> = [
+  [-1, 0],
+  [1, 0],
+  [0, -1],
+  [0, 1],
+];
+
+interface TileSurface {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+}
 
 interface TileSurfacePair {
   wash: HTMLCanvasElement;
   washCtx: CanvasRenderingContext2D;
   rim: HTMLCanvasElement;
   rimCtx: CanvasRenderingContext2D;
+  washTarget: TileSurface;
+  rimTarget: TileSurface;
 }
 
 interface CachedWcTile {
@@ -33,31 +47,37 @@ let padScratchCanvas: HTMLCanvasElement | null = null;
 let padScratchCtx: CanvasRenderingContext2D | null = null;
 let erodeScratchCanvas: HTMLCanvasElement | null = null;
 let erodeScratchCtx: CanvasRenderingContext2D | null = null;
-const tailTilePool: Array<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> = [];
+const tailTilePool: TileSurface[] = [];
+let tailOverflowScratch: TileSurface | null = null;
 const freeCachedPairs: TileSurfacePair[] = [];
 let allocatedCachedPairs = 0;
 const cachedWcByStroke = new Map<number, Map<number, CachedWcTile>>();
+const scratchNeighborVersions: [number, number, number, number, number] = [0, -1, -1, -1, -1];
+const cachedReadyScratch: Array<{ destX: number; destY: number; pair: TileSurfacePair }> = [];
+const transientEntriesScratch: StrokeTileEntry[] = [];
 
 /**
  * Acquires and clears a transient scratch tile used for live watercolor tail preview dabs.
+ * Caps pool growth at `MAX_TAIL_TILE_POOL` and falls back to a shared scratch canvas on overflow.
  */
-export function acquireWatercolorTailTile(
-  index: number
-): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+export function acquireWatercolorTailTile(index: number): TileSurface | null {
   if (typeof document === 'undefined') return null;
-  while (tailTilePool.length <= index) {
-    const canvas = document.createElement('canvas');
-    canvas.width = WET_TILE_SIZE;
-    canvas.height = WET_TILE_SIZE;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) {
-      canvas.width = 0;
-      canvas.height = 0;
-      return null;
+  const idx = Math.max(0, Math.floor(index));
+  if (idx >= MAX_TAIL_TILE_POOL) {
+    if (!tailOverflowScratch) {
+      tailOverflowScratch = makeTileSurface();
+      if (!tailOverflowScratch) return null;
     }
-    tailTilePool.push({ canvas, ctx });
+    tailOverflowScratch.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    tailOverflowScratch.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
+    return tailOverflowScratch;
   }
-  const slot = tailTilePool[index];
+  while (tailTilePool.length <= idx && tailTilePool.length < MAX_TAIL_TILE_POOL) {
+    const surface = makeTileSurface();
+    if (!surface) return null;
+    tailTilePool.push(surface);
+  }
+  const slot = tailTilePool[idx];
   slot.ctx.setTransform(1, 0, 0, 1, 0, 0);
   slot.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
   return slot;
@@ -111,7 +131,14 @@ function borrowCachedPair(): TileSurfacePair | null {
     return null;
   }
   allocatedCachedPairs += 1;
-  return { wash: wash.canvas, washCtx: wash.ctx, rim: rim.canvas, rimCtx: rim.ctx };
+  return {
+    wash: wash.canvas,
+    washCtx: wash.ctx,
+    rim: rim.canvas,
+    rimCtx: rim.ctx,
+    washTarget: wash,
+    rimTarget: rim,
+  };
 }
 
 function returnCachedPair(pair: TileSurfacePair): void {
@@ -193,6 +220,11 @@ export function disposeWatercolorWorkScratches(): void {
     slot.canvas.height = 0;
   }
   tailTilePool.length = 0;
+  if (tailOverflowScratch) {
+    tailOverflowScratch.canvas.width = 0;
+    tailOverflowScratch.canvas.height = 0;
+    tailOverflowScratch = null;
+  }
   for (const map of cachedWcByStroke.values()) {
     for (const item of map.values()) {
       item.pair.wash.width = 0;
@@ -278,13 +310,6 @@ function buildWashAndRimIntoTargets(params: {
   pad.ctx.globalAlpha = 1;
   pad.ctx.clearRect(0, 0, PADDED_TILE_DIM, PADDED_TILE_DIM);
   pad.ctx.drawImage(entry.tile.canvas, RIM_PAD_PX, RIM_PAD_PX);
-
-  const CARDINAL_NEIGHBORS: ReadonlyArray<readonly [number, number]> = [
-    [-1, 0],
-    [1, 0],
-    [0, -1],
-    [0, 1],
-  ];
 
   for (let ni = 0; ni < CARDINAL_NEIGHBORS.length; ni++) {
     const [dx, dy] = CARDINAL_NEIGHBORS[ni];
@@ -379,21 +404,23 @@ function buildWashAndRimIntoTargets(params: {
   return true;
 }
 
-function readNeighborVersions(
+function readNeighborVersionsInto(
   tx: number,
   ty: number,
   ownVersion: number,
-  getNeighborVersion: (tx: number, ty: number) => number
-): {
-  hasTransient: boolean;
-  versions: [number, number, number, number, number];
-} {
+  getNeighborVersion: (tx: number, ty: number) => number,
+  out: [number, number, number, number, number]
+): boolean {
   const vw = getNeighborVersion(tx - 1, ty);
   const ve = getNeighborVersion(tx + 1, ty);
   const vn = getNeighborVersion(tx, ty - 1);
   const vs = getNeighborVersion(tx, ty + 1);
-  const hasTransient = vw === -2 || ve === -2 || vn === -2 || vs === -2;
-  return { hasTransient, versions: [ownVersion, vw, ve, vn, vs] };
+  out[0] = ownVersion;
+  out[1] = vw;
+  out[2] = ve;
+  out[3] = vn;
+  out[4] = vs;
+  return vw === -2 || ve === -2 || vn === -2 || vs === -2;
 }
 
 function versionsMatch(
@@ -429,6 +456,7 @@ export function compositeWatercolorTiles(params: {
   strokeCacheId?: number;
   getNeighborVersion?: (tx: number, ty: number) => number;
   isTransientTile?: (tx: number, ty: number) => boolean;
+  populateCache?: boolean;
 }): void {
   const {
     tiles,
@@ -442,6 +470,7 @@ export function compositeWatercolorTiles(params: {
     getNeighborVersion,
     isTransientTile,
   } = params;
+  const populateCache = params.populateCache !== false;
   const scratches = getWatercolorWorkScratches();
   if (!scratches) return;
 
@@ -456,68 +485,102 @@ export function compositeWatercolorTiles(params: {
   let strokeCache: Map<number, CachedWcTile> | null = null;
   if (strokeCacheId !== undefined && getNeighborVersion) {
     strokeCache = cachedWcByStroke.get(strokeCacheId) ?? null;
-    if (!strokeCache) {
+    if (!strokeCache && populateCache) {
       strokeCache = new Map();
       cachedWcByStroke.set(strokeCacheId, strokeCache);
     }
   }
 
-  const cachedReady: Array<{ destX: number; destY: number; pair: TileSurfacePair }> = [];
-  const transientEntries: StrokeTileEntry[] = [];
+  cachedReadyScratch.length = 0;
+  transientEntriesScratch.length = 0;
+  const cachedReady = cachedReadyScratch;
+  const transientEntries = transientEntriesScratch;
+  const resolvedClipMask = clipMask ?? null;
+  const softFlag = Boolean(softEdge);
 
   for (const entry of tiles) {
     const destX = entry.tx * WET_TILE_SIZE;
     const destY = entry.ty * WET_TILE_SIZE;
 
     if (strokeCache && getNeighborVersion && !isTransientTile?.(entry.tx, entry.ty)) {
-      const nv = softEdge
-        ? {
-            hasTransient: false,
-            versions: [entry.version, -1, -1, -1, -1] as [number, number, number, number, number],
-          }
-        : readNeighborVersions(entry.tx, entry.ty, entry.version, getNeighborVersion);
-      if (!nv.hasTransient) {
+      let hasTransient = false;
+      if (softFlag) {
+        scratchNeighborVersions[0] = entry.version;
+        scratchNeighborVersions[1] = -1;
+        scratchNeighborVersions[2] = -1;
+        scratchNeighborVersions[3] = -1;
+        scratchNeighborVersions[4] = -1;
+      } else {
+        hasTransient = readNeighborVersionsInto(
+          entry.tx,
+          entry.ty,
+          entry.version,
+          getNeighborVersion,
+          scratchNeighborVersions
+        );
+      }
+      if (!hasTransient) {
         const key = packTileKey(entry.tx, entry.ty);
         const existing = strokeCache.get(key);
         if (
           existing &&
           existing.entry === entry &&
-          existing.clipMask === (clipMask ?? null) &&
-          existing.softEdge === Boolean(softEdge) &&
-          versionsMatch(existing.versions, nv.versions)
+          existing.clipMask === resolvedClipMask &&
+          existing.softEdge === softFlag &&
+          versionsMatch(existing.versions, scratchNeighborVersions)
         ) {
           cachedReady.push({ destX, destY, pair: existing.pair });
           continue;
         }
-        const pair = existing?.pair ?? borrowCachedPair();
-        if (pair) {
-          const ok = buildWashAndRimIntoTargets({
-            entry,
-            destX,
-            destY,
-            getNeighborCanvas,
-            granulation,
-            clipMask,
-            softEdge,
-            pad,
-            erode,
-            washTarget: { canvas: pair.wash, ctx: pair.washCtx },
-            rimTarget: { canvas: pair.rim, ctx: pair.rimCtx },
-          });
-          if (!ok) {
-            strokeCache.delete(key);
-            returnCachedPair(pair);
+        if (populateCache) {
+          const pair = existing?.pair ?? borrowCachedPair();
+          if (pair) {
+            const ok = buildWashAndRimIntoTargets({
+              entry,
+              destX,
+              destY,
+              getNeighborCanvas,
+              granulation,
+              clipMask,
+              softEdge,
+              pad,
+              erode,
+              washTarget: pair.washTarget,
+              rimTarget: pair.rimTarget,
+            });
+            if (!ok) {
+              strokeCache.delete(key);
+              returnCachedPair(pair);
+              continue;
+            }
+            if (existing) {
+              existing.entry = entry;
+              existing.versions[0] = scratchNeighborVersions[0];
+              existing.versions[1] = scratchNeighborVersions[1];
+              existing.versions[2] = scratchNeighborVersions[2];
+              existing.versions[3] = scratchNeighborVersions[3];
+              existing.versions[4] = scratchNeighborVersions[4];
+              existing.clipMask = resolvedClipMask;
+              existing.softEdge = softFlag;
+              existing.pair = pair;
+            } else {
+              strokeCache.set(key, {
+                entry,
+                versions: [
+                  scratchNeighborVersions[0],
+                  scratchNeighborVersions[1],
+                  scratchNeighborVersions[2],
+                  scratchNeighborVersions[3],
+                  scratchNeighborVersions[4],
+                ],
+                clipMask: resolvedClipMask,
+                softEdge: softFlag,
+                pair,
+              });
+            }
+            cachedReady.push({ destX, destY, pair });
             continue;
           }
-          strokeCache.set(key, {
-            entry,
-            versions: nv.versions,
-            clipMask: clipMask ?? null,
-            softEdge: Boolean(softEdge),
-            pair,
-          });
-          cachedReady.push({ destX, destY, pair });
-          continue;
         }
       }
     }
@@ -586,6 +649,8 @@ export function compositeWatercolorTiles(params: {
     }
   }
   targetCtx.restore();
+  cachedReadyScratch.length = 0;
+  transientEntriesScratch.length = 0;
 
   trimWatercolorTailTilePool(MAX_TAIL_TILE_POOL);
 }

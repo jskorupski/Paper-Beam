@@ -418,7 +418,9 @@ export function stackRenderImmediateOp(
   dirtyTracker: DirtyRectTracker,
   symmetryGuideFade: SymmetryGuideFadeController,
   shapeTrailSessionActive: boolean,
-  includeTransientOverlays: boolean
+  includeTransientOverlays: boolean,
+  onScheduleHoldWake?: (delayMs: number) => void,
+  onCancelHoldWake?: () => void
 ): boolean {
   const symmetryActiveShape =
     shapeTrailSessionActive ||
@@ -436,5 +438,7 @@ export function stackRenderImmediateOp(
     rippleCount: s.ripples.length,
     symmetryGuideFade,
     symmetryActiveShape,
+    onScheduleHoldWake,
+    onCancelHoldWake,
   });
 }

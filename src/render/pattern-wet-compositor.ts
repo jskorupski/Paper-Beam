@@ -17,6 +17,9 @@ const MAX_SOFT_TINT_SPRITES = 16;
 export type SoftRadialProfile = 'marker' | 'watercolor' | 'spray' | 'fineliner';
 const softBaseMasks = new Map<SoftRadialProfile, HTMLCanvasElement>();
 const softTintedSprites = new Map<string, HTMLCanvasElement>();
+let lastSoftProfile: SoftRadialProfile | '' = '';
+let lastSoftColor = '';
+let lastSoftSprite: HTMLCanvasElement | null = null;
 
 export function disposePatternWetCaches(): void {
   for (const c of [patternFeatherCanvas, patternTileScratchCanvas]) {
@@ -38,6 +41,9 @@ export function disposePatternWetCaches(): void {
     c.height = 0;
   }
   softTintedSprites.clear();
+  lastSoftProfile = '';
+  lastSoftColor = '';
+  lastSoftSprite = null;
   disposeExpandedPatternCaches();
 }
 
@@ -89,11 +95,17 @@ function getSoftBaseMask(profile: SoftRadialProfile): HTMLCanvasElement | null {
 /** Returns a bounded pre-tinted `128x128` radial soft-edge sprite (0 per-dab `CanvasGradient` allocs). */
 export function getSoftRadialSprite(profile: SoftRadialProfile, color: string): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
+  if (lastSoftSprite && lastSoftProfile === profile && lastSoftColor === color) {
+    return lastSoftSprite;
+  }
   const key = `${profile}:${color.toUpperCase()}`;
   const hit = softTintedSprites.get(key);
   if (hit) {
     softTintedSprites.delete(key);
     softTintedSprites.set(key, hit);
+    lastSoftProfile = profile;
+    lastSoftColor = color;
+    lastSoftSprite = hit;
     return hit;
   }
   const mask = getSoftBaseMask(profile);
@@ -117,6 +129,11 @@ export function getSoftRadialSprite(profile: SoftRadialProfile, color: string): 
     if (oldest !== undefined) {
       const drop = softTintedSprites.get(oldest);
       if (drop) {
+        if (lastSoftSprite === drop) {
+          lastSoftProfile = '';
+          lastSoftColor = '';
+          lastSoftSprite = null;
+        }
         drop.width = 0;
         drop.height = 0;
       }
@@ -124,6 +141,9 @@ export function getSoftRadialSprite(profile: SoftRadialProfile, color: string): 
     }
   }
   softTintedSprites.set(key, c);
+  lastSoftProfile = profile;
+  lastSoftColor = color;
+  lastSoftSprite = c;
   return c;
 }
 

@@ -1,3 +1,4 @@
+import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity } from '../core/brush-math';
 import { TIER_SWITCH_HOLD_MS } from '../core/constants';
 import type { BrushEdgeMode, LayerBlendMode, PaperId, StudioPreferences, StudioTier } from '../core/types';
 import { bindTimedHoldPointer } from '../input/hold-ring';
@@ -135,6 +136,7 @@ export class TierController {
   private holdHintTimer = 0;
   private announceRaf = 0;
   private activeHue: number;
+  private lastBrushControlsKey = '';
 
   constructor(shell: HTMLElement, callbacks: TierControllerCallbacks) {
     this.shell = shell;
@@ -459,26 +461,51 @@ export class TierController {
     card.appendChild(grid);
   }
 
-  renderBrushControls(prefs = this.callbacks.getPrefs()): void {
-    renderTierBrushControlsView(this.brushControlsEl, this.shell, prefs, {
+  private isBrushPopoverHidden(): boolean {
+    const pop =
+      document.getElementById('brush-popover') ??
+      (typeof this.brushControlsEl?.closest === 'function'
+        ? this.brushControlsEl.closest<HTMLElement>('.desk-popover')
+        : null);
+    return Boolean(pop?.hidden);
+  }
+
+  renderBrushControls(prefs = this.callbacks.getPrefs(), force = false): void {
+    const container = this.brushControlsEl;
+    if (!container) return;
+    if (!force && this.isBrushPopoverHidden()) return;
+    const key = [
+      prefs.tier,
+      prefs.activeTool,
+      Math.round(prefs.brushSizePx),
+      Math.round(resolveEffectiveToolOpacity(prefs) * 100),
+      resolveEffectiveToolEdge(prefs),
+    ].join('|');
+    const hasRendered =
+      Boolean(container.hidden) || (container.childElementCount ?? container.children?.length ?? 0) > 0;
+    if (!force && key === this.lastBrushControlsKey && hasRendered) return;
+    this.lastBrushControlsKey = key;
+    renderTierBrushControlsView(container, this.shell, prefs, {
       onSelectBrushSizePx: (px) => this.callbacks.onSelectBrushSizePx(px),
       onSelectOpacity: (alpha) => this.callbacks.onSelectOpacity(alpha),
       onSelectBrushEdge: this.callbacks.onSelectBrushEdge,
       onTapFeedback: () => this.callbacks.onTapFeedback(),
-      onRerender: () => this.renderBrushControls(),
+      onRerender: () => this.renderBrushControls(this.callbacks.getPrefs(), true),
     });
   }
 
   renderColorControls(prefs = this.callbacks.getPrefs(), paletteTab: PaletteTabId = 'brights'): void {
     const container = this.colorControlsEl;
     if (!container) return;
-    const restoreFocus = captureFocusWithin(container);
-    container.innerHTML = '';
-
     if (prefs.tier !== 'studio' || paletteTab !== 'mix') {
       setElementHidden(container, true);
+      if ((container.childElementCount ?? container.children?.length ?? 0) > 0) {
+        container.innerHTML = '';
+      }
       return;
     }
+    const restoreFocus = captureFocusWithin(container);
+    container.innerHTML = '';
     setElementHidden(container, false);
 
     renderStudioColorMixer(container, this.shell, prefs, this.activeHue, {

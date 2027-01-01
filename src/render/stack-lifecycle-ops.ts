@@ -129,6 +129,8 @@ export interface CanvasStackRuntime {
   redraw(immediate?: boolean): void;
   markDirty(): void;
   renderImmediate(includeTransientOverlays?: boolean): void;
+  scheduleSymmetryHoldWake(delayMs: number): void;
+  cancelSymmetryHoldWake(): void;
 }
 
 export function resolveCanvasStackInternalStateOp(
@@ -333,6 +335,7 @@ function clearTransientCraftSessions(s: CanvasStackRuntime): void {
   CraftUndo.releaseShapeTrailBackup(s.shapeTrailSlot.session, s.registry);
   s.shapeTrailSlot.session = null;
   s.clearRotationOriginState();
+  s.cancelSymmetryHoldWake();
   s.symmetryGuideFade.reset();
 }
 
@@ -412,7 +415,9 @@ export function renderCanvasStackImmediateOp(s: CanvasStackRuntime, includeTrans
       s.dirtyTracker,
       s.symmetryGuideFade,
       s.shapeTrailSlot.session !== null,
-      includeTransientOverlays
+      includeTransientOverlays,
+      s.scheduleSymmetryHoldWake,
+      s.cancelSymmetryHoldWake
     )
   ) {
     s.markDirty();

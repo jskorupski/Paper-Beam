@@ -1,4 +1,4 @@
-import { BRUSH_SPECS, computeDabGeometry } from '../core/brush-math';
+import { BRUSH_SPECS, computeDabGeometryInto, type DabGeometry } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba } from '../core/prng';
 import type { RegionClipMask } from '../core/region-mask';
 import type { SampledDab } from '../core/spline';
@@ -42,7 +42,7 @@ export interface AdvancedDabParams {
     radiusY: number;
     alpha: number;
     angleRad: number;
-    rng: ReturnType<typeof createPrng>;
+    rng?: ReturnType<typeof createPrng>;
   };
 }
 
@@ -56,6 +56,11 @@ let advScratchCanvas: HTMLCanvasElement | null = null;
 let advScratchCtx: CanvasRenderingContext2D | null = null;
 const sprayVariants: HTMLCanvasElement[] = [];
 const tintedSprayVariants = new Map<string, HTMLCanvasElement[]>();
+let lastSprayR = -1;
+let lastSprayG = -1;
+let lastSprayB = -1;
+let lastSprayVariants: HTMLCanvasElement[] | null = null;
+const advGeomScratch: DabGeometry = { radiusX: 4, radiusY: 4, angleRad: 0, alpha: 1, toothThreshold: 0 };
 
 export { getSoftRadialSprite };
 
@@ -76,6 +81,10 @@ export function disposeAdvancedBrushCaches(): void {
     }
   }
   tintedSprayVariants.clear();
+  lastSprayR = -1;
+  lastSprayG = -1;
+  lastSprayB = -1;
+  lastSprayVariants = null;
   disposeSmudgeCaches();
   disposePatternWetCaches();
 }
@@ -279,17 +288,19 @@ function getSprayVariants(): HTMLCanvasElement[] {
   return sprayVariants;
 }
 
-function getTintedSpraySprite(
-  colorKey: string,
-  r: number,
-  g: number,
-  b: number,
-  idx: number
-): HTMLCanvasElement | null {
+function getTintedSpraySprite(r: number, g: number, b: number, idx: number): HTMLCanvasElement | null {
+  if (lastSprayVariants && lastSprayR === r && lastSprayG === g && lastSprayB === b) {
+    return lastSprayVariants[idx % lastSprayVariants.length] ?? null;
+  }
+  const colorKey = `${r},${g},${b}`;
   let variants = tintedSprayVariants.get(colorKey);
   if (variants) {
     tintedSprayVariants.delete(colorKey);
     tintedSprayVariants.set(colorKey, variants);
+    lastSprayR = r;
+    lastSprayG = g;
+    lastSprayB = b;
+    lastSprayVariants = variants;
     return variants[idx % variants.length] ?? null;
   }
   const base = getSprayVariants();
@@ -300,6 +311,12 @@ function getTintedSpraySprite(
     if (oldest !== undefined) {
       const oldList = tintedSprayVariants.get(oldest);
       if (oldList) {
+        if (lastSprayVariants === oldList) {
+          lastSprayR = -1;
+          lastSprayG = -1;
+          lastSprayB = -1;
+          lastSprayVariants = null;
+        }
         for (const c of oldList) {
           c.width = 0;
           c.height = 0;
@@ -327,6 +344,10 @@ function getTintedSpraySprite(
     variants.push(c);
   }
   tintedSprayVariants.set(colorKey, variants);
+  lastSprayR = r;
+  lastSprayG = g;
+  lastSprayB = b;
+  lastSprayVariants = variants;
   return variants[idx % variants.length] ?? null;
 }
 
@@ -337,7 +358,9 @@ function renderSprayDab(
   color: string,
   radiusX: number,
   alpha: number,
-  rng: ReturnType<typeof createPrng>,
+  rng: ReturnType<typeof createPrng> | undefined,
+  strokeSeed: number,
+  dabIndex: number,
   isSoftEdge = false
 ): void {
   const [r, g, b] = hexToRgba(color);
@@ -366,12 +389,12 @@ function renderSprayDab(
     ctx.restore();
     return;
   }
-  const spriteIdx = rng.nextU32() % SPRAY_VARIANT_COUNT;
-  const sprite =
-    typeof ctx.drawImage === 'function' ? getTintedSpraySprite(`${r},${g},${b}`, r, g, b, spriteIdx) : null;
+  const activeRng = rng ?? createPrng(deriveSeed(strokeSeed, dabIndex + 1));
+  const spriteIdx = activeRng.nextU32() % SPRAY_VARIANT_COUNT;
+  const sprite = typeof ctx.drawImage === 'function' ? getTintedSpraySprite(r, g, b, spriteIdx) : null;
 
   if (sprite) {
-    const rot = rng.range(0, Math.PI * 2);
+    const rot = activeRng.range(0, Math.PI * 2);
     const drawR = spread * 1.15;
     ctx.save();
     ctx.translate(lx, ly);
@@ -476,28 +499,41 @@ export function renderAdvancedBrushDab(
   const pre = params.precomputed;
   const geom = pre
     ? null
-    : computeDabGeometry(
+    : computeDabGeometryInto(
         params.tool,
         params.sizePx,
         params.opacity,
         dab.p,
         dab.t,
         dab.a,
-        dab.velocityPxPerMs
+        dab.velocityPxPerMs,
+        advGeomScratch
       );
   const rx = pre ? pre.radiusX : (geom?.radiusX ?? 4);
   const ry = pre ? pre.radiusY : (geom?.radiusY ?? 4);
   const alpha = pre ? pre.alpha : (geom?.alpha ?? 1);
   const moveAngle = pre ? pre.angleRad : resolveTangent(dab, params.prevX, params.prevY, geom?.angleRad ?? 0);
-  const rng = pre ? pre.rng : createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
 
   switch (params.tool) {
-    case 'chalk':
+    case 'chalk': {
+      const rng = pre?.rng ?? createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
       renderChalkDab(ctx, dab, lx, ly, params.color, rx, ry, moveAngle, alpha, rng, originX, originY);
       return;
+    }
 
     case 'spray':
-      renderSprayDab(ctx, lx, ly, params.color, rx, alpha, rng, params.brushEdge === 'soft');
+      renderSprayDab(
+        ctx,
+        lx,
+        ly,
+        params.color,
+        rx,
+        alpha,
+        pre?.rng,
+        params.strokeSeed,
+        params.dabIndex,
+        params.brushEdge === 'soft'
+      );
       return;
 
     case 'fineliner':

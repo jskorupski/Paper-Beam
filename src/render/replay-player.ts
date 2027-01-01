@@ -10,7 +10,7 @@ import type {
 } from '../core/types';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
-import { resetLayerStylesOp } from './layer-ops';
+import { disposeAllTransientRenderCaches, resetLayerStylesOp } from './layer-ops';
 import {
   driveReplayAnimationFrameOp,
   performReplaySeekDriverOp,
@@ -33,6 +33,7 @@ import { mountReplayDialogOp } from './replay-ui-builder';
 import type { LogicalDirtyBounds, RippleEffect } from './stack-types';
 import { StickerLayerManager } from './sticker-layer';
 import type { ActiveStrokeState } from './stroke-dab-stepper';
+import { trimWatercolorTailTilePool } from './watercolor-compositor';
 import { WetTilePool } from './wet-tile-pool';
 
 export type ReplaySpeed = 1 | 2 | 4;
@@ -93,7 +94,7 @@ export class ReplayPlayer {
       this.registry.getOwnBytes() +
       this.stickers.getBackingStoreBytes() +
       (this.callbacks.getExternalBackingBytes?.() ?? 0),
-    () => this.coloring.evictUnpinnedRegionMasks(this.registry)
+    () => this.handleMemoryPressure()
   );
   private readonly coloring = new ColoringLayerController();
   private readonly stickers = new StickerLayerManager();
@@ -489,7 +490,7 @@ export class ReplayPlayer {
       scratchCtx: this.previewScratchCtx,
       lineArtCanvas: this.coloring.getLineArtCanvas(),
       lineArtVersion: this.coloring.getLineArtVersion(),
-      onMemoryPressure: () => this.coloring.evictUnpinnedRegionMasks(this.registry),
+      onMemoryPressure: () => this.handleMemoryPressure(),
       stickers: this.stickers,
       ripples: this.ripples,
       dirtyLogicalRect: dirtyRect,
@@ -497,6 +498,15 @@ export class ReplayPlayer {
     });
     this.previewScratchCanvas = out.scratchCanvas;
     this.previewScratchCtx = out.scratchCtx;
+  }
+
+  private handleMemoryPressure(): void {
+    this.coloring.evictUnpinnedRegionMasks(this.registry);
+    if (this.liveActiveStrokes.size === 0) {
+      disposeAllTransientRenderCaches(this.registry);
+    } else {
+      trimWatercolorTailTilePool();
+    }
   }
 
   private syncControlsUi(): void {

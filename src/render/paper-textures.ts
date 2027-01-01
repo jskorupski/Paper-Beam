@@ -8,6 +8,16 @@ const MAX_TINTED_TOOTH_TILES = 16;
 let cachedHeightmap: Uint8Array | null = null;
 const cachedPaperCanvases = new Map<PaperId, HTMLCanvasElement>();
 const tintedToothTiles = new Map<string, HTMLCanvasElement>();
+let lastTooth0Kind: 'crayon' | 'chalk' | '' = '';
+let lastTooth0R = -1;
+let lastTooth0G = -1;
+let lastTooth0B = -1;
+let lastTooth0Tile: HTMLCanvasElement | null = null;
+let lastTooth1Kind: 'crayon' | 'chalk' | '' = '';
+let lastTooth1R = -1;
+let lastTooth1G = -1;
+let lastTooth1B = -1;
+let lastTooth1Tile: HTMLCanvasElement | null = null;
 let cachedCrayonMask: HTMLCanvasElement | null = null;
 let cachedChalkMask: HTMLCanvasElement | null = null;
 let cachedWatercolorMask: HTMLCanvasElement | null = null;
@@ -138,6 +148,27 @@ function getChalkMaskCanvas(): HTMLCanvasElement {
   return cachedChalkMask;
 }
 
+function rememberToothMru(
+  maskKind: 'crayon' | 'chalk',
+  r: number,
+  g: number,
+  b: number,
+  tile: HTMLCanvasElement
+): void {
+  if (lastTooth0Tile !== tile) {
+    lastTooth1Kind = lastTooth0Kind;
+    lastTooth1R = lastTooth0R;
+    lastTooth1G = lastTooth0G;
+    lastTooth1B = lastTooth0B;
+    lastTooth1Tile = lastTooth0Tile;
+  }
+  lastTooth0Kind = maskKind;
+  lastTooth0R = r;
+  lastTooth0G = g;
+  lastTooth0B = b;
+  lastTooth0Tile = tile;
+}
+
 function getTintedMaskPattern(
   ctx: CanvasRenderingContext2D,
   maskKind: 'crayon' | 'chalk',
@@ -146,11 +177,30 @@ function getTintedMaskPattern(
   b: number
 ): CanvasPattern | null {
   if (typeof document === 'undefined' || typeof ctx.createPattern !== 'function') return null;
+  if (
+    lastTooth0Tile &&
+    lastTooth0Kind === maskKind &&
+    lastTooth0R === r &&
+    lastTooth0G === g &&
+    lastTooth0B === b
+  ) {
+    return getOrCreateCachedPattern(ctx, lastTooth0Tile);
+  }
+  if (
+    lastTooth1Tile &&
+    lastTooth1Kind === maskKind &&
+    lastTooth1R === r &&
+    lastTooth1G === g &&
+    lastTooth1B === b
+  ) {
+    return getOrCreateCachedPattern(ctx, lastTooth1Tile);
+  }
   const key = `${maskKind}:${r},${g},${b}`;
   const existing = tintedToothTiles.get(key);
   if (existing) {
     tintedToothTiles.delete(key);
     tintedToothTiles.set(key, existing);
+    rememberToothMru(maskKind, r, g, b, existing);
     return getOrCreateCachedPattern(ctx, existing);
   }
   if (tintedToothTiles.size >= MAX_TINTED_TOOTH_TILES) {
@@ -158,6 +208,14 @@ function getTintedMaskPattern(
     if (oldestKey !== undefined) {
       const old = tintedToothTiles.get(oldestKey);
       if (old) {
+        if (lastTooth0Tile === old) {
+          lastTooth0Kind = '';
+          lastTooth0Tile = null;
+        }
+        if (lastTooth1Tile === old) {
+          lastTooth1Kind = '';
+          lastTooth1Tile = null;
+        }
         old.width = 0;
         old.height = 0;
       }
@@ -176,6 +234,7 @@ function getTintedMaskPattern(
   tctx.drawImage(baseMask, 0, 0);
   tctx.globalCompositeOperation = 'source-over';
   tintedToothTiles.set(key, tile);
+  rememberToothMru(maskKind, r, g, b, tile);
   return getOrCreateCachedPattern(ctx, tile);
 }
 
@@ -332,6 +391,16 @@ export function disposePaperTextureCaches(): void {
     tile.height = 0;
   }
   tintedToothTiles.clear();
+  lastTooth0Kind = '';
+  lastTooth0R = -1;
+  lastTooth0G = -1;
+  lastTooth0B = -1;
+  lastTooth0Tile = null;
+  lastTooth1Kind = '';
+  lastTooth1R = -1;
+  lastTooth1G = -1;
+  lastTooth1B = -1;
+  lastTooth1Tile = null;
   for (const mask of [cachedCrayonMask, cachedChalkMask, cachedWatercolorMask, cachedEmbossTile]) {
     if (mask) {
       mask.width = 0;

@@ -21,6 +21,7 @@ import type { ActiveStrokeState } from './stroke-dab-stepper';
 import { SymmetryGuideFadeController } from './symmetry-guide-fade';
 import { captureAllPersistTiles } from './tile-store';
 import { TileUndoManager, type UndoSceneSnapshot } from './tile-undo';
+import { trimWatercolorTailTilePool } from './watercolor-compositor';
 import { WetTilePool } from './wet-tile-pool';
 
 /**
@@ -31,7 +32,7 @@ export class CanvasStack {
   readonly registry = new CanvasSurfaceRegistry();
   readonly wetPool = new WetTilePool(
     () => this.registry.getOwnBytes() + this.stickers.getBackingStoreBytes(),
-    () => this.evictUnpinnedRegionMasks()
+    () => this.onMemoryPressure()
   );
   readonly history = new CommandHistory();
 
@@ -58,6 +59,7 @@ export class CanvasStack {
   private activeStrokes = new Map<number, ActiveStrokeState>();
   private dirty = true;
   private rafId = 0;
+  private symmetryHoldTimer = 0;
   private suppressRaf = false;
   protected baseSeed = 1337;
   private zoom = 1;
@@ -184,8 +186,33 @@ export class CanvasStack {
   private recordSceneOnlyUndo = (before: UndoSceneSnapshot, delta = 1, isSetPaper = false) =>
     StackUndo.recordSceneOnlyUndoWithCtx(this.getMutationCtx(), before, delta, isSetPaper);
   getTotalBackingStoreBytes = () => this.registry.getTotalBytes();
-  private evictUnpinnedRegionMasks = () =>
-    HostBuild.evictStackUnpinnedRegionMasksOp(this.activeStrokes, this.coloring, this.registry);
+  onMemoryPressure = (): number => {
+    const evicted = HostBuild.evictStackUnpinnedRegionMasksOp(
+      this.activeStrokes,
+      this.coloring,
+      this.registry
+    );
+    if (this.activeStrokes.size === 0) {
+      LayerOps.disposeAllTransientRenderCaches(this.registry);
+    } else {
+      trimWatercolorTailTilePool();
+    }
+    return evicted;
+  };
+  scheduleSymmetryHoldWake = (delayMs: number): void => {
+    this.cancelSymmetryHoldWake();
+    const waitMs = Math.max(1, Math.ceil(delayMs));
+    this.symmetryHoldTimer = globalThis.setTimeout(() => {
+      this.symmetryHoldTimer = 0;
+      this.markDirty();
+    }, waitMs) as unknown as number;
+  };
+  cancelSymmetryHoldWake = (): void => {
+    if (this.symmetryHoldTimer !== 0) {
+      globalThis.clearTimeout(this.symmetryHoldTimer);
+      this.symmetryHoldTimer = 0;
+    }
+  };
 
   redraw = (immediate = false) => {
     this.dirtyTracker.markFullDirty();
@@ -194,7 +221,10 @@ export class CanvasStack {
   };
   setSymmetryMode(mode: T.SymmetryMode): void {
     this.symmetryMode = mode;
-    if (mode === 'none') this.symmetryGuideFade.reset();
+    if (mode === 'none') {
+      this.cancelSymmetryHoldWake();
+      this.symmetryGuideFade.reset();
+    }
     this.wetPool.setSymmetryWarmReserve(mode !== 'none');
     this.redraw(true);
   }
@@ -286,13 +316,20 @@ export class CanvasStack {
     this.onCameraChange?.();
   }
 
-  syncDisplayViewportSize(cssWidth: number, cssHeight: number, dpr = 1): void {
-    this.cachedCanvasRect = null;
+  syncDisplayViewportSize(
+    cssWidth: number,
+    cssHeight: number,
+    dpr = 1,
+    measuredRect?: CamOps.CachedCanvasRect
+  ): boolean {
+    this.cachedCanvasRect = measuredRect ?? null;
     if (CamOps.syncViewportCanvasBackingOp(this.getCamHost(), cssWidth, cssHeight, dpr)) {
       this.dirtyTracker.markFullDirty();
       this.setZoom(this.zoom, this.panX, this.panY);
       this.renderImmediate();
+      return true;
     }
+    return false;
   }
 
   setArtboardOrientation(orientation: 'portrait' | 'landscape', tier: T.StudioTier): void {
@@ -361,7 +398,7 @@ export class CanvasStack {
       this.previewScratch,
       this.logicalWidth,
       this.logicalHeight,
-      this.evictUnpinnedRegionMasks
+      this.onMemoryPressure
     );
     if (alloc) this.previewScratch = alloc;
     return alloc;
@@ -377,6 +414,7 @@ export class CanvasStack {
       (c) => this.ensureLayerCount(c),
       () => {
         this.symmetryMode = 'none';
+        this.cancelSymmetryHoldWake();
         this.symmetryGuideFade.reset();
         this.wetPool.setSymmetryWarmReserve(false);
       }

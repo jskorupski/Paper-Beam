@@ -154,19 +154,23 @@ function rectsOverlap(a: LogicalDirtyBounds, b: LogicalDirtyBounds): boolean {
 
 /** Coalesces touching/overlapping bounds so composite clipping never double-draws seams. */
 export function mergeDisjointDirtyRects(rects: readonly LogicalDirtyBounds[]): LogicalDirtyBounds[] {
-  const out = rects.map((r) => ({ ...r }));
+  const out: LogicalDirtyBounds[] = [];
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    out.push({ minX: r.minX, minY: r.minY, maxX: r.maxX, maxY: r.maxY });
+  }
   let changed = true;
   while (changed && out.length > 1) {
     changed = false;
     for (let i = 0; i < out.length; i++) {
+      const a = out[i];
       for (let j = i + 1; j < out.length; j++) {
-        if (rectsOverlap(out[i], out[j])) {
-          out[i] = {
-            minX: Math.min(out[i].minX, out[j].minX),
-            minY: Math.min(out[i].minY, out[j].minY),
-            maxX: Math.max(out[i].maxX, out[j].maxX),
-            maxY: Math.max(out[i].maxY, out[j].maxY),
-          };
+        const b = out[j];
+        if (rectsOverlap(a, b)) {
+          if (b.minX < a.minX) a.minX = b.minX;
+          if (b.minY < a.minY) a.minY = b.minY;
+          if (b.maxX > a.maxX) a.maxX = b.maxX;
+          if (b.maxY > a.maxY) a.maxY = b.maxY;
           out.splice(j, 1);
           changed = true;
           break;
@@ -181,51 +185,125 @@ export function mergeDisjointDirtyRects(rects: readonly LogicalDirtyBounds[]): L
 const dirtySymScratch: SymmetryCopy[] = [];
 const SYMMETRY_FULL_FALLBACK_RATIO = 0.78;
 
+function expandDirtyBoundsInPlace(
+  boxes: Array<LogicalDirtyBounds | null>,
+  index: number,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  logicalWidth: number,
+  logicalHeight: number
+): void {
+  const cx0 = Math.max(0, Math.floor(minX));
+  const cy0 = Math.max(0, Math.floor(minY));
+  const cx1 = Math.min(logicalWidth, Math.ceil(maxX));
+  const cy1 = Math.min(logicalHeight, Math.ceil(maxY));
+  if (cx1 <= cx0 || cy1 <= cy0) return;
+  const existing = boxes[index];
+  if (!existing) {
+    boxes[index] = { minX: cx0, minY: cy0, maxX: cx1, maxY: cy1 };
+    return;
+  }
+  if (cx0 < existing.minX) existing.minX = cx0;
+  if (cy0 < existing.minY) existing.minY = cy0;
+  if (cx1 > existing.maxX) existing.maxX = cx1;
+  if (cy1 > existing.maxY) existing.maxY = cy1;
+}
+
+function recordSymmetryPointInPlace(
+  copyBoxes: Array<LogicalDirtyBounds | null>,
+  px: number,
+  py: number,
+  dist: number,
+  padPx: number,
+  symmetry: SymmetryMode,
+  cx: number,
+  cy: number,
+  logicalWidth: number,
+  logicalHeight: number
+): void {
+  const copyCount = expandSymmetryPointInto(px, py, cx, cy, symmetry, dist, dirtySymScratch);
+  for (let c = 0; c < copyCount; c++) {
+    const cp = dirtySymScratch[c];
+    expandDirtyBoundsInPlace(
+      copyBoxes,
+      c,
+      cp.x - padPx,
+      cp.y - padPx,
+      cp.x + padPx,
+      cp.y + padPx,
+      logicalWidth,
+      logicalHeight
+    );
+  }
+}
+
 function computeSymmetryArmRects(
   points: readonly QuantizedPoint[],
+  startIdx: number,
   padPx: number,
   symmetry: SymmetryMode,
   cx: number,
   cy: number,
   logicalWidth: number,
   logicalHeight: number,
-  startArcDist = 0
+  startArcDist = 0,
+  leadingPoint: QuantizedPoint | null = null
 ): LogicalDirtyBounds[] {
-  if (points.length === 0) return [];
+  const hasLeading = leadingPoint !== null;
+  const totalCount = (hasLeading ? 1 : 0) + Math.max(0, points.length - startIdx);
+  if (totalCount === 0) return [];
   let arcDist = startArcDist;
   const copyBoxes: Array<LogicalDirtyBounds | null> = [];
-  const recordPoint = (px: number, py: number, dist: number) => {
-    const copyCount = expandSymmetryPointInto(px, py, cx, cy, symmetry, dist, dirtySymScratch);
-    for (let c = 0; c < copyCount; c++) {
-      const cp = dirtySymScratch[c];
-      copyBoxes[c] = expandDirtyBounds(
-        copyBoxes[c] ?? null,
-        cp.x - padPx,
-        cp.y - padPx,
-        cp.x + padPx,
-        cp.y + padPx,
-        logicalWidth,
-        logicalHeight
-      );
-    }
-  };
-  for (let i = 0; i < points.length; i++) {
-    const pt = points[i];
-    if (i > 0) {
-      const prev = points[i - 1];
-      const segLen = Math.hypot(pt.x - prev.x, pt.y - prev.y);
+  let prevPt: QuantizedPoint | null = null;
+  for (let stepIdx = 0; stepIdx < totalCount; stepIdx++) {
+    const pt =
+      hasLeading && stepIdx === 0
+        ? (leadingPoint as QuantizedPoint)
+        : points[startIdx + stepIdx - (hasLeading ? 1 : 0)];
+    if (prevPt) {
+      const segLen = Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y);
       if (symmetry === 'spiral' && segLen > 24) {
         const steps = Math.ceil(segLen / 24);
         for (let s = 1; s < steps; s++) {
           const t = s / steps;
-          recordPoint(prev.x + (pt.x - prev.x) * t, prev.y + (pt.y - prev.y) * t, arcDist + segLen * t);
+          recordSymmetryPointInPlace(
+            copyBoxes,
+            prevPt.x + (pt.x - prevPt.x) * t,
+            prevPt.y + (pt.y - prevPt.y) * t,
+            arcDist + segLen * t,
+            padPx,
+            symmetry,
+            cx,
+            cy,
+            logicalWidth,
+            logicalHeight
+          );
         }
       }
       arcDist += segLen;
     }
-    recordPoint(pt.x, pt.y, arcDist);
+    recordSymmetryPointInPlace(
+      copyBoxes,
+      pt.x,
+      pt.y,
+      arcDist,
+      padPx,
+      symmetry,
+      cx,
+      cy,
+      logicalWidth,
+      logicalHeight
+    );
+    prevPt = pt;
   }
-  return mergeDisjointDirtyRects(copyBoxes.filter((b): b is LogicalDirtyBounds => b !== null));
+  const nonNull: LogicalDirtyBounds[] = [];
+  for (let i = 0; i < copyBoxes.length; i++) {
+    const box = copyBoxes[i];
+    if (box) nonNull.push(box);
+  }
+  return mergeDisjointDirtyRects(nonNull);
 }
 
 function resolveStrokeDirtyPad(stroke: ActiveStrokeState): number {
@@ -250,10 +328,10 @@ function computeActiveStrokeTailRects(
   logicalHeight: number
 ): LogicalDirtyBounds[] {
   const start = Math.min(Math.max(0, stroke.points.length - 1), stroke.committedSegIdx);
-  const tail = stroke.points.slice(start);
   const pad = resolveStrokeDirtyPad(stroke);
   return computeSymmetryArmRects(
-    tail,
+    stroke.points,
+    start,
     pad,
     stroke.symmetry,
     stroke.symmetryCenter.x,
@@ -293,6 +371,7 @@ export function trackStrokeBeginDirty(state: {
     : getBrushDabMarginPx('crayon', state.sizePx) + (symmetry === 'spiral' ? 18 : 6);
   const pointRects = computeSymmetryArmRects(
     [state.pt],
+    0,
     pad,
     symmetry,
     cx,
@@ -345,22 +424,32 @@ export function trackStrokeExtendDirty(state: {
     };
   }
   const pad = resolveStrokeDirtyPad(state.stroke);
-  const spanPts =
-    state.prevCommittedSegIdx !== undefined && state.stroke.points.length > state.prevCommittedSegIdx
-      ? state.stroke.points.slice(state.prevCommittedSegIdx)
-      : state.prevLast
-        ? [state.prevLast, ...state.newPoints]
-        : state.newPoints;
-  const nextSpan = computeSymmetryArmRects(
-    spanPts,
-    pad,
-    state.stroke.symmetry,
-    state.stroke.symmetryCenter.x,
-    state.stroke.symmetryCenter.y,
-    state.logicalWidth,
-    state.logicalHeight,
-    state.startArcDist ?? state.stroke.arcDist
-  );
+  const useCommittedSpan =
+    state.prevCommittedSegIdx !== undefined && state.stroke.points.length > state.prevCommittedSegIdx;
+  const nextSpan = useCommittedSpan
+    ? computeSymmetryArmRects(
+        state.stroke.points,
+        state.prevCommittedSegIdx ?? 0,
+        pad,
+        state.stroke.symmetry,
+        state.stroke.symmetryCenter.x,
+        state.stroke.symmetryCenter.y,
+        state.logicalWidth,
+        state.logicalHeight,
+        state.startArcDist ?? state.stroke.arcDist
+      )
+    : computeSymmetryArmRects(
+        state.newPoints,
+        0,
+        pad,
+        state.stroke.symmetry,
+        state.stroke.symmetryCenter.x,
+        state.stroke.symmetryCenter.y,
+        state.logicalWidth,
+        state.logicalHeight,
+        state.startArcDist ?? state.stroke.arcDist,
+        state.prevLast
+      );
   const nextTail = computeActiveStrokeTailRects(state.stroke, state.logicalWidth, state.logicalHeight);
   const merged = mergeDisjointDirtyRects([
     ...state.dirtyRects,
