@@ -17,6 +17,9 @@ Known regressions and browser/hardware quirks grouped by subsystem. Scan the sec
 - **Do** pass pre-advance `prevArcDist` and unswept `committedSegIdx..` points into `snapshotDryStrokeUndoArea` on dry `spiral` extend/end so rotating spiral arms never leave uncaptured tiles behind on Undo or Cancel.
 - **Do** key `getStarryTintedLineArt` (`l2-starry-tint`) per `CanvasSurfaceRegistry` with `lineArtVersion` invalidation, wrap `registry.allocateCanvas` in `try/catch` for graceful OOM fallback, and release via `disposeStarryInkTintCache(registry)`.
 - **Never** run `eraser` or `destination-out` live stroke previews directly onto the `{ alpha: false }` display canvas when `l1-preview-scratch` is `null` (punching transparent holes turns an opaque display surface solid black).
+- **Do** call `cancelShapeTrail()` on `pointercancel` or armed `Studio -> Play` downgrades (restoring L1 from `dryBackupCanvas`, popping recent trail commands via `history.popRecentCommands`, and releasing the backup surface), and keep all `SCENE_STAMPS` `pathData` subpaths closed (`Z`) so Fill mode never renders open silhouettes.
+- **Do** expand `brick` (`256×512`) and `half_drop` (`512×256`) tiles onto cached canvases in `pattern-wet-compositor.ts` (cleared via `disposeExpandedPatternCaches()`), and pass pre-computed `Math.ceil(jitterR) + 1` as the `3×3` wrap cull margin in `stampPatternTileDab` so `102px` jittered dabs never clip across tile seams.
+- **Do** clip `fold_6`/`fold_8` radial cutouts with a `+4px` circular outer margin (so outer-edge punches break cleanly through the rim), scale scissor slit widths proportionally to `outputSize`, and run 1-pass `alpha = 24..95` AA fringe cleanup in `pruneDetachedCutoutScraps`.
 
 ---
 
@@ -43,6 +46,7 @@ Known regressions and browser/hardware quirks grouped by subsystem. Scan the sec
 - **Do** isolate persistent modifier classes (`.modifier-active`, `data-symmetry-active`, `.modifier-badge`) from `.popover-open` in `syncDeskPopoverTriggers`, preserve active `.paper-chip` contrast against Dark Mode overrides, and keep `.paper-viewport-grid { gap: 0 }` with `:not([hidden])` margins on Pan Rails + `.paper-mat { contain: layout style }`.
 - **Do** unhide BOTH `#pan-rail-h` and `#pan-rail-v` in `PanRailController.sync()` before measuring `trackSpanH` (`trackH.clientWidth`): reading `trackH` while `#pan-rail-v` is still hidden measures the unshrunk grid width and misaligns horizontal thumb travel.
 - **Do** include the desktop floating `Mix` panel (`#tier-color-controls`) in `dismissOpenDeskPopoverIfAny` / `shouldSuppressCanvasTap` alongside `suppressedTouchPointers` so tapping or 2-finger landing on the canvas to dismiss `Mix` never leaves a stray mark.
+- **Do** distinguish `'phone-portrait'` (`8` cards) vs `'phone-landscape'` (`12` cards) viewport classes in `studio-app.ts` so `PatternPickerPopover` refreshes `pageSize` on phone rotation, and guard modal commits (`FoldStudioModal`, `PatternStudioModal`) with `dialog.open` + re-entrancy locks while surfacing craft limits (`40`-sticker cap, `<24px` custom sticker) via `#studio-info-toast`.
 
 ---
 
@@ -55,6 +59,7 @@ Known regressions and browser/hardware quirks grouped by subsystem. Scan the sec
 - **Do** crop outer empty margins (`computeOccupiedContentRect` with `padPx = 0`) before calling `computeExpandedArtboardForViewport` on active-drawing rotations, restore `RotationOriginSnapshot` on accidental tilt-backs before stroke commit, and keep portrait `animals-puppy` `centerY` near `0.34 * h` with open `fill="none"` ground arcs for `artwork-audit.ts`.
 - **Do** gate `willLockRegionAt`, `No Spill` locks, and Magic Bucket coloring walls on both Coloring sheet presence AND `lineArtVisible` (persisting `stayInsideLines` on fill commands so hidden L2 ink lines never trap live fills, `No Spill`, or Replay), and clear bucket ripple DOM animations on Undo/Redo/Clear.
 - **Do** open/reload saved artworks on the topmost visible populated layer (`resolveRestoredActiveLayer`, falling back to Layer 1 on blank sheets), bind `Play` tier to the topmost visible populated layer (`resolveActiveLayerForTier`, not empty upper layers), shift `activeLayerIndex` to the highest remaining visible layer when hiding the active layer in `setLayerStyle` (unless all exposed layers are hidden), re-sanitize `activeLayerIndex` via `resolveActiveLayerForTier` on cross-tier Tile Undo/Redo (`performTileUndoOrRedoOnStack`), and clamp `Create` above 2 only when upper Studio layers contain pixels (`resolveEffectiveLayerCountForTier`).
+- **Never** drop `referencedAssetIds` when undoing to `commandCursor === 0`: collect asset refs across `history.getAllCommands()` in `artwork-session.ts` and preserve existing IDs in `db-tile-ops.ts` unless `resetReferencedAssets: true` is passed on a fresh sheet. Validate complete `PBR1`/`PBR2` packet bounds (`isValidCompressedRgbaBuffer`) on backup import and wrap custom sticker/pattern decodes in `try/catch/finally` staging canvas teardown.
 
 ---
 

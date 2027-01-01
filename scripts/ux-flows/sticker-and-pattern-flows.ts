@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, openModeTab } from './types';
+import { dragStroke, type FlowResult, openModeTab, waitForLayoutSettle } from './types';
 
 export async function runStickerMakerRoundtrip(ctx: {
   browser: Browser;
@@ -16,7 +16,7 @@ export async function runStickerMakerRoundtrip(ctx: {
 
   // Click first curated sticker card (live drawer stays open while placing)
   await page.locator('.sticker-card-btn').first().click();
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
   const curatedPng = await page.screenshot({ type: 'png' });
   const countAfterCurated = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
@@ -48,9 +48,9 @@ export async function runStickerMakerRoundtrip(ctx: {
   const makerOpenPng = await page.screenshot({ type: 'png' });
 
   await page.locator('#btn-sticker-commit').click();
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
   await page.locator('#btn-close-sticker-studio').click();
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
 
   const afterCommit = await page.evaluate(() => ({
     count: window.__STUDIO_DEBUG__?.getStickerCount() ?? 0,
@@ -62,7 +62,7 @@ export async function runStickerMakerRoundtrip(ctx: {
   await page.locator('#btn-undo').click();
   await page.locator('#btn-undo').click();
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const afterUndoCount = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
@@ -129,18 +129,18 @@ export async function runPatternMakerWrapAndFill(ctx: {
   const makerPng = await page.screenshot({ type: 'png' });
 
   await page.locator('#btn-pattern-commit').click();
-  await page.waitForTimeout(50);
+  await waitForLayoutSettle(page);
 
   const canvasBox = await page.locator('#studio-canvas').boundingBox();
   if (!canvasBox) throw new Error('Missing #studio-canvas boundingBox');
   await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
 
   const afterFillHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const filledPng = await page.screenshot({ type: 'png' });
 
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const undoPng = await page.screenshot({ type: 'png' });
 

@@ -1,6 +1,14 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, openBoxControl, openModeTab, selectSwatch, selectTool } from './types';
+import {
+  dragStroke,
+  type FlowResult,
+  openBoxControl,
+  openModeTab,
+  selectSwatch,
+  selectTool,
+  waitForLayoutSettle,
+} from './types';
 
 export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   browser: Browser;
@@ -21,7 +29,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   await page.locator('#btn-close-fold-studio').click();
 
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
   const createBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
 
@@ -62,13 +70,14 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
 
   // Commit ("Unfold & Add!") onto main canvas
   await page.locator('#btn-fold-commit').click();
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
+  const cutoutStickerCount = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
   const stampedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const stampedPng = await page.screenshot({ type: 'png' });
 
   // Undo cutout cleanly restores blank paper
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   // Verify Studio (8-9) exposes Glitter & Metallic Foil paper stocks
@@ -96,6 +105,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
     fitsViewport &&
     studioFinishVisible &&
     studioGlitterActive === 'true' &&
+    cutoutStickerCount === 1 &&
     stampedHash !== createBlankHash &&
     afterUndoHash === createBlankHash;
 
@@ -103,7 +113,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
     flow: 'foldcut-snip-unfold-and-handoff',
     viewport: preset.name,
     passed,
-    details: `playPunch=${playPunchOnly}, hint=${hintShown}, studioFinish=${studioFinishVisible}/${studioGlitterActive}, fitsVp=${fitsViewport}, stampedDiff=${stampedHash !== createBlankHash}, undoRestored=${afterUndoHash === createBlankHash}`,
+    details: `playPunch=${playPunchOnly}, hint=${hintShown}, studioFinish=${studioFinishVisible}/${studioGlitterActive}, fitsVp=${fitsViewport}, cutoutStickers=${cutoutStickerCount}, stampedDiff=${stampedHash !== createBlankHash}, undoRestored=${afterUndoHash === createBlankHash}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };
@@ -130,7 +140,7 @@ export async function runSymmetryMandalaLive(ctx: {
     !playSymModes.includes('spiral');
 
   await page.locator('[data-symmetry-mode="mirror_x"]').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const playSheetBox = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
   if (!playSheetBox) throw new Error('Missing getSheetClientRect for Play mirror check');
   await selectSwatch(page, 'vermilion');
@@ -145,14 +155,14 @@ export async function runSymmetryMandalaLive(ctx: {
   );
   const playMirroredUndo = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));
 
   await page.evaluate(() => {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
 
   const initialBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
@@ -165,7 +175,7 @@ export async function runSymmetryMandalaLive(ctx: {
     createSymModes.includes('radial_8') &&
     !createSymModes.includes('spiral');
   await page.locator('[data-symmetry-mode="radial_6"]').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const idleOpacity = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1);
   const beforeDrawHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const symBefore = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryMode());
@@ -176,7 +186,7 @@ export async function runSymmetryMandalaLive(ctx: {
   await selectSwatch(page, 'violet');
   await selectTool(page, 'marker');
 
-  // Stroke strictly inside top-right area around center; pause mid-drag to confirm symmetry guidelines fade in smoothly
+  // Stroke strictly inside top-right area around center; poll until symmetry guidelines fade in smoothly
   const startX = box.left + box.width * 0.62;
   const startY = box.top + box.height * 0.36;
   const midX = box.left + box.width * 0.66;
@@ -186,14 +196,18 @@ export async function runSymmetryMandalaLive(ctx: {
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(midX, midY, { steps: 5 });
-  await page.waitForTimeout(160);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? 0) >= 0.85, {
+    timeout: 1500,
+  });
   const midStrokeOpacity = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1
   );
   const guidePng = await page.screenshot({ type: 'png' });
   await page.mouse.move(endX, endY, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(600);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? 1) === 0, {
+    timeout: 2000,
+  });
   const settledOpacity = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1
   );
@@ -229,7 +243,7 @@ export async function runSymmetryMandalaLive(ctx: {
   });
 
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
   const afterUndoInfo = await page.evaluate(() => {
     const dbg = window.__STUDIO_DEBUG__;
     let remainingVioletPixels = 0;
@@ -253,11 +267,13 @@ export async function runSymmetryMandalaLive(ctx: {
   await page.mouse.move(box.left + box.width * 0.42, box.top + box.height * 0.42);
   await page.mouse.down();
   await page.mouse.move(box.left + box.width * 0.52, box.top + box.height * 0.46, { steps: 4 });
-  await page.waitForTimeout(160);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? 0) >= 0.85, {
+    timeout: 1500,
+  });
   const eraserOpacity = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1);
   await page.mouse.up();
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
   const undoPng = await page.screenshot({ type: 'png' });
 
   const mirrorModOnAfterClose = await page.evaluate(() => {
@@ -270,7 +286,7 @@ export async function runSymmetryMandalaLive(ctx: {
   // Toggle Mirror Off cleanly via visible Off button in #symmetry-popover
   await openBoxControl(page, '#btn-symmetry');
   await page.locator('#symmetry-popover-grid [data-symmetry-mode="none"]').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const mirrorOffClean = await page.evaluate(() => {
     const dbg = window.__STUDIO_DEBUG__;
     const dock = document.getElementById('btn-dock-mirror');

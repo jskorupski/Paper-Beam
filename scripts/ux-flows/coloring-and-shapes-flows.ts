@@ -419,7 +419,20 @@ export async function runShapesAndSceneStamps(ctx: {
   await openBoxControl(page, '#btn-shapes');
   await page.locator('[data-shape-mode="trail"]').click();
   await page.locator('[data-shape-stamp="circle"]').click();
-  const symBeforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+  const symBefore = await page.evaluate(() => {
+    const hash = window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '';
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) return { hash, roi: [] as number[] };
+    const x0 = Math.round(c.width * 0.16);
+    const x1 = Math.round(c.width * 0.3);
+    const y0 = Math.max(0, Math.round(c.height * 0.4) - 30);
+    const y1 = Math.min(c.height - 1, Math.round(c.height * 0.4) + 30);
+    const img = ctx.getImageData(x0, y0, Math.max(1, x1 - x0 + 1), Math.max(1, y1 - y0 + 1)).data;
+    const roi: number[] = [];
+    for (let i = 0; i < img.length; i += 16) roi.push(img[i] ?? 0, img[i + 1] ?? 0, img[i + 2] ?? 0);
+    return { hash, roi };
+  });
   await dragStroke(
     page,
     canvasBox.x + canvasBox.width * 0.72,
@@ -428,28 +441,37 @@ export async function runShapesAndSceneStamps(ctx: {
     canvasBox.y + canvasBox.height * 0.45,
     6
   );
-  await page.waitForTimeout(50);
-  const symShapeMirroredOk = await page.evaluate(() => {
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+  );
+  const symShapeMirroredOk = await page.evaluate((baseRoi) => {
     const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
     const ctx = c?.getContext('2d');
-    if (!c || !ctx) return false;
-    const img = ctx.getImageData(0, 0, c.width, c.height).data;
-    const midY = Math.round(c.height * 0.4);
-    for (let x = Math.round(c.width * 0.16); x <= Math.round(c.width * 0.3); x += 3) {
-      for (let dy = -30; dy <= 30; dy += 4) {
-        const i = ((midY + dy) * c.width + x) * 4;
-        if (img[i] > img[i + 1] + 25) return true;
-      }
+    if (!c || !ctx || baseRoi.length === 0) return false;
+    const x0 = Math.round(c.width * 0.16);
+    const x1 = Math.round(c.width * 0.3);
+    const y0 = Math.max(0, Math.round(c.height * 0.4) - 30);
+    const y1 = Math.min(c.height - 1, Math.round(c.height * 0.4) + 30);
+    const img = ctx.getImageData(x0, y0, Math.max(1, x1 - x0 + 1), Math.max(1, y1 - y0 + 1)).data;
+    let changedSamples = 0;
+    for (let i = 0, k = 0; i < img.length && k + 2 < baseRoi.length; i += 16, k += 3) {
+      const delta =
+        Math.abs((img[i] ?? 0) - baseRoi[k]) +
+        Math.abs((img[i + 1] ?? 0) - baseRoi[k + 1]) +
+        Math.abs((img[i + 2] ?? 0) - baseRoi[k + 2]);
+      if (delta >= 30) changedSamples++;
     }
-    return false;
-  });
+    return changedSamples >= 3;
+  }, symBefore.roi);
   await page.locator('#btn-undo').click();
   await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? 0) < 0.01, {
     timeout: 1500,
   });
-  await page.waitForTimeout(30);
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+  );
   const symShapeUndoClean =
-    (await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')) === symBeforeHash;
+    (await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')) === symBefore.hash;
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));
   await selectTool(page, 'crayon');
 

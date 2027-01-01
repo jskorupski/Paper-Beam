@@ -404,4 +404,140 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
     await expect(railBucket).not.toHaveClass(/pattern-active/);
     await expect(railBucket).not.toHaveClass(/active/);
   });
+
+  test('3-page pagination bounds, Page 3 reopen & Page 1 new-pattern jump, phone 8<->12 rotation, brick/half_drop Pattern Brush undo, and Maker canvas zeroing', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await waitForStudioReady(page);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await waitForLayoutSettle(page);
+
+    const patRailBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+    await patRailBtn.click();
+
+    // Helper: create a custom pattern with a chosen tiling & tint, verifying close() zeroes both Maker canvases
+    const createCustomPattern = async (
+      tiling: 'grid' | 'brick' | 'half_drop' | 'kaleidoscope',
+      tint: 'cream' | 'sky' | 'mint' | 'blush' | 'sun' | 'night',
+      strokeOffset = 0
+    ) => {
+      if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+        await patRailBtn.click();
+        if (!(await page.locator('#brush-popover').isVisible())) await patRailBtn.click();
+      }
+      await page.locator('#btn-brush-pattern-maker').click();
+      await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
+      await page.locator(`[data-pattern-tiling="${tiling}"]`).click();
+      await page.locator(`[data-pattern-bg="${tint}"]`).click();
+      const box = await page.locator('#pattern-draw-canvas').boundingBox();
+      if (!box) throw new Error('Missing #pattern-draw-canvas');
+      await dragStroke(
+        page,
+        box.x + 20 + strokeOffset,
+        box.y + 20,
+        box.x + box.width - 20,
+        box.y + box.height - 20 - strokeOffset,
+        6
+      );
+      await page.locator('#btn-pattern-commit').click();
+      await expect(page.locator('#pattern-studio-dialog')).not.toHaveAttribute('open');
+      const zeroed = await page.evaluate(() => {
+        const d = document.getElementById('pattern-draw-canvas') as HTMLCanvasElement | null;
+        const t = document.getElementById('pattern-tiled-preview') as HTMLCanvasElement | null;
+        return Boolean(d && t && d.width === 0 && d.height === 0 && t.width === 0 && t.height === 0);
+      });
+      expect(zeroed).toBe(true);
+    };
+
+    // 1. Paint with custom brick & half_drop Pattern Brush strokes and verify exact Undo parity
+    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(sheetRect).not.toBeNull();
+    if (!sheetRect) return;
+    const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+    for (const [tiling, tint, offset] of [
+      ['brick', 'sky', 0],
+      ['half_drop', 'mint', 12],
+    ] as const) {
+      await createCustomPattern(tiling, tint, offset);
+      await dragStroke(
+        page,
+        sheetRect.left + sheetRect.width * 0.28,
+        sheetRect.top + sheetRect.height * 0.4,
+        sheetRect.left + sheetRect.width * 0.72,
+        sheetRect.top + sheetRect.height * 0.56,
+        10
+      );
+      await waitForLayoutSettle(page);
+      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
+        blankHash
+      );
+      await page.locator('#btn-undo').click();
+      await waitForLayoutSettle(page);
+      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(blankHash);
+    }
+
+    // 2. Add 3 more custom patterns (5 custom + 12 starters + '+' = 18 items -> 3 pages: 1/3..3/3)
+    for (const [tint, offset] of [
+      ['blush', 24],
+      ['sun', 36],
+      ['night', 48],
+    ] as const) {
+      await createCustomPattern('grid', tint, offset);
+    }
+    await patRailBtn.click();
+    await expect(page.locator('#brush-popover')).toBeVisible();
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('1 / 3');
+    await expect(page.locator('#btn-pattern-page-prev')).toBeDisabled();
+    await expect(page.locator('#btn-pattern-page-next')).toBeEnabled();
+
+    await page.locator('#btn-pattern-page-next').click();
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('2 / 3');
+    await page.locator('#btn-pattern-page-next').click();
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('3 / 3');
+    await expect(page.locator('#btn-pattern-page-next')).toBeDisabled();
+    await expect(page.locator('#btn-pattern-page-prev')).toBeEnabled();
+
+    // 3. Pick Page 3 pattern -> close -> reopen auto-jumps to 3 / 3
+    const p3Card = page.locator('#brush-pattern-grid [data-pattern-id]').first();
+    const p3Id = (await p3Card.getAttribute('data-pattern-id')) ?? '';
+    await p3Card.click();
+    await page.locator('#btn-close-brush-popover').click();
+    await patRailBtn.click();
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('3 / 3');
+    await expect(page.locator(`#brush-pattern-grid [data-pattern-id="${p3Id}"]`)).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+
+    // 4. Create new pattern (6th custom) -> picker auto-jumps back to 1 / 3 with newest custom selected
+    await page.locator('#btn-pattern-page-prev').click();
+    await page.locator('#btn-pattern-page-prev').click();
+    await createCustomPattern('kaleidoscope', 'cream', 60);
+    await patRailBtn.click();
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('1 / 3');
+    await expect(page.locator('#brush-pattern-grid [data-pattern-custom="true"]').first()).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await page.locator('#btn-close-brush-popover').click();
+
+    // 5. Phone rotation 390x844 <-> 844x390 refreshes 8 <-> 12 pageSize cards
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitForLayoutSettle(page);
+    await page.locator('#btn-active-brush').click();
+    await expect(page.locator('#brush-pattern-grid .brush-pattern-card')).toHaveCount(8);
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('1 / 3');
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await waitForLayoutSettle(page);
+    await expect(page.locator('#brush-pattern-grid .brush-pattern-card')).toHaveCount(12);
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('1 / 2');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await waitForLayoutSettle(page);
+    await expect(page.locator('#brush-pattern-grid .brush-pattern-card')).toHaveCount(8);
+    await page.locator('#btn-close-brush-popover').click();
+  });
 });

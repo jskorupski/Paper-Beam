@@ -16,6 +16,12 @@ export type FlowRunner = (ctx: {
   outDir: string;
 }) => Promise<FlowResult>;
 
+export async function waitForLayoutSettle(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
+  );
+}
+
 export async function dragStroke(
   page: Page,
   x0: number,

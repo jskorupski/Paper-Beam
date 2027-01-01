@@ -350,3 +350,381 @@ export function createMinimalStackHarness(size: number, layer: PixelMockCanvas, 
   });
   return { state, ctx, wetPool, layerHasPixels };
 }
+
+export class MockDomElement extends EventTarget {
+  tagName: string;
+  id = '';
+  className = '';
+  hidden = false;
+  disabled = false;
+  textContent = '';
+  dataset: Record<string, string | undefined> = {};
+  attrs = new Map<string, string>();
+  children: MockDomElement[] = [];
+  parentElement: MockDomElement | null = null;
+  style = {
+    display: '',
+    props: new Map<string, string>(),
+    setProperty(k: string, v: string) {
+      if (k === 'display') this.display = v;
+      this.props.set(k, v);
+    },
+    removeProperty(k: string) {
+      if (k === 'display') this.display = '';
+      this.props.delete(k);
+    },
+    getPropertyValue(k: string) {
+      return this.props.get(k) ?? '';
+    },
+  };
+  private cls = new Set<string>();
+  classList = {
+    contains: (c: string) => this.cls.has(c) || this.className.split(/\s+/).includes(c),
+    add: (...cs: string[]) => {
+      for (const c of cs) this.cls.add(c);
+    },
+    remove: (...cs: string[]) => {
+      for (const c of cs) this.cls.delete(c);
+    },
+    toggle: (c: string, force?: boolean) => {
+      const next = force === undefined ? !this.cls.has(c) : force;
+      if (next) this.cls.add(c);
+      else this.cls.delete(c);
+      return next;
+    },
+  };
+  constructor(tag = 'div') {
+    super();
+    this.tagName = tag.toUpperCase();
+  }
+  get innerHTML() {
+    return '';
+  }
+  set innerHTML(_v: string) {
+    this.children = [];
+  }
+  get childElementCount() {
+    return this.children.length;
+  }
+  appendChild(c: MockDomElement) {
+    c.parentElement = this;
+    this.children.push(c);
+    return c;
+  }
+  append(...cs: MockDomElement[]) {
+    for (const c of cs) this.appendChild(c);
+  }
+  insertBefore(c: MockDomElement, ref: MockDomElement | null) {
+    c.parentElement = this;
+    const idx = ref ? this.children.indexOf(ref) : -1;
+    if (idx >= 0) this.children.splice(idx, 0, c);
+    else this.children.push(c);
+    return c;
+  }
+  setAttribute(k: string, v: string) {
+    this.attrs.set(k, v);
+  }
+  getAttribute(k: string) {
+    return this.attrs.get(k) ?? null;
+  }
+  removeAttribute(k: string) {
+    this.attrs.delete(k);
+  }
+  getBoundingClientRect() {
+    return { left: 0, top: 0, width: 260, height: 260, right: 260, bottom: 260 };
+  }
+  closest(sel: string): MockDomElement | null {
+    let cur: MockDomElement | null = this;
+    while (cur) {
+      if (sel.startsWith('#') && cur.id === sel.slice(1)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+  querySelectorAll(sel: string): MockDomElement[] {
+    const out: MockDomElement[] = [];
+    const match = (el: MockDomElement): boolean => {
+      if (sel === 'canvas') return el.tagName === 'CANVAS';
+      if (sel.startsWith('.')) return el.classList.contains(sel.slice(1));
+      const m = /^\[data-([a-z-]+)\]$/.exec(sel);
+      if (m) {
+        const camel = m[1].replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+        return el.dataset[camel] !== undefined;
+      }
+      return false;
+    };
+    const walk = (n: MockDomElement) => {
+      for (const ch of n.children) {
+        if (match(ch)) out.push(ch);
+        walk(ch);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(sel: string): MockDomElement | null {
+    if (sel === ':scope > .tool-pattern-badge') {
+      return this.children.find((c) => c.classList.contains('tool-pattern-badge')) ?? null;
+    }
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+}
+
+export class MockButtonElement extends MockDomElement {
+  type = 'button';
+  constructor() {
+    super('button');
+  }
+}
+
+export class MockDialogElement extends MockDomElement {
+  open = false;
+  constructor() {
+    super('dialog');
+  }
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  }
+}
+
+export class MockCanvasElement extends MockDomElement {
+  width = 0;
+  height = 0;
+  fillAlpha = 255;
+  readOpaqueCount?: number;
+  lastLineWidths: number[] = [];
+  arcCalls: Array<[number, number, number, number, number]> = [];
+  contextOpts: Array<{ willReadFrequently?: boolean } | undefined> = [];
+  setPointerCapture = noop;
+  constructor() {
+    super('canvas');
+  }
+  getContext(_type?: string, opts?: { willReadFrequently?: boolean }) {
+    this.contextOpts.push(opts);
+    let lw = 1;
+    return {
+      canvas: this,
+      save: noop,
+      restore: noop,
+      translate: noop,
+      rotate: noop,
+      scale: noop,
+      clip: noop,
+      beginPath: noop,
+      closePath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      bezierCurveTo: noop,
+      quadraticCurveTo: noop,
+      rect: noop,
+      roundRect: noop,
+      fill: noop,
+      stroke: () => this.lastLineWidths.push(lw),
+      fillRect: noop,
+      clearRect: noop,
+      drawImage: noop,
+      setLineDash: noop,
+      createLinearGradient: () => ({ addColorStop: noop }),
+      arc: (x: number, y: number, r: number, s: number, e: number) => this.arcCalls.push([x, y, r, s, e]),
+      ellipse: noop,
+      createImageData: (w: number, h: number) => ({
+        width: w,
+        height: h,
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+      getImageData: (_x: number, _y: number, w: number, h: number) => {
+        const data = new Uint8ClampedArray(w * h * 4);
+        if (this.readOpaqueCount !== undefined) {
+          for (let i = 0; i < this.readOpaqueCount && i * 4 + 3 < data.length; i++) data[i * 4 + 3] = 255;
+        } else if (this.fillAlpha > 0) {
+          for (let i = 3; i < data.length; i += 4) data[i] = this.fillAlpha;
+        }
+        return { width: w, height: h, data };
+      },
+      putImageData: noop,
+      set lineWidth(v: number) {
+        lw = v;
+      },
+      get lineWidth() {
+        return lw;
+      },
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineCap: 'round',
+      lineJoin: 'round',
+      imageSmoothingEnabled: true,
+      imageSmoothingQuality: 'high',
+    } as unknown as CanvasRenderingContext2D;
+  }
+}
+
+export function installMockDomEnv(opts?: {
+  width?: number;
+  height?: number;
+  byId?: Map<string, MockDomElement>;
+  onCreateCanvas?: (c: MockCanvasElement) => void;
+  querySelector?: (sel: string) => unknown;
+  querySelectorAll?: (sel: string) => unknown[];
+}) {
+  const prev = {
+    doc: globalThis.document,
+    win: globalThis.window,
+    el: (globalThis as { HTMLElement?: unknown }).HTMLElement,
+    btn: (globalThis as { HTMLButtonElement?: unknown }).HTMLButtonElement,
+    dlg: (globalThis as { HTMLDialogElement?: unknown }).HTMLDialogElement,
+    cv: (globalThis as { HTMLCanvasElement?: unknown }).HTMLCanvasElement,
+  };
+  const byId = opts?.byId ?? new Map<string, MockDomElement>();
+  const size = { w: opts?.width ?? 1024, h: opts?.height ?? 768 };
+  const winTarget = new EventTarget();
+  Object.defineProperties(winTarget, {
+    innerWidth: { configurable: true, get: () => size.w },
+    innerHeight: { configurable: true, get: () => size.h },
+    localStorage: { configurable: true, value: { getItem: () => null, setItem: noop } },
+    setTimeout: { configurable: true, value: () => 1 },
+    clearTimeout: { configurable: true, value: noop },
+  });
+  (globalThis as { HTMLElement?: unknown }).HTMLElement = MockDomElement;
+  (globalThis as { HTMLButtonElement?: unknown }).HTMLButtonElement = MockButtonElement;
+  (globalThis as { HTMLDialogElement?: unknown }).HTMLDialogElement = MockDialogElement;
+  (globalThis as { HTMLCanvasElement?: unknown }).HTMLCanvasElement = MockCanvasElement;
+  globalThis.window = winTarget as unknown as Window & typeof globalThis;
+
+  const body = new MockDomElement('body');
+  const registerTree = (node: MockDomElement) => {
+    if (node.id) byId.set(node.id, node);
+    for (const ch of node.children) registerTree(ch);
+  };
+  const origAppend = MockDomElement.prototype.appendChild;
+  const origInsert = MockDomElement.prototype.insertBefore;
+  MockDomElement.prototype.appendChild = function (c: MockDomElement) {
+    registerTree(c);
+    return origAppend.call(this, c);
+  };
+  MockDomElement.prototype.insertBefore = function (c: MockDomElement, ref: MockDomElement | null) {
+    registerTree(c);
+    return origInsert.call(this, c, ref);
+  };
+  const docTarget = new EventTarget();
+  globalThis.document = Object.assign(docTarget, {
+    body,
+    hidden: false,
+    getElementById: (id: string) => byId.get(id) ?? null,
+    createElement: (tag: string) => {
+      if (tag === 'canvas') {
+        const c = new MockCanvasElement();
+        opts?.onCreateCanvas?.(c);
+        return c;
+      }
+      return tag === 'button' ? new MockButtonElement() : new MockDomElement(tag);
+    },
+    createElementNS: (_ns: string, tag: string) => new MockDomElement(tag),
+    querySelector: (sel: string) => opts?.querySelector?.(sel) ?? null,
+    querySelectorAll: (sel: string) => opts?.querySelectorAll?.(sel) ?? [],
+  }) as unknown as Document;
+
+  return {
+    winTarget,
+    body,
+    byId,
+    setViewport(w: number, h: number) {
+      size.w = w;
+      size.h = h;
+    },
+    restore() {
+      MockDomElement.prototype.appendChild = origAppend;
+      MockDomElement.prototype.insertBefore = origInsert;
+      globalThis.document = prev.doc;
+      globalThis.window = prev.win;
+      const g = globalThis as Record<string, unknown>;
+      for (const [k, v] of [
+        ['HTMLElement', prev.el],
+        ['HTMLButtonElement', prev.btn],
+        ['HTMLDialogElement', prev.dlg],
+        ['HTMLCanvasElement', prev.cv],
+      ] as const) {
+        if (v === undefined) delete g[k];
+        else g[k] = v;
+      }
+    },
+  };
+}
+
+export function makePointerEvent(type: string, props: Record<string, unknown> = {}): PointerEvent {
+  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+    button: 0,
+    width: 16,
+    height: 16,
+    pressure: 0.5,
+    ...props,
+  }) as unknown as PointerEvent;
+}
+
+export function createStub2dContext(overrides: Record<string, unknown> = {}): CanvasRenderingContext2D {
+  return {
+    canvas: { width: 800, height: 600 },
+    save: noop,
+    restore: noop,
+    translate: noop,
+    rotate: noop,
+    scale: noop,
+    beginPath: noop,
+    closePath: noop,
+    moveTo: noop,
+    lineTo: noop,
+    quadraticCurveTo: noop,
+    bezierCurveTo: noop,
+    arc: noop,
+    ellipse: noop,
+    roundRect: noop,
+    fill: noop,
+    stroke: noop,
+    drawImage: noop,
+    globalAlpha: 1,
+    lineWidth: 1,
+    strokeStyle: '',
+    fillStyle: '',
+    lineCap: 'round',
+    lineJoin: 'round',
+    ...overrides,
+  } as unknown as CanvasRenderingContext2D;
+}
+
+export function createMockArtworkIdb<T extends { id: string }>() {
+  const rows = new Map<string, T>();
+  const db = {
+    transaction: () => {
+      let oncomplete: (() => void) | null = null;
+      return {
+        get oncomplete() {
+          return oncomplete;
+        },
+        set oncomplete(cb: (() => void) | null) {
+          oncomplete = cb;
+          queueMicrotask(() => cb?.());
+        },
+        objectStore: (name: string) =>
+          name === 'artworks'
+            ? {
+                get: (id: string) => {
+                  const req: { result?: T; onsuccess: (() => void) | null } = { onsuccess: null };
+                  queueMicrotask(() => {
+                    req.result = rows.get(id);
+                    req.onsuccess?.();
+                  });
+                  return req;
+                },
+                put: (row: T) => rows.set(row.id, row),
+              }
+            : { put: noop, delete: noop },
+      };
+    },
+  } as unknown as IDBDatabase;
+  return { rows, db };
+}

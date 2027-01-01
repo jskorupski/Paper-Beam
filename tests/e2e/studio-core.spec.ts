@@ -215,6 +215,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
     );
     await expect(page.locator('#fold-live-unfolded-canvas')).toBeVisible();
     await page.locator('#btn-fold-commit').click();
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0)).toBe(1);
 
     const afterFoldHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(afterFoldHash).not.toBe(foldBlankHash);
@@ -226,7 +227,7 @@ test.describe('PaperBeam Studio Core Flows', () => {
     // 2. Live Symmetry in Create tier
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await expect(page.locator('#app-shell[data-tier="create"]')).toBeAttached();
-    await page.waitForTimeout(60);
+    await waitForLayoutSettle(page);
     const createBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
     await openBoxControl(page, '#btn-symmetry');
@@ -616,7 +617,10 @@ test.describe('PaperBeam Studio Core Flows', () => {
     await page.mouse.move(startX + 26, startY + 12, { steps: 5 });
     await page.mouse.move(box.x + box.width + 24, startY + 18, { steps: 4 });
     await page.mouse.up();
-    await page.waitForTimeout(80);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1))
+      .toBe(0);
+    await waitForLayoutSettle(page);
 
     const afterOutsideUpHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(afterOutsideUpHash).not.toBe(cleanHash);

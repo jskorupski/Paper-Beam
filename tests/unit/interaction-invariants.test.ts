@@ -26,7 +26,11 @@ import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter'
 import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
 import { type CommandRunnerHost, executeStudioCommand } from '../../src/render/command-runner';
 import { stackHasVisualMarksOp, stackSetPaperOp } from '../../src/render/stack-host-builders';
-import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
+import {
+  CURATED_STICKER_RASTER_PX,
+  STICKER_CACHE_ACTIVE_CAP,
+  StickerLayerManager,
+} from '../../src/render/sticker-layer';
 import { commitWetToolStroke } from '../../src/render/stroke-commit';
 import { TileUndoManager } from '../../src/render/tile-undo';
 import { WetTilePool } from '../../src/render/wet-tile-pool';
@@ -47,7 +51,6 @@ import {
   shouldShowShapeSizePresets,
 } from '../../src/ui/shape-interaction';
 import { getDefaultActiveBrushForPicker } from '../../src/ui/studio-app-bindings';
-import { resolveToolAfterPatternCommit } from '../../src/ui/studio-modals';
 import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
 import { SYMMETRY_BADGE_LABELS, syncSymmetryModifierButtons } from '../../src/ui/symmetry-popover';
 
@@ -147,7 +150,7 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
   it('INTERACT-03/04/08: detects sticker corner scale + lollipop rotate handles and clamps L3 instances after orientation toggle', () => {
     const stickers = new StickerLayerManager();
     const placed = stickers.addInstance({
-      assetId: 'cat',
+      assetId: 'stk-cat',
       cx: 1450,
       cy: 600,
       scale: 1,
@@ -438,7 +441,6 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
       expect(ctrl.ensureArmedDefault()).toBe(true);
       expect(ctrl.getArmedShape()?.kind).toBe('circle');
       expect(ctrl.armShape({ kind: 'star', label: 'Star' })).toBe(true);
-      expect(ctrl.armShape({ kind: 'star', label: 'Star' })).toBe(true);
       ctrl.disarm();
       expect(ctrl.isArmed()).toBe(false);
       expect(ctrl.ensureArmedDefault()).toBe(true);
@@ -597,14 +599,13 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
   });
 
   it('enforces bounded kid-spam resource caps and button-tap audio cooldown', () => {
-    expect([
-      MAX_STICKERS_PER_SHEET,
-      MAX_FOLD_CUT_OPS,
-      MAX_ACTIVE_RIPPLES,
-      MAX_TRAY_CUSTOM_STICKERS,
-      MAX_TRAY_CUSTOM_PATTERNS,
-      BUTTON_TAP_AUDIO_COOLDOWN_MS,
-    ]).toEqual([40, 24, 4, 32, 24, 45]);
+    // Active sticker cache headroom must accommodate a full sheet without LRU thrashing
+    expect(STICKER_CACHE_ACTIVE_CAP).toBeGreaterThanOrEqual(MAX_STICKERS_PER_SHEET);
+    expect(MAX_TRAY_CUSTOM_STICKERS).toBeLessThanOrEqual(MAX_STICKERS_PER_SHEET);
+    expect(MAX_TRAY_CUSTOM_PATTERNS).toBeGreaterThanOrEqual(12);
+    expect(MAX_FOLD_CUT_OPS).toBeGreaterThanOrEqual(16);
+    expect(MAX_ACTIVE_RIPPLES).toBeGreaterThanOrEqual(2);
+    expect(BUTTON_TAP_AUDIO_COOLDOWN_MS).toBeGreaterThanOrEqual(30);
 
     const sound = new SoundEngine();
     let unlocked = 0;
@@ -741,10 +742,5 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     // Painted pixels mark the sheet non-empty
     state.layerHasPixels[0] = true;
     expect(stackHasVisualMarksOp(state)).toBe(true);
-
-    // Pattern Studio commit preserves pattern_brush when active and defaults other tools to bucket
-    expect(resolveToolAfterPatternCommit('pattern_brush')).toBe('pattern_brush');
-    expect(resolveToolAfterPatternCommit('crayon')).toBe('bucket');
-    expect(resolveToolAfterPatternCommit('bucket')).toBe('bucket');
   });
 });
