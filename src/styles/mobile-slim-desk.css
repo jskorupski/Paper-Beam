@@ -275,7 +275,7 @@
     left: auto;
     bottom: auto;
     width: min(312px, calc(100vw - 20px));
-    max-height: calc(100dvh - 70px);
+    max-height: calc(var(--app-height, 100dvh) - 70px);
     overflow-y: auto;
     overscroll-behavior: contain;
     display: grid;

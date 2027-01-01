@@ -39,7 +39,7 @@
     left: 50%;
     transform: translateX(-50%);
     width: min(588px, calc(100vw - var(--bezel-inline) * 2));
-    max-height: calc(100dvh - 200px);
+    max-height: calc(var(--app-height, 100dvh) - 200px);
     overflow-y: auto;
     padding: 12px 14px;
     border-radius: 20px;

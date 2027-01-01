@@ -217,12 +217,15 @@ html body.reduced-motion #app-shell *::after {
   body,
   body #app-shell,
   body #app-shell :is(.desk-workspace, .folio-stage, .folio-card, .paper-mat) {
+    position: static;
+    inset: auto;
     background: #ffffff;
     border: none;
     box-shadow: none;
     display: block;
     width: 100%;
     height: auto;
+    max-height: none;
     overflow: visible;
     padding: 0;
     margin: 0;

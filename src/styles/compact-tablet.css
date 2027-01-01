@@ -16,7 +16,7 @@
 
   #app-shell {
     padding-top: var(--shell-pad-top);
-    padding-bottom: max(6px, calc(var(--safe-bottom) * 0.4));
+    padding-bottom: max(6px, calc(var(--safe-bottom) * 0.5));
     padding-inline: var(--bezel-inline);
     gap: 6px;
   }
@@ -228,7 +228,7 @@
 
   .color-tray-popover .tier-color-controls:not([hidden]) {
     width: min(560px, calc(100vw - 24px));
-    max-height: calc(100dvh - 210px);
+    max-height: calc(var(--app-height, 100dvh) - 210px);
     padding: 10px 12px;
   }
 
@@ -414,7 +414,7 @@
 
   #app-shell .color-tray-popover .tier-color-controls:not([hidden]) {
     bottom: calc(100% + 70px);
-    max-height: calc(100dvh - 200px);
+    max-height: calc(var(--app-height, 100dvh) - 200px);
   }
 
   #sticker-studio-drawer .sticker-drawer-head {

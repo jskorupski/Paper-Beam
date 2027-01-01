@@ -88,7 +88,7 @@
 @media (max-width: 699px) and (orientation: landscape), (max-height: 450px) and (orientation: landscape) {
   .desk-menu-popover {
     top: calc(var(--shell-pad-top, max(4px, var(--safe-top))) + 52px);
-    max-height: calc(100dvh - 60px);
+    max-height: calc(var(--app-height, 100dvh) - 60px);
     overflow-y: auto;
     overscroll-behavior: contain;
   }

@@ -2,6 +2,7 @@ import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity, SIZE_PEBBLE_PX } from '../core/brush-math';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
+import { resolveViewportHeightPx, syncIosStandaloneRootFlag } from '../input/viewport-guard';
 import type { CanvasStack } from '../render/canvas-stack';
 import { resolveToolForTier } from '../storage/prefs-store';
 import { isPhoneViewport, syncRovingTablist } from './a11y-focus-helpers';
@@ -220,8 +221,9 @@ export function preApplyColdBootLayoutPrefs(shell: HTMLElement, prefs: StudioPre
   document.body.classList.toggle('color-shape-helpers', prefs.colorShapeHelpers);
   document.body.classList.toggle('left-handed', prefs.leftHanded);
   if (typeof window !== 'undefined') {
-    const h = window.visualViewport?.height ?? window.innerHeight;
-    if (h > 0) document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
+    syncIosStandaloneRootFlag();
+    const h = resolveViewportHeightPx();
+    if (h > 0) document.documentElement.style.setProperty('--app-height', `${h}px`);
     if (!isPhoneViewport()) {
       for (const id of ['color-tray-popover', 'desk-menu-popover']) {
         const el = byId(id);

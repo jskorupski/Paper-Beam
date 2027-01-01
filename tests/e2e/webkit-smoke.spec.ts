@@ -175,4 +175,99 @@ test.describe('WebKit Canvas & IndexedDB Smoke', () => {
       await browser.close();
     }
   });
+
+  test('keeps iPad 9th Gen standalone WebApp within visible viewport bounds with 0px bottom cutoff', async ({
+    browserName,
+    baseURL,
+  }) => {
+    test.skip(browserName !== 'webkit', 'WebKit-only smoke test');
+    const executable = webkit.executablePath();
+    test.skip(!fs.existsSync(executable), `WebKit binary is not installed at ${executable}`);
+
+    const browser = await webkit.launch({ headless: true });
+    const context = await browser.newContext({
+      viewport: { width: 810, height: 1050 },
+      deviceScaleFactor: 2,
+      isMobile: true,
+      hasTouch: true,
+      baseURL: baseURL ?? 'http://127.0.0.1:4178',
+    });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true });
+      const origMatchMedia = window.matchMedia?.bind(window);
+      if (origMatchMedia) {
+        window.matchMedia = (q: string) =>
+          q === '(display-mode: standalone)'
+            ? ({
+                matches: true,
+                media: q,
+                onchange: null,
+                addListener: () => undefined,
+                removeListener: () => undefined,
+                addEventListener: () => undefined,
+                removeEventListener: () => undefined,
+                dispatchEvent: () => false,
+              } as MediaQueryList)
+            : origMatchMedia(q);
+      }
+    });
+    const guards = attachStudioPageGuards(page);
+
+    try {
+      await waitForStudioReady(page);
+      for (const vp of [
+        { width: 810, height: 1050 },
+        { width: 1080, height: 780 },
+      ]) {
+        await page.setViewportSize(vp);
+        await page.waitForFunction(
+          ([w, h]) =>
+            window.innerWidth === w &&
+            window.innerHeight === h &&
+            document.documentElement.dataset.iosStandalone === 'true' &&
+            getComputedStyle(document.documentElement).getPropertyValue('--app-height').trim() === `${h}px`,
+          [vp.width, vp.height]
+        );
+        const metrics = await page.evaluate(() => {
+          const shell = document.getElementById('app-shell');
+          const guard = document.getElementById('ios-top-edge-guard');
+          const topBar = document.getElementById('top-calm-bar');
+          const swatches = Array.from(document.querySelectorAll<HTMLElement>('.swatch-btn')).filter((el) => {
+            const cs = getComputedStyle(el);
+            return cs.display !== 'none' && cs.visibility !== 'hidden';
+          });
+          return {
+            innerH: window.innerHeight,
+            scrollH: document.documentElement.scrollHeight,
+            shellBottom: shell?.getBoundingClientRect().bottom ?? 9999,
+            guardDisplay: guard ? getComputedStyle(guard).display : 'none',
+            guardBottom: guard?.getBoundingClientRect().bottom ?? 0,
+            topBarTop: topBar?.getBoundingClientRect().top ?? 0,
+            swatchCount: swatches.length,
+            maxSwatchBottom: Math.max(0, ...swatches.map((el) => el.getBoundingClientRect().bottom)),
+          };
+        });
+        expect(metrics.swatchCount, `${vp.width}x${vp.height} visible swatches`).toBeGreaterThan(0);
+        expect(metrics.scrollH, `${vp.width}x${vp.height} scrollHeight`).toBeLessThanOrEqual(
+          metrics.innerH + 1
+        );
+        expect(metrics.shellBottom, `${vp.width}x${vp.height} shell bottom`).toBeLessThanOrEqual(
+          metrics.innerH + 0.5
+        );
+        expect(metrics.maxSwatchBottom, `${vp.width}x${vp.height} swatches bottom`).toBeLessThanOrEqual(
+          metrics.innerH + 0.5
+        );
+        expect(metrics.guardDisplay, `${vp.width}x${vp.height} top guard visible`).toBe('block');
+        expect(metrics.guardBottom, `${vp.width}x${vp.height} top guard clears top bar`).toBeLessThanOrEqual(
+          metrics.topBarTop + 0.5
+        );
+      }
+      guards.assertClean();
+    } finally {
+      guards.detach();
+      await context.close();
+      await browser.close();
+    }
+  });
 });

@@ -140,18 +140,27 @@
 }
 
 /* iOS 26/27 installed PWA edge fixes (strictly iOS/iPadOS standalone only, zero Android impact) */
-@media (display-mode: standalone) {
+@media screen and (display-mode: standalone) {
   @supports (-webkit-touch-callout: none) {
-    :root {
-      --app-height: 100vh;
-      --shell-pad-top: max(14px, calc(var(--safe-top) + 10px));
+    html,
+    body {
+      height: 100%;
+      min-height: 0;
     }
 
-    html,
-    body,
+    html:root {
+      --app-height: 100%;
+      --shell-pad-top: max(10px, calc(var(--safe-top) + 6px));
+    }
+
     body #app-shell {
-      height: 100vh;
-      min-height: 100vh;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: var(--app-height, 100%);
+      min-height: 0;
+      max-height: 100%;
+      padding-top: var(--shell-pad-top);
     }
 
     .ios-top-edge-guard {
@@ -161,14 +170,46 @@
       left: 0;
       right: 0;
       width: 100%;
-      height: max(14px, var(--safe-top));
+      height: max(10px, var(--safe-top));
       background-color: var(--birch-oat);
       pointer-events: none;
       z-index: 15;
     }
+  }
+}
 
-    body #app-shell {
-      padding-top: var(--shell-pad-top);
-    }
+@media screen {
+  :root[data-ios-standalone="true"] {
+    --app-height: 100%;
+    --shell-pad-top: max(10px, calc(var(--safe-top) + 6px));
+  }
+
+  :root[data-ios-standalone="true"],
+  :root[data-ios-standalone="true"] body {
+    height: 100%;
+    min-height: 0;
+  }
+
+  :root[data-ios-standalone="true"] body #app-shell {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: var(--app-height, 100%);
+    min-height: 0;
+    max-height: 100%;
+    padding-top: var(--shell-pad-top);
+  }
+
+  :root[data-ios-standalone="true"] .ios-top-edge-guard {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    height: max(10px, var(--safe-top));
+    background-color: var(--birch-oat);
+    pointer-events: none;
+    z-index: 15;
   }
 }

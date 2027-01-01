@@ -654,6 +654,7 @@ describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
     const prevNavigator = globalThis.navigator;
     const prevCss = globalThis.CSS;
     const props = new Map<string, string>([['--app-height', '720px']]);
+    const docDataset: Record<string, string> = {};
     const winTarget = new EventTarget();
     const docTarget = new EventTarget();
     let winWidth = 744;
@@ -672,6 +673,7 @@ describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
         addEventListener: () => undefined,
       },
       matchMedia: (q: string) => ({ matches: q === '(display-mode: standalone)' }),
+      scrollTo: vi.fn(),
       setTimeout: globalThis.setTimeout.bind(globalThis),
       clearTimeout: globalThis.clearTimeout.bind(globalThis),
       requestAnimationFrame: syncRaf,
@@ -679,11 +681,17 @@ describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
     Object.defineProperties(winTarget, {
       innerWidth: { configurable: true, get: () => winWidth },
       innerHeight: { configurable: true, get: () => vvHeight },
+      scrollX: { configurable: true, get: () => 0 },
+      scrollY: { configurable: true, get: () => 0 },
     });
     globalThis.window = winTarget as unknown as Window & typeof globalThis;
     globalThis.document = Object.assign(docTarget, {
       querySelector: (sel: string) => (sel === 'dialog[open]' && openDialog ? ({} as Element) : null),
       documentElement: {
+        dataset: docDataset,
+        get clientHeight() {
+          return vvHeight;
+        },
         style: {
           setProperty: (k: string, v: string) => props.set(k, v),
           removeProperty: (k: string) => props.delete(k),
@@ -721,16 +729,26 @@ describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
       Object.defineProperty(globalThis, 'CSS', { configurable: true, value: { supports: fn } });
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { standalone: true } });
     setCss((prop) => prop === '-webkit-touch-callout');
+    let guardHandle: ReturnType<typeof installViewportGuard> | undefined;
 
     try {
       expect(isIosStandalonePwa()).toBe(true);
-      installViewportGuard(onResize, onClose);
-      expect([props.has('--app-height'), onResize.mock.calls.length]).toEqual([false, 1]);
+      guardHandle = installViewportGuard(onResize, onClose);
+      expect([props.get('--app-height'), docDataset.iosStandalone, onResize.mock.calls.length]).toEqual([
+        '720px',
+        'true',
+        1,
+      ]);
 
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {} });
       setCss(() => false);
       expect(isIosStandalonePwa()).toBe(false);
       winTarget.dispatchEvent(new Event('resize'));
-      expect([props.get('--app-height'), onResize.mock.calls.length]).toEqual(['720px', 2]);
+      expect([props.get('--app-height'), docDataset.iosStandalone, onResize.mock.calls.length]).toEqual([
+        '720px',
+        undefined,
+        2,
+      ]);
 
       openDialog = true;
       vvHeight = 420;
@@ -751,6 +769,7 @@ describe('Safari 27.2 & iOS PointerController Lifecycle', () => {
         1,
       ]);
     } finally {
+      guardHandle?.dispose();
       Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNavigator });
       Object.defineProperty(globalThis, 'CSS', { configurable: true, value: prevCss });
     }

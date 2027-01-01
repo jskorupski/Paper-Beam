@@ -4,7 +4,7 @@
 .layers-scroll-body {
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 180px);
+  max-height: calc(var(--app-height, 100dvh) - 180px);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -238,7 +238,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 
 @media (min-width: 700px) and (min-height: 451px) {
   .layers-scroll-body {
-    max-height: calc(100dvh - 150px);
+    max-height: calc(var(--app-height, 100dvh) - 150px);
   }
 
   .layer-select-btn {

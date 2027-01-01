@@ -686,4 +686,91 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       expect(sliverInfo.whiteEdgePx, `${vp.width}x${vp.height} cream white edge slivers`).toBe(0);
     }
   });
+
+  test('iOS standalone WebApp preserves 0px bottom cutoff across iPad 9th Gen, iPad mini, iPhone, and Windowed Mode', async ({
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== 'ipad-landscape', 'Runs once on ipad-landscape');
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'standalone', { configurable: true, get: () => true });
+      const orig = window.matchMedia?.bind(window);
+      if (orig) {
+        window.matchMedia = (q: string) =>
+          q === '(display-mode: standalone)'
+            ? ({
+                matches: true,
+                media: q,
+                onchange: null,
+                addListener: () => undefined,
+                removeListener: () => undefined,
+                addEventListener: () => undefined,
+                removeEventListener: () => undefined,
+                dispatchEvent: () => false,
+              } as MediaQueryList)
+            : orig(q);
+      }
+    });
+    await bootWithFonts(page);
+
+    for (const vp of [
+      { width: 810, height: 1050, label: 'ipad-9th-portrait' },
+      { width: 1080, height: 780, label: 'ipad-9th-landscape' },
+      { width: 744, height: 1109, label: 'ipad-mini-portrait' },
+      { width: 390, height: 785, label: 'iphone-13-pro-standalone' },
+      { width: 720, height: 640, label: 'ipados-windowed-mode' },
+    ]) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await waitForViewportSettle(page, vp.width, vp.height);
+      const m = await page.evaluate(() => {
+        const visBottom = (el: Element | null) => {
+          if (!el) return -1;
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden') return -1;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 ? r.bottom : -1;
+        };
+        const swatches = Array.from(document.querySelectorAll('.swatch-btn'))
+          .map(visBottom)
+          .filter((b) => b >= 0);
+        const guard = document.getElementById('ios-top-edge-guard');
+        return {
+          scrollH: document.documentElement.scrollHeight,
+          scrollY: window.scrollY,
+          iosFlag: document.documentElement.dataset.iosStandalone ?? '',
+          appH: getComputedStyle(document.documentElement).getPropertyValue('--app-height').trim(),
+          shellB: visBottom(document.getElementById('app-shell')),
+          topBarT: document.getElementById('top-calm-bar')?.getBoundingClientRect().top ?? 0,
+          guardDisp: guard ? getComputedStyle(guard).display : 'none',
+          guardB: guard?.getBoundingClientRect().bottom ?? 0,
+          railB: visBottom(document.getElementById('tool-rail')),
+          trayB: visBottom(document.getElementById('color-tray-popover')),
+          swatchB: swatches.length > 0 ? Math.max(...swatches) : -1,
+        };
+      });
+      expect(m.iosFlag, `${vp.label} flag`).toBe('true');
+      expect(m.appH, `${vp.label} --app-height`).toBe(`${vp.height}px`);
+      expect(m.scrollY, `${vp.label} scrollY`).toBe(0);
+      expect(m.scrollH, `${vp.label} scrollH`).toBeLessThanOrEqual(vp.height + 1);
+      expect(m.shellB, `${vp.label} shell bottom`).toBeLessThanOrEqual(vp.height + 0.5);
+      expect(m.guardDisp, `${vp.label} top guard`).toBe('block');
+      expect(m.guardB, `${vp.label} guard clears top`).toBeLessThanOrEqual(m.topBarT + 0.5);
+      expect(m.topBarT, `${vp.label} top bar top`).toBeGreaterThanOrEqual(0);
+      expect(m.railB, `${vp.label} tool rail bottom`).toBeLessThanOrEqual(vp.height + 0.5);
+      if (m.trayB >= 0) expect(m.trayB, `${vp.label} color tray bottom`).toBeLessThanOrEqual(vp.height + 0.5);
+      if (m.swatchB >= 0) expect(m.swatchB, `${vp.label} swatch bottom`).toBeLessThanOrEqual(vp.height + 0.5);
+
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
+      await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+      const g = await page.evaluate(() => {
+        const cr = document.querySelector('#gallery-dialog .gallery-dialog-card')?.getBoundingClientRect();
+        const br = document.getElementById('btn-close-gallery')?.getBoundingClientRect();
+        return { ct: cr?.top ?? -1, cb: cr?.bottom ?? 9999, bt: br?.top ?? -1, bb: br?.bottom ?? 9999 };
+      });
+      expect(g.ct, `${vp.label} gallery top`).toBeGreaterThanOrEqual(0);
+      expect(g.cb, `${vp.label} gallery bottom`).toBeLessThanOrEqual(vp.height + 0.5);
+      expect(g.bt, `${vp.label} gallery close top`).toBeGreaterThanOrEqual(0);
+      expect(g.bb, `${vp.label} gallery close bottom`).toBeLessThanOrEqual(vp.height + 0.5);
+      await page.locator('#btn-close-gallery').click();
+    }
+  });
 });

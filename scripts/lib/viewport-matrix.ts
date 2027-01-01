@@ -137,6 +137,8 @@ export const VIEWPORT_PRESETS: Record<string, ViewportPreset> = {
   'iphone-pro': vp('iphone-pro', 393, 852, 3, [47, 0, 21, 0]),
   'android-phone-landscape': vp('android-phone-landscape', 800, 360, 2, [0, 24, 16, 24]),
   'ipad-portrait': vp('ipad-portrait', 768, 1024, 2, [24, 0, 20, 0]),
+  'ipad-9th-portrait': vp('ipad-9th-portrait', 810, 1050, 2, [0, 0, 0, 0]),
+  'ipad-9th-landscape': vp('ipad-9th-landscape', 1080, 780, 2, [0, 0, 0, 0]),
   'ipad-air': vp('ipad-air', 1180, 820, 2, [24, 0, 20, 0]),
   'desktop-fhd': vp('desktop-fhd', 1920, 1080, 1, [0, 0, 0, 0], false),
   'desktop-ultrawide': vp('desktop-ultrawide', 2560, 1080, 1, [0, 0, 0, 0], false),
