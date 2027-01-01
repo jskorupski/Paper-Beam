@@ -250,5 +250,6 @@
     justify-content: flex-start;
     overflow-y: auto;
     scrollbar-width: none;
+    padding: 6px 4px;
   }
 }

@@ -67,7 +67,7 @@
   min-height: calc(56px * 2 + var(--touch-gap) + 4px);
   align-content: start;
   gap: var(--touch-gap);
-  padding: 2px;
+  padding: 3px;
 }
 
 .brush-pattern-card {
@@ -170,7 +170,7 @@
   justify-content: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 2px 6px;
+  padding: 6px;
 }
 
 .pattern-bg-label {

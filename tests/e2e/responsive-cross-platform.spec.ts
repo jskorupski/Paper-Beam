@@ -753,7 +753,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       expect(m.scrollH, `${vp.label} scrollH`).toBeLessThanOrEqual(vp.height + 1);
       expect(m.shellB, `${vp.label} shell bottom`).toBeLessThanOrEqual(vp.height + 0.5);
       expect(m.guardDisp, `${vp.label} top guard`).toBe('block');
-      expect(m.guardB, `${vp.label} guard clears top`).toBeLessThanOrEqual(m.topBarT + 0.5);
+      expect(m.guardB, `${vp.label} guard clears top`).toBeLessThanOrEqual(m.topBarT - 5);
       expect(m.topBarT, `${vp.label} top bar top`).toBeGreaterThanOrEqual(0);
       expect(m.railB, `${vp.label} tool rail bottom`).toBeLessThanOrEqual(vp.height + 0.5);
       if (m.trayB >= 0) expect(m.trayB, `${vp.label} color tray bottom`).toBeLessThanOrEqual(vp.height + 0.5);

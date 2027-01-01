@@ -105,6 +105,7 @@
     align-content: start;
     overflow-y: auto;
     scrollbar-width: none;
+    padding: 6px 4px;
   }
 }
 
@@ -267,7 +268,7 @@
     right: -4px;
     max-height: min(calc(50% + 22px), 278px);
     padding: 6px 2px;
-    gap: 6px;
+    gap: 4px;
   }
 
   #sticker-studio-drawer .sticker-drawer-head {
@@ -297,11 +298,11 @@
   }
 
   #sticker-studio-drawer .sticker-pack-pane {
-    gap: 6px;
+    gap: 4px;
   }
 
   #sticker-studio-drawer .sticker-pack-pane > .coloring-theme-tabs {
-    padding: 3px 0;
+    padding: 2px 4px 4px;
     gap: 6px;
     justify-content: space-between;
   }
@@ -351,7 +352,7 @@
   flex-wrap: wrap;
   justify-content: center;
   width: 100%;
-  padding: 2px;
+  padding: 6px;
   gap: var(--touch-gap);
 }
 

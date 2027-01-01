@@ -170,7 +170,7 @@
       left: 0;
       right: 0;
       width: 100%;
-      height: max(10px, var(--safe-top));
+      height: max(4px, var(--safe-top));
       background-color: var(--birch-oat);
       pointer-events: none;
       z-index: 15;
@@ -207,7 +207,7 @@
     left: 0;
     right: 0;
     width: 100%;
-    height: max(10px, var(--safe-top));
+    height: max(4px, var(--safe-top));
     background-color: var(--birch-oat);
     pointer-events: none;
     z-index: 15;

@@ -3,7 +3,7 @@
   :root {
     --bezel-inline: max(10px, var(--safe-left), var(--safe-right));
     --touch-gap: 6px;
-    --shell-pad-top: max(4px, var(--safe-top));
+    --shell-pad-top: max(6px, var(--safe-top));
   }
 
   #app-shell {
@@ -236,7 +236,7 @@
     overflow-x: auto;
     scrollbar-width: none;
     gap: 6px;
-    padding: 2px;
+    padding: 4px 6px 6px;
   }
 
   #coloring-picker-dialog .coloring-theme-tabs::-webkit-scrollbar {
@@ -370,8 +370,8 @@
   }
 
   #app-shell {
-    padding-top: max(4px, var(--safe-top));
-    padding-bottom: max(4px, var(--safe-bottom));
+    padding-top: var(--shell-pad-top);
+    padding-bottom: max(6px, var(--safe-bottom));
     gap: 4px;
   }
 }
@@ -381,7 +381,7 @@
   #app-shell {
     gap: 4px;
     padding-top: var(--shell-pad-top);
-    padding-bottom: max(4px, var(--safe-bottom));
+    padding-bottom: max(6px, var(--safe-bottom));
   }
 
   .desk-workspace {

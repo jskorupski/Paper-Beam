@@ -86,7 +86,7 @@ body.high-contrast {
   gap: 10px;
   flex: 1 1 auto;
   min-height: 0;
-  padding-right: 4px;
+  padding: 4px 6px 6px 4px;
 }
 
 .brush-scroll-body {
