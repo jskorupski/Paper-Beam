@@ -1,4 +1,12 @@
-import type { Browser, Page, ViewportPreset } from '../lib/agent-harness';
+import {
+  type Browser,
+  captureSheetFrame,
+  type Page,
+  saveActionFilmstrip,
+  type ViewportPreset,
+} from '../lib/agent-harness';
+
+export { captureSheetFrame };
 
 export interface FlowResult {
   flow: string;
@@ -9,12 +17,28 @@ export interface FlowResult {
   filmstripBytes: number;
 }
 
-export type FlowRunner = (ctx: {
+export interface FlowContext {
   browser: Browser;
   page: Page;
   preset: ViewportPreset;
   outDir: string;
-}) => Promise<FlowResult>;
+  saveFilmstrip?: (
+    frames: ReadonlyArray<{ label: string; png: Uint8Array }>,
+    outPath: string
+  ) => Promise<{ path: string; bytes: number }>;
+}
+
+export type FlowRunner = (ctx: FlowContext) => Promise<FlowResult>;
+
+export async function saveFlowFilmstrip(
+  ctx: FlowContext,
+  frames: ReadonlyArray<{ label: string; png: Uint8Array }>,
+  outPath: string
+): Promise<{ path: string; bytes: number }> {
+  return ctx.saveFilmstrip
+    ? ctx.saveFilmstrip(frames, outPath)
+    : saveActionFilmstrip(ctx.browser, frames, outPath);
+}
 
 export async function waitForLayoutSettle(page: Page): Promise<void> {
   await page.evaluate(

@@ -1,22 +1,20 @@
 import { join } from 'node:path';
-import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
+import type { Page } from '../lib/agent-harness';
 import {
+  captureSheetFrame,
   dragStroke,
+  type FlowContext,
   type FlowResult,
   openBoxControl,
   openModeTab,
+  saveFlowFilmstrip,
   selectSwatch,
   selectTool,
   waitForLayoutSettle,
 } from './types';
 
-export async function runSmartColoringStayInsideAndBucket(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runSmartColoringStayInsideAndBucket(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
 
   const topBarNoOverflow = await page.evaluate(() => {
     const bar = document.getElementById('top-calm-bar');
@@ -34,7 +32,7 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     const noThemeTabs = document.getElementById('coloring-theme-tabs') === null;
     return hasBlank && hasRandom && pageCount === 36 && noThemeTabs;
   });
-  const pickerPng = await page.screenshot({ type: 'png' });
+  const pickerPng = await captureSheetFrame(page);
 
   await page.locator('[data-page-id="animals-puppy"]').click();
   await page.locator('#btn-stay-inside[aria-pressed="true"]').waitFor({ state: 'visible' });
@@ -253,7 +251,7 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     { x: regions.bx, y: regions.by }
   );
   const regionBRefilled = afterRefillB[0] > afterRefillB[2] + 30;
-  const coloredPng = await page.screenshot({ type: 'png' });
+  const coloredPng = await captureSheetFrame(page);
 
   await page.locator('#btn-stay-inside').click();
   const stayInsideOff = (await page.locator('#btn-stay-inside').getAttribute('aria-pressed')) === 'false';
@@ -284,10 +282,10 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     aAfterOffBucket[2] > aAfterOffBucket[0] + 30 &&
     Math.abs(bAfterOffBucket[0] - bBeforeOffBucket[0]) <= 2 &&
     Math.abs(bAfterOffBucket[2] - bBeforeOffBucket[2]) <= 2;
-  const toggledPng = await page.screenshot({ type: 'png' });
+  const toggledPng = await captureSheetFrame(page);
 
-  const filmstrip = await saveActionFilmstrip(
-    browser,
+  const filmstrip = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'New Sheet Chooser', png: pickerPng },
       { label: 'No Spill + Refill', png: coloredPng },
@@ -321,13 +319,8 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   };
 }
 
-export async function runShapesAndSceneStamps(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runShapesAndSceneStamps(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
 
   await page.evaluate(() => {
     window.__STUDIO_DEBUG__?.setTier('play');
@@ -341,7 +334,7 @@ export async function runShapesAndSceneStamps(ctx: {
     (await page.locator('[data-shape-size="l"]').isVisible());
   await page.locator('[data-shape-size="l"]').click();
   await page.locator('[data-shape-size="l"].active').waitFor({ state: 'visible' });
-  const playPopoverPng = await page.screenshot({ type: 'png' });
+  const playPopoverPng = await captureSheetFrame(page);
   const playShapeInvariantsOk =
     playSizesVisible &&
     (await page.locator('[data-shape-style="fill"]').isVisible()) &&
@@ -374,7 +367,7 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.waitForFunction((prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev, undoBeforeTap);
   await waitForLayoutSettle(page);
   const afterTapHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const tapPng = await page.screenshot({ type: 'png' });
+  const tapPng = await captureSheetFrame(page);
 
   // Switch to Outline + Drag-to-size circle
   await openBoxControl(page, '#btn-shapes');
@@ -413,7 +406,7 @@ export async function runShapesAndSceneStamps(ctx: {
   );
   await waitForLayoutSettle(page);
   const afterTrailHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const midPng = await page.screenshot({ type: 'png' });
+  const midPng = await captureSheetFrame(page);
 
   // Disarm Shapes via floating HUD pill, then Undo trail in ONE tap, then Undo circle & star back to blank
   await page.locator('#btn-shape-pill-disarm').click();
@@ -454,7 +447,7 @@ export async function runShapesAndSceneStamps(ctx: {
   }, beforeOverStickerHash);
   await selectTool(page, 'crayon');
   await page.locator('#btn-undo').click();
-  const afterPng = await page.screenshot({ type: 'png' });
+  const afterPng = await captureSheetFrame(page);
 
   // Verify Shapes Trail mirrors symmetrically when Mirror X is ON and undoes cleanly
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('mirror_x'));
@@ -513,8 +506,8 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));
   await selectTool(page, 'crayon');
 
-  const filmstrip = await saveActionFilmstrip(
-    browser,
+  const filmstrip = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'Play Shapes + Sizes', png: playPopoverPng },
       { label: 'Tap Shape Stamp', png: tapPng },

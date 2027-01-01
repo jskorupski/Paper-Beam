@@ -1,22 +1,19 @@
 import { join } from 'node:path';
-import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
 import {
+  captureSheetFrame,
   dragStroke,
+  type FlowContext,
   type FlowResult,
   openBoxControl,
   openModeTab,
+  saveFlowFilmstrip,
   selectSwatch,
   selectTool,
   waitForLayoutSettle,
 } from './types';
 
-export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runFoldcutSnipUnfoldAndHandoff(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
 
   await openModeTab(page, '#btn-mode-fold', '#fold-studio-dialog[open]');
 
@@ -65,7 +62,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
     foldBox.y + foldBox.height * 0.35,
     8
   );
-  const foldedPng = await page.screenshot({ type: 'png' });
+  const foldedPng = await captureSheetFrame(page);
   const livePreviewVisible = await page.locator('#fold-live-unfolded-canvas').isVisible();
 
   // Commit ("Unfold & Add!") onto main canvas
@@ -73,7 +70,7 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   await waitForLayoutSettle(page);
   const cutoutStickerCount = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
   const stampedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const stampedPng = await page.screenshot({ type: 'png' });
+  const stampedPng = await captureSheetFrame(page);
 
   // Undo cutout cleanly restores blank paper
   await page.locator('#btn-undo').click();
@@ -89,8 +86,8 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   await page.locator('#btn-close-fold-studio').click();
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
 
-  const filmstrip = await saveActionFilmstrip(
-    browser,
+  const filmstrip = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'Play Punch + Live', png: foldedPng },
       { label: 'Add to Page', png: stampedPng },
@@ -119,13 +116,8 @@ export async function runFoldcutSnipUnfoldAndHandoff(ctx: {
   };
 }
 
-export async function runSymmetryMandalaLive(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runSymmetryMandalaLive(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
 
   // Verify Play tier unlocks Mirror X / 4-Way / 6-Way (while keeping radial_8 & spiral gated)
   await openBoxControl(page, '#btn-symmetry');
@@ -202,7 +194,7 @@ export async function runSymmetryMandalaLive(ctx: {
   const midStrokeOpacity = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1
   );
-  const guidePng = await page.screenshot({ type: 'png' });
+  const guidePng = await captureSheetFrame(page);
   await page.mouse.move(endX, endY, { steps: 5 });
   await page.mouse.up();
   await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? 1) === 0, {
@@ -211,7 +203,7 @@ export async function runSymmetryMandalaLive(ctx: {
   const settledOpacity = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? -1
   );
-  const mandalaPng = await page.screenshot({ type: 'png' });
+  const mandalaPng = await captureSheetFrame(page);
 
   // Verify violet ink (#7B4BB7 -> B > G + 25) painted BOTH the touched top-right area AND its left-side reflection across cx
   const probe = await page.evaluate(() => {
@@ -274,7 +266,7 @@ export async function runSymmetryMandalaLive(ctx: {
   await page.mouse.up();
   await page.locator('#btn-undo').click();
   await waitForLayoutSettle(page);
-  const undoPng = await page.screenshot({ type: 'png' });
+  const undoPng = await captureSheetFrame(page);
 
   const mirrorModOnAfterClose = await page.evaluate(() => {
     const dock = document.getElementById('btn-dock-mirror');
@@ -301,8 +293,8 @@ export async function runSymmetryMandalaLive(ctx: {
 
   const finalBlankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  const filmstrip = await saveActionFilmstrip(
-    browser,
+  const filmstrip = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'Mid-Stroke Guides', png: guidePng },
       { label: 'Art (Guides Faded)', png: mandalaPng },

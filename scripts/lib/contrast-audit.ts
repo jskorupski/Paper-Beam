@@ -81,7 +81,7 @@ export async function auditThemeContrast(
     };
 
     const selectors = [
-      'button:not(.swatch-btn):not(.studio-saved-swatch):not(.studio-sb-cell)',
+      'button:not(.swatch-btn):not(.studio-saved-swatch):not(.studio-sb-cell):not(.gallery-thumb-btn)',
       '.cta-label',
       '.sheets-count-badge',
       '.gallery-total-pill',

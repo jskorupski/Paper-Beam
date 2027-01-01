@@ -9,7 +9,9 @@ import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   DEFAULT_UX_AUDIT_PORT,
+  parseConcurrencyFlag,
   parseViewportSpec,
+  runWithConcurrency,
   type ViewportPreset,
   withHarnessSession,
 } from './lib/agent-harness';
@@ -26,17 +28,19 @@ import {
 import { runFoldcutSnipUnfoldAndHandoff, runSymmetryMandalaLive } from './ux-flows/fold-and-symmetry-flows';
 import {
   runEraserCrossRegionAndPlayLayers,
-  runIaModePurityAndSinglePopover,
   runStickerLivePlacementAndHandoff,
-  runTwoNotebooksAndCameraViewport,
 } from './ux-flows/interaction-philosophy-flows';
+import {
+  runIaModePurityAndSinglePopover,
+  runTwoNotebooksAndCameraViewport,
+} from './ux-flows/notebooks-and-ia-flows';
 import { runPatternMakerWrapAndFill, runStickerMakerRoundtrip } from './ux-flows/sticker-and-pattern-flows';
 import {
   runGalleryMovieReplayAndSafeDelete,
   runParentGateA11yAndBackup,
   runTiersLayersAndDrawingToColoring,
 } from './ux-flows/tiers-gallery-parent-flows';
-import type { FlowResult, FlowRunner } from './ux-flows/types';
+import type { FlowRunner } from './ux-flows/types';
 
 export type { FlowResult, FlowRunner } from './ux-flows/types';
 
@@ -65,11 +69,13 @@ function parseCli(argv: readonly string[]): {
   viewports: ViewportPreset[];
   outDir: string;
   port: number;
+  concurrency: number;
 } {
   let flowArg = 'all';
   let viewportsArg = 'quick';
   let outDir = resolve(process.cwd(), 'test-results', 'ux-audit');
   let port = DEFAULT_UX_AUDIT_PORT;
+  let concurrency = 1;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -85,6 +91,9 @@ function parseCli(argv: readonly string[]): {
       i++;
     } else if (arg === '--port' && next) {
       port = Number(next);
+      i++;
+    } else if (arg === '--concurrency') {
+      concurrency = parseConcurrencyFlag(next, 1);
       i++;
     } else {
       throw new Error(`Unknown/incomplete CLI flag: ${arg}`);
@@ -103,39 +112,39 @@ function parseCli(argv: readonly string[]): {
       throw new Error(`Unknown UX audit flow "${f}". Registered: ${Object.keys(FLOW_REGISTRY).join(', ')}`);
     }
   }
-  return { flows, viewports: parseViewportSpec(viewportsArg), outDir, port };
+  return { flows, viewports: parseViewportSpec(viewportsArg), outDir, port, concurrency };
 }
 
 async function main(): Promise<void> {
   const opts = parseCli(process.argv.slice(2));
-  const results: FlowResult[] = [];
 
   await withHarnessSession({ outDir: opts.outDir, port: opts.port }, async (session) => {
-    for (const preset of opts.viewports) {
-      for (const flowName of opts.flows) {
-        const { context, page } = await session.openViewportPage(preset);
-        try {
-          const res = await FLOW_REGISTRY[flowName]({
-            browser: session.browser,
-            page,
-            preset,
-            outDir: opts.outDir,
-          });
-          results.push(res);
-          process.stdout.write(
-            `[ux-audit] ${res.flow} @ ${res.viewport}: passed=${res.passed} (${res.details})\n`
-          );
-        } finally {
-          await context.close();
-        }
+    const tasks = opts.viewports.flatMap((preset) => opts.flows.map((flowName) => ({ preset, flowName })));
+    const results = await runWithConcurrency(tasks, opts.concurrency, async ({ preset, flowName }) => {
+      const { context, page } = await session.openViewportPage(preset);
+      try {
+        const res = await FLOW_REGISTRY[flowName]({
+          browser: session.browser,
+          page,
+          preset,
+          outDir: opts.outDir,
+          saveFilmstrip: session.saveFilmstrip,
+        });
+        process.stdout.write(
+          `[ux-audit] ${res.flow} @ ${res.viewport}: passed=${res.passed} (${res.details})\n`
+        );
+        return res;
+      } finally {
+        await context.close();
       }
-    }
+    });
 
     const report = {
       passed:
         results.every((r) => r.passed) &&
         session.runtimeErrors.length === 0 &&
         session.externalRequests.length === 0,
+      concurrency: opts.concurrency,
       runtimeErrors: session.runtimeErrors,
       externalRequests: session.externalRequests,
       results,

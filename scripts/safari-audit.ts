@@ -3,49 +3,33 @@
  * Real macOS Safari / WebKit Verification Script (`scripts/safari-audit.ts`)
  * Drives `/System/Cryptexes/App/usr/bin/safaridriver` over W3C WebDriver HTTP
  * against local Vite preview on port 4183 (requires `safaridriver --enable`).
+ *
+ * Flags:
+ *   --out-dir <path>                   Save `safari-27-compact-portrait.png`
+ *   --no-activate                      Skip `open -a Safari` macOS foreground activation
+ *   --allow-background-mouse-fallback  Opt-in (OFF by default): allow pass ONLY when macOS
+ *                                      background focus blocks W3C `/actions` (`!hasFocusAfter &&
+ *                                      pointerdownCount === 0`) AND synthetic WebKit mouse check passes.
  */
 
 import { Buffer } from 'node:buffer';
-import { type SpawnedChildProcess, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { startPreviewServer } from './lib/agent-harness';
+import {
+  activateSafariWindow,
+  type MouseActionStatus,
+  type MouseStrokeTelemetry,
+  performWarmupClick,
+  runRealMouseStrokeAttempt,
+  waitForDriver,
+  wd,
+} from './lib/safari-webdriver';
 
 const DEFAULT_SAFARI_APP_PORT = 4183;
 const DEFAULT_WEBDRIVER_PORT = 4444;
 const SAFARI_DRIVER_BIN = '/System/Cryptexes/App/usr/bin/safaridriver';
-
-async function waitForDriver(driverUrl: string, proc: SpawnedChildProcess): Promise<void> {
-  const deadline = Date.now() + 12_000;
-  while (Date.now() < deadline) {
-    if (proc.exitCode !== null) {
-      throw new Error(`safaridriver exited early with code ${proc.exitCode}`);
-    }
-    try {
-      const res = await fetch(`${driverUrl}/status`);
-      if (res.ok) return;
-    } catch {
-      // Retry until ready
-    }
-    await new Promise((r) => setTimeout(r, 150));
-  }
-  throw new Error(`Timed out waiting for safaridriver on ${driverUrl}`);
-}
-
-async function wd<T>(driverUrl: string, path: string, method = 'GET', body?: unknown): Promise<T> {
-  const res = await fetch(`${driverUrl}${path}`, {
-    method,
-    headers: body ? { 'content-type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const json = (await res.json()) as { value: T & { error?: string; message?: string } };
-  if (!res.ok || json.value?.error) {
-    throw new Error(
-      `WebDriver ${method} ${path} failed: ${json.value?.error ?? res.status} — ${json.value?.message ?? ''}`
-    );
-  }
-  return json.value;
-}
 
 async function main(): Promise<void> {
   if (!existsSync(SAFARI_DRIVER_BIN)) {
@@ -53,8 +37,18 @@ async function main(): Promise<void> {
   }
   const args = process.argv.slice(2);
   let outDir = '';
+  let allowActivate = true;
+  let allowBackgroundMouseFallback = false;
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--out-dir' && args[i + 1]) outDir = resolve(args[++i]);
+    if (args[i] === '--out-dir' && args[i + 1]) {
+      outDir = resolve(args[++i]);
+    } else if (args[i] === '--no-activate') {
+      allowActivate = false;
+    } else if (args[i] === '--allow-background-mouse-fallback') {
+      allowBackgroundMouseFallback = true;
+    } else {
+      throw new Error(`Unknown safari-audit flag "${args[i]}"`);
+    }
   }
 
   const server = await startPreviewServer({ port: DEFAULT_SAFARI_APP_PORT });
@@ -79,7 +73,7 @@ async function main(): Promise<void> {
 
     await wd(driverUrl, `/session/${sessionId}/window/rect`, 'POST', {
       x: 20,
-      y: 25,
+      y: 48,
       width: 1133,
       height: 760,
     });
@@ -95,7 +89,11 @@ async function main(): Promise<void> {
       if (ok) break;
       await new Promise((r) => setTimeout(r, 150));
     }
-    await new Promise((r) => setTimeout(r, 200));
+    await wd(driverUrl, `/session/${sessionId}/execute/async`, 'POST', {
+      script:
+        'const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => done(true)));',
+      args: [],
+    });
 
     const bootState = await wd<Record<string, unknown>>(
       driverUrl,
@@ -115,7 +113,8 @@ async function main(): Promise<void> {
       }
     );
 
-    // 1. Real WebDriver mouse stroke + all brushes with iOS finger geometry (52px & 68px)
+    // 1. Activate Safari window + run instrumented real W3C WebDriver mouse stroke
+    const focusAfterActivate = await activateSafariWindow(driverUrl, sessionId, allowActivate);
     const box = await wd<{ left: number; top: number; width: number; height: number }>(
       driverUrl,
       `/session/${sessionId}/execute/sync`,
@@ -129,26 +128,21 @@ async function main(): Promise<void> {
       }
     );
 
-    await wd(driverUrl, `/session/${sessionId}/actions`, 'POST', {
-      actions: [
-        {
-          type: 'pointer',
-          id: 'mouse',
-          parameters: { pointerType: 'mouse' },
-          actions: [
-            { type: 'pointerMove', origin: 'viewport', duration: 0, x: box.left + 120, y: box.top + 120 },
-            { type: 'pointerDown', button: 0 },
-            { type: 'pointerMove', origin: 'viewport', duration: 120, x: box.left + 280, y: box.top + 180 },
-            { type: 'pointerMove', origin: 'viewport', duration: 120, x: box.left + 180, y: box.top + 260 },
-            { type: 'pointerUp', button: 0 },
-          ],
-        },
-      ],
-    });
-    await new Promise((r) => setTimeout(r, 250));
+    let attempt = await runRealMouseStrokeAttempt(driverUrl, sessionId, box);
+    let retriedWarmup = false;
+    if (attempt.undoDepth === attempt.beforeUndoDepth && attempt.pointerdownCount === 0) {
+      retriedWarmup = true;
+      await activateSafariWindow(driverUrl, sessionId, allowActivate);
+      await performWarmupClick(driverUrl, sessionId, box);
+      attempt = await runRealMouseStrokeAttempt(driverUrl, sessionId, box);
+    }
+    const mouseTelemetry: MouseStrokeTelemetry = { ...attempt, retriedWarmup };
+    const mouseChanged =
+      mouseTelemetry.undoDepth > mouseTelemetry.beforeUndoDepth &&
+      mouseTelemetry.hash !== mouseTelemetry.beforeHash;
 
     const brushAndTouchCheck = await wd<{
-      mouseChanged: boolean;
+      syntheticMouseOk: boolean;
       brushResults: Record<string, boolean>;
       palmRejected: boolean;
       lostCaptureTouchSafe: boolean;
@@ -163,9 +157,10 @@ async function main(): Promise<void> {
           const cv = document.getElementById('studio-canvas');
           const r = cv.getBoundingClientRect();
           const hash = () => dbg.getCanvasPixelHash();
-          const mouseChanged = dbg.getUndoDepth() > 0;
-          dbg.triggerUndo();
-          await new Promise((res) => setTimeout(res, 80));
+          if (dbg.getUndoDepth() > 0) {
+            dbg.triggerUndo();
+            await new Promise((res) => setTimeout(res, 80));
+          }
 
           const selectToolViaUi = async (tool) => {
             const direct = document.querySelector('#tool-rail .tool-btn[data-tool="' + tool + '"]');
@@ -185,6 +180,34 @@ async function main(): Promise<void> {
             if (closeBtn) closeBtn.click();
             await new Promise((res) => setTimeout(res, 40));
           };
+
+          // Synthetic WebKit mouse stroke + lostpointercapture verification
+          await selectToolViaUi('crayon');
+          const beforeSynMouse = hash();
+          const depthBeforeSynMouse = dbg.getUndoDepth();
+          const mx0 = r.left + r.width * 0.25;
+          const my0 = r.top + r.height * 0.35;
+          const mx1 = r.left + r.width * 0.55;
+          const my1 = r.top + r.height * 0.45;
+          cv.dispatchEvent(new PointerEvent('pointerdown', {
+            bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse',
+            clientX: mx0, clientY: my0, buttons: 1, button: 0, isPrimary: true,
+          }));
+          await new Promise((res) => setTimeout(res, 35));
+          cv.dispatchEvent(new PointerEvent('pointermove', {
+            bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse',
+            clientX: mx1, clientY: my1, buttons: 1, isPrimary: true,
+          }));
+          cv.dispatchEvent(new PointerEvent('lostpointercapture', {
+            bubbles: false, pointerId: 1, pointerType: 'mouse',
+            clientX: 0, clientY: 0, buttons: 0,
+          }));
+          await new Promise((res) => setTimeout(res, 80));
+          const syntheticMouseOk = hash() !== beforeSynMouse && dbg.getUndoDepth() > depthBeforeSynMouse;
+          if (dbg.getUndoDepth() > depthBeforeSynMouse) {
+            dbg.triggerUndo();
+            await new Promise((res) => setTimeout(res, 60));
+          }
 
           const dispatchTouch = async (startX, startY, endX, endY, width, height, dropCaptureZero = false) => {
             const x0 = r.left + startX;
@@ -250,7 +273,7 @@ async function main(): Promise<void> {
           await dispatchTouch(r.width * 0.5, r.height * 0.5, r.width * 0.5, r.height * 0.5, 52, 52, false);
           const coloringChanged = hash() !== beforeFill;
 
-          done({ mouseChanged, brushResults, palmRejected, lostCaptureTouchSafe, undoChanged, redoChanged, coloringChanged });
+          done({ syntheticMouseOk, brushResults, palmRejected, lostCaptureTouchSafe, undoChanged, redoChanged, coloringChanged });
         })().catch((err) => done({ error: String(err) }));
       `,
       args: [],
@@ -259,11 +282,36 @@ async function main(): Promise<void> {
     // Live resize check before reload, then reload persistence & compact portrait layout check
     await wd(driverUrl, `/session/${sessionId}/window/rect`, 'POST', {
       x: 20,
-      y: 25,
+      y: 48,
       width: 744,
       height: 1080,
     });
-    await new Promise((r) => setTimeout(r, 320));
+    const resizeDeadline = Date.now() + 1200;
+    while (Date.now() < resizeDeadline) {
+      const settled = await wd<boolean>(driverUrl, `/session/${sessionId}/execute/sync`, 'POST', {
+        script: `
+          if (window.innerWidth !== 744) return false;
+          const cv = document.getElementById('studio-canvas');
+          const sh = window.__STUDIO_DEBUG__?.getSheetClientRect?.();
+          if (!cv || !sh) return false;
+          const cr = cv.getBoundingClientRect();
+          const fill = Math.max(sh.width / Math.max(1, cr.width), sh.height / Math.max(1, cr.height));
+          const cssAr = cr.width / Math.max(1, cr.height);
+          const backAr = cv.width / Math.max(1, cv.height);
+          const drift = Math.max(cssAr / backAr, backAr / cssAr) - 1;
+          return fill >= 0.94 && drift <= 0.025;
+        `,
+        args: [],
+      });
+      if (settled) break;
+      await new Promise((r) => setTimeout(r, 40));
+    }
+    await wd(driverUrl, `/session/${sessionId}/execute/async`, 'POST', {
+      script:
+        'const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => done(true)));',
+      args: [],
+    });
+
     const liveResizeMetrics = await wd<Record<string, number>>(
       driverUrl,
       `/session/${sessionId}/execute/sync`,
@@ -328,6 +376,28 @@ async function main(): Promise<void> {
       writeFileSync(resolve(outDir, 'safari-27-compact-portrait.png'), Buffer.from(b64Shot, 'base64'));
     }
 
+    const mouseActionStatus: MouseActionStatus = mouseChanged
+      ? 'passed'
+      : mouseTelemetry.hasFocusAfter || mouseTelemetry.pointerdownCount > 0
+        ? 'failed-app-or-webkit'
+        : 'blocked-no-macos-focus';
+
+    if (mouseActionStatus === 'blocked-no-macos-focus') {
+      process.stderr.write(
+        '[safari-audit] W3C /actions mouse stroke was dropped by macOS AppKit because Safari stayed unfocused ' +
+          `(hasFocusAfter=${mouseTelemetry.hasFocusAfter}, pointerdownCount=${mouseTelemetry.pointerdownCount}). ` +
+          'Run in an unlocked foreground macOS GUI session or opt in explicitly with --allow-background-mouse-fallback.\n'
+      );
+    }
+
+    const mouseVerdictOk =
+      mouseActionStatus === 'passed' ||
+      (mouseActionStatus === 'blocked-no-macos-focus' &&
+        allowBackgroundMouseFallback &&
+        !mouseTelemetry.hasFocusAfter &&
+        mouseTelemetry.pointerdownCount === 0 &&
+        brushAndTouchCheck.syntheticMouseOk);
+
     const allBrushesOk = Object.values(brushAndTouchCheck.brushResults).every(Boolean);
     const liveOk =
       (liveResizeMetrics.sheetFillRatio ?? 0) >= 0.94 &&
@@ -338,7 +408,8 @@ async function main(): Promise<void> {
       Number(layoutAfterReload.backingArDrift ?? 1) <= 0.025 &&
       Number(layoutAfterReload.canvasAreaRatio ?? 0) >= 0.52;
     overallPassed =
-      brushAndTouchCheck.mouseChanged &&
+      mouseVerdictOk &&
+      brushAndTouchCheck.syntheticMouseOk &&
       allBrushesOk &&
       brushAndTouchCheck.palmRejected &&
       brushAndTouchCheck.lostCaptureTouchSafe &&
@@ -354,6 +425,11 @@ async function main(): Promise<void> {
       JSON.stringify(
         {
           passed: overallPassed,
+          mouseActionStatus,
+          mouseChanged,
+          allowBackgroundMouseFallback,
+          focusAfterActivate,
+          mouseTelemetry,
           bootState,
           brushAndTouchCheck,
           liveResizeMetrics,

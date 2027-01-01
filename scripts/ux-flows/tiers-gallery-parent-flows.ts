@@ -1,17 +1,14 @@
 import { join } from 'node:path';
+import { auditThemeContrast, type Page } from '../lib/agent-harness';
 import {
-  auditThemeContrast,
-  type Browser,
-  type Page,
-  saveActionFilmstrip,
-  type ViewportPreset,
-} from '../lib/agent-harness';
-import {
+  captureSheetFrame,
   dragStroke,
+  type FlowContext,
   type FlowResult,
   holdShortAndRelease,
   holdUntilVisible,
   openDeskMenuForControl,
+  saveFlowFilmstrip,
   selectSwatch,
   selectTool,
   waitForLayoutSettle,
@@ -42,13 +39,8 @@ async function openBrushPopoverForTool(page: Page, toolId: string): Promise<void
   }
 }
 
-export async function runTiersLayersAndDrawingToColoring(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runTiersLayersAndDrawingToColoring(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
 
   const tierTarget = await openDeskMenuForControl(page, '#btn-tier');
   // 1. Short tap on #btn-tier must NOT open tier dialog (0.8s hold safety)
@@ -147,7 +139,7 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   await selectSwatch(page, 'tangerine');
   await dragStroke(page, cx - rx * 0.4, cy, cx + rx * 0.4, cy, 8);
   await waitForLayoutSettle(page);
-  const studioLayersPng = await page.screenshot({ type: 'png' });
+  const studioLayersPng = await captureSheetFrame(page);
 
   // 4. Turn My Drawing into a Coloring Page + verify clean fork into new artwork ID & fillable regions
   const drawArtworkId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
@@ -156,7 +148,7 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   const forkClean = Boolean(drawArtworkId && forkedArtworkId && forkedArtworkId !== drawArtworkId);
   await waitForLayoutSettle(page);
   const hashBeforeDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const stayInsidePng = await page.screenshot({ type: 'png' });
+  const stayInsidePng = await captureSheetFrame(page);
 
   // 5. Downgrade non-destructively back to Play tier (preserves >= 2 layers and pixel-identical artwork)
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
@@ -165,10 +157,10 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   const tierAfterDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getTier());
   const layerCountAfterDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getLayerCount() ?? 0);
   const hashAfterDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const downgradePng = await page.screenshot({ type: 'png' });
+  const downgradePng = await captureSheetFrame(page);
 
-  const film = await saveActionFilmstrip(
-    browser,
+  const film = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'Studio 3 Layers', png: studioLayersPng },
       { label: 'Drawing -> Coloring', png: stayInsidePng },
@@ -200,13 +192,8 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   };
 }
 
-export async function runGalleryMovieReplayAndSafeDelete(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runGalleryMovieReplayAndSafeDelete(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
   const box = await page.locator('#studio-canvas').boundingBox();
   if (!box) throw new Error('Missing #studio-canvas boundingBox');
 
@@ -258,7 +245,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   await page.locator('[data-gallery-filter="drawings"]').click();
   const drawCards = await page.locator('.gallery-card').count();
   await page.locator('[data-gallery-filter="all"]').click();
-  const galleryPng = await page.screenshot({ type: 'png' });
+  const galleryPng = await captureSheetFrame(page);
 
   // Switch back to previous sheet via 1-tap card click
   await page.locator('.gallery-card:not(.is-current) .gallery-thumb-btn').first().click();
@@ -292,7 +279,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     }
     return maxCh - minCh > 25;
   });
-  const replayPng = await page.screenshot({ type: 'png' });
+  const replayPng = await captureSheetFrame(page);
   await page.locator('#btn-close-replay').click();
 
   // Reopen My Art and test early release (<1.5s) then full 1.5s hold-to-delete + 5s Undo restore
@@ -311,11 +298,11 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   );
   await waitForLayoutSettle(page);
   const cardsAfterUndo = await page.locator('.gallery-card').count();
-  const restoredPng = await page.screenshot({ type: 'png' });
+  const restoredPng = await captureSheetFrame(page);
   await page.locator('#btn-close-gallery').click();
 
-  const film = await saveActionFilmstrip(
-    browser,
+  const film = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'My Art Browser', png: galleryPng },
       { label: 'Movie Replay 4x', png: replayPng },
@@ -344,13 +331,8 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   };
 }
 
-export async function runParentGateA11yAndBackup(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runParentGateA11yAndBackup(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
   const externalUrls: string[] = [];
   const onReq = (urlStr: string) => {
     if (
@@ -393,12 +375,12 @@ export async function runParentGateA11yAndBackup(ctx: {
       document.body.classList.contains('color-shape-helpers')
   );
   await waitForLayoutSettle(page);
-  const parentOpenPng = await page.screenshot({ type: 'png' });
+  const parentOpenPng = await captureSheetFrame(page);
 
   await page.locator('#btn-close-parent-gate').click();
   await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'hidden' });
   await waitForLayoutSettle(page);
-  const a11yDeskPng = await page.screenshot({ type: 'png' });
+  const a11yDeskPng = await captureSheetFrame(page);
 
   const bodyFlags = await page.evaluate(() => ({
     hc: document.body.classList.contains('high-contrast'),
@@ -452,7 +434,7 @@ export async function runParentGateA11yAndBackup(ctx: {
   await page.locator('#btn-close-parent-gate').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   await waitForLayoutSettle(page);
-  const darkDeskPng = await page.screenshot({ type: 'png' });
+  const darkDeskPng = await captureSheetFrame(page);
   const darkOverrideContrast = await auditThemeContrast(page, 'dark');
 
   // Restore system theme and verify JSON backup roundtrip
@@ -465,10 +447,10 @@ export async function runParentGateA11yAndBackup(ctx: {
     return dbg.importBackupJson(json);
   });
   await waitForLayoutSettle(page);
-  const backupPng = await page.screenshot({ type: 'png' });
+  const backupPng = await captureSheetFrame(page);
 
-  const film = await saveActionFilmstrip(
-    browser,
+  const film = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'Parent Gate Open', png: parentOpenPng },
       { label: 'HC + LH + Shapes', png: a11yDeskPng },

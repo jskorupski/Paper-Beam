@@ -14,7 +14,9 @@ import {
   WET_TILE_POOL_CAP,
   WET_TILE_SIZE,
 } from '../../src/core/constants';
+import { DISPLAY_MAX_PIXELS } from '../../src/core/viewport-canvas-math';
 import { EDGE_GRADIENT_THRESHOLD } from '../../src/render/coloring-converter';
+import { SINGLE_BUNDLE_WARNING_LIMIT_KB } from '../../vite.config';
 
 describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
   const repoRoot = path.resolve(process.cwd());
@@ -154,8 +156,51 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     const mobileCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'mobile-slim-desk.css'), 'utf8');
     expect(mobileCss).toContain('grid-template-columns: auto auto minmax(0, 1fr)');
 
-    const responsiveCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'responsive.css'), 'utf8');
-    expect(responsiveCss).not.toMatch(/\.folio-header\s*\{\s*flex-wrap:\s*wrap/);
+    const stylesDir = path.join(repoRoot, 'src', 'styles');
+    const styleFilesOnDisk = fs
+      .readdirSync(stylesDir)
+      .filter((f) => f.endsWith('.css'))
+      .sort();
+    for (const cssFile of styleFilesOnDisk) {
+      const cssBody = fs.readFileSync(path.join(stylesDir, cssFile), 'utf8');
+      expect(cssBody, `Disallowed .folio-header flex-wrap in ${cssFile}`).not.toMatch(
+        /\.folio-header\s*\{\s*flex-wrap:\s*wrap/
+      );
+    }
+
+    const mainCss = fs.readFileSync(path.join(stylesDir, 'main.css'), 'utf8');
+    const importedStyles = new Set<string>();
+    for (const m of mainCss.matchAll(/@import\s+["']\.\/([^"']+\.css)["'];/g)) {
+      importedStyles.add(m[1]);
+      expect(fs.existsSync(path.join(stylesDir, m[1])), `Missing imported stylesheet ${m[1]}`).toBe(true);
+    }
+    for (const cssFile of styleFilesOnDisk) {
+      if (cssFile === 'main.css') continue;
+      expect(importedStyles.has(cssFile), `Orphan stylesheet not imported in main.css: ${cssFile}`).toBe(
+        true
+      );
+    }
+
+    expect(SINGLE_BUNDLE_WARNING_LIMIT_KB, 'BUNDLE-BUDGET-01 cap <= 1000 kB').toBeLessThanOrEqual(1000);
+
+    const sleepViolations: string[] = [];
+    for (const relDir of ['tests/e2e', 'tests/visual', 'scripts/ux-flows']) {
+      const scanNoSleep = (dir: string): void => {
+        if (!fs.existsSync(dir)) return;
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+          const full = path.join(dir, entry.name);
+          if (entry.isDirectory()) scanNoSleep(full);
+          else if (entry.name.endsWith('.ts')) {
+            const body = fs.readFileSync(full, 'utf8');
+            if (/\bwaitForTimeout\s*\(/.test(body)) {
+              sleepViolations.push(path.relative(repoRoot, full));
+            }
+          }
+        }
+      };
+      scanNoSleep(path.join(repoRoot, relDir));
+    }
+    expect(sleepViolations, 'waitForTimeout banned in E2E, visual, and ux-flows').toEqual([]);
 
     const scrollCss = fs.readFileSync(path.join(repoRoot, 'src', 'styles', 'scroll-policy.css'), 'utf8');
     expect(scrollCss).toContain('scrollbar-color:');
@@ -252,6 +297,11 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
 
     const canvasDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'CANVAS_AND_CREATIVE_ENGINE.md'), 'utf8');
     const storageDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'STORAGE_PWA_AND_PRIVACY.md'), 'utf8');
+    const pitfallsDoc = fs.readFileSync(path.join(repoRoot, 'docs', 'AGENT_PITFALLS.md'), 'utf8');
+    const formattedDisplayMax = DISPLAY_MAX_PIXELS.toLocaleString('en-US').replaceAll(',', '_');
+    expect(DISPLAY_MAX_PIXELS).toBe(2_200_000);
+    expect(archDoc).toContain(`DISPLAY_MAX_PIXELS = ${formattedDisplayMax}`);
+    expect(pitfallsDoc).toContain(`DISPLAY_MAX_PIXELS = ${formattedDisplayMax}`);
     expect(archDoc).toContain(`EDGE_GRADIENT_THRESHOLD = ${EDGE_GRADIENT_THRESHOLD}`);
     expect(archDoc).toContain(`IDB_VERSION = ${IDB_VERSION}`);
     expect(archDoc).toContain(`CURRENT_REPLAY_VERSION = ${CURRENT_REPLAY_VERSION}`);
@@ -459,7 +509,32 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       `${['.box', 'scroll', 'body'].join('-')}`,
       `${'1.35'}×`,
       `${'<= 1160'}px`,
+      `${['install', 'NativeApp', 'ZoomLock'].join('')}`,
+      `${['MAX', 'DISPLAY', 'BACKING', 'PIXELS'].join('_')}`,
+      `${['region', 'Mask', 'Canvas'].join('')}`,
+      `${['clear', 'Layer'].join('')}`,
+      `${'r=3 '}dilate`,
     ];
+    const knownTsCssBasenames = new Set<string>();
+    const collectBasenames = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (
+          entry.name === 'node_modules' ||
+          entry.name === 'dist' ||
+          entry.name === '.git' ||
+          entry.name === 'test-results' ||
+          entry.name === 'playwright-report'
+        ) {
+          continue;
+        }
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) collectBasenames(full);
+        else if (entry.name.endsWith('.ts') || entry.name.endsWith('.css')) {
+          knownTsCssBasenames.add(entry.name);
+        }
+      }
+    };
+    collectBasenames(repoRoot);
     const staleBtnGalleryNewRe = new RegExp(`#${['btn', 'gallery', 'new'].join('-')}(?!-sheet)\\b`);
     for (const relDoc of docFiles) {
       const docAbs = path.join(repoRoot, relDoc);
@@ -484,6 +559,14 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
         expect(fs.existsSync(path.join(repoRoot, relTarget)), `Dead path in ${relDoc}: ${relTarget}`).toBe(
           true
         );
+      }
+      for (const bareMatch of noCode.matchAll(/`([A-Za-z0-9._-]+\.(?:ts|css))`/g)) {
+        const filename = bareMatch[1];
+        if (filename.includes('*')) continue;
+        expect(
+          knownTsCssBasenames.has(filename),
+          `Unknown bare filename reference in ${relDoc}: ${filename}`
+        ).toBe(true);
       }
     }
 
@@ -520,6 +603,10 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
       'public/manifest.webmanifest',
       'scripts/generate-icons.ts',
       'src/ui/parent-gate-modal.ts',
+      'src/ui/parent-gate-view.ts',
+      'src/ui/studio-dialog-shells.ts',
+      'src/ui/gallery-shell-and-toast.ts',
+      'src/render/replay-ui-builder.ts',
       'src/ui/pwa-install-controller.ts',
     ]) {
       const content = fs.readFileSync(path.join(repoRoot, rel), 'utf8');

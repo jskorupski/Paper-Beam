@@ -151,7 +151,12 @@ declare module 'node:child_process' {
   export function execFileSync(
     file: string,
     args?: readonly string[],
-    options?: { cwd?: string; stdio?: 'inherit' | 'ignore' | 'pipe'; encoding?: 'utf8' | 'utf-8' }
+    options?: {
+      cwd?: string;
+      stdio?: 'inherit' | 'ignore' | 'pipe';
+      encoding?: 'utf8' | 'utf-8';
+      timeout?: number;
+    }
   ): NodeByteBuffer | string;
 
   const childProcessDefault: {

@@ -42,7 +42,8 @@
 }
 
 :root[data-theme="dark"] body.high-contrast .coloring-card-btn:not(.sheet-choice-card),
-:root[data-theme="dark"] body.high-contrast .sticker-card-btn {
+:root[data-theme="dark"] body.high-contrast .sticker-card-btn,
+:root[data-theme="dark"] body.high-contrast .gallery-thumb-btn {
   color: #10203a;
 }
 

@@ -3,10 +3,26 @@
  * JPEG contact-sheet / filmstrip renderers for PaperBeam (`AGENT-HARNESS-01`).
  */
 
-import { Buffer } from 'node:buffer';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import type { Browser, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import {
+  captureSheetFrame,
+  MAX_PREVIEW_BYTES,
+  saveActionFilmstrip,
+  saveGridContactSheet,
+  saveTileContactSheet,
+  type TileContactSheetOptions,
+  type TileSheetEntry,
+} from './contact-sheet';
+
+export {
+  captureSheetFrame,
+  MAX_PREVIEW_BYTES,
+  saveActionFilmstrip,
+  saveGridContactSheet,
+  saveTileContactSheet,
+  type TileContactSheetOptions,
+  type TileSheetEntry,
+};
 
 export type TopBarRects = Record<string, { left: number; top: number; width: number; height: number }>;
 
@@ -57,7 +73,6 @@ export function compareTopBarRects(before: TopBarRects, after: TopBarRects, tole
 export const DEFAULT_PROBE_PORT = 4180;
 export const DEFAULT_UX_AUDIT_PORT = 4181;
 export const DEFAULT_LAN_URL = 'https://127.0.0.1:8443';
-export const MAX_PREVIEW_BYTES = 1_400_000;
 
 export const CHROME_LAUNCH_ARGS = [
   '--use-angle=metal',
@@ -180,51 +195,4 @@ export function parseViewportSpec(spec: string): ViewportPreset[] {
     }
     throw new Error(`Unknown viewport "${token}". Use "quick", "matrix", preset key, or WxH.`);
   });
-}
-
-export async function saveGridContactSheet(
-  browser: Browser,
-  entries: ReadonlyArray<{ label: string; png: Uint8Array; ok?: boolean }>,
-  cols: number,
-  outPath: string,
-  title: string
-): Promise<{ path: string; bytes: number }> {
-  mkdirSync(resolve(outPath, '..'), { recursive: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, deviceScaleFactor: 1 });
-  try {
-    const cards = entries
-      .map((e) => {
-        const b64 = Buffer.from(e.png).toString('base64');
-        const border = e.ok === false ? '#D9452B' : '#DECBB3';
-        return `<figure style="margin:0;background:#fffdf9;border:2px solid ${border};border-radius:10px;padding:6px;display:flex;flex-direction:column;gap:4px;">
-          <figcaption style="font:700 12px system-ui,sans-serif;color:#2d241c;text-align:center;">${e.label}</figcaption>
-          <img src="data:image/png;base64,${b64}" style="width:100%;height:210px;object-fit:contain;border-radius:6px;background:#f2eae0;"/>
-        </figure>`;
-      })
-      .join('');
-    await page.setContent(
-      `<!doctype html><html><body style="margin:0;padding:12px;background:#f2eae0;font-family:system-ui,sans-serif;">
-        <h1 style="margin:0 0 8px 0;font:800 15px system-ui,sans-serif;color:#2d241c;">${title}</h1>
-        <div style="display:grid;grid-template-columns:repeat(${cols},minmax(0,1fr));gap:8px;">${cards}</div>
-      </body></html>`
-    );
-    let quality = 84;
-    let buf = await page.screenshot({ type: 'jpeg', quality, fullPage: true });
-    while (buf.byteLength > MAX_PREVIEW_BYTES && quality > 45) {
-      quality -= 10;
-      buf = await page.screenshot({ type: 'jpeg', quality, fullPage: true });
-    }
-    writeFileSync(outPath, buf);
-    return { path: outPath, bytes: buf.byteLength };
-  } finally {
-    await page.close();
-  }
-}
-
-export async function saveActionFilmstrip(
-  browser: Browser,
-  frames: ReadonlyArray<{ label: string; png: Uint8Array }>,
-  outPath: string
-): Promise<{ path: string; bytes: number }> {
-  return saveGridContactSheet(browser, frames, frames.length, outPath, 'Action Filmstrip');
 }

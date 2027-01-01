@@ -34,7 +34,7 @@ PaperBeam feels like a calm art tabletop on paper cardstock — zero accounts, s
 
 | Stage | Ages | Unlocked Capabilities |
 | :--- | :---: | :--- |
-| **Play** | 5–6 | Core brushes (fresh sheets auto-reset Eraser), `Brights` & `Softs`, mirrors, trail/stamp shapes, stickers, 4-fold punch cutouts, **No Spill** |
+| **Play** | 5–6 | Core brushes (fresh sheets auto-reset Eraser), `Brights` & `Softs`, mirrors, trail/stamp shapes, stickers, 2/4/6-fold punch cutouts, **No Spill** |
 | **Create** | 6–7 | Eyedropper, Pattern Brush & Pattern Fill, Pattern Maker, Make Own stickers, 2 paint layers, `Grow` shapes, scissor & `S`/`L` punch cutouts, pinch-zoom/pan, `Light`/`Bold` opacity |
 | **Studio** | 8–9 | Fine Liner, Smudge/Blend, `Size`/`Opacity` sliders & `Sharp`/`Soft` edges, custom color mixer + swatches, 3 layers, `Box` shapes, Glitter/Foil cutout paper, **Outline Page** |
 
@@ -59,7 +59,7 @@ See the **[Technical Architecture Guide](docs/ARCHITECTURE.md)** for a full deve
 
 ## Development
 
-**Prerequisites:** Node.js 20+, npm, and Playwright Chromium (`./node_modules/.bin/playwright install chromium`) for browser suites.
+**Prerequisites:** Node.js 20.19+, npm, and Playwright Chromium (`./node_modules/.bin/playwright install chromium`) for browser suites.
 
 ```bash
 npm install               # Install dependencies

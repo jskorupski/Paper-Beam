@@ -84,6 +84,7 @@
   border-radius: 14px;
   border: 1.5px solid var(--walnut-outline);
   background: var(--artwork-paper-bg);
+  color: #2d231b;
   overflow: hidden;
   padding: 0;
   cursor: pointer;

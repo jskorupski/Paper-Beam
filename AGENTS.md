@@ -46,7 +46,7 @@ Offline-first, zero-analytics tactile creative studio PWA for ages **5.5–9** o
 | :--- | :--- |
 | `index.html`, `src/main.ts` | SPA shell, strict CSP, preloaded `.woff2` fonts, `StudioApp` bootstrap |
 | `src/core/` | Pure headless TS (zero DOM/Canvas): `constants`, `types`, `prng`, `spline`, `stroke-smoother`, `brush-math`, `rle-codec`, `point-codec`, `tile-codec`, `command-log`, `replay-trim`, `color-palettes`, `flood-fill`, `flood-scratch`, `region-mask`, `shapes`, `shape-trail-math`, `fold-math`, `die-cut`, `pattern-math`, `viewport-canvas-math` |
-| `src/content/` | Curated SVG coloring themes (`coloring/*`: 8 files, 36 portrait/landscape pages + `adaptive-composer`), `procedural-coloring/*` (4 builders, `proc:v1` recipes, backdrops, props & `adaptive-backdrop`), `scene-stamps` (24), `starter-stickers` (72), `starter-patterns` (12), `ui-icons`, `ui-tool-icons` |
+| `src/content/` | Curated SVG coloring themes (`coloring/*`: 9 files — 6 themes + `index`, `portrait-layouts`, `adaptive-composer`, 36 portrait/landscape pages), `procedural-coloring/*` (4 builders, `proc:v1` recipes, backdrops, props & `adaptive-backdrop`), `scene-stamps` (24), `starter-stickers` (72), `starter-patterns` (12), `ui-icons`, `ui-tool-icons` |
 | `src/render/` | `advanced-brushes`, `brush-renderer`, `brush-sprite-cache`, `camera-viewport-ops`, `canvas-stack`, `canvas-surface-registry`, `coloring-converter`, `coloring-layer-controller`, `coloring-mask-cache`, `coloring-rasterizer`, `coloring-remap-ops`, `command-runner`, `cutout-craft`, `display-compositor`, `fold-renderer`, `layer-ops`, `layer-tier-ops`, `paper-textures`, `pattern-bucket-fill`, `pattern-renderer`, `pattern-wet-compositor`, `replay-frame-driver`, `replay-player`, `replay-seek-ops`, `replay-stroke-animator`, `replay-ui-builder`, `rotation-expansion`, `rotation-snapshot`, `smudge-brush`, `stack-command-ops`, `stack-craft-undo`, `stack-dirty-rect`, `stack-host-builders`, `stack-lifecycle-ops`, `stack-rotation-ops`, `stack-state-ops`, `stack-stroke-undo`, `stack-tile-ops`, `stack-tile-restore`, `stack-types`, `stack-undo-wrappers`, `sticker-geometry`, `sticker-layer`, `stroke-commit`, `stroke-dab-stepper`, `stroke-executor`, `stroke-preview`, `symmetry-guide-fade`, `tile-store`, `tile-undo`, `watercolor-compositor`, `wet-tile-pool` |
 | `src/input/` | `hold-ring`, `pinch-gesture-controller`, `pointer-controller`, `pointer-helpers`, `pointer-lifecycle-ops`, `tactile-tap`, `touch-state-machine`, `viewport-guard` |
 | `src/storage/` | `backup-codec`, `backup-command-sanitize`, `db-bulk-ops`, `db-command-codec`, `db-tile-ops`, `export-media`, `prefs-store`, `studio-db` |
@@ -58,7 +58,7 @@ Offline-first, zero-analytics tactile creative studio PWA for ages **5.5–9** o
 
 ## 4. Mandatory Verification & Pre-Deploy Workflow
 
-1. **Offline Preflight:** `./node_modules/.bin/tsc --noEmit` then `npm run verify:fast` (`biome check` + 39 Vitest suites + `tsc` + `vite build`). Verify `wc -l <= 800` after `biome check --write`.
+1. **Offline Preflight:** `./node_modules/.bin/tsc --noEmit` then `npm run verify:fast` (`biome check` + 46 Vitest suites + `tsc` + `vite build`). Verify `wc -l <= 800` after `biome check --write`.
 2. **Autonomous Live Audit & Visual Check (`SELF-AUDIT-01`, `LIVE-VISUAL-VERIFY-01`, `ARTWORK-AUDIT-01`):**
    - Feature loop: `./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>`
    - UI/craft/vector changes: `npm run audit:artwork -- --out-dir <artifact-dir>` (auto-run in `milestone`/`full`)

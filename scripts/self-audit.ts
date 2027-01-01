@@ -7,6 +7,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { parseConcurrencyFlag } from './lib/agent-harness';
 
 type AuditMode = 'quick' | 'milestone' | 'full';
 
@@ -16,15 +17,21 @@ interface StepOutcome {
   durationMs: number;
 }
 
+function formatDuration(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 function parseCli(argv: readonly string[]): {
   mode: AuditMode;
   skipBuild: boolean;
   flow: string;
+  concurrency: number;
   outDir: string;
 } {
   let mode: AuditMode = 'quick';
   let skipBuild = false;
   let flow = 'all';
+  let concurrency = 1;
   let outDir = resolve(process.cwd(), 'test-results', 'self-audit');
 
   for (let i = 0; i < argv.length; i++) {
@@ -38,6 +45,9 @@ function parseCli(argv: readonly string[]): {
     } else if (arg === '--flow' && next) {
       flow = next;
       i++;
+    } else if (arg === '--concurrency') {
+      concurrency = parseConcurrencyFlag(next, 1);
+      i++;
     } else if (arg === '--out-dir' && next) {
       outDir = resolve(next);
       i++;
@@ -45,7 +55,7 @@ function parseCli(argv: readonly string[]): {
       throw new Error(`Unknown/invalid argument "${arg}"`);
     }
   }
-  return { mode, skipBuild, flow, outDir };
+  return { mode, skipBuild, flow, concurrency, outDir };
 }
 
 function runCommand(cmd: string, args: readonly string[]): Promise<{ code: number; durationMs: number }> {
@@ -59,6 +69,7 @@ function runCommand(cmd: string, args: readonly string[]): Promise<{ code: numbe
 }
 
 async function main(): Promise<void> {
+  const totalStart = Date.now();
   const opts = parseCli(process.argv.slice(2));
   mkdirSync(opts.outDir, { recursive: true });
   const probeDir = join(opts.outDir, 'probe');
@@ -70,8 +81,11 @@ async function main(): Promise<void> {
     const res = await runCommand(cmd, args);
     const passed = res.code === 0;
     steps.push({ name, passed, durationMs: res.durationMs });
+    process.stdout.write(
+      `[self-audit] ${name}: ${passed ? 'PASS' : `FAIL (exit ${res.code})`} (${formatDuration(res.durationMs)})\n`
+    );
     if (!passed) {
-      throw new Error(`Step "${name}" exited with code ${res.code}`);
+      throw new Error(`Step "${name}" exited with code ${res.code} after ${formatDuration(res.durationMs)}`);
     }
   };
 
@@ -85,6 +99,8 @@ async function main(): Promise<void> {
     '--viewports',
     probeViewports,
     '--all-states',
+    '--concurrency',
+    String(opts.concurrency),
     '--out-dir',
     probeDir,
   ]);
@@ -96,6 +112,8 @@ async function main(): Promise<void> {
     opts.flow,
     '--viewports',
     uxViewports,
+    '--concurrency',
+    String(opts.concurrency),
     '--out-dir',
     uxDir,
   ]);
@@ -132,9 +150,12 @@ async function main(): Promise<void> {
     ]);
   }
 
+  const totalDurationMs = Date.now() - totalStart;
   const report = {
     mode: opts.mode,
+    concurrency: opts.concurrency,
     generatedAt: new Date().toISOString(),
+    totalDurationMs,
     steps,
     passed: steps.every((s) => s.passed),
   };
@@ -159,7 +180,11 @@ async function main(): Promise<void> {
   const mdLines = [
     `# PaperBeam Self-Audit Summary (${opts.mode})`,
     '',
-    `Generated: ${report.generatedAt} | Status: **PASS**`,
+    `Generated: ${report.generatedAt} | Concurrency: \`${opts.concurrency}\` | Elapsed: **${formatDuration(totalDurationMs)}** | Status: **PASS**`,
+    '',
+    '## Step Timings',
+    ...steps.map((s) => `- **${s.name}**: ${s.passed ? 'PASS' : 'FAIL'} (${formatDuration(s.durationMs)})`),
+    `- **Total**: ${formatDuration(totalDurationMs)}`,
     '',
     '## Action Filmstrips (`<= 1.4 MB`)',
     ...uxAuditJson.results.map(
@@ -179,7 +204,9 @@ async function main(): Promise<void> {
     '',
   ];
   writeFileSync(join(opts.outDir, 'self-audit-summary.md'), mdLines.join('\n'), 'utf8');
-  process.stdout.write(`\n[self-audit] ALL GATES PASSED -> ${join(opts.outDir, 'self-audit-summary.md')}\n`);
+  process.stdout.write(
+    `\n[self-audit] ALL GATES PASSED (${formatDuration(totalDurationMs)}) -> ${join(opts.outDir, 'self-audit-summary.md')}\n`
+  );
 }
 
 main().catch((err) => {

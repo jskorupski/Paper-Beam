@@ -78,7 +78,7 @@ flowchart TD
 - **Clean Multi-Touch Age Split:**
   - **Play (`5–6`):** Supports up to 5 simultaneous drawing fingers with accidental pinch-zoom disabled (`1×` fit-all).
   - **Create & Studio (`6–9`):** Buffers single touches briefly (`44ms` / `9px`) and upgrades cleanly into locked 2-finger anchored pinch-zoom/pan (`solveAnchoredPinchPan`) if a second finger arrives before `220ms` / `44px` of travel, snapping back to `1×` below `1.04×`.
-- **Unified Auto-Fill & Orientation Expansion (`rotation-expansion.ts`):** Every viewport auto-fills edge-to-edge with zero pillarbox or letterbox dead space (`576..2304`, AR `0.35..3.25`, `<= 2.4 MP`). Rotating an unmarked sheet re-orients natively in place; rotating or reloading a painted sheet expands/auto-fits non-destructively while storing a compressed `RotationOriginSnapshot` so IDB stays untouched until edited and tilting back restores the original resolution losslessly.
+- **Unified Auto-Fill & Orientation Expansion (`rotation-expansion.ts`, `rotation-snapshot.ts`):** Every viewport auto-fills edge-to-edge with zero pillarbox or letterbox dead space (`576..2304`, AR `0.35..3.25`, `<= 2.4 MP`). Rotating an unmarked sheet re-orients natively in place; rotating or reloading a painted sheet expands/auto-fits non-destructively while storing a compressed `RotationOriginSnapshot` so IDB stays untouched until edited and tilting back restores the original resolution losslessly.
 
 ---
 
@@ -95,7 +95,7 @@ flowchart TD
 
 PaperBeam enforces correctness across five automated layers (see [`docs/AGENT_VERIFICATION_PLAYBOOK.md`](AGENT_VERIFICATION_PLAYBOOK.md)):
 
-1. **Static & Unit Guardrails (`npm run verify:fast`):** Biome lint, 39 Vitest unit suites (codecs, flood fill, tile undo, procedural coloring, shapes/stickers/cutouts/patterns, viewport sync, state sync, perf/memory governance, doc/architecture integrity), TypeScript typecheck, and single-bundle production build (`<= 1,000 kB`).
+1. **Static & Unit Guardrails (`npm run verify:fast`):** Biome lint, 46 Vitest unit suites (codecs, flood fill, tile undo, procedural coloring, shapes/stickers/cutouts/patterns, viewport sync, state sync, perf/memory governance, doc/architecture integrity), TypeScript typecheck, and single-bundle production build (`<= 1,000 kB`).
 2. **20-Viewport Matrix Probe (`scripts/ui-probe.ts`):** Automated DOM geometry, hitbox floors, `SHEET-FILL-01`, `BACKING-AR-01`, live resize/URL-bar checks, top-bar stability, overflow/clipping (`CLIP-GUARD-01`), contrast, and concentric corner radii across phones, compact tablets, iPad Pro, Android tablets, split windows, and FHD/ultrawide desktop.
 3. **Real-Gesture CDP Audit (`scripts/ux-interaction-audit.ts`):** 17 end-to-end pointer/touch flows checking pixel hashes, zero live-vs-committed flicker, audio/haptics triggers, `0` external requests, and JPEG filmstrips.
 4. **Artwork Audit (`scripts/artwork-audit.ts`):** Validates all 36 curated and 40 procedural coloring sheets (landscape, portrait, and adaptive `960×1984` / `2112×912` / `2304×816` sky/ground separation), 24 stamps, 72 stickers, 12 patterns, 6 folds, and SVG icon symbols.

@@ -1,14 +1,16 @@
 import { join } from 'node:path';
-import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, openModeTab, waitForLayoutSettle } from './types';
+import {
+  captureSheetFrame,
+  dragStroke,
+  type FlowContext,
+  type FlowResult,
+  openModeTab,
+  saveFlowFilmstrip,
+  waitForLayoutSettle,
+} from './types';
 
-export async function runStickerMakerRoundtrip(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runStickerMakerRoundtrip(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
   const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
@@ -17,7 +19,7 @@ export async function runStickerMakerRoundtrip(ctx: {
   // Click first curated sticker card (live drawer stays open while placing)
   await page.locator('.sticker-card-btn').first().click();
   await waitForLayoutSettle(page);
-  const curatedPng = await page.screenshot({ type: 'png' });
+  const curatedPng = await captureSheetFrame(page);
   const countAfterCurated = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
   // Graduate to Create tier so Make Own sticker maker tab unlocks
@@ -45,7 +47,7 @@ export async function runStickerMakerRoundtrip(ctx: {
     10
   );
   await page.locator('[data-sticker-finish="sparkle"]').click();
-  const makerOpenPng = await page.screenshot({ type: 'png' });
+  const makerOpenPng = await captureSheetFrame(page);
 
   await page.locator('#btn-sticker-commit').click();
   await waitForLayoutSettle(page);
@@ -56,7 +58,7 @@ export async function runStickerMakerRoundtrip(ctx: {
     count: window.__STUDIO_DEBUG__?.getStickerCount() ?? 0,
     hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
   }));
-  const placedBothPng = await page.screenshot({ type: 'png' });
+  const placedBothPng = await captureSheetFrame(page);
 
   // Verify Undo removes custom sticker -> 1 left -> Undo again -> blank (restore Play tier so phone canvas dims match blankHash)
   await page.locator('#btn-undo').click();
@@ -66,8 +68,8 @@ export async function runStickerMakerRoundtrip(ctx: {
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const afterUndoCount = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
 
-  const filmstrip = await saveActionFilmstrip(
-    browser,
+  const filmstrip = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'Curated Sticker Placed', png: curatedPng },
       { label: 'Custom Sparkle Maker', png: makerOpenPng },
@@ -94,13 +96,8 @@ export async function runStickerMakerRoundtrip(ctx: {
   };
 }
 
-export async function runPatternMakerWrapAndFill(ctx: {
-  browser: Browser;
-  page: Page;
-  preset: ViewportPreset;
-  outDir: string;
-}): Promise<FlowResult> {
-  const { browser, page, preset, outDir } = ctx;
+export async function runPatternMakerWrapAndFill(ctx: FlowContext): Promise<FlowResult> {
+  const { page, preset, outDir } = ctx;
 
   await page.evaluate(() => {
     window.__STUDIO_DEBUG__?.setTier('create');
@@ -126,7 +123,7 @@ export async function runPatternMakerWrapAndFill(ctx: {
     patBox.y + patBox.height * 0.72,
     8
   );
-  const makerPng = await page.screenshot({ type: 'png' });
+  const makerPng = await captureSheetFrame(page);
 
   await page.locator('#btn-pattern-commit').click();
   await waitForLayoutSettle(page);
@@ -137,15 +134,15 @@ export async function runPatternMakerWrapAndFill(ctx: {
   await waitForLayoutSettle(page);
 
   const afterFillHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const filledPng = await page.screenshot({ type: 'png' });
+  const filledPng = await captureSheetFrame(page);
 
   await page.locator('#btn-undo').click();
   await waitForLayoutSettle(page);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-  const undoPng = await page.screenshot({ type: 'png' });
+  const undoPng = await captureSheetFrame(page);
 
-  const filmstrip = await saveActionFilmstrip(
-    browser,
+  const filmstrip = await saveFlowFilmstrip(
+    ctx,
     [
       { label: 'Brick Pattern + 2x2 Wrap', png: makerPng },
       { label: 'Pattern Fill on Paper', png: filledPng },
