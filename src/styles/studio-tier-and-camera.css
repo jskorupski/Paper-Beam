@@ -1,10 +1,6 @@
 /* Studio Tier Identity, Live Layer Thumbnails, Outside-Canvas Pan Rails & Replay Polish */
 
 /* --- Layer Popover Live Thumbnails & Style Strip --- */
-.layers-popover {
-  min-width: 268px;
-}
-
 .layers-scroll-body {
   display: flex;
   flex-direction: column;
@@ -62,6 +58,7 @@
   min-height: 44px;
   height: 44px;
   padding: 0 6px;
+  gap: 5px;
   font-size: 0.78rem;
   font-weight: 800;
   white-space: nowrap;
@@ -189,15 +186,13 @@ body.left-handed .paper-viewport-grid > #pan-rail-v:not([hidden]) {
 }
 
 /* --- Front-and-Center Replay & Phone Desk Menu Tier Pips --- */
-#btn-top-replay:not(.is-disabled),
-#btn-desk-replay:not(.is-disabled) {
+:is(#btn-top-replay, #btn-desk-replay):not(.is-disabled) {
   border-color: var(--terracotta);
   color: var(--espresso-ink);
   background: linear-gradient(180deg, #fff6ea 0%, #fde6cf 100%);
 }
 
-html[data-theme="dark"] #btn-top-replay:not(.is-disabled),
-html[data-theme="dark"] #btn-desk-replay:not(.is-disabled) {
+html[data-theme="dark"] :is(#btn-top-replay, #btn-desk-replay):not(.is-disabled) {
   background: linear-gradient(180deg, #624336 0%, #50352a 100%);
   color: #faf4eb;
 }
@@ -291,8 +286,7 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
     min-height: 56px;
   }
 
-  #app-shell .tool-rail > #btn-rail-brush-size,
-  #app-shell .tool-rail > #btn-paper-sheet {
+  #app-shell .tool-rail > :is(#btn-rail-brush-size, #btn-paper-sheet) {
     display: inline-flex;
     grid-column: auto;
     width: 62px;
@@ -423,11 +417,6 @@ html[data-theme="dark"] #app-shell[data-tier="studio"] #btn-desk-menu {
 @media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) {
   .top-calm-bar {
     gap: 8px;
-  }
-
-  #btn-tier {
-    min-width: 56px;
-    padding: 0 8px;
   }
 
   #btn-tier .tier-pips {

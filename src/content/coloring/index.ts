@@ -24,6 +24,9 @@ export const STUDIO_THEMES: readonly ThemeMeta[] = [
   { id: 'everyday', label: 'Everyday & Stories', accentHex: '#FF69B4' },
 ];
 
+const CURATED_SVG_GROUP_OPEN =
+  '<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">';
+
 export const ALL_COLORING_PAGES: readonly ColoringPageDef[] = [
   ...ANIMALS_COLORING_PAGES,
   ...FANTASY_COLORING_PAGES,
@@ -31,11 +34,25 @@ export const ALL_COLORING_PAGES: readonly ColoringPageDef[] = [
   ...SPACE_COLORING_PAGES,
   ...DINOS_OCEAN_COLORING_PAGES,
   ...EVERYDAY_COLORING_PAGES,
-].map((page) => ({
-  ...page,
-  portraitSvgBody: page.portraitSvgBody ?? buildCuratedPortraitSvgBody(page),
-  composeAdaptiveSvg: (w, h) => composeAdaptiveCuratedSvg(page, w, h),
-}));
+].map((rawPage) => {
+  const svgBody = `${CURATED_SVG_GROUP_OPEN}${rawPage.svgBody}</g>`;
+  let cachedPortrait = rawPage.portraitSvgBody;
+  const page: ColoringPageDef = {
+    id: rawPage.id,
+    theme: rawPage.theme,
+    title: rawPage.title,
+    complexity: rawPage.complexity,
+    svgBody,
+    get portraitSvgBody(): string {
+      if (cachedPortrait === undefined) {
+        cachedPortrait = buildCuratedPortraitSvgBody(page);
+      }
+      return cachedPortrait;
+    },
+    composeAdaptiveSvg: (w, h) => composeAdaptiveCuratedSvg(page, w, h),
+  };
+  return page;
+});
 
 export function getColoringPageById(pageId: string): ColoringPageDef | undefined {
   if (isProceduralColoringId(pageId)) {

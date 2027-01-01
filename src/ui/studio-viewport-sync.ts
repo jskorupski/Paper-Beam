@@ -9,6 +9,7 @@ import type { ArtworkSessionManager } from './artwork-session';
 import { syncFolioHeaderUi } from './desk-header-and-swatches';
 import { scheduleContainerScrollCue } from './desk-tool-grid';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 import { hasUserSheetMarks } from './notebook-controller';
 import {
   applySelectedColorToPrefs,
@@ -88,8 +89,7 @@ export function resolveCoverFillZoomFromMetrics(metrics: CachedGridMetrics, stac
 
 /** Syncs `#studio-canvas` backing buffer directly to its rendered CSS content box to prevent stretching. */
 export function syncCanvasBackingToDom(paperMat: HTMLElement, stack: CanvasStack): boolean {
-  const canvasEl =
-    document.getElementById('studio-canvas') ?? paperMat.querySelector('#studio-canvas') ?? paperMat;
+  const canvasEl = byId('studio-canvas') ?? paperMat.querySelector('#studio-canvas') ?? paperMat;
   const r = canvasEl.getBoundingClientRect();
   if (r.width > 20 && r.height > 20) {
     return stack.syncDisplayViewportSize(r.width, r.height, window.devicePixelRatio || 1, {
@@ -329,7 +329,7 @@ function attachStudioViewportObservers(params: {
     });
   };
 
-  const toolRailEl = document.getElementById('tool-rail');
+  const toolRailEl = byId('tool-rail');
   toolRailEl?.addEventListener('scroll', () => scheduleContainerScrollCue(toolRailEl), {
     passive: true,
     signal,
@@ -365,7 +365,7 @@ function attachStudioViewportObservers(params: {
     if (canvasEl && canvasEl !== params.paperMat) {
       matObserver.observe(canvasEl);
     }
-    const colorTrayEl = document.getElementById('color-tray-popover');
+    const colorTrayEl = byId('color-tray-popover');
     if (colorTrayEl) {
       trayObserver = new ResizeObserver(() => schedulePaintDishHeightVar());
       trayObserver.observe(colorTrayEl);
@@ -413,14 +413,14 @@ export function syncSheetContextMounts(hasColoring: boolean): void {
   const compactTablet = isCompactTabletViewport();
   const w = window.innerWidth;
   const phoneLandscape = phone && !isPortraitPhoneViewport();
-  const topContext = document.getElementById('compact-top-context');
-  const folioControls = document.getElementById('folio-controls');
+  const topContext = byId('compact-top-context');
+  const folioControls = byId('folio-controls');
   const paperMat = document.querySelector<HTMLElement>('.paper-mat');
   if (!topContext || !folioControls || !paperMat) return;
 
-  const stayBtn = document.getElementById('btn-stay-inside');
-  const zoomBtn = document.getElementById('btn-phone-zoom');
-  const layersBtn = document.getElementById('btn-layers');
+  const stayBtn = byId('btn-stay-inside');
+  const zoomBtn = byId('btn-phone-zoom');
+  const layersBtn = byId('btn-layers');
 
   const mount = (el: HTMLElement | null, parent: HTMLElement) => {
     if (el && el.parentElement !== parent) parent.appendChild(el);
@@ -515,7 +515,7 @@ export function syncColorTrayForViewport(hasColoring: boolean, resetPhoneHidden:
   const phone = isPhoneViewport();
   syncSheetContextMounts(hasColoring);
   for (const id of ['color-tray-popover', 'desk-menu-popover']) {
-    const el = document.getElementById(id);
+    const el = byId(id);
     if (!el) continue;
     if (!phone) el.hidden = false;
     else if (resetPhoneHidden) el.hidden = true;

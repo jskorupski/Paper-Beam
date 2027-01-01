@@ -601,10 +601,10 @@ describe('Bash 6 Commit 2: Watercolor Commit Stalls, Memory Governance & Reflow 
     expect(symGrid.innerHtmlSetCount).toBe(2);
 
     const prefs = Object.assign(createDefaultPreferences(), {
-      tier: 'studio' as const,
-      activeTool: 'marker' as const,
+      tier: 'studio',
+      activeTool: 'marker',
       brushSizePx: 26,
-    });
+    }) as ReturnType<typeof createDefaultPreferences>;
     const tierCtrl = new TierController(shell as unknown as HTMLElement, {
       getPrefs: () => prefs,
       onSwitchTier: noop,
@@ -631,6 +631,14 @@ describe('Bash 6 Commit 2: Watercolor Commit Stalls, Memory Governance & Reflow 
     prefs.toolEdges = { marker: 'soft' };
     tierCtrl.renderBrushControls(prefs);
     expect(brushControls.innerHtmlSetCount).toBe(2);
+    // Closing popover and downgrading to Play/Eraser must clear & hide stale opacity/edge controls
+    brushPopover.hidden = true;
+    prefs.tier = 'play';
+    prefs.activeTool = 'eraser';
+    tierCtrl.renderBrushControls(prefs);
+    expect(brushControls.hidden).toBe(true);
+    expect(brushControls.innerHTML).toBe('');
+    expect(brushControls.innerHtmlSetCount).toBe(3);
 
     const renderRack = () =>
       renderDeskSwatches(rack as unknown as HTMLElement, shell as unknown as HTMLElement, prefs, {

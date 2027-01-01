@@ -33,8 +33,13 @@ function createSwVm(opts: {
   fetchImpl: (input: string | Request, init?: RequestInit) => Promise<Response>;
   hasActiveRegistration?: boolean;
   seedCaches?: Record<string, Record<string, Response>>;
+  extraShellAssets?: readonly string[];
 }) {
-  const source = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  let source = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
+  if (opts.extraShellAssets?.length) {
+    const entries = opts.extraShellAssets.map((u) => `  '${u}',`).join('\n');
+    source = source.replace(/const APP_SHELL_URLS = \[\n/, `const APP_SHELL_URLS = [\n${entries}\n`);
+  }
   const cacheStore = new Map<string, MockCache>();
   for (const [name, entries] of Object.entries(opts.seedCaches ?? {})) {
     const mc = new MockCache();
@@ -251,6 +256,32 @@ describe('VM Runtime Tests for `public/sw.js`', () => {
     });
     await poisonedPrevSw.fireLifecycle('install');
     expect(poisonedPrevSw.skipWaitingSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('excludes large non-critical manifest icons from APP_SHELL_URLS and enforces HTML assets ⊆ SW shell skew check', async () => {
+    const swSource = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
+    expect(swSource).not.toContain('/icon-512.png');
+    expect(swSource).not.toContain('/icon-maskable-512.png');
+    expect(swSource).not.toContain('/icon-maskable-192.png');
+    expect(swSource).toContain('/icon.svg');
+    expect(swSource).toContain('/icon-192.png');
+    expect(swSource).toContain('/apple-touch-icon.png');
+
+    // Extra lazy chunks in APP_SHELL_URLS that are NOT referenced in index.html must install cleanly
+    const lazyChunkSw = createSwVm({
+      extraShellAssets: ['/assets/app-123.js', '/assets/lazy-chunk-456.js'],
+      fetchImpl: okShellFetch,
+    });
+    await expect(lazyChunkSw.fireLifecycle('install')).resolves.toBeUndefined();
+
+    // HTML referencing an asset missing from APP_SHELL_URLS must still reject with skew error
+    const skewedSw = createSwVm({
+      extraShellAssets: ['/assets/other-999.js'],
+      fetchImpl: okShellFetch,
+    });
+    await expect(skewedSw.fireLifecycle('install')).rejects.toThrow(
+      'App shell HTML asset skew detected (missing /assets/app-123.js)'
+    );
   });
 });
 

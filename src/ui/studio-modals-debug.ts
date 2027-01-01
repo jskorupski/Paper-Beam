@@ -10,6 +10,7 @@ import type { StudioDatabase } from '../storage/studio-db';
 import type { ArtworkSessionManager } from './artwork-session';
 import type { ColoringPickerModal } from './coloring-picker';
 import type { PaletteTabId } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { ParentGateModal } from './parent-gate-modal';
@@ -110,9 +111,9 @@ export function closeAllStudioDialogs(modals: StudioModalsBundle, closePopovers:
   modals.galleryView.close();
   modals.replayPlayer.close();
   modals.parentGate.close();
-  const dlg = document.getElementById('confirm-clear-dialog');
+  const dlg = byId('confirm-clear-dialog');
   if (dlg instanceof HTMLDialogElement && dlg.open) dlg.close();
-  const installDlg = document.getElementById('install-help-dialog');
+  const installDlg = byId('install-help-dialog');
   if (installDlg instanceof HTMLDialogElement && installDlg.open) installDlg.close();
 }
 

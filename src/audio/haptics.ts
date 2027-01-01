@@ -28,24 +28,24 @@ function isReducedMotionActive(): boolean {
  * honoring both in-app and OS reduced-motion preferences.
  */
 export class HapticsController {
-  private enabled = true;
-  private sound: SoundEngine;
+  #enabled = true;
+  #sound: SoundEngine;
 
   constructor(sound: SoundEngine, initialEnabled = true) {
-    this.sound = sound;
-    this.enabled = initialEnabled;
+    this.#sound = sound;
+    this.#enabled = initialEnabled;
   }
 
   isEnabled(): boolean {
-    return this.enabled;
+    return this.#enabled;
   }
 
   setEnabled(enabled: boolean): void {
-    this.enabled = enabled;
+    this.#enabled = enabled;
   }
 
   trigger(pattern: HapticPatternId): void {
-    if (!this.enabled || isReducedMotionActive()) return;
+    if (!this.#enabled || isReducedMotionActive()) return;
     const ms = PATTERN_MS[pattern];
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       try {
@@ -55,6 +55,6 @@ export class HapticsController {
         // Ignore blocked vibrate calls
       }
     }
-    this.sound.playSubBassFallback();
+    this.#sound.playSubBassFallback();
   }
 }

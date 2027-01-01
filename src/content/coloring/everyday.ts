@@ -7,7 +7,6 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Ice Cream Sundae',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Long sundae spoon & crisp waffle wafer BEHIND scoops -->
         <path d="M475 230 C445 200 475 170 505 200 L665 390 L635 415 Z"/>
         <rect x="895" y="165" width="150" height="260" rx="22" transform="rotate(24 970 295)"/>
@@ -32,8 +31,7 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M748 840 H852 L880 1022 H720 Z"/>
         <path d="M465 560 Q550 608 635 562 Q718 608 800 562 Q882 608 965 562 Q1050 608 1135 560 C1125 758 1002 862 800 862 C598 862 475 758 465 560 Z"/>
         <path d="M615 620 C625 735 675 805 730 832" fill="none"/>
-        <path d="M985 620 C975 735 925 805 870 832" fill="none"/>
-      </g>`,
+        <path d="M985 620 C975 735 925 805 870 832" fill="none"/>`,
   },
   {
     id: 'everyday-cupcake',
@@ -41,7 +39,6 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Birthday Cupcake',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Celebration stars -->
         <path d="M275 265 L293 308 L338 314 L304 344 L313 388 L275 366 L237 388 L246 344 L212 314 L257 308 Z"/>
         <path d="M1325 275 L1343 318 L1388 324 L1354 354 L1363 398 L1325 376 L1287 398 L1296 354 L1262 324 L1307 318 Z"/>
@@ -74,8 +71,7 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <rect x="780" y="548" width="46" height="18" rx="9" transform="rotate(-12 803 557)"/>
         <rect x="975" y="538" width="46" height="18" rx="9" transform="rotate(20 998 547)"/>
         <circle cx="715" cy="348" r="16"/>
-        <circle cx="885" cy="348" r="16"/>
-      </g>`,
+        <circle cx="885" cy="348" r="16"/>`,
   },
   {
     id: 'everyday-cottage',
@@ -83,7 +79,6 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Cozy Cottage',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky clouds & chimney smoke curl -->
         <path d="M180 235 C148 235 135 200 165 182 C176 142 238 136 262 168 C292 148 345 168 338 205 C362 218 352 248 324 248 H195 C186 248 180 242 180 235 Z"/>
         <path d="M1260 215 C1232 215 1220 185 1246 170 C1256 135 1308 130 1330 158 C1356 140 1404 158 1398 190 C1420 202 1410 228 1384 228 H1274 C1266 228 1260 222 1260 215 Z"/>
@@ -135,8 +130,7 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M365 545 Q590 420 800 205 Q1010 420 1235 545 H365 Z"/>
         <circle cx="800" cy="405" r="56"/>
         <line x1="800" y1="349" x2="800" y2="461" fill="none"/>
-        <line x1="744" y1="405" x2="856" y2="405" fill="none"/>
-      </g>`,
+        <line x1="744" y1="405" x2="856" y2="405" fill="none"/>`,
   },
   {
     id: 'everyday-dress',
@@ -144,7 +138,6 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Party Dress & Crown',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sparkles around dress -->
         <path d="M310 410 L328 450 L368 468 L328 486 L310 526 L292 486 L252 468 L292 450 Z"/>
         <path d="M1290 410 L1308 450 L1348 468 L1308 486 L1290 526 L1272 486 L1232 468 L1272 450 Z"/>
@@ -183,8 +176,7 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <rect x="675" y="532" width="250" height="48" rx="18"/>
         <path d="M785 556 C725 505 685 520 685 556 C685 592 725 607 785 556 Z"/>
         <path d="M815 556 C875 505 915 520 915 556 C915 592 875 607 815 556 Z"/>
-        <circle cx="800" cy="556" r="24"/>
-      </g>`,
+        <circle cx="800" cy="556" r="24"/>`,
   },
   {
     id: 'everyday-bakery',
@@ -192,7 +184,6 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Toy Bakery Shop',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky cloud & sidewalk ground -->
         <path d="M180 185 C152 185 140 155 168 140 C178 106 232 100 254 130 C280 112 328 130 322 162 C344 174 334 198 308 198 H194 C186 198 180 192 180 185 Z"/>
         <rect x="130" y="1032" width="1340" height="52" rx="20"/>
@@ -248,8 +239,7 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M640 465 H810 A85 42 0 0 1 640 465 Z"/>
         <path d="M810 465 H980 A85 42 0 0 1 810 465 Z"/>
         <path d="M980 465 H1150 A85 42 0 0 1 980 465 Z"/>
-        <path d="M1150 465 H1325 A87 42 0 0 1 1150 465 Z"/>
-      </g>`,
+        <path d="M1150 465 H1325 A87 42 0 0 1 1150 465 Z"/>`,
   },
   {
     id: 'everyday-treehouse',
@@ -257,7 +247,6 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Treehouse Playground',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky clouds & meadow hill -->
         <path d="M165 205 C135 205 122 172 150 156 C160 120 218 114 240 144 C268 126 318 144 312 178 C334 190 324 218 298 218 H178 C170 218 165 212 165 205 Z"/>
         <path d="M1275 195 C1245 195 1232 162 1260 146 C1270 110 1328 104 1350 134 C1378 116 1428 134 1422 168 C1444 180 1434 208 1408 208 H1288 C1280 208 1275 202 1275 195 Z"/>
@@ -301,7 +290,6 @@ export const EVERYDAY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <rect x="1032" y="492" width="22" height="65" rx="8"/>
         <rect x="1102" y="492" width="22" height="65" rx="8"/>
         <rect x="985" y="482" width="160" height="22" rx="10"/>
-        <rect x="435" y="555" width="730" height="58" rx="18"/>
-      </g>`,
+        <rect x="435" y="555" width="730" height="58" rx="18"/>`,
   },
 ];

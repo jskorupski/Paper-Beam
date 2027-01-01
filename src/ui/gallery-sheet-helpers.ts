@@ -2,6 +2,7 @@ import { PAPER_STOCKS } from '../core/color-palettes';
 import type { StoredArtworkMeta } from '../core/types';
 import { attachHoldInterruptListeners, bindTimedHoldPointer, isHoldTargetValid } from '../input/hold-ring';
 import type { StudioDatabase } from '../storage/studio-db';
+import { byId, mkEl, setAttrs } from './dom-svg-helpers';
 import { detectInstallPlatform, getPwaInstallController } from './pwa-install-controller';
 
 export type GallerySheetFilter = 'all' | 'drawings' | 'coloring';
@@ -78,8 +79,8 @@ export function formatSheetRecency(updatedAt: number, nowMs = Date.now()): strin
  */
 export function syncTopBarSheetsCountBadge(count: number): void {
   if (typeof document === 'undefined') return;
-  const badge = document.getElementById('sheets-count-badge');
-  const btn = document.getElementById('btn-sheets-ribbon');
+  const badge = byId('sheets-count-badge');
+  const btn = byId('btn-sheets-ribbon');
   const safeCount = Math.max(0, Math.floor(count));
   if (badge) {
     badge.hidden = false;
@@ -107,8 +108,7 @@ export function createGallerySvgIcon(href: string, className = 'btn-svg'): SVGSV
   svg.setAttribute('class', className);
   const sym = typeof document !== 'undefined' ? document.querySelector(href) : null;
   const viewBox = sym?.getAttribute('viewBox') ?? (href === '#icon-new-sheet' ? '0 0 48 48' : '0 0 24 24');
-  svg.setAttribute('viewBox', viewBox);
-  svg.setAttribute('aria-hidden', 'true');
+  setAttrs(svg, { viewBox: viewBox, 'aria-hidden': 'true' });
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   use.setAttribute('href', href);
   svg.appendChild(use);
@@ -126,46 +126,40 @@ export function createGalleryPlaceholderThumb(art: StoredArtworkMeta): SVGSVGEle
   const vw = Math.max(48, Math.round(w * scale));
   const vh = Math.max(48, Math.round(h * scale));
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
-  svg.setAttribute('class', 'gallery-thumb-placeholder');
-  svg.setAttribute('aria-hidden', 'true');
+  setAttrs(svg, { viewBox: `0 0 ${vw} ${vh}`, class: 'gallery-thumb-placeholder', 'aria-hidden': 'true' });
 
   const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-  bg.setAttribute('x', '4');
-  bg.setAttribute('y', '4');
-  bg.setAttribute('width', String(Math.max(8, vw - 8)));
-  bg.setAttribute('height', String(Math.max(8, vh - 8)));
-  bg.setAttribute('rx', '14');
-  bg.setAttribute('fill', bgHex);
-  bg.setAttribute('stroke', strokeHex);
-  bg.setAttribute('stroke-width', '3');
+  setAttrs(bg, {
+    x: '4',
+    y: '4',
+    width: String(Math.max(8, vw - 8)),
+    height: String(Math.max(8, vh - 8)),
+    rx: '14',
+    fill: bgHex,
+    stroke: strokeHex,
+    'stroke-width': '3',
+  });
   svg.appendChild(bg);
 
   const curve = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  curve.setAttribute(
-    'd',
-    `M${(vw * 0.21).toFixed(1)} ${(vh * 0.67).toFixed(1)} C${(vw * 0.33).toFixed(1)} ${(vh * 0.45).toFixed(1)}, ${(vw * 0.45).toFixed(1)} ${(vh * 0.75).toFixed(1)}, ${(vw * 0.6).toFixed(1)} ${(vh * 0.52).toFixed(1)} C${(vw * 0.68).toFixed(1)} ${(vh * 0.4).toFixed(1)}, ${(vw * 0.75).toFixed(1)} ${(vh * 0.47).toFixed(1)}, ${(vw * 0.8).toFixed(1)} ${(vh * 0.58).toFixed(1)}`
-  );
-  curve.setAttribute('fill', 'none');
-  curve.setAttribute('stroke', '#E86A33');
-  curve.setAttribute('stroke-width', '6');
-  curve.setAttribute('stroke-linecap', 'round');
+  setAttrs(curve, {
+    d: `M${(vw * 0.21).toFixed(1)} ${(vh * 0.67).toFixed(1)} C${(vw * 0.33).toFixed(1)} ${(vh * 0.45).toFixed(1)}, ${(vw * 0.45).toFixed(1)} ${(vh * 0.75).toFixed(1)}, ${(vw * 0.6).toFixed(1)} ${(vh * 0.52).toFixed(1)} C${(vw * 0.68).toFixed(1)} ${(vh * 0.4).toFixed(1)}, ${(vw * 0.75).toFixed(1)} ${(vh * 0.47).toFixed(1)}, ${(vw * 0.8).toFixed(1)} ${(vh * 0.58).toFixed(1)}`,
+    fill: 'none',
+    stroke: '#E86A33',
+    'stroke-width': '6',
+    'stroke-linecap': 'round',
+  });
   svg.appendChild(curve);
 
   const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  dot.setAttribute('cx', '52');
-  dot.setAttribute('cy', '40');
-  dot.setAttribute('r', '10');
-  dot.setAttribute('fill', '#FCD116');
+  setAttrs(dot, { cx: '52', cy: '40', r: '10', fill: '#FCD116' });
   svg.appendChild(dot);
 
   return svg;
 }
 
 export function createGalleryHoldProgressRing(): HTMLSpanElement {
-  const ring = document.createElement('span');
-  ring.className = 'hold-border-ring gallery-delete-ring';
-  ring.setAttribute('aria-hidden', 'true');
+  const ring = mkEl('span', 'hold-border-ring gallery-delete-ring', undefined, { 'aria-hidden': 'true' });
   return ring;
 }
 
@@ -209,10 +203,12 @@ export function createGalleryEmptyNode(
   onAction: () => void,
   bindTap: (btn: HTMLButtonElement, fn: () => void) => void
 ): HTMLElement {
-  const wrap = document.createElement('div');
-  wrap.className = kind === 'empty' ? 'gallery-empty-state' : 'gallery-empty-state gallery-empty-filter';
+  const wrap = mkEl(
+    'div',
+    kind === 'empty' ? 'gallery-empty-state' : 'gallery-empty-state gallery-empty-filter'
+  );
   if (kind === 'empty') {
-    const btn = document.createElement('button');
+    const btn = mkEl('button');
     btn.type = 'button';
     btn.className = 'clay-btn sheets-new-btn gallery-empty-new-btn';
     btn.dataset.touchRole = 'primary';
@@ -222,10 +218,12 @@ export function createGalleryEmptyNode(
     wrap.appendChild(btn);
     return wrap;
   }
-  const msg = document.createElement('p');
-  msg.className = 'gallery-empty-msg';
-  msg.textContent = activeFilter === 'coloring' ? 'No coloring sheets yet.' : 'No freehand drawings yet.';
-  const showAllBtn = document.createElement('button');
+  const msg = mkEl(
+    'p',
+    'gallery-empty-msg',
+    activeFilter === 'coloring' ? 'No coloring sheets yet.' : 'No freehand drawings yet.'
+  );
+  const showAllBtn = mkEl('button');
   showAllBtn.type = 'button';
   showAllBtn.className = 'clay-btn gallery-filter-btn';
   showAllBtn.dataset.touchRole = 'primary';
@@ -242,21 +240,17 @@ export function renderGalleryUndoToastDom(
   bindTap: (btn: HTMLButtonElement, fn: () => void) => void
 ): HTMLButtonElement {
   toast.innerHTML = '';
-  const label = document.createElement('span');
-  label.className = 'undo-toast-label';
-  label.textContent = stackLength > 1 ? `Deleted (${stackLength})` : 'Deleted';
+  const label = mkEl('span', 'undo-toast-label', stackLength > 1 ? `Deleted (${stackLength})` : 'Deleted');
   toast.appendChild(label);
 
-  const undoBtn = document.createElement('button');
+  const undoBtn = mkEl('button');
   undoBtn.type = 'button';
   undoBtn.id = 'btn-undo-delete';
   undoBtn.className = 'clay-btn undo-toast-btn';
   undoBtn.dataset.touchRole = 'primary';
   undoBtn.setAttribute('aria-label', 'Undo Delete');
   undoBtn.appendChild(createGallerySvgIcon('#icon-undo'));
-  const undoText = document.createElement('span');
-  undoText.className = 'undo-toast-btn-text';
-  undoText.textContent = 'Undo';
+  const undoText = mkEl('span', 'undo-toast-btn-text', 'Undo');
   undoBtn.appendChild(undoText);
 
   bindTap(undoBtn, () => {

@@ -14,6 +14,7 @@ import {
 } from '../render/pattern-renderer';
 import { captureFocusWithin } from './a11y-focus-helpers';
 import { createStrokeIcon, resolveActiveBrushDisplayTool, setElementHidden } from './desk-toolbar';
+import { byId, mkEl, setAttrs } from './dom-svg-helpers';
 
 export const DEFAULT_PATTERN_SWATCH_ID = 'pat-polka';
 export const PATTERN_ADD_ITEM_ID = '__add__';
@@ -155,8 +156,7 @@ function drawPreviewIntoCanvas(target: HTMLCanvasElement, resolved: ResolvedPatt
 function ensureToolPatternBadge(btn: HTMLElement): HTMLCanvasElement {
   const existing = btn.querySelector<HTMLCanvasElement>(':scope > .tool-pattern-badge');
   if (existing) return existing;
-  const cv = document.createElement('canvas');
-  cv.className = 'tool-pattern-badge';
+  const cv = mkEl('canvas', 'tool-pattern-badge');
   cv.width = BADGE_CANVAS_PX;
   cv.height = BADGE_CANVAS_PX;
   cv.setAttribute('aria-hidden', 'true');
@@ -170,118 +170,116 @@ function ensureToolPatternBadge(btn: HTMLElement): HTMLCanvasElement {
  * and `#btn-active-brush`.
  */
 export class PatternPickerPopover {
-  private shell: HTMLElement;
-  private callbacks: PatternPickerCallbacks;
-  private pickerEl: HTMLElement | null = null;
-  private titleEl: HTMLElement | null = null;
-  private gridEl: HTMLElement | null = null;
-  private pagerEl: HTMLElement | null = null;
-  private prevBtnEl: HTMLButtonElement | null = null;
-  private nextBtnEl: HTMLButtonElement | null = null;
-  private pageIndicatorEl: HTMLElement | null = null;
+  #shell: HTMLElement;
+  #callbacks: PatternPickerCallbacks;
+  #pickerEl: HTMLElement | null = null;
+  #titleEl: HTMLElement | null = null;
+  #gridEl: HTMLElement | null = null;
+  #pagerEl: HTMLElement | null = null;
+  #prevBtnEl: HTMLButtonElement | null = null;
+  #nextBtnEl: HTMLButtonElement | null = null;
+  #pageIndicatorEl: HTMLElement | null = null;
 
-  private lastUsedPatternId = DEFAULT_PATTERN_SWATCH_ID;
-  private currentPage = 0;
-  private lastToolRendered: BrushToolId | null = null;
-  private lastPageSize = 8;
-  private lastCustomSig = '';
-  private lastPrefs: StudioPreferences | null = null;
-  private badgeCacheKeys = new WeakMap<HTMLCanvasElement, string>();
-  private lastGridSignature = '';
-  private lastSolidColor = '';
-  private manualPagedSinceOpen = false;
-  private openEpoch = 0;
+  #lastUsedPatternId = DEFAULT_PATTERN_SWATCH_ID;
+  #currentPage = 0;
+  #lastToolRendered: BrushToolId | null = null;
+  #lastPageSize = 8;
+  #lastCustomSig = '';
+  #lastPrefs: StudioPreferences | null = null;
+  #badgeCacheKeys = new WeakMap<HTMLCanvasElement, string>();
+  #lastGridSignature = '';
+  #lastSolidColor = '';
+  #manualPagedSinceOpen = false;
+  #openEpoch = 0;
 
   constructor(shell: HTMLElement, callbacks: PatternPickerCallbacks) {
-    this.shell = shell;
-    this.callbacks = callbacks;
-    this.ensureDom();
+    this.#shell = shell;
+    this.#callbacks = callbacks;
+    this.#ensureDom();
   }
 
   getLastUsedPatternId(): string {
-    return this.lastUsedPatternId;
+    return this.#lastUsedPatternId;
   }
 
   resetLastUsedPatternId(patternId = DEFAULT_PATTERN_SWATCH_ID): void {
-    this.lastUsedPatternId = patternId;
-    this.currentPage = 0;
-    this.lastGridSignature = '';
+    this.#lastUsedPatternId = patternId;
+    this.#currentPage = 0;
+    this.#lastGridSignature = '';
   }
 
-  private ensureDom(): void {
-    const brushPopover = document.getElementById('brush-popover');
+  #ensureDom(): void {
+    const brushPopover = byId('brush-popover');
     const scrollBody = brushPopover?.querySelector<HTMLElement>('.brush-scroll-body');
     if (scrollBody) {
-      let picker = document.getElementById('brush-pattern-picker');
+      let picker = byId('brush-pattern-picker');
       if (!picker) {
-        picker = document.createElement('section');
+        picker = mkEl('section');
         picker.id = 'brush-pattern-picker';
         picker.className = 'brush-pattern-picker';
         picker.setAttribute('aria-label', 'Tool Patterns');
         picker.hidden = true;
 
-        const head = document.createElement('div');
-        head.className = 'brush-pattern-head';
-        const title = document.createElement('span');
+        const head = mkEl('div', 'brush-pattern-head');
+        const title = mkEl('span');
         title.id = 'brush-pattern-title';
         title.className = 'brush-pattern-title';
         title.textContent = 'Pattern \u00b7 Polka Dots';
         head.appendChild(title);
 
-        const grid = document.createElement('div');
+        const grid = mkEl('div');
         grid.id = 'brush-pattern-grid';
         grid.className = 'brush-pattern-grid';
-        grid.setAttribute('role', 'group');
-        grid.setAttribute('aria-label', 'Available Patterns');
+        setAttrs(grid, { role: 'group', 'aria-label': 'Available Patterns' });
 
-        const pager = document.createElement('div');
+        const pager = mkEl('div');
         pager.id = 'brush-pattern-pager';
         pager.className = 'brush-pattern-pager';
         pager.hidden = true;
 
-        const prevBtn = document.createElement('button');
+        const prevBtn = mkEl('button');
         prevBtn.type = 'button';
         prevBtn.id = 'btn-pattern-page-prev';
         prevBtn.className = 'clay-btn brush-pattern-page-btn';
         prevBtn.dataset.touchRole = 'primary';
         prevBtn.setAttribute('aria-label', 'Previous Patterns');
         prevBtn.appendChild(createStrokeIcon([['polyline', { points: '15 18 9 12 15 6' }]], '2.4'));
-        bindTactileButtonTap(prevBtn, this.shell, () => this.stepPage(-1));
+        bindTactileButtonTap(prevBtn, this.#shell, () => this.#stepPage(-1));
 
-        const indicator = document.createElement('span');
+        const indicator = mkEl('span');
         indicator.id = 'brush-pattern-page-indicator';
         indicator.className = 'brush-pattern-page-indicator';
         indicator.setAttribute('aria-live', 'polite');
         indicator.textContent = '1 / 2';
 
-        const nextBtn = document.createElement('button');
+        const nextBtn = mkEl('button');
         nextBtn.type = 'button';
         nextBtn.id = 'btn-pattern-page-next';
         nextBtn.className = 'clay-btn brush-pattern-page-btn';
         nextBtn.dataset.touchRole = 'primary';
         nextBtn.setAttribute('aria-label', 'Next Patterns');
         nextBtn.appendChild(createStrokeIcon([['polyline', { points: '9 18 15 12 9 6' }]], '2.4'));
-        bindTactileButtonTap(nextBtn, this.shell, () => this.stepPage(1));
+        bindTactileButtonTap(nextBtn, this.#shell, () => this.#stepPage(1));
 
         pager.append(prevBtn, indicator, nextBtn);
         picker.append(head, grid, pager);
 
-        const pebblesRow = document.getElementById('brush-size-pebbles-row');
+        const pebblesRow = byId('brush-size-pebbles-row');
         if (pebblesRow && pebblesRow.parentElement === scrollBody) {
           scrollBody.insertBefore(picker, pebblesRow);
         } else {
           scrollBody.appendChild(picker);
         }
       }
-      this.pickerEl = picker;
-      this.titleEl = document.getElementById('brush-pattern-title');
-      this.gridEl = document.getElementById('brush-pattern-grid');
-      this.pagerEl = document.getElementById('brush-pattern-pager');
-      const prevEl = document.getElementById('btn-pattern-page-prev');
-      this.prevBtnEl = prevEl instanceof HTMLButtonElement ? prevEl : null;
-      const nextEl = document.getElementById('btn-pattern-page-next');
-      this.nextBtnEl = nextEl instanceof HTMLButtonElement ? nextEl : null;
-      this.pageIndicatorEl = document.getElementById('brush-pattern-page-indicator');
+      this.#pickerEl = picker;
+      this.#titleEl = byId('brush-pattern-title');
+      this.#gridEl = byId('brush-pattern-grid');
+      this.#pagerEl = byId('brush-pattern-pager');
+      const prevEl = byId('btn-pattern-page-prev');
+      this.#prevBtnEl = prevEl instanceof HTMLButtonElement ? prevEl : null;
+      const nextEl = byId('btn-pattern-page-next');
+      this.#nextBtnEl = nextEl instanceof HTMLButtonElement ? nextEl : null;
+      this.#pageIndicatorEl = byId('brush-pattern-page-indicator');
     }
 
     for (const btn of document.querySelectorAll<HTMLElement>(
@@ -291,45 +289,45 @@ export class PatternPickerPopover {
     }
   }
 
-  private stepPage(delta: -1 | 1): void {
-    const prefs = this.lastPrefs;
+  #stepPage(delta: -1 | 1): void {
+    const prefs = this.#lastPrefs;
     if (!prefs) return;
-    const customPatterns = this.callbacks.getCustomPatterns();
+    const customPatterns = this.#callbacks.getCustomPatterns();
     const pageSize = resolvePatternPickerPageSize(isCompactPhoneLandscape());
     const itemIds = buildPatternPickerItemIds(prefs.activeTool, customPatterns);
     const totalPages = Math.max(1, Math.ceil(itemIds.length / pageSize));
-    const next = Math.max(0, Math.min(totalPages - 1, this.currentPage + delta));
-    if (next === this.currentPage) return;
-    this.currentPage = next;
-    this.manualPagedSinceOpen = true;
-    this.callbacks.onTapFeedback?.();
-    this.renderGrid(prefs, this.callbacks.getActivePatternId(), customPatterns, pageSize);
+    const next = Math.max(0, Math.min(totalPages - 1, this.#currentPage + delta));
+    if (next === this.#currentPage) return;
+    this.#currentPage = next;
+    this.#manualPagedSinceOpen = true;
+    this.#callbacks.onTapFeedback?.();
+    this.#renderGrid(prefs, this.#callbacks.getActivePatternId(), customPatterns, pageSize);
   }
 
-  private resolvePatternPreview(patternId: string): ResolvedPatternPreview {
-    return resolvePatternPreviewSpec(patternId, this.callbacks.getCustomPatterns());
+  #resolvePatternPreview(patternId: string): ResolvedPatternPreview {
+    return resolvePatternPreviewSpec(patternId, this.#callbacks.getCustomPatterns());
   }
 
-  private syncButtonBadge(btn: HTMLElement, patternId: string | null): void {
+  #syncButtonBadge(btn: HTMLElement, patternId: string | null): void {
     const cv = ensureToolPatternBadge(btn);
     if (!patternId) {
       if (btn.dataset.patternArmed !== undefined) delete btn.dataset.patternArmed;
       return;
     }
     if (btn.dataset.patternArmed !== 'true') btn.dataset.patternArmed = 'true';
-    const resolved = this.resolvePatternPreview(patternId);
+    const resolved = this.#resolvePatternPreview(patternId);
     const cacheKey = `${resolved.id}|${resolved.custom?.createdAt ?? 0}`;
-    if (this.badgeCacheKeys.get(cv) !== cacheKey) {
-      this.badgeCacheKeys.set(cv, cacheKey);
+    if (this.#badgeCacheKeys.get(cv) !== cacheKey) {
+      this.#badgeCacheKeys.set(cv, cacheKey);
       drawPreviewIntoCanvas(cv, resolved);
     }
   }
 
   sync(prefs: StudioPreferences, activePatternId: string | null): void {
-    this.lastPrefs = prefs;
-    this.ensureDom();
+    this.#lastPrefs = prefs;
+    this.#ensureDom();
     if (activePatternId !== null) {
-      this.lastUsedPatternId = activePatternId;
+      this.#lastUsedPatternId = activePatternId;
     }
 
     const patBrushId = resolveToolPatternBadgeId({
@@ -337,13 +335,13 @@ export class PatternPickerPopover {
       target: 'pattern_brush',
       activeTool: prefs.activeTool,
       activePatternId,
-      lastUsedPatternId: this.lastUsedPatternId,
+      lastUsedPatternId: this.#lastUsedPatternId,
     });
     for (const btn of document.querySelectorAll<HTMLElement>('.tool-btn[data-tool="pattern_brush"]')) {
-      this.syncButtonBadge(btn, patBrushId);
+      this.#syncButtonBadge(btn, patBrushId);
     }
 
-    const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
+    const shapeArmed = byId('btn-shapes')?.dataset.shapeArmed === 'true';
     const bucketBadgeId = shapeArmed
       ? null
       : resolveToolPatternBadgeId({
@@ -351,13 +349,13 @@ export class PatternPickerPopover {
           target: 'bucket',
           activeTool: prefs.activeTool,
           activePatternId,
-          lastUsedPatternId: this.lastUsedPatternId,
+          lastUsedPatternId: this.#lastUsedPatternId,
         });
     for (const btn of document.querySelectorAll<HTMLElement>('.tool-btn[data-tool="bucket"]')) {
-      this.syncButtonBadge(btn, bucketBadgeId);
+      this.#syncButtonBadge(btn, bucketBadgeId);
     }
 
-    const activeBrushBtn = document.getElementById('btn-active-brush');
+    const activeBrushBtn = byId('btn-active-brush');
     if (activeBrushBtn) {
       const displayTool = resolveActiveBrushDisplayTool(prefs.activeTool);
       const activeBadgeId = shapeArmed
@@ -367,103 +365,103 @@ export class PatternPickerPopover {
             target: 'active_brush',
             activeTool: prefs.activeTool,
             activePatternId,
-            lastUsedPatternId: this.lastUsedPatternId,
+            lastUsedPatternId: this.#lastUsedPatternId,
             activeBrushDisplayTool: displayTool,
           });
-      this.syncButtonBadge(activeBrushBtn, activeBadgeId);
+      this.#syncButtonBadge(activeBrushBtn, activeBadgeId);
     }
 
     const showPicker = resolveBrushPatternPickerVisibility(prefs.tier, prefs.activeTool);
-    if (!this.pickerEl) return;
-    setElementHidden(this.pickerEl, !showPicker);
+    if (!this.#pickerEl) return;
+    setElementHidden(this.#pickerEl, !showPicker);
     if (!showPicker) {
-      this.lastToolRendered = prefs.activeTool;
+      this.#lastToolRendered = prefs.activeTool;
       this.releaseGridCanvases();
       return;
     }
 
     const selectedId =
-      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.lastUsedPatternId) : activePatternId;
+      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.#lastUsedPatternId) : activePatternId;
     const titleText =
       prefs.activeTool === 'bucket'
         ? selectedId
-          ? `Fill \u00b7 ${this.resolvePatternPreview(selectedId).label}`
+          ? `Fill \u00b7 ${this.#resolvePatternPreview(selectedId).label}`
           : 'Fill \u00b7 Solid Color'
-        : `Pattern \u00b7 ${this.resolvePatternPreview(selectedId ?? this.lastUsedPatternId).label}`;
-    if (this.titleEl && this.titleEl.textContent !== titleText) {
-      this.titleEl.textContent = titleText;
+        : `Pattern \u00b7 ${this.#resolvePatternPreview(selectedId ?? this.#lastUsedPatternId).label}`;
+    if (this.#titleEl && this.#titleEl.textContent !== titleText) {
+      this.#titleEl.textContent = titleText;
     }
 
-    const customPatterns = this.callbacks.getCustomPatterns();
+    const customPatterns = this.#callbacks.getCustomPatterns();
     const customSig = customPatterns.map((p) => `${p.id}:${p.createdAt}`).join(',');
     const pageSize = resolvePatternPickerPageSize(isCompactPhoneLandscape());
     const itemIds = buildPatternPickerItemIds(prefs.activeTool, customPatterns);
 
     if (
-      this.lastToolRendered !== prefs.activeTool ||
-      this.lastCustomSig !== customSig ||
-      this.lastPageSize !== pageSize
+      this.#lastToolRendered !== prefs.activeTool ||
+      this.#lastCustomSig !== customSig ||
+      this.#lastPageSize !== pageSize
     ) {
-      this.currentPage = resolvePatternPickerPage(itemIds, selectedId, pageSize).page;
-      this.lastToolRendered = prefs.activeTool;
-      this.lastCustomSig = customSig;
-      this.lastPageSize = pageSize;
+      this.#currentPage = resolvePatternPickerPage(itemIds, selectedId, pageSize).page;
+      this.#lastToolRendered = prefs.activeTool;
+      this.#lastCustomSig = customSig;
+      this.#lastPageSize = pageSize;
     }
 
-    const signature = `${prefs.activeTool}|${this.currentPage}|${pageSize}|${customSig}`;
-    if (signature !== this.lastGridSignature || (this.gridEl && this.gridEl.childElementCount === 0)) {
-      this.renderGrid(prefs, activePatternId, customPatterns, pageSize);
+    const signature = `${prefs.activeTool}|${this.#currentPage}|${pageSize}|${customSig}`;
+    if (signature !== this.#lastGridSignature || (this.#gridEl && this.#gridEl.childElementCount === 0)) {
+      this.#renderGrid(prefs, activePatternId, customPatterns, pageSize);
       return;
     }
 
-    this.syncGridSelection(prefs, activePatternId);
+    this.#syncGridSelection(prefs, activePatternId);
   }
 
   onBrushPopoverOpen(prefs: StudioPreferences, activePatternId: string | null): void {
-    this.manualPagedSinceOpen = false;
-    const epoch = ++this.openEpoch;
-    const initialCustom = this.callbacks.getCustomPatterns();
+    this.#manualPagedSinceOpen = false;
+    const epoch = ++this.#openEpoch;
+    const initialCustom = this.#callbacks.getCustomPatterns();
     const beforeSig = initialCustom.map((p) => `${p.id}:${p.createdAt}`).join(',');
     const selectedId =
-      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.lastUsedPatternId) : activePatternId;
+      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.#lastUsedPatternId) : activePatternId;
     if (resolveBrushPatternPickerVisibility(prefs.tier, prefs.activeTool)) {
       const pageSize = resolvePatternPickerPageSize(isCompactPhoneLandscape());
       const itemIds = buildPatternPickerItemIds(prefs.activeTool, initialCustom);
-      this.currentPage = resolvePatternPickerPage(itemIds, selectedId, pageSize).page;
-      this.lastPageSize = pageSize;
-      this.lastToolRendered = prefs.activeTool;
+      this.#currentPage = resolvePatternPickerPage(itemIds, selectedId, pageSize).page;
+      this.#lastPageSize = pageSize;
+      this.#lastToolRendered = prefs.activeTool;
     }
     this.sync(prefs, activePatternId);
     if (!resolveBrushPatternPickerVisibility(prefs.tier, prefs.activeTool)) return;
-    void this.callbacks.ensureCustomPatternsHydrated().then(() => {
-      if (epoch !== this.openEpoch) return;
-      const pop = document.getElementById('brush-popover');
+    void this.#callbacks.ensureCustomPatternsHydrated().then(() => {
+      if (epoch !== this.#openEpoch) return;
+      const pop = byId('brush-popover');
       if (!pop || pop.hidden) return;
-      const customPatterns = this.callbacks.getCustomPatterns();
+      const customPatterns = this.#callbacks.getCustomPatterns();
       const afterSig = customPatterns.map((p) => `${p.id}:${p.createdAt}`).join(',');
       if (afterSig === beforeSig) return;
-      const liveId = this.callbacks.getActivePatternId();
+      const liveId = this.#callbacks.getActivePatternId();
       const pageSize = resolvePatternPickerPageSize(isCompactPhoneLandscape());
       const itemIds = buildPatternPickerItemIds(prefs.activeTool, customPatterns);
-      if (this.manualPagedSinceOpen) {
+      if (this.#manualPagedSinceOpen) {
         const totalPages = Math.max(1, Math.ceil(itemIds.length / pageSize));
-        this.currentPage = Math.max(0, Math.min(totalPages - 1, this.currentPage));
-        this.lastCustomSig = afterSig;
+        this.#currentPage = Math.max(0, Math.min(totalPages - 1, this.#currentPage));
+        this.#lastCustomSig = afterSig;
       } else {
         const liveSelected =
-          prefs.activeTool === 'pattern_brush' ? (liveId ?? this.lastUsedPatternId) : liveId;
-        this.currentPage = resolvePatternPickerPage(itemIds, liveSelected, pageSize).page;
+          prefs.activeTool === 'pattern_brush' ? (liveId ?? this.#lastUsedPatternId) : liveId;
+        this.#currentPage = resolvePatternPickerPage(itemIds, liveSelected, pageSize).page;
       }
       this.sync(prefs, liveId);
     });
   }
 
-  private syncGridSelection(prefs: StudioPreferences, activePatternId: string | null): void {
-    if (!this.gridEl) return;
+  #syncGridSelection(prefs: StudioPreferences, activePatternId: string | null): void {
+    if (!this.#gridEl) return;
     const selectedId =
-      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.lastUsedPatternId) : activePatternId;
+      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.#lastUsedPatternId) : activePatternId;
 
-    for (const card of this.gridEl.querySelectorAll<HTMLButtonElement>('.brush-pattern-card')) {
+    for (const card of this.#gridEl.querySelectorAll<HTMLButtonElement>('.brush-pattern-card')) {
       const cardId = card.dataset.patternId;
       if (cardId === PATTERN_ADD_ITEM_ID) continue;
       const isCardActive = cardId === PATTERN_SOLID_ITEM_ID ? selectedId === null : cardId === selectedId;
@@ -471,54 +469,54 @@ export class PatternPickerPopover {
       card.setAttribute('aria-pressed', isCardActive ? 'true' : 'false');
     }
 
-    if (prefs.activeColor !== this.lastSolidColor) {
-      this.lastSolidColor = prefs.activeColor;
-      const dot = this.gridEl.querySelector<HTMLElement>('.brush-pattern-solid-dot');
+    if (prefs.activeColor !== this.#lastSolidColor) {
+      this.#lastSolidColor = prefs.activeColor;
+      const dot = this.#gridEl.querySelector<HTMLElement>('.brush-pattern-solid-dot');
       if (dot) dot.style.setProperty('background-color', prefs.activeColor);
     }
   }
 
   releaseGridCanvases(): void {
-    if (!this.gridEl) return;
-    for (const c of Array.from(this.gridEl.querySelectorAll('canvas'))) {
+    if (!this.#gridEl) return;
+    for (const c of Array.from(this.#gridEl.querySelectorAll('canvas'))) {
       c.width = 0;
       c.height = 0;
     }
-    this.gridEl.innerHTML = '';
-    this.lastGridSignature = '';
+    this.#gridEl.innerHTML = '';
+    this.#lastGridSignature = '';
   }
 
-  private syncPagerControls(totalPages: number): void {
-    if (!this.pagerEl) return;
-    setElementHidden(this.pagerEl, totalPages <= 1);
+  #syncPagerControls(totalPages: number): void {
+    if (!this.#pagerEl) return;
+    setElementHidden(this.#pagerEl, totalPages <= 1);
     if (totalPages <= 1) return;
-    const pageNum = this.currentPage + 1;
-    if (this.pageIndicatorEl) {
+    const pageNum = this.#currentPage + 1;
+    if (this.#pageIndicatorEl) {
       const text = `${pageNum} / ${totalPages}`;
-      if (this.pageIndicatorEl.textContent !== text) this.pageIndicatorEl.textContent = text;
+      if (this.#pageIndicatorEl.textContent !== text) this.#pageIndicatorEl.textContent = text;
     }
-    if (this.prevBtnEl) {
-      const atStart = this.currentPage <= 0;
-      this.prevBtnEl.disabled = atStart;
-      this.prevBtnEl.classList.toggle('is-disabled', atStart);
-      this.prevBtnEl.setAttribute('aria-disabled', atStart ? 'true' : 'false');
+    if (this.#prevBtnEl) {
+      const atStart = this.#currentPage <= 0;
+      this.#prevBtnEl.disabled = atStart;
+      this.#prevBtnEl.classList.toggle('is-disabled', atStart);
+      this.#prevBtnEl.setAttribute('aria-disabled', atStart ? 'true' : 'false');
     }
-    if (this.nextBtnEl) {
-      const atEnd = this.currentPage >= totalPages - 1;
-      this.nextBtnEl.disabled = atEnd;
-      this.nextBtnEl.classList.toggle('is-disabled', atEnd);
-      this.nextBtnEl.setAttribute('aria-disabled', atEnd ? 'true' : 'false');
+    if (this.#nextBtnEl) {
+      const atEnd = this.#currentPage >= totalPages - 1;
+      this.#nextBtnEl.disabled = atEnd;
+      this.#nextBtnEl.classList.toggle('is-disabled', atEnd);
+      this.#nextBtnEl.setAttribute('aria-disabled', atEnd ? 'true' : 'false');
     }
   }
 
-  private renderGrid(
+  #renderGrid(
     prefs: StudioPreferences,
     activePatternId: string | null,
     customPatterns: readonly PatternAsset[],
     pageSize: number
   ): void {
-    if (!this.gridEl) return;
-    const restoreFocus = captureFocusWithin(this.gridEl);
+    if (!this.#gridEl) return;
+    const restoreFocus = captureFocusWithin(this.#gridEl);
     this.releaseGridCanvases();
 
     const customById = new Map<string, { asset: PatternAsset; index: number }>();
@@ -528,30 +526,30 @@ export class PatternPickerPopover {
     }
     const itemIds = buildPatternPickerItemIds(prefs.activeTool, customPatterns);
     const totalPages = Math.max(1, Math.ceil(itemIds.length / pageSize));
-    this.currentPage = Math.max(0, Math.min(totalPages - 1, this.currentPage));
+    this.#currentPage = Math.max(0, Math.min(totalPages - 1, this.#currentPage));
 
     const customSig = customPatterns.map((p) => `${p.id}:${p.createdAt}`).join(',');
-    this.lastGridSignature = `${prefs.activeTool}|${this.currentPage}|${pageSize}|${customSig}`;
-    this.lastSolidColor = prefs.activeColor;
+    this.#lastGridSignature = `${prefs.activeTool}|${this.#currentPage}|${pageSize}|${customSig}`;
+    this.#lastSolidColor = prefs.activeColor;
 
     const selectedId =
-      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.lastUsedPatternId) : activePatternId;
+      prefs.activeTool === 'pattern_brush' ? (activePatternId ?? this.#lastUsedPatternId) : activePatternId;
 
-    const start = this.currentPage * pageSize;
+    const start = this.#currentPage * pageSize;
     const pageItemIds = itemIds.slice(start, start + pageSize);
 
     for (const id of pageItemIds) {
       if (id === PATTERN_SOLID_ITEM_ID) {
-        this.appendSolidCard(selectedId === null, prefs.activeColor);
+        this.#appendSolidCard(selectedId === null, prefs.activeColor);
         continue;
       }
       if (id === PATTERN_ADD_ITEM_ID) {
-        this.appendAddCard();
+        this.#appendAddCard();
         continue;
       }
       const customEntry = customById.get(id);
       if (customEntry) {
-        this.appendPatternCard(
+        this.#appendPatternCard(
           customEntry.asset.id,
           `Custom Pattern ${customEntry.index + 1}`,
           customEntry.asset.id === selectedId,
@@ -561,45 +559,40 @@ export class PatternPickerPopover {
       }
       const starter = getStarterPatternById(id);
       if (starter) {
-        this.appendPatternCard(starter.id, starter.label, starter.id === selectedId, undefined, starter);
+        this.#appendPatternCard(starter.id, starter.label, starter.id === selectedId, undefined, starter);
       }
     }
 
-    this.syncPagerControls(totalPages);
+    this.#syncPagerControls(totalPages);
     restoreFocus();
   }
 
-  private appendSolidCard(isActive: boolean, activeHex: string): void {
-    if (!this.gridEl) return;
-    const solidBtn = document.createElement('button');
+  #appendSolidCard(isActive: boolean, activeHex: string): void {
+    if (!this.#gridEl) return;
+    const solidBtn = mkEl('button');
     solidBtn.type = 'button';
     solidBtn.className = isActive
       ? 'clay-btn brush-pattern-card brush-pattern-solid active'
       : 'clay-btn brush-pattern-card brush-pattern-solid';
     solidBtn.dataset.touchRole = 'primary';
     solidBtn.dataset.patternId = PATTERN_SOLID_ITEM_ID;
-    solidBtn.setAttribute('aria-label', 'Solid Color Fill');
-    solidBtn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    setAttrs(solidBtn, { 'aria-label': 'Solid Color Fill', 'aria-pressed': isActive ? 'true' : 'false' });
 
-    const dot = document.createElement('span');
-    dot.className = 'brush-pattern-solid-dot';
-    dot.setAttribute('aria-hidden', 'true');
+    const dot = mkEl('span', 'brush-pattern-solid-dot', undefined, { 'aria-hidden': 'true' });
     dot.style.setProperty('background-color', activeHex);
 
-    const lbl = document.createElement('span');
-    lbl.className = 'cta-label';
-    lbl.textContent = 'Solid';
+    const lbl = mkEl('span', 'cta-label', 'Solid');
 
     solidBtn.append(dot, lbl);
-    bindTactileButtonTap(solidBtn, this.shell, () => {
-      this.callbacks.onSelectSolidColor();
+    bindTactileButtonTap(solidBtn, this.#shell, () => {
+      this.#callbacks.onSelectSolidColor();
     });
-    this.gridEl.appendChild(solidBtn);
+    this.#gridEl.appendChild(solidBtn);
   }
 
-  private appendAddCard(): void {
-    if (!this.gridEl) return;
-    const addBtn = document.createElement('button');
+  #appendAddCard(): void {
+    if (!this.#gridEl) return;
+    const addBtn = mkEl('button');
     addBtn.type = 'button';
     addBtn.id = 'btn-brush-pattern-maker';
     addBtn.className = 'clay-btn brush-pattern-card brush-pattern-add';
@@ -614,45 +607,41 @@ export class PatternPickerPopover {
       ],
       '2.6'
     );
-    const lbl = document.createElement('span');
-    lbl.className = 'cta-label';
-    lbl.textContent = 'New';
+    const lbl = mkEl('span', 'cta-label', 'New');
 
     addBtn.append(plusIcon, lbl);
-    bindTactileButtonTap(addBtn, this.shell, () => {
-      this.callbacks.onOpenPatternMaker();
+    bindTactileButtonTap(addBtn, this.#shell, () => {
+      this.#callbacks.onOpenPatternMaker();
     });
-    this.gridEl.appendChild(addBtn);
+    this.#gridEl.appendChild(addBtn);
   }
 
-  private appendPatternCard(
+  #appendPatternCard(
     id: string,
     label: string,
     isActive: boolean,
     customAsset?: PatternAsset,
     starter?: StarterPatternDef
   ): void {
-    if (!this.gridEl) return;
-    const card = document.createElement('button');
+    if (!this.#gridEl) return;
+    const card = mkEl('button');
     card.type = 'button';
     card.className = `${customAsset ? 'clay-btn brush-pattern-card brush-pattern-custom' : 'clay-btn brush-pattern-card'}${isActive ? ' active' : ''}`;
     card.dataset.touchRole = 'primary';
     card.dataset.patternId = id;
     if (customAsset) card.dataset.patternCustom = 'true';
-    card.setAttribute('aria-label', label);
-    card.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    setAttrs(card, { 'aria-label': label, 'aria-pressed': isActive ? 'true' : 'false' });
 
-    const cv = document.createElement('canvas');
-    cv.className = 'brush-pattern-thumb';
+    const cv = mkEl('canvas', 'brush-pattern-thumb');
     cv.width = GRID_THUMB_PX;
     cv.height = GRID_THUMB_PX;
     cv.setAttribute('aria-hidden', 'true');
     drawPreviewIntoCanvas(cv, { id, label, custom: customAsset, starter });
     card.appendChild(cv);
 
-    bindTactileButtonTap(card, this.shell, () => {
-      this.callbacks.onSelectPattern(id, customAsset);
+    bindTactileButtonTap(card, this.#shell, () => {
+      this.#callbacks.onSelectPattern(id, customAsset);
     });
-    this.gridEl.appendChild(card);
+    this.#gridEl.appendChild(card);
   }
 }

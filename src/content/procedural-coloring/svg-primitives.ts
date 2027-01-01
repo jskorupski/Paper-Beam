@@ -14,6 +14,25 @@ export function svgPath(d: string, fill: string | null = null): string {
   return `<path d="${d}"${f}/>`;
 }
 
+function fmtSvgPath(strs: TemplateStringsArray, vals: readonly (number | string)[]): string {
+  let out = strs[0];
+  for (let i = 0; i < vals.length; i++) {
+    const v = vals[i];
+    out += (typeof v === 'number' ? round1(v) : v) + strs[i + 1];
+  }
+  return out;
+}
+
+/** Tagged template `<path d="..."/>` auto-rounding interpolated numeric coordinates via `round1()`. */
+export function P(strs: TemplateStringsArray, ...vals: (number | string)[]): string {
+  return `<path d="${fmtSvgPath(strs, vals)}"/>`;
+}
+
+/** Tagged template `<path d="..." fill="none"/>` auto-rounding interpolated numeric coordinates via `round1()`. */
+export function PN(strs: TemplateStringsArray, ...vals: (number | string)[]): string {
+  return `<path d="${fmtSvgPath(strs, vals)}" fill="none"/>`;
+}
+
 export function svgCircle(
   cx: number,
   cy: number,
@@ -62,7 +81,7 @@ export function svgStar(cx: number, cy: number, outerR: number, innerR = outerR 
     const py = cy + Math.sin(ang) * r;
     segs.push(`${i === 0 ? 'M' : 'L'}${round1(px)} ${round1(py)}`);
   }
-  return svgPath(`${segs.join(' ')} Z`);
+  return P`${segs.join(' ')} Z`;
 }
 
 export function svgSparkle(cx: number, cy: number, r: number): string {
@@ -73,22 +92,12 @@ export function svgHeart(cx: number, cy: number, size: number): string {
   const s = size;
   const topY = cy - s * 0.22;
   const botY = cy + s * 0.72;
-  return svgPath(
-    `M${round1(cx)} ${round1(topY)} ` +
-      `C${round1(cx - s * 0.48)} ${round1(cy - s * 0.78)} ${round1(cx - s * 0.98)} ${round1(cy - s * 0.12)} ${round1(cx)} ${round1(botY)} ` +
-      `C${round1(cx + s * 0.98)} ${round1(cy - s * 0.12)} ${round1(cx + s * 0.48)} ${round1(cy - s * 0.78)} ${round1(cx)} ${round1(topY)} Z`
-  );
+  return P`M${cx} ${topY} C${cx - s * 0.48} ${cy - s * 0.78} ${cx - s * 0.98} ${cy - s * 0.12} ${cx} ${botY} C${cx + s * 0.98} ${cy - s * 0.12} ${cx + s * 0.48} ${cy - s * 0.78} ${cx} ${topY} Z`;
 }
 
 export function svgCloud(cx: number, cy: number, scale = 1): string {
   const s = scale;
-  return svgPath(
-    `M${round1(cx - 120 * s)} ${round1(cy + 36 * s)} ` +
-      `C${round1(cx - 165 * s)} ${round1(cy + 36 * s)} ${round1(cx - 172 * s)} ${round1(cy - 18 * s)} ${round1(cx - 122 * s)} ${round1(cy - 28 * s)} ` +
-      `C${round1(cx - 114 * s)} ${round1(cy - 80 * s)} ${round1(cx - 38 * s)} ${round1(cy - 95 * s)} ${round1(cx)} ${round1(cy - 54 * s)} ` +
-      `C${round1(cx + 42 * s)} ${round1(cy - 98 * s)} ${round1(cx + 122 * s)} ${round1(cy - 72 * s)} ${round1(cx + 124 * s)} ${round1(cy - 20 * s)} ` +
-      `C${round1(cx + 172 * s)} ${round1(cy - 12 * s)} ${round1(cx + 168 * s)} ${round1(cy + 36 * s)} ${round1(cx + 116 * s)} ${round1(cy + 36 * s)} Z`
-  );
+  return P`M${cx - 120 * s} ${cy + 36 * s} C${cx - 165 * s} ${cy + 36 * s} ${cx - 172 * s} ${cy - 18 * s} ${cx - 122 * s} ${cy - 28 * s} C${cx - 114 * s} ${cy - 80 * s} ${cx - 38 * s} ${cy - 95 * s} ${cx} ${cy - 54 * s} C${cx + 42 * s} ${cy - 98 * s} ${cx + 122 * s} ${cy - 72 * s} ${cx + 124 * s} ${cy - 20 * s} C${cx + 172 * s} ${cy - 12 * s} ${cx + 168 * s} ${cy + 36 * s} ${cx + 116 * s} ${cy + 36 * s} Z`;
 }
 
 export function svgFlower(cx: number, cy: number, scale = 1, petals = 5): string {
@@ -104,11 +113,7 @@ export function svgFlower(cx: number, cy: number, scale = 1, petals = 5): string
 }
 
 export function svgCrescent(cx: number, cy: number, r: number): string {
-  return svgPath(
-    `M${round1(cx + r * 0.25)} ${round1(cy - r)} ` +
-      `A${round1(r)} ${round1(r)} 0 1 0 ${round1(cx + r * 0.25)} ${round1(cy + r)} ` +
-      `A${round1(r * 0.78)} ${round1(r * 0.78)} 0 1 1 ${round1(cx + r * 0.25)} ${round1(cy - r)} Z`
-  );
+  return P`M${cx + r * 0.25} ${cy - r} A${r} ${r} 0 1 0 ${cx + r * 0.25} ${cy + r} A${r * 0.78} ${r * 0.78} 0 1 1 ${cx + r * 0.25} ${cy - r} Z`;
 }
 
 export type FaceMood = 'bright' | 'wink' | 'giggle' | 'starry';
@@ -137,14 +142,8 @@ export function svgCuteEyes(
 
   if (mood === 'giggle') {
     parts.push(
-      svgPath(
-        `M${round1(lx - eyeR * 0.9)} ${round1(cy + eyeR * 0.2)} Q${round1(lx)} ${round1(cy - eyeR * 0.85)} ${round1(lx + eyeR * 0.9)} ${round1(cy + eyeR * 0.2)}`,
-        'none'
-      ),
-      svgPath(
-        `M${round1(rx - eyeR * 0.9)} ${round1(cy + eyeR * 0.2)} Q${round1(rx)} ${round1(cy - eyeR * 0.85)} ${round1(rx + eyeR * 0.9)} ${round1(cy + eyeR * 0.2)}`,
-        'none'
-      ),
+      PN`M${lx - eyeR * 0.9} ${cy + eyeR * 0.2} Q${lx} ${cy - eyeR * 0.85} ${lx + eyeR * 0.9} ${cy + eyeR * 0.2}`,
+      PN`M${rx - eyeR * 0.9} ${cy + eyeR * 0.2} Q${rx} ${cy - eyeR * 0.85} ${rx + eyeR * 0.9} ${cy + eyeR * 0.2}`,
       svgCircle(lx - eyeR * 0.5, cy + eyeR * 0.95, Math.max(8, eyeR * 0.42)),
       svgCircle(rx + eyeR * 0.5, cy + eyeR * 0.95, Math.max(8, eyeR * 0.42))
     );
@@ -158,10 +157,7 @@ export function svgCuteEyes(
 
   if (mood === 'wink') {
     parts.push(
-      svgPath(
-        `M${round1(rx - eyeR * 0.9)} ${round1(cy + eyeR * 0.15)} Q${round1(rx)} ${round1(cy - eyeR * 0.78)} ${round1(rx + eyeR * 0.9)} ${round1(cy + eyeR * 0.15)}`,
-        'none'
-      ),
+      PN`M${rx - eyeR * 0.9} ${cy + eyeR * 0.15} Q${rx} ${cy - eyeR * 0.78} ${rx + eyeR * 0.9} ${cy + eyeR * 0.15}`,
       svgCircle(rx + eyeR * 0.4, cy + eyeR * 0.9, Math.max(7, eyeR * 0.36))
     );
   } else {
@@ -173,19 +169,11 @@ export function svgCuteEyes(
 
   if (lashes) {
     parts.push(
-      svgPath(
-        `M${round1(lx - eyeR + 2)} ${round1(cy - eyeR * 0.55)} L${round1(lx - eyeR - 14)} ${round1(cy - eyeR * 0.9)} ` +
-          `M${round1(lx - eyeR * 0.35)} ${round1(cy - eyeR)} L${round1(lx - eyeR * 0.55)} ${round1(cy - eyeR * 1.3)}`,
-        'none'
-      )
+      PN`M${lx - eyeR + 2} ${cy - eyeR * 0.55} L${lx - eyeR - 14} ${cy - eyeR * 0.9} M${lx - eyeR * 0.35} ${cy - eyeR} L${lx - eyeR * 0.55} ${cy - eyeR * 1.3}`
     );
     if (mood !== 'wink') {
       parts.push(
-        svgPath(
-          `M${round1(rx + eyeR - 2)} ${round1(cy - eyeR * 0.55)} L${round1(rx + eyeR + 14)} ${round1(cy - eyeR * 0.9)} ` +
-            `M${round1(rx + eyeR * 0.35)} ${round1(cy - eyeR)} L${round1(rx + eyeR * 0.55)} ${round1(cy - eyeR * 1.3)}`,
-          'none'
-        )
+        PN`M${rx + eyeR - 2} ${cy - eyeR * 0.55} L${rx + eyeR + 14} ${cy - eyeR * 0.9} M${rx + eyeR * 0.35} ${cy - eyeR} L${rx + eyeR * 0.55} ${cy - eyeR * 1.3}`
       );
     }
   }
@@ -197,20 +185,10 @@ export function svgSmile(cx: number, cy: number, width = 34, noseOval = false): 
   if (noseOval) {
     parts.push(svgEllipse(cx, cy - 16, 18, 12));
     parts.push(
-      svgPath(
-        `M${round1(cx)} ${round1(cy - 4)} V${round1(cy + 14)} ` +
-          `M${round1(cx - width)} ${round1(cy + 12)} Q${round1(cx - width * 0.45)} ${round1(cy + 36)} ${round1(cx)} ${round1(cy + 14)} ` +
-          `Q${round1(cx + width * 0.45)} ${round1(cy + 36)} ${round1(cx + width)} ${round1(cy + 12)}`,
-        'none'
-      )
+      PN`M${cx} ${cy - 4} V${cy + 14} M${cx - width} ${cy + 12} Q${cx - width * 0.45} ${cy + 36} ${cx} ${cy + 14} Q${cx + width * 0.45} ${cy + 36} ${cx + width} ${cy + 12}`
     );
   } else {
-    parts.push(
-      svgPath(
-        `M${round1(cx - width)} ${round1(cy)} Q${round1(cx)} ${round1(cy + width * 0.9)} ${round1(cx + width)} ${round1(cy)}`,
-        'none'
-      )
-    );
+    parts.push(PN`M${cx - width} ${cy} Q${cx} ${cy + width * 0.9} ${cx + width} ${cy}`);
   }
   return parts.join('');
 }
@@ -219,16 +197,8 @@ export function svgToadstool(cx: number, groundY: number, scale = 1, spots = tru
   const s = scale;
   const capY = groundY - 120 * s;
   const parts: string[] = [
-    svgPath(
-      `M${round1(cx - 32 * s)} ${round1(capY + 12 * s)} ` +
-        `Q${round1(cx - 40 * s)} ${round1(groundY - 40 * s)} ${round1(cx - 46 * s)} ${round1(groundY)} ` +
-        `H${round1(cx + 46 * s)} ` +
-        `Q${round1(cx + 40 * s)} ${round1(groundY - 40 * s)} ${round1(cx + 32 * s)} ${round1(capY + 12 * s)} Z`
-    ),
-    svgPath(
-      `M${round1(cx - 108 * s)} ${round1(capY + 14 * s)} ` +
-        `C${round1(cx - 115 * s)} ${round1(capY - 82 * s)} ${round1(cx + 115 * s)} ${round1(capY - 82 * s)} ${round1(cx + 108 * s)} ${round1(capY + 14 * s)} Z`
-    ),
+    P`M${cx - 32 * s} ${capY + 12 * s} Q${cx - 40 * s} ${groundY - 40 * s} ${cx - 46 * s} ${groundY} H${cx + 46 * s} Q${cx + 40 * s} ${groundY - 40 * s} ${cx + 32 * s} ${capY + 12 * s} Z`,
+    P`M${cx - 108 * s} ${capY + 14 * s} C${cx - 115 * s} ${capY - 82 * s} ${cx + 115 * s} ${capY - 82 * s} ${cx + 108 * s} ${capY + 14 * s} Z`,
   ];
   if (spots) {
     parts.push(
@@ -255,7 +225,7 @@ export function svgSunWithRays(
     const y1 = cy + Math.sin(a) * (r + innerPad);
     const x2 = cx + Math.cos(a) * (r + outerPad);
     const y2 = cy + Math.sin(a) * (r + outerPad);
-    parts.push(svgPath(`M${round1(x1)} ${round1(y1)} L${round1(x2)} ${round1(y2)}`, 'none'));
+    parts.push(PN`M${x1} ${y1} L${x2} ${y2}`);
   }
   return parts.join('');
 }
@@ -276,11 +246,7 @@ export function svgKelpFrond(
   const k = KELP_STYLE[style];
   const topY = baseY - height;
   const midY = baseY - height * 0.52;
-  return svgPath(
-    `M${round1(baseX - k.hb)} ${round1(baseY)} ` +
-      `C${round1(baseX - k.c1 + lean * 0.4)} ${round1(midY)} ${round1(baseX - k.c2x + lean)} ${round1(topY + k.c2y)} ${round1(baseX + lean)} ${round1(topY)} ` +
-      `C${round1(baseX + k.c3x + lean)} ${round1(topY + k.c3y)} ${round1(baseX + k.c4x + lean * 0.5)} ${round1(midY + k.c4y)} ${round1(baseX + k.hb)} ${round1(baseY)} Z`
-  );
+  return P`M${baseX - k.hb} ${baseY} C${baseX - k.c1 + lean * 0.4} ${midY} ${baseX - k.c2x + lean} ${topY + k.c2y} ${baseX + lean} ${topY} C${baseX + k.c3x + lean} ${topY + k.c3y} ${baseX + k.c4x + lean * 0.5} ${midY + k.c4y} ${baseX + k.hb} ${baseY} Z`;
 }
 
 export function svgHorizonBand(w: number, h: number, baseY: number, amp: number, peaks = 2): string {
@@ -294,5 +260,5 @@ export function svgHorizonBand(w: number, h: number, baseY: number, amp: number,
     const dir = i % 2 === 0 ? -1 : 1;
     d += ` Q${round1(cx)} ${round1(baseY + dir * amp)} ${round1(ex)} ${round1(baseY)}`;
   }
-  return svgPath(`${d} V${h + 24} H${x0} Z`);
+  return P`${d} V${h + 24} H${x0} Z`;
 }

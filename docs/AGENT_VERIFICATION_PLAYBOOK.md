@@ -10,7 +10,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 
 | Layer | Command | Mode | Port | Coverage |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Preflight** | `npm run verify:fast` | Offline | — | `biome check` + 38 Vitest unit suites + `tsc --noEmit` + `vite build` |
+| **1. Preflight** | `npm run verify:fast` | Offline | — | `biome check` + 39 Vitest unit suites + `tsc --noEmit` + `vite build` |
 | **2. Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | Loopback Browser | `4180` | 20 viewports × 10+ states: geometry, hitboxes, `SHEET-FILL-01`, `BACKING-AR-01`, `ASPECT-RESIZE-01` (`ui-probe-aspect-checks.ts`), `BEZEL-GUARD-01`, `MOBILE-CHROME-BUDGET-01`, `CLIP-GUARD-01`, contrast & concentric radii |
 | **3. UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | Loopback Browser | `4181` | 17 real CDP touch/pen/hold/pinch/keyboard flows (`FLICKER-ZERO-01`, `INTERACT-01..14`, `<= 1.4 MB` filmstrips) |
 | **4. Artwork Audit** | `npm run audit:artwork` | Loopback Browser | `4182` | `ARTWORK-AUDIT-01`: 36 curated + 40 procedural pages (`1600×1200` & `1200×1600`), 42 adaptive full-bleed checks (`960×1984`, `2112×912`, `2304×816` sky/ground separation), 24 stamps, UI icons, 6 folds, 72 stickers, 12 patterns |

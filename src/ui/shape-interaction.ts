@@ -22,6 +22,7 @@ import type {
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import type { CanvasStack } from '../render/canvas-stack';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 import { renderShapesPopover, SHAPE_META } from './shapes-popover';
 
 export {
@@ -97,196 +98,210 @@ export function resolveShapeTrailBaseRadius(
  * and Studio adds Freeform stretch Box, with a live floating active-shape HUD pill.
  */
 export class ShapeInteractionController {
-  private armedShape: ArmedShapeSpec | null = null;
-  private lastSelectedShape: ArmedShapeSpec = {
+  #armedShape: ArmedShapeSpec | null = null;
+  #lastSelectedShape: ArmedShapeSpec = {
     kind: PLAY_SHAPES[0],
     label: SHAPE_META[PLAY_SHAPES[0]].label,
   };
-  private styleMode: ShapeStyleMode = 'fill';
-  private dragMode: ShapeDragMode = 'trail';
-  private sizePreset: ShapeSizePreset = 'm';
-  private dragStart: { x: number; y: number } | null = null;
-  private hasDraggedBeyondTap = false;
-  private lastTrailPt: { x: number; y: number } | null = null;
-  private trailStepIdx = 0;
-  private trailSeed = 1;
-  private trailArcDist = 0;
-  private pillBound = false;
+  #styleMode: ShapeStyleMode = 'fill';
+  #dragMode: ShapeDragMode = 'trail';
+  #sizePreset: ShapeSizePreset = 'm';
+  #dragStart: { x: number; y: number } | null = null;
+  #hasDraggedBeyondTap = false;
+  #lastTrailPt: { x: number; y: number } | null = null;
+  #trailStepIdx = 0;
+  #trailSeed = 1;
+  #trailArcDist = 0;
+  #pillBound = false;
+
+  readonly #stack: CanvasStack;
+  readonly #sound: SoundEngine;
+  readonly #haptics: HapticsController;
+  readonly #getPrefs: () => StudioPreferences;
+  readonly #persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>;
+  readonly #onSyncUi: () => void;
 
   constructor(
-    private readonly stack: CanvasStack,
-    private readonly sound: SoundEngine,
-    private readonly haptics: HapticsController,
-    private readonly getPrefs: () => StudioPreferences,
-    private readonly persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>,
-    private readonly onSyncUi: () => void
-  ) {}
+    stack: CanvasStack,
+    sound: SoundEngine,
+    haptics: HapticsController,
+    getPrefs: () => StudioPreferences,
+    persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>,
+    onSyncUi: () => void
+  ) {
+    this.#stack = stack;
+    this.#sound = sound;
+    this.#haptics = haptics;
+    this.#getPrefs = getPrefs;
+    this.#persistCommand = persistCommand;
+    this.#onSyncUi = onSyncUi;
+  }
 
-  isArmed = (): boolean => this.armedShape !== null;
-  getArmedShape = (): ArmedShapeSpec | null => this.armedShape;
-  getStyleMode = (): ShapeStyleMode => this.styleMode;
-  getDragMode = (): ShapeDragMode => this.dragMode;
-  getSizePreset = (): ShapeSizePreset => this.sizePreset;
+  isArmed = (): boolean => this.#armedShape !== null;
+  getArmedShape = (): ArmedShapeSpec | null => this.#armedShape;
+  getStyleMode = (): ShapeStyleMode => this.#styleMode;
+  getDragMode = (): ShapeDragMode => this.#dragMode;
+  getSizePreset = (): ShapeSizePreset => this.#sizePreset;
 
   syncTier(tier: StudioTier): void {
-    this.dragMode = getDefaultShapeModeForTier(tier);
-    if (!isShapeAllowedForTier(this.lastSelectedShape, tier)) {
-      this.lastSelectedShape = {
+    this.#dragMode = getDefaultShapeModeForTier(tier);
+    if (!isShapeAllowedForTier(this.#lastSelectedShape, tier)) {
+      this.#lastSelectedShape = {
         kind: PLAY_SHAPES[0],
         label: SHAPE_META[PLAY_SHAPES[0]].label,
       };
     }
-    if (this.armedShape && !isShapeAllowedForTier(this.armedShape, tier)) {
-      this.armedShape = null;
+    if (this.#armedShape && !isShapeAllowedForTier(this.#armedShape, tier)) {
+      this.#armedShape = null;
       this.cancelDrag();
       this.syncTriggerAttrs();
     } else {
-      this.syncActivePill();
+      this.#syncActivePill();
     }
   }
 
   bindPillControls(shell: HTMLElement, onOpenPopover: () => void, onDisarm: () => void): void {
-    if (this.pillBound) return;
-    this.pillBound = true;
-    const openBtn = document.getElementById('btn-shape-pill-open');
-    const disarmBtn = document.getElementById('btn-shape-pill-disarm');
+    if (this.#pillBound) return;
+    this.#pillBound = true;
+    const openBtn = byId('btn-shape-pill-open');
+    const disarmBtn = byId('btn-shape-pill-disarm');
     if (openBtn instanceof HTMLButtonElement) {
       bindTactileButtonTap(openBtn, shell, () => {
         onOpenPopover();
-        this.sound.playButtonTap();
+        this.#sound.playButtonTap();
       });
     }
     if (disarmBtn instanceof HTMLButtonElement) {
       bindTactileButtonTap(disarmBtn, shell, () => {
         onDisarm();
-        this.sound.playButtonTap();
+        this.#sound.playButtonTap();
       });
     }
   }
 
   setStyleMode(mode: ShapeStyleMode): void {
-    this.styleMode = mode;
-    this.syncActivePill();
+    this.#styleMode = mode;
+    this.#syncActivePill();
   }
 
   setDragMode(mode: ShapeDragMode): void {
-    const allowed = getAllowedShapeModesForTier(this.getPrefs().tier);
-    this.dragMode = allowed.includes(mode) ? mode : allowed[0];
-    this.syncActivePill();
+    const allowed = getAllowedShapeModesForTier(this.#getPrefs().tier);
+    this.#dragMode = allowed.includes(mode) ? mode : allowed[0];
+    this.#syncActivePill();
   }
 
   setSizePreset(size: ShapeSizePreset): void {
-    this.sizePreset = size;
+    this.#sizePreset = size;
   }
 
-  private clearSelectedStickerIfAny(): void {
-    if (this.stack.getSelectedStickerId?.() != null) {
-      this.stack.selectSticker?.(null);
-      this.onSyncUi();
+  #clearSelectedStickerIfAny(): void {
+    if (this.#stack.getSelectedStickerId?.() != null) {
+      this.#stack.selectSticker?.(null);
+      this.#onSyncUi();
     }
   }
 
   armShape(spec: ArmedShapeSpec): boolean {
-    this.armedShape = spec;
-    this.lastSelectedShape = spec;
-    this.clearSelectedStickerIfAny();
+    this.#armedShape = spec;
+    this.#lastSelectedShape = spec;
+    this.#clearSelectedStickerIfAny();
     this.syncTriggerAttrs();
     return true;
   }
 
   /** Arms the remembered (or first) shape immediately if Shapes is not currently armed. */
   ensureArmedDefault(): boolean {
-    if (this.armedShape) return false;
-    const tier = this.getPrefs().tier;
-    if (!isShapeAllowedForTier(this.lastSelectedShape, tier)) {
-      this.lastSelectedShape = {
+    if (this.#armedShape) return false;
+    const tier = this.#getPrefs().tier;
+    if (!isShapeAllowedForTier(this.#lastSelectedShape, tier)) {
+      this.#lastSelectedShape = {
         kind: PLAY_SHAPES[0],
         label: SHAPE_META[PLAY_SHAPES[0]].label,
       };
     }
-    this.armedShape = this.lastSelectedShape;
-    this.clearSelectedStickerIfAny();
+    this.#armedShape = this.#lastSelectedShape;
+    this.#clearSelectedStickerIfAny();
     this.syncTriggerAttrs();
     return true;
   }
 
   disarm(): void {
-    if (!this.armedShape && !this.dragStart && !this.lastTrailPt) return;
-    this.armedShape = null;
+    if (!this.#armedShape && !this.#dragStart && !this.#lastTrailPt) return;
+    this.#armedShape = null;
     this.cancelDrag();
     this.syncTriggerAttrs();
   }
 
-  private syncActivePill(): void {
-    const pill = document.getElementById('shape-active-pill');
+  #syncActivePill(): void {
+    const pill = byId('shape-active-pill');
     if (!pill) return;
-    if (!this.armedShape) {
+    if (!this.#armedShape) {
       pill.hidden = true;
       return;
     }
     pill.hidden = false;
-    const lbl = document.getElementById('shape-pill-label');
+    const lbl = byId('shape-pill-label');
     if (lbl) {
-      lbl.textContent = `${this.armedShape.label} · ${MODE_SHORT_LABEL[this.dragMode]}`;
+      lbl.textContent = `${this.#armedShape.label} · ${MODE_SHORT_LABEL[this.#dragMode]}`;
     }
-    const iconUse = document.getElementById('shape-pill-icon');
+    const iconUse = byId('shape-pill-icon');
     if (iconUse) {
-      const href = this.armedShape.stampPath ? '#icon-shape-star' : SHAPE_META[this.armedShape.kind].icon;
+      const href = this.#armedShape.stampPath ? '#icon-shape-star' : SHAPE_META[this.#armedShape.kind].icon;
       iconUse.setAttribute('href', href);
     }
   }
 
   syncTriggerAttrs(): void {
-    const val = this.armedShape ? 'true' : 'false';
+    const val = this.#armedShape ? 'true' : 'false';
     for (const id of ['btn-shapes', 'btn-tablet-shapes', 'btn-compact-shapes', 'btn-quick-shapes']) {
-      const btn = document.getElementById(id);
+      const btn = byId(id);
       if (btn) btn.dataset.shapeArmed = val;
     }
-    this.syncActivePill();
+    this.#syncActivePill();
     syncDeskPopoverTriggers();
   }
 
   renderPopover(shell: HTMLElement, onShapePicked: () => void): void {
     renderShapesPopover({
       shell,
-      tier: this.getPrefs().tier,
-      styleMode: this.styleMode,
-      dragMode: this.dragMode,
-      sizePreset: this.sizePreset,
-      armed: this.armedShape,
+      tier: this.#getPrefs().tier,
+      styleMode: this.#styleMode,
+      dragMode: this.#dragMode,
+      sizePreset: this.#sizePreset,
+      armed: this.#armedShape,
       onChangeStyle: (style) => {
         this.setStyleMode(style);
         this.renderPopover(shell, onShapePicked);
-        this.sound.playButtonTap();
+        this.#sound.playButtonTap();
       },
       onChangeDragMode: (mode) => {
         this.setDragMode(mode);
         this.renderPopover(shell, onShapePicked);
-        this.sound.playButtonTap();
+        this.#sound.playButtonTap();
       },
       onChangeSizePreset: (size) => {
         this.setSizePreset(size);
         this.renderPopover(shell, onShapePicked);
-        this.sound.playButtonTap();
+        this.#sound.playButtonTap();
       },
       onSelectShape: (spec) => {
         this.armShape(spec);
         this.renderPopover(shell, onShapePicked);
         onShapePicked();
-        this.sound.playButtonTap();
-        this.haptics.trigger('tap');
+        this.#sound.playButtonTap();
+        this.#haptics.trigger('tap');
       },
     });
     this.syncTriggerAttrs();
   }
 
-  private getTapThresholdLogical(): number {
+  #getTapThresholdLogical(): number {
     if (
-      typeof this.stack.getSheetClientRect === 'function' &&
-      typeof this.stack.getDimensions === 'function'
+      typeof this.#stack.getSheetClientRect === 'function' &&
+      typeof this.#stack.getDimensions === 'function'
     ) {
-      const sheetRect = this.stack.getSheetClientRect();
-      const dims = this.stack.getDimensions();
+      const sheetRect = this.#stack.getSheetClientRect();
+      const dims = this.#stack.getDimensions();
       if (sheetRect && sheetRect.width > 0 && dims && dims.width > 0) {
         const displayScale = sheetRect.width / Math.max(1, dims.width);
         return Math.max(12, Math.min(56, 10 / Math.max(0.15, displayScale)));
@@ -295,46 +310,46 @@ export class ShapeInteractionController {
     return TAP_THRESHOLD_PX;
   }
 
-  private getStampRadius(): number {
-    const prefs = this.getPrefs();
+  #getStampRadius(): number {
+    const prefs = this.#getPrefs();
     return resolveShapeStampRadius(
-      this.stack.getDimensions(),
+      this.#stack.getDimensions(),
       prefs.tier,
-      this.sizePreset,
+      this.#sizePreset,
       prefs.brushSizePx
     );
   }
 
-  private getTrailBaseRadius(): number {
-    const prefs = this.getPrefs();
+  #getTrailBaseRadius(): number {
+    const prefs = this.#getPrefs();
     return resolveShapeTrailBaseRadius(
       prefs.tier,
-      this.sizePreset,
+      this.#sizePreset,
       prefs.brushSizePx,
-      this.stack.getDimensions()
+      this.#stack.getDimensions()
     );
   }
 
-  private buildPreviewCommand(cx: number, cy: number, rx: number, ry: number): ShapeCommand | null {
-    if (!this.armedShape) return null;
-    const prefs = this.getPrefs();
-    const dims = this.stack.getDimensions();
-    const sym = this.dragMode === 'stamp' ? this.stack.getSymmetryMode() : 'none';
+  #buildPreviewCommand(cx: number, cy: number, rx: number, ry: number): ShapeCommand | null {
+    if (!this.#armedShape) return null;
+    const prefs = this.#getPrefs();
+    const dims = this.#stack.getDimensions();
+    const sym = this.#dragMode === 'stamp' ? this.#stack.getSymmetryMode() : 'none';
     const strokeWidth = Math.max(6, Math.round(Math.min(rx, ry) * 0.09));
     return {
       kind: 'shape',
       id: 0,
-      layerIndex: this.stack.getActiveLayerIndex(),
-      shapeKind: this.armedShape.kind,
+      layerIndex: this.#stack.getActiveLayerIndex(),
+      shapeKind: this.#armedShape.kind,
       cx,
       cy,
       rx,
       ry,
       color: prefs.activeColor,
-      styleMode: this.styleMode,
+      styleMode: this.#styleMode,
       strokeWidth,
       rotationRad: 0,
-      stampPath: this.armedShape.stampPath,
+      stampPath: this.#armedShape.stampPath,
       ...(sym !== 'none'
         ? {
             symmetry: sym,
@@ -344,29 +359,24 @@ export class ShapeInteractionController {
     };
   }
 
-  private stampTrailItemAt(
-    x: number,
-    y: number,
-    moveAngle: number,
-    precomputed?: ShapeTrailStepResult
-  ): number {
-    if (!this.armedShape) return 44;
-    const prefs = this.getPrefs();
-    const dims = this.stack.getDimensions();
-    const baseR = this.getTrailBaseRadius();
+  #stampTrailItemAt(x: number, y: number, moveAngle: number, precomputed?: ShapeTrailStepResult): number {
+    if (!this.#armedShape) return 44;
+    const prefs = this.#getPrefs();
+    const dims = this.#stack.getDimensions();
+    const baseR = this.#getTrailBaseRadius();
     const step =
       precomputed ??
       computeShapeTrailStep({
-        kind: this.armedShape.kind,
-        hasStampPath: Boolean(this.armedShape.stampPath),
+        kind: this.#armedShape.kind,
+        hasStampPath: Boolean(this.#armedShape.stampPath),
         baseR,
         baseColor: prefs.activeColor,
         isRainbowSwirl: prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow',
-        stepIndex: this.trailStepIdx,
+        stepIndex: this.#trailStepIdx,
         moveAngle,
-        seed: this.trailSeed,
+        seed: this.#trailSeed,
       });
-    this.trailStepIdx += 1;
+    this.#trailStepIdx += 1;
     const nx = -Math.sin(moveAngle) * step.offsetPerp;
     const ny = Math.cos(moveAngle) * step.offsetPerp;
     const cx = Math.max(8, Math.min(dims.width - 8, x + nx));
@@ -374,151 +384,153 @@ export class ShapeInteractionController {
     const minR = Math.min(step.rx, step.ry);
     const strokeW = Math.max(4, Math.round(minR * 0.14));
 
-    this.stack.stampShapeTrailItem(
-      this.armedShape.kind,
+    this.#stack.stampShapeTrailItem(
+      this.#armedShape.kind,
       cx,
       cy,
       step.rx,
       step.ry,
       step.color,
-      this.styleMode,
+      this.#styleMode,
       strokeW,
       prefs.tier,
-      this.armedShape.stampPath,
+      this.#armedShape.stampPath,
       step.rotationRad,
       step.opacity,
-      this.stack.getSymmetryMode(),
-      this.trailArcDist
+      this.#stack.getSymmetryMode(),
+      this.#trailArcDist
     );
     return Math.max(16, baseR * step.spacingMul);
   }
 
   onPointerDown(pt: { x: number; y: number }): boolean {
-    if (!this.armedShape) return false;
-    if (this.stack.getSelectedStickerId() !== null) {
-      this.stack.selectSticker(null);
-      this.onSyncUi();
+    if (!this.#armedShape) return false;
+    if (this.#stack.getSelectedStickerId() !== null) {
+      this.#stack.selectSticker(null);
+      this.#onSyncUi();
     }
 
-    if (this.dragMode === 'trail') {
-      this.stack.beginShapeTrail();
-      this.trailStepIdx = 0;
-      this.trailArcDist = 0;
-      this.trailSeed = (Math.round(pt.x * 13 + pt.y * 31) ^ 0x517cc1b7) >>> 0;
-      this.stampTrailItemAt(pt.x, pt.y, 0);
-      this.lastTrailPt = { x: pt.x, y: pt.y };
-      this.sound.playBucketPop();
-      this.haptics.trigger('tap');
+    if (this.#dragMode === 'trail') {
+      this.#stack.beginShapeTrail();
+      this.#trailStepIdx = 0;
+      this.#trailArcDist = 0;
+      this.#trailSeed = (Math.round(pt.x * 13 + pt.y * 31) ^ 0x517cc1b7) >>> 0;
+      this.#stampTrailItemAt(pt.x, pt.y, 0);
+      this.#lastTrailPt = { x: pt.x, y: pt.y };
+      this.#sound.playBucketPop();
+      this.#haptics.trigger('tap');
       return true;
     }
 
-    this.dragStart = { x: pt.x, y: pt.y };
-    this.hasDraggedBeyondTap = false;
-    const stampR = this.getStampRadius();
+    this.#dragStart = { x: pt.x, y: pt.y };
+    this.#hasDraggedBeyondTap = false;
+    const stampR = this.#getStampRadius();
     const initR =
-      this.dragMode === 'stamp'
+      this.#dragMode === 'stamp'
         ? stampR
-        : this.dragMode === 'box'
+        : this.#dragMode === 'box'
           ? 24
           : Math.max(26, Math.round(stampR * 0.45));
-    this.stack.setTransientShapePreview(this.buildPreviewCommand(pt.x, pt.y, initR, initR));
+    this.#stack.setTransientShapePreview(this.#buildPreviewCommand(pt.x, pt.y, initR, initR));
     return true;
   }
 
   onPointerMove(pt: { x: number; y: number }): void {
-    if (!this.armedShape) return;
-    if (this.dragMode === 'trail' && this.lastTrailPt) {
-      const dx = pt.x - this.lastTrailPt.x;
-      const dy = pt.y - this.lastTrailPt.y;
+    if (!this.#armedShape) return;
+    if (this.#dragMode === 'trail' && this.#lastTrailPt) {
+      const dx = pt.x - this.#lastTrailPt.x;
+      const dy = pt.y - this.#lastTrailPt.y;
       let dist = Math.hypot(dx, dy);
       if (dist < 1) return;
 
       const ux = dx / dist;
       const uy = dy / dist;
       const moveAngle = Math.atan2(dy, dx);
-      const prefs = this.getPrefs();
-      const baseR = this.getTrailBaseRadius();
+      const prefs = this.#getPrefs();
+      const baseR = this.#getTrailBaseRadius();
       const isRainbowSwirl = prefs.activeTool === 'rainbow_glitter' && prefs.rainbowSubMode === 'rainbow';
 
       let spawned = 0;
       while (spawned < MAX_TRAIL_STEPS_PER_MOVE) {
         const step = computeShapeTrailStep({
-          kind: this.armedShape.kind,
-          hasStampPath: Boolean(this.armedShape.stampPath),
+          kind: this.#armedShape.kind,
+          hasStampPath: Boolean(this.#armedShape.stampPath),
           baseR,
           baseColor: prefs.activeColor,
           isRainbowSwirl,
-          stepIndex: this.trailStepIdx,
+          stepIndex: this.#trailStepIdx,
           moveAngle,
-          seed: this.trailSeed,
+          seed: this.#trailSeed,
         });
         const stepDist = Math.max(16, baseR * step.spacingMul);
         if (dist < stepDist) break;
 
-        const nextX: number = this.lastTrailPt.x + ux * stepDist;
-        const nextY: number = this.lastTrailPt.y + uy * stepDist;
-        this.trailArcDist += stepDist;
-        this.stampTrailItemAt(nextX, nextY, moveAngle, step);
-        this.lastTrailPt = { x: nextX, y: nextY };
+        const nextX: number = this.#lastTrailPt.x + ux * stepDist;
+        const nextY: number = this.#lastTrailPt.y + uy * stepDist;
+        this.#trailArcDist += stepDist;
+        this.#stampTrailItemAt(nextX, nextY, moveAngle, step);
+        this.#lastTrailPt = { x: nextX, y: nextY };
         dist -= stepDist;
         spawned++;
       }
-      if (spawned > 0) this.sound.playButtonTap();
+      if (spawned > 0) this.#sound.playButtonTap();
       return;
     }
 
-    if (!this.dragStart) return;
-    if (this.dragMode === 'stamp') {
-      const r = this.getStampRadius();
-      this.stack.setTransientShapePreview(this.buildPreviewCommand(pt.x, pt.y, r, r));
+    if (!this.#dragStart) return;
+    if (this.#dragMode === 'stamp') {
+      const r = this.#getStampRadius();
+      this.#stack.setTransientShapePreview(this.#buildPreviewCommand(pt.x, pt.y, r, r));
       return;
     }
-    const dist = Math.hypot(pt.x - this.dragStart.x, pt.y - this.dragStart.y);
-    if (!this.hasDraggedBeyondTap && dist < this.getTapThresholdLogical()) return;
-    this.hasDraggedBeyondTap = true;
+    const dist = Math.hypot(pt.x - this.#dragStart.x, pt.y - this.#dragStart.y);
+    if (!this.#hasDraggedBeyondTap && dist < this.#getTapThresholdLogical()) return;
+    this.#hasDraggedBeyondTap = true;
 
-    if (this.dragMode === 'box') {
-      const cx = (this.dragStart.x + pt.x) * 0.5;
-      const cy = (this.dragStart.y + pt.y) * 0.5;
-      const rx = Math.max(20, Math.round(Math.abs(pt.x - this.dragStart.x) * 0.5));
-      const ry = Math.max(20, Math.round(Math.abs(pt.y - this.dragStart.y) * 0.5));
-      this.stack.setTransientShapePreview(this.buildPreviewCommand(cx, cy, rx, ry));
+    if (this.#dragMode === 'box') {
+      const cx = (this.#dragStart.x + pt.x) * 0.5;
+      const cy = (this.#dragStart.y + pt.y) * 0.5;
+      const rx = Math.max(20, Math.round(Math.abs(pt.x - this.#dragStart.x) * 0.5));
+      const ry = Math.max(20, Math.round(Math.abs(pt.y - this.#dragStart.y) * 0.5));
+      this.#stack.setTransientShapePreview(this.#buildPreviewCommand(cx, cy, rx, ry));
       return;
     }
 
     const r = Math.max(26, Math.round(dist));
-    this.stack.setTransientShapePreview(this.buildPreviewCommand(this.dragStart.x, this.dragStart.y, r, r));
+    this.#stack.setTransientShapePreview(
+      this.#buildPreviewCommand(this.#dragStart.x, this.#dragStart.y, r, r)
+    );
   }
 
   onPointerUp(pt: { x: number; y: number }): void {
-    const prefs = this.getPrefs();
-    if (this.dragMode === 'trail' && this.lastTrailPt) {
-      this.lastTrailPt = null;
-      this.trailArcDist = 0;
-      const cmds = this.stack.endShapeTrail(prefs.tier);
-      this.onSyncUi();
-      if (cmds.length > 0) void this.persistCommand(cmds);
+    const prefs = this.#getPrefs();
+    if (this.#dragMode === 'trail' && this.#lastTrailPt) {
+      this.#lastTrailPt = null;
+      this.#trailArcDist = 0;
+      const cmds = this.#stack.endShapeTrail(prefs.tier);
+      this.#onSyncUi();
+      if (cmds.length > 0) void this.#persistCommand(cmds);
       return;
     }
 
-    const start = this.dragStart;
-    const dragged = this.hasDraggedBeyondTap;
-    this.dragStart = null;
-    this.hasDraggedBeyondTap = false;
-    this.stack.setTransientShapePreview(null);
-    if (!start || !this.armedShape) return;
+    const start = this.#dragStart;
+    const dragged = this.#hasDraggedBeyondTap;
+    this.#dragStart = null;
+    this.#hasDraggedBeyondTap = false;
+    this.#stack.setTransientShapePreview(null);
+    if (!start || !this.#armedShape) return;
 
-    const stampR = this.getStampRadius();
+    const stampR = this.#getStampRadius();
     const dist = Math.hypot(pt.x - start.x, pt.y - start.y);
-    const isTap = !dragged && dist < this.getTapThresholdLogical();
+    const isTap = !dragged && dist < this.#getTapThresholdLogical();
     let cx = start.x;
     let cy = start.y;
     let rx = stampR;
     let ry = stampR;
-    if (this.dragMode === 'stamp') {
+    if (this.#dragMode === 'stamp') {
       cx = pt.x;
       cy = pt.y;
-    } else if (!isTap && this.dragMode === 'box') {
+    } else if (!isTap && this.#dragMode === 'box') {
       cx = (start.x + pt.x) * 0.5;
       cy = (start.y + pt.y) * 0.5;
       rx = Math.max(20, Math.round(Math.abs(pt.x - start.x) * 0.5));
@@ -528,36 +540,36 @@ export class ShapeInteractionController {
       ry = rx;
     }
     const strokeW = Math.max(6, Math.round(Math.min(rx, ry) * 0.09));
-    const cmd = this.stack.placeShape(
-      this.armedShape.kind,
+    const cmd = this.#stack.placeShape(
+      this.#armedShape.kind,
       cx,
       cy,
       rx,
       ry,
       prefs.activeColor,
-      this.styleMode,
+      this.#styleMode,
       strokeW,
       prefs.tier,
-      this.armedShape.stampPath,
+      this.#armedShape.stampPath,
       0,
       1,
-      this.dragMode === 'stamp' ? this.stack.getSymmetryMode() : 'none'
+      this.#dragMode === 'stamp' ? this.#stack.getSymmetryMode() : 'none'
     );
-    void this.persistCommand(cmd);
-    this.onSyncUi();
-    this.sound.playBucketPop();
-    this.haptics.trigger('tap');
+    void this.#persistCommand(cmd);
+    this.#onSyncUi();
+    this.#sound.playBucketPop();
+    this.#haptics.trigger('tap');
   }
 
   cancelDrag(): void {
-    this.dragStart = null;
-    this.hasDraggedBeyondTap = false;
-    this.stack.setTransientShapePreview(null);
-    if (this.lastTrailPt) {
-      this.lastTrailPt = null;
-      this.trailArcDist = 0;
-      this.stack.cancelShapeTrail?.();
-      this.onSyncUi();
+    this.#dragStart = null;
+    this.#hasDraggedBeyondTap = false;
+    this.#stack.setTransientShapePreview(null);
+    if (this.#lastTrailPt) {
+      this.#lastTrailPt = null;
+      this.#trailArcDist = 0;
+      this.#stack.cancelShapeTrail?.();
+      this.#onSyncUi();
     }
   }
 }

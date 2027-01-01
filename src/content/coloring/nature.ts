@@ -7,7 +7,6 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Sunflower & Bee',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <ellipse cx="800" cy="1050" rx="475" ry="50"/>
         <path d="M768 530 Q745 795 768 1045 H835 Q810 795 832 530 Z"/>
         <path d="M765 825 C655 725 510 755 495 855 C575 925 705 905 765 855 Z"/>
@@ -42,8 +41,7 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M1292 210 Q1312 275 1292 340 M1342 214 Q1362 275 1342 336" fill="none"/>
         <circle cx="1245" cy="260" r="16"/>
         <circle cx="1243" cy="260" r="6" fill="#2B241D" stroke="none"/>
-        <path d="M1222 292 Q1242 308 1262 292" fill="none"/>
-      </g>`,
+        <path d="M1222 292 Q1242 308 1262 292" fill="none"/>`,
   },
   {
     id: 'nature-rainbow',
@@ -51,7 +49,6 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Smiling Rainbow',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <circle cx="235" cy="220" r="86"/>
         <path d="M235 102 V122 M235 318 V338 M117 220 H137 M333 220 H353 M152 137 L166 151 M304 289 L318 303 M318 137 L304 151 M166 289 L152 303" fill="none"/>
         <circle cx="208" cy="208" r="14"/>
@@ -80,8 +77,7 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="1285" cy="945" r="14"/>
         <circle cx="1208" cy="946" r="5" fill="#2B241D" stroke="none"/>
         <circle cx="1282" cy="946" r="5" fill="#2B241D" stroke="none"/>
-        <path d="M1222 978 Q1245 998 1268 978" fill="none"/>
-      </g>`,
+        <path d="M1222 978 Q1245 998 1268 978" fill="none"/>`,
   },
   {
     id: 'nature-butterfly',
@@ -89,7 +85,6 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Butterfly Garden',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <ellipse cx="800" cy="1035" rx="640" ry="50"/>
         <path d="M275 885 V1035 M275 975 C215 935 190 965 225 1005 Z" fill="none"/>
         <path d="M275 975 C215 935 190 965 225 1005 Z"/>
@@ -131,8 +126,7 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="828" cy="285" r="16"/>
         <circle cx="774" cy="286" r="6" fill="#2B241D" stroke="none"/>
         <circle cx="826" cy="286" r="6" fill="#2B241D" stroke="none"/>
-        <path d="M774 325 Q800 348 826 325" fill="none"/>
-      </g>`,
+        <path d="M774 325 Q800 348 826 325" fill="none"/>`,
   },
   {
     id: 'nature-autumn',
@@ -140,7 +134,6 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Autumn Tree & Hedgehog',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M110 985 Q480 925 840 970 Q1180 1015 1490 955 V1085 H110 Z"/>
         <path d="M560 1005 C625 900 635 725 620 520 H765 C750 725 760 900 825 1005 Z"/>
         <path d="M745 615 Q870 575 945 505 L915 470 Q835 535 745 565 Z"/>
@@ -159,8 +152,7 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="1410" cy="922" r="16"/>
         <path d="M1345 945 Q1370 962 1392 945" fill="none"/>
         <ellipse cx="1075" cy="975" rx="38" ry="22"/>
-        <ellipse cx="1225" cy="985" rx="38" ry="22"/>
-      </g>`,
+        <ellipse cx="1225" cy="985" rx="38" ry="22"/>`,
   },
   {
     id: 'nature-snowman',
@@ -168,7 +160,6 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Snowman & Pine Tree',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M110 965 Q500 915 900 970 Q1200 1005 1490 945 V1085 H110 Z"/>
         <path d="M245 180 V260 M210 200 L280 240 M280 200 L210 240" fill="none"/>
         <path d="M915 150 V218 M885 168 L945 200 M945 168 L885 200" fill="none"/>
@@ -206,8 +197,7 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M652 356 V386 M692 363 V380" fill="none"/>
         <path d="M515 118 H705 L690 242 H530 Z"/>
         <path d="M527 198 H693 L690 236 H530 Z"/>
-        <rect x="475" y="232" width="270" height="36" rx="18"/>
-      </g>`,
+        <rect x="475" y="232" width="270" height="36" rx="18"/>`,
   },
   {
     id: 'nature-picnic',
@@ -215,7 +205,6 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Spring Meadow',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <circle cx="240" cy="205" r="82"/>
         <path d="M240 92 V110 M240 300 V318 M127 205 H145 M335 205 H353 M160 125 L173 138 M307 272 L320 285 M320 125 L307 138 M173 272 L160 285" fill="none"/>
         <circle cx="215" cy="195" r="12"/>
@@ -267,7 +256,6 @@ export const NATURE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M842 435 Q826 402 808 408 M858 435 Q874 402 892 408" fill="none"/>
         <path d="M845 450 C780 390 725 435 765 485 C740 520 795 545 835 500 Z"/>
         <path d="M855 450 C920 390 975 435 935 485 C960 520 905 545 865 500 Z"/>
-        <ellipse cx="850" cy="475" rx="16" ry="42"/>
-      </g>`,
+        <ellipse cx="850" cy="475" rx="16" ry="42"/>`,
   },
 ];

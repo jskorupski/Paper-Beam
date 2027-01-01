@@ -1,4 +1,4 @@
-import { createSvgUse } from './dom-svg-helpers';
+import { byId, createSvgUse, mkEl } from './dom-svg-helpers';
 
 interface ButtonSpec {
   id?: string;
@@ -25,7 +25,7 @@ function makeEl<K extends keyof HTMLElementTagNameMap>(
 }
 
 function makeBtn(spec: ButtonSpec): HTMLButtonElement {
-  const btn = document.createElement('button');
+  const btn = mkEl('button');
   btn.type = 'button';
   if (spec.id) btn.id = spec.id;
   btn.className = spec.className;
@@ -45,7 +45,7 @@ function makeBtn(spec: ButtonSpec): HTMLButtonElement {
 }
 
 function makeZeroCanvas(id: string, ariaLabel: string): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
+  const canvas = mkEl('canvas');
   canvas.id = id;
   canvas.width = 0;
   canvas.height = 0;
@@ -59,8 +59,8 @@ function makeZeroCanvas(id: string, ariaLabel: string): HTMLCanvasElement {
  */
 export function ensureFoldStudioDialogShell(): void {
   if (typeof document === 'undefined') return;
-  const dlg = document.getElementById('fold-studio-dialog');
-  if (!dlg || document.getElementById('fold-preview-canvas') || (dlg.childNodes?.length ?? 0) > 0) return;
+  const dlg = byId('fold-studio-dialog');
+  if (!dlg || byId('fold-preview-canvas') || (dlg.childNodes?.length ?? 0) > 0) return;
 
   const card = makeEl('div', { class: 'dialog-card fold-studio-card' });
 
@@ -247,8 +247,8 @@ export function ensureFoldStudioDialogShell(): void {
  */
 export function ensurePatternStudioDialogShell(): void {
   if (typeof document === 'undefined') return;
-  const dlg = document.getElementById('pattern-studio-dialog');
-  if (!dlg || document.getElementById('pattern-draw-canvas') || (dlg.childNodes?.length ?? 0) > 0) return;
+  const dlg = byId('pattern-studio-dialog');
+  if (!dlg || byId('pattern-draw-canvas') || (dlg.childNodes?.length ?? 0) > 0) return;
 
   const card = makeEl('div', { class: 'dialog-card pattern-studio-card' });
 
@@ -330,11 +330,11 @@ export function ensurePatternStudioDialogShell(): void {
  */
 export function ensureInstallHelpDialogShell(): void {
   if (typeof document === 'undefined') return;
-  const dlg = document.getElementById('install-help-dialog');
+  const dlg = byId('install-help-dialog');
   if (
     !dlg ||
-    document.getElementById('btn-close-install-help') ||
-    document.getElementById('install-help-steps') ||
+    byId('btn-close-install-help') ||
+    byId('install-help-steps') ||
     (dlg.childNodes?.length ?? 0) > 0
   ) {
     return;
@@ -361,7 +361,7 @@ export function ensureInstallHelpDialogShell(): void {
 
   const step1 = makeEl('li', { class: 'install-help-step' });
   const copy1 = makeEl('div', { class: 'install-step-copy' });
-  const span1 = document.createElement('span');
+  const span1 = mkEl('span');
   span1.append(
     'Look for the square with an up arrow (',
     createSvgUse('#icon-ios-share', 'inline-share-svg', '0 0 24 24'),
@@ -372,7 +372,7 @@ export function ensureInstallHelpDialogShell(): void {
 
   const step2 = makeEl('li', { class: 'install-help-step' });
   const copy2 = makeEl('div', { class: 'install-step-copy' });
-  const span2 = document.createElement('span');
+  const span2 = mkEl('span');
   span2.append('Scroll down in the share sheet and tap ', makeEl('em', undefined, 'Add to Home Screen'), '.');
   copy2.append(makeEl('strong', undefined, 'Choose \u201CAdd to Home Screen\u201D'), span2);
   step2.append(makeEl('span', { class: 'install-step-badge', 'aria-hidden': 'true' }, '2'), copy2);

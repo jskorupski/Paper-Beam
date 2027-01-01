@@ -3,6 +3,160 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 
+/** Minifies static SVG path `d` attribute syntax without altering geometry or arc flags. */
+function minifySvgPathData(d: string): string {
+  return d
+    .trim()
+    .replace(/,/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/([MmLlHhVvCcSsQqTtAaZz])\s+/g, '$1')
+    .replace(/\s+([MmLlHhVvCcSsQqTtAaZz])/g, '$1')
+    .replace(/(\d|\.)\s+-/g, '$1-');
+}
+
+const STANDALONE_SVG_PATH_RE =
+  /^[Mm]\s*-?\d[\d.,\s+-]*[MmLlHhVvCcSsQqTtAaZz][\d.,\s+MmLlHhVvCcSsQqTtAaZz-]*$/;
+
+/** Minifies a static SVG chunk inside a string or template quasi without touching `${...}` borders. */
+function minifySvgQuasi(raw: string, isStart: boolean, isEnd: boolean): string {
+  if (isStart && isEnd && STANDALONE_SVG_PATH_RE.test(raw.trim())) {
+    return minifySvgPathData(raw);
+  }
+  if (!raw.includes('<') && !raw.includes('>') && !raw.includes('d="')) return raw;
+  let out = raw
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/>\s+</g, '><')
+    .replace(/\s+\/>/g, '/>')
+    .replace(/\s+>/g, '>')
+    .replace(/d="([^"]+)"/g, (_m, d: string) => `d="${minifySvgPathData(d)}"`)
+    .replace(/([a-zA-Z0-9"'])\s{2,}(?=[a-zA-Z_-]+=)/g, '$1 ');
+  if (isStart) out = out.replace(/^\s+(?=<)/, '');
+  if (isEnd) out = out.replace(/(?<=>)\s+$/, '');
+  return out;
+}
+
+/** Scans TS source and minifies SVG markup strictly inside string/template literal chunks. */
+function minifySvgLiteralsInTs(code: string): string {
+  let out = '';
+  let i = 0;
+  const len = code.length;
+  while (i < len) {
+    const ch = code[i];
+    if (ch === '/' && code[i + 1] === '/') {
+      const nl = code.indexOf('\n', i);
+      const end = nl === -1 ? len : nl + 1;
+      out += code.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === '/' && code[i + 1] === '*') {
+      const close = code.indexOf('*/', i + 2);
+      const end = close === -1 ? len : close + 2;
+      out += code.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      let j = i + 1;
+      while (j < len && code[j] !== quote) {
+        if (code[j] === '\\') j += 2;
+        else j += 1;
+      }
+      const raw = code.slice(i + 1, j);
+      out += quote + minifySvgQuasi(raw, true, true) + (j < len ? quote : '');
+      i = j < len ? j + 1 : len;
+      continue;
+    }
+    if (ch === '`') {
+      out += '`';
+      i += 1;
+      let chunkStart = i;
+      let isFirstChunk = true;
+      while (i < len) {
+        if (code[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (code[i] === '`') {
+          out += `${minifySvgQuasi(code.slice(chunkStart, i), isFirstChunk, true)}\``;
+          i += 1;
+          break;
+        }
+        if (code[i] === '$' && code[i + 1] === '{') {
+          out += `${minifySvgQuasi(code.slice(chunkStart, i), isFirstChunk, false)}\${`;
+          isFirstChunk = false;
+          i += 2;
+          let depth = 1;
+          const exprStart = i;
+          while (i < len && depth > 0) {
+            const ec = code[i];
+            if (ec === "'" || ec === '"' || ec === '`') {
+              const q = ec;
+              i += 1;
+              while (i < len && code[i] !== q) {
+                if (code[i] === '\\') i += 2;
+                else i += 1;
+              }
+              if (i < len) i += 1;
+              continue;
+            }
+            if (ec === '{') depth += 1;
+            else if (ec === '}') depth -= 1;
+            i += 1;
+          }
+          out += code.slice(exprStart, i);
+          chunkStart = i;
+          continue;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+/**
+ * Build-time SVG comment, whitespace, and path `d` minifier (`enforce: 'pre'`) for `src/content/*`.
+ * Keeps source SVGs human-readable while reclaiming ~24+ kB of minified bundle headroom.
+ */
+function contentSvgMinifyPlugin(): Plugin {
+  return {
+    name: 'paperbeam-content-svg-minify',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]src[\\/]content[\\/].*\.ts$/.test(id)) return null;
+      const minified = minifySvgLiteralsInTs(code);
+      return minified === code ? null : { code: minified, map: null };
+    },
+  };
+}
+
+/** Strips HTML comments and inter-tag whitespace from production `dist/index.html`. */
+function htmlMinifyPlugin(): Plugin {
+  return {
+    name: 'paperbeam-html-minify',
+    apply: 'build',
+    transformIndexHtml(html) {
+      return html
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/<([a-zA-Z0-9-]+)(\s[^>]*?)>/g, (_m, tag: string, attrs: string) => {
+          const compact = attrs
+            .replace(/\s*\n\s*/g, ' ')
+            .replace(/\s{2,}/g, ' ')
+            .trim();
+          return compact ? `<${tag} ${compact}>` : `<${tag}>`;
+        })
+        .replace(/>\s+</g, '><')
+        .trim();
+    },
+  };
+}
+
 /**
  * Automatically stamps a deterministic SHA-256 build hash and hashed bundle asset list
  * into `dist/sw.js` and `dist/version.json` on every `vite build`.
@@ -144,9 +298,15 @@ export default defineConfig(({ mode }) => {
     define: {
       __PAPERBEAM_LAN_DEVTOOLS__: 'false',
     },
-    plugins: [pwaAutoVersionPlugin(process.env.VITE_SITE_URL || env.VITE_SITE_URL)],
+    plugins: [
+      contentSvgMinifyPlugin(),
+      htmlMinifyPlugin(),
+      pwaAutoVersionPlugin(process.env.VITE_SITE_URL || env.VITE_SITE_URL),
+    ],
     build: {
       target: 'es2022',
+      cssTarget: ['safari17.5', 'chrome123'],
+      modulePreload: { polyfill: false },
       outDir: 'dist',
       assetsDir: 'assets',
       sourcemap: false,

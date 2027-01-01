@@ -8,13 +8,13 @@ import {
   renderVehicleAccessoryDetail,
 } from './space-extra';
 import {
-  round1,
+  P,
+  PN,
   svgCircle,
   svgCloud,
   svgCuteEyes,
   svgEllipse,
   svgHeart,
-  svgPath,
   svgRect,
   svgSmile,
   svgStar,
@@ -50,12 +50,8 @@ function renderPilotInWindow(variant: string, cx: number, cy: number, r: number)
 
   if (variant === 'kitty_pilot') {
     parts.push(
-      svgPath(
-        `M${round1(cx - headR * 0.85)} ${round1(hy - headR * 0.3)} L${round1(cx - headR * 0.95)} ${round1(hy - headR * 1.25)} L${round1(cx - headR * 0.25)} ${round1(hy - headR * 0.8)} Z`
-      ),
-      svgPath(
-        `M${round1(cx + headR * 0.85)} ${round1(hy - headR * 0.3)} L${round1(cx + headR * 0.95)} ${round1(hy - headR * 1.25)} L${round1(cx + headR * 0.25)} ${round1(hy - headR * 0.8)} Z`
-      )
+      P`M${cx - headR * 0.85} ${hy - headR * 0.3} L${cx - headR * 0.95} ${hy - headR * 1.25} L${cx - headR * 0.25} ${hy - headR * 0.8} Z`,
+      P`M${cx + headR * 0.85} ${hy - headR * 0.3} L${cx + headR * 0.95} ${hy - headR * 1.25} L${cx + headR * 0.25} ${hy - headR * 0.8} Z`
     );
   } else if (variant === 'puppy_pilot') {
     parts.push(
@@ -69,7 +65,7 @@ function renderPilotInWindow(variant: string, cx: number, cy: number, r: number)
     );
   } else if (variant === 'alien_pilot') {
     parts.push(
-      svgPath(`M${round1(cx)} ${round1(hy - headR * 0.85)} V${round1(hy - headR * 1.38)}`, 'none'),
+      PN`M${cx} ${hy - headR * 0.85} V${hy - headR * 1.38}`,
       svgCircle(cx, hy - headR * 1.44, headR * 0.18)
     );
   } else if (variant === 'frog_pilot' || variant === 'fox_pilot') {
@@ -100,17 +96,10 @@ function renderSpaceProp(prop: string, complexity: number): string {
     ].join('');
   }
   if (prop === 'moon_flag') {
-    return [
-      svgPath('M1230 925 V735', 'none'),
-      svgPath('M1230 735 L1360 775 L1230 818 Z'),
-      svgStar(1275, 776, 20),
-    ].join('');
+    return [PN`M1230 925 V735`, P`M1230 735 L1360 775 L1230 818 Z`, svgStar(1275, 776, 20)].join('');
   }
   if (prop === 'comet') {
-    return [
-      svgPath('M325 460 Q405 395 485 375 M305 510 Q385 455 465 440', 'none'),
-      svgStar(505, 405, 46),
-    ].join('');
+    return [PN`M325 460 Q405 395 485 375 M305 510 Q385 455 465 440`, svgStar(505, 405, 46)].join('');
   }
   if (prop === 'balloon_bunch') {
     return renderSideProp('balloon', 1245, 450, complexity as 1 | 2 | 3);
@@ -119,10 +108,7 @@ function renderSpaceProp(prop: string, complexity: number): string {
     return renderSideProp('fish_friends', 1235, 585, complexity as 1 | 2 | 3);
   }
   if (prop === 'shooting_star') {
-    return [
-      svgPath('M1125 385 Q1220 335 1335 300 M1155 435 Q1245 395 1355 370', 'none'),
-      svgStar(1105, 405, 44),
-    ].join('');
+    return [PN`M1125 385 Q1220 335 1335 300 M1155 435 Q1245 395 1355 370`, svgStar(1105, 405, 44)].join('');
   }
   if (prop === 'floating_planet') {
     return [svgCircle(1245, 465, 68), svgEllipse(1245, 470, 122, 26, 16, 'none')].join('');
@@ -161,22 +147,22 @@ export function buildSpaceAdventurePage(
       svgCloud(cx - 125, 920, 0.85),
       svgCloud(cx + 125, 920, 0.85),
       svgCloud(cx, 955, 1.05),
-      svgPath('M735 795 Q800 945 865 795 Z'),
-      svgPath('M660 640 L525 805 H680 Z'),
-      svgPath('M940 640 L1075 805 H920 Z'),
-      svgPath('M790 665 L770 815 H830 L810 665 Z'),
-      svgPath('M800 185 C630 315 620 585 675 795 H925 C980 585 970 315 800 185 Z'),
-      svgPath('M694 340 Q800 375 906 340 M668 690 Q800 725 932 690', 'none')
+      P`M735 795 Q800 945 865 795 Z`,
+      P`M660 640 L525 805 H680 Z`,
+      P`M940 640 L1075 805 H920 Z`,
+      P`M790 665 L770 815 H830 L810 665 Z`,
+      P`M800 185 C630 315 620 585 675 795 H925 C980 585 970 315 800 185 Z`,
+      PN`M694 340 Q800 375 906 340 M668 690 Q800 725 932 690`
     );
     if (recipe.complexity >= 2 || recipe.accessory === 'striped') {
-      parts.push(svgPath('M655 615 Q800 645 945 615', 'none'));
+      parts.push(PN`M655 615 Q800 645 945 615`);
     }
     parts.push(svgCircle(cx, 505, 114));
     parts.push(renderPilotInWindow(recipe.variant, cx, 505, 86));
   } else if (recipe.subject === 'ufo') {
     // Glass bubble cockpit + flying saucer hull + lights + starry beam
     parts.push(
-      svgPath('M640 645 L515 955 H1085 L960 645 Z'),
+      P`M640 645 L515 955 H1085 L960 645 Z`,
       svgStar(705, 825, 32),
       svgStar(895, 825, 32),
       svgHeart(800, 755, 30),
@@ -185,7 +171,7 @@ export function buildSpaceAdventurePage(
       svgCircle(590, 560, 26),
       svgCircle(800, 595, 26),
       svgCircle(1010, 560, 26),
-      svgPath('M625 495 C625 275 975 275 975 495 C900 520 700 520 625 495 Z'),
+      P`M625 495 C625 275 975 275 975 495 C900 520 700 520 625 495 Z`,
       renderPilotInWindow(recipe.variant, cx, 405, 92)
     );
     if (recipe.complexity >= 2) {
@@ -194,12 +180,12 @@ export function buildSpaceAdventurePage(
   } else if (recipe.subject === 'submarine') {
     // Periscope + conning tower + yellow-sub style hull + rudder + porthole pilot + front searchlight
     parts.push(
-      svgPath('M785 375 V260 H875'),
+      P`M785 375 V260 H875`,
       svgRect(865, 238, 42, 44, 10),
-      svgPath('M705 460 V365 H895 V460 Z'),
-      svgPath('M430 615 L360 545 V695 L430 635 Z'),
+      P`M705 460 V365 H895 V460 Z`,
+      P`M430 615 L360 545 V695 L430 635 Z`,
       svgEllipse(cx, 625, 335, 175),
-      svgPath('M525 545 Q800 500 1075 545 M525 710 Q800 755 1075 710', 'none'),
+      PN`M525 545 Q800 500 1075 545 M525 710 Q800 755 1075 710`,
       svgCircle(cx - 50, 625, 106),
       renderPilotInWindow(recipe.variant, cx - 50, 625, 80),
       svgCircle(965, 625, 58),
@@ -211,14 +197,14 @@ export function buildSpaceAdventurePage(
   } else if (recipe.subject === 'train') {
     // Smokestack + boiler + cab + pilot in cab window + 3 wheels + track
     parts.push(
-      svgPath('M280 915 H1320', 'none'),
+      PN`M280 915 H1320`,
       svgRect(450, 425, 96, 130, 12),
       svgCloud(490, 325, 0.72),
       svgCloud(610, 240, 0.9),
       svgRect(435, 550, 385, 225, 26),
       svgRect(780, 405, 315, 370, 22),
-      svgPath('M745 405 L938 325 L1130 405 Z'),
-      svgPath('M435 775 L355 865 H480 Z'),
+      P`M745 405 L938 325 L1130 405 Z`,
+      P`M435 775 L355 865 H480 Z`,
       svgRect(435, 765, 680, 56, 20),
       svgCircle(938, 565, 108),
       renderPilotInWindow(recipe.variant, 938, 565, 84),
@@ -230,18 +216,18 @@ export function buildSpaceAdventurePage(
       svgCircle(725, 845, 24)
     );
     if (recipe.complexity >= 2) {
-      parts.push(svgPath('M570 550 V765 M690 550 V765', 'none'));
+      parts.push(PN`M570 550 V765 M690 550 V765`);
     }
   } else {
     // sailboat sitting proudly above the wave line
     parts.push(
-      svgPath('M800 725 V205', 'none'),
-      svgPath('M800 205 L920 245 L800 285 Z'),
-      svgPath('M780 295 Q555 425 495 695 H780 Z'),
-      svgPath('M825 345 Q1025 475 1065 695 H825 Z'),
+      PN`M800 725 V205`,
+      P`M800 205 L920 245 L800 285 Z`,
+      P`M780 295 Q555 425 495 695 H780 Z`,
+      P`M825 345 Q1025 475 1065 695 H825 Z`,
       svgStar(670, 535, 42),
-      svgPath('M430 695 H1170 L1075 880 H525 Z'),
-      svgPath('M468 770 H1132', 'none'),
+      P`M430 695 H1170 L1075 880 H525 Z`,
+      PN`M468 770 H1132`,
       svgCircle(cx, 785, 72),
       renderPilotInWindow(recipe.variant, cx, 785, 54)
     );

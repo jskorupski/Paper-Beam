@@ -1,12 +1,12 @@
 import type { ColoringComplexity } from '../../core/types';
 import {
-  round1,
+  P,
+  PN,
   svgCircle,
   svgCrescent,
   svgEllipse,
   svgFlower,
   svgHeart,
-  svgPath,
   svgRect,
   svgSparkle,
   svgStar,
@@ -26,15 +26,7 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
     const h = 68 * s;
     const baseY = topY + 12 * s;
     return [
-      svgPath(
-        `M${round1(cx - w)} ${round1(baseY)} ` +
-          `L${round1(cx - w * 1.08)} ${round1(baseY - h * 0.82)} ` +
-          `L${round1(cx - w * 0.44)} ${round1(baseY - h * 0.42)} ` +
-          `L${round1(cx)} ${round1(baseY - h * 1.08)} ` +
-          `L${round1(cx + w * 0.44)} ${round1(baseY - h * 0.42)} ` +
-          `L${round1(cx + w * 1.08)} ${round1(baseY - h * 0.82)} ` +
-          `L${round1(cx + w)} ${round1(baseY)} Z`
-      ),
+      P`M${cx - w} ${baseY} L${cx - w * 1.08} ${baseY - h * 0.82} L${cx - w * 0.44} ${baseY - h * 0.42} L${cx} ${baseY - h * 1.08} L${cx + w * 0.44} ${baseY - h * 0.42} L${cx + w * 1.08} ${baseY - h * 0.82} L${cx + w} ${baseY} Z`,
       svgCircle(cx, baseY - h * 1.15, 13 * s),
       svgCircle(cx - w * 1.08, baseY - h * 0.9, 10 * s),
       svgCircle(cx + w * 1.08, baseY - h * 0.9, 10 * s),
@@ -46,11 +38,7 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
     const baseY = topY + 14 * s;
     return [
       svgEllipse(cx, baseY, 138 * s, 28 * s),
-      svgPath(
-        `M${round1(cx - 88 * s)} ${round1(baseY - 4 * s)} ` +
-          `Q${round1(cx - 65 * s)} ${round1(baseY - 125 * s)} ${round1(cx + 26 * s)} ${round1(baseY - 172 * s)} ` +
-          `Q${round1(cx + 56 * s)} ${round1(baseY - 105 * s)} ${round1(cx + 88 * s)} ${round1(baseY - 4 * s)} Z`
-      ),
+      P`M${cx - 88 * s} ${baseY - 4 * s} Q${cx - 65 * s} ${baseY - 125 * s} ${cx + 26 * s} ${baseY - 172 * s} Q${cx + 56 * s} ${baseY - 105 * s} ${cx + 88 * s} ${baseY - 4 * s} Z`,
       svgStar(cx - 6 * s, baseY - 72 * s, 26 * s),
     ].join('');
   }
@@ -58,16 +46,8 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
   if (accessory === 'bow') {
     const y = topY + 6 * s;
     return [
-      svgPath(
-        `M${round1(cx - 14 * s)} ${round1(y)} ` +
-          `C${round1(cx - 65 * s)} ${round1(y - 54 * s)} ${round1(cx - 102 * s)} ${round1(y - 12 * s)} ${round1(cx - 88 * s)} ${round1(y + 24 * s)} ` +
-          `C${round1(cx - 72 * s)} ${round1(y + 52 * s)} ${round1(cx - 32 * s)} ${round1(y + 28 * s)} ${round1(cx - 14 * s)} ${round1(y)} Z`
-      ),
-      svgPath(
-        `M${round1(cx + 14 * s)} ${round1(y)} ` +
-          `C${round1(cx + 65 * s)} ${round1(y - 54 * s)} ${round1(cx + 102 * s)} ${round1(y - 12 * s)} ${round1(cx + 88 * s)} ${round1(y + 24 * s)} ` +
-          `C${round1(cx + 72 * s)} ${round1(y + 52 * s)} ${round1(cx + 32 * s)} ${round1(y + 28 * s)} ${round1(cx + 14 * s)} ${round1(y)} Z`
-      ),
+      P`M${cx - 14 * s} ${y} C${cx - 65 * s} ${y - 54 * s} ${cx - 102 * s} ${y - 12 * s} ${cx - 88 * s} ${y + 24 * s} C${cx - 72 * s} ${y + 52 * s} ${cx - 32 * s} ${y + 28 * s} ${cx - 14 * s} ${y} Z`,
+      P`M${cx + 14 * s} ${y} C${cx + 65 * s} ${y - 54 * s} ${cx + 102 * s} ${y - 12 * s} ${cx + 88 * s} ${y + 24 * s} C${cx + 72 * s} ${y + 52 * s} ${cx + 32 * s} ${y + 28 * s} ${cx + 14 * s} ${y} Z`,
       svgCircle(cx, y + 2 * s, 22 * s),
     ].join('');
   }
@@ -75,14 +55,8 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
   if (accessory === 'party') {
     const baseY = topY + 14 * s;
     return [
-      svgPath(
-        `M${round1(cx - 64 * s)} ${round1(baseY)} L${round1(cx)} ${round1(baseY - 150 * s)} L${round1(cx + 64 * s)} ${round1(baseY)} Z`
-      ),
-      svgPath(
-        `M${round1(cx - 42 * s)} ${round1(baseY - 50 * s)} Q${round1(cx)} ${round1(baseY - 38 * s)} ${round1(cx + 42 * s)} ${round1(baseY - 50 * s)} ` +
-          `M${round1(cx - 24 * s)} ${round1(baseY - 96 * s)} Q${round1(cx)} ${round1(baseY - 86 * s)} ${round1(cx + 24 * s)} ${round1(baseY - 96 * s)}`,
-        'none'
-      ),
+      P`M${cx - 64 * s} ${baseY} L${cx} ${baseY - 150 * s} L${cx + 64 * s} ${baseY} Z`,
+      PN`M${cx - 42 * s} ${baseY - 50 * s} Q${cx} ${baseY - 38 * s} ${cx + 42 * s} ${baseY - 50 * s} M${cx - 24 * s} ${baseY - 96 * s} Q${cx} ${baseY - 86 * s} ${cx + 24 * s} ${baseY - 96 * s}`,
       svgCircle(cx, baseY - 158 * s, 24 * s),
     ].join('');
   }
@@ -109,9 +83,7 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
   if (accessory === 'sailor_hat') {
     const baseY = topY + 12 * s;
     return [
-      svgPath(
-        `M${round1(cx - 76 * s)} ${round1(baseY)} C${round1(cx - 76 * s)} ${round1(baseY - 72 * s)} ${round1(cx + 76 * s)} ${round1(baseY - 72 * s)} ${round1(cx + 76 * s)} ${round1(baseY)} Z`
-      ),
+      P`M${cx - 76 * s} ${baseY} C${cx - 76 * s} ${baseY - 72 * s} ${cx + 76 * s} ${baseY - 72 * s} ${cx + 76 * s} ${baseY} Z`,
       svgRect(cx - 94 * s, baseY - 14 * s, 188 * s, 32 * s, 14 * s),
     ].join('');
   }
@@ -119,7 +91,7 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
   if (accessory === 'goggles') {
     const y = topY + 28 * s;
     return [
-      svgPath(`M${round1(cx - 102 * s)} ${round1(y)} H${round1(cx + 102 * s)}`, 'none'),
+      PN`M${cx - 102 * s} ${y} H${cx + 102 * s}`,
       svgCircle(cx - 52 * s, y, 32 * s),
       svgCircle(cx + 52 * s, y, 32 * s),
       svgCircle(cx - 52 * s, y, 20 * s),
@@ -130,13 +102,8 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
   if (accessory === 'beanie') {
     const baseY = topY + 18 * s;
     return [
-      svgPath(
-        `M${round1(cx - 88 * s)} ${round1(baseY)} C${round1(cx - 86 * s)} ${round1(baseY - 108 * s)} ${round1(cx + 86 * s)} ${round1(baseY - 108 * s)} ${round1(cx + 88 * s)} ${round1(baseY)} Z`
-      ),
-      svgPath(
-        `M${round1(cx - 38 * s)} ${round1(baseY - 14 * s)} Q${round1(cx - 28 * s)} ${round1(baseY - 68 * s)} ${round1(cx)} ${round1(baseY - 82 * s)} Q${round1(cx + 28 * s)} ${round1(baseY - 68 * s)} ${round1(cx + 38 * s)} ${round1(baseY - 14 * s)}`,
-        'none'
-      ),
+      P`M${cx - 88 * s} ${baseY} C${cx - 86 * s} ${baseY - 108 * s} ${cx + 86 * s} ${baseY - 108 * s} ${cx + 88 * s} ${baseY} Z`,
+      PN`M${cx - 38 * s} ${baseY - 14 * s} Q${cx - 28 * s} ${baseY - 68 * s} ${cx} ${baseY - 82 * s} Q${cx + 28 * s} ${baseY - 68 * s} ${cx + 38 * s} ${baseY - 14 * s}`,
       svgRect(cx - 98 * s, baseY - 20 * s, 196 * s, 36 * s, 16 * s),
       svgCircle(cx, baseY - 98 * s, 26 * s),
     ].join('');
@@ -146,19 +113,14 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
     const baseY = topY + 14 * s;
     return [
       svgEllipse(cx + 12 * s, baseY - 22 * s, 118 * s, 44 * s, -8),
-      svgPath(
-        `M${round1(cx + 10 * s)} ${round1(baseY - 66 * s)} Q${round1(cx + 24 * s)} ${round1(baseY - 94 * s)} ${round1(cx + 38 * s)} ${round1(baseY - 88 * s)}`,
-        'none'
-      ),
+      PN`M${cx + 10 * s} ${baseY - 66 * s} Q${cx + 24 * s} ${baseY - 94 * s} ${cx + 38 * s} ${baseY - 88 * s}`,
     ].join('');
   }
 
   if (accessory === 'crescent_crown') {
     const baseY = topY + 12 * s;
     return [
-      svgPath(
-        `M${round1(cx - 84 * s)} ${round1(baseY)} Q${round1(cx)} ${round1(baseY - 24 * s)} ${round1(cx + 84 * s)} ${round1(baseY)} L${round1(cx + 68 * s)} ${round1(baseY - 46 * s)} L${round1(cx + 28 * s)} ${round1(baseY - 24 * s)} L${round1(cx)} ${round1(baseY - 56 * s)} L${round1(cx - 28 * s)} ${round1(baseY - 24 * s)} L${round1(cx - 68 * s)} ${round1(baseY - 46 * s)} Z`
-      ),
+      P`M${cx - 84 * s} ${baseY} Q${cx} ${baseY - 24 * s} ${cx + 84 * s} ${baseY} L${cx + 68 * s} ${baseY - 46 * s} L${cx + 28 * s} ${baseY - 24 * s} L${cx} ${baseY - 56 * s} L${cx - 28 * s} ${baseY - 24 * s} L${cx - 68 * s} ${baseY - 46 * s} Z`,
       svgCrescent(cx, baseY - 96 * s, 28 * s),
       svgStar(cx + 24 * s, baseY - 102 * s, 14 * s),
     ].join('');
@@ -168,13 +130,8 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
     const baseY = topY + 18 * s;
     return [
       svgEllipse(cx, baseY, 152 * s, 34 * s),
-      svgPath(
-        `M${round1(cx - 82 * s)} ${round1(baseY - 4 * s)} C${round1(cx - 76 * s)} ${round1(baseY - 92 * s)} ${round1(cx + 76 * s)} ${round1(baseY - 92 * s)} ${round1(cx + 82 * s)} ${round1(baseY - 4 * s)} Z`
-      ),
-      svgPath(
-        `M${round1(cx - 80 * s)} ${round1(baseY - 26 * s)} Q${round1(cx)} ${round1(baseY - 14 * s)} ${round1(cx + 80 * s)} ${round1(baseY - 26 * s)}`,
-        'none'
-      ),
+      P`M${cx - 82 * s} ${baseY - 4 * s} C${cx - 76 * s} ${baseY - 92 * s} ${cx + 76 * s} ${baseY - 92 * s} ${cx + 82 * s} ${baseY - 4 * s} Z`,
+      PN`M${cx - 80 * s} ${baseY - 26 * s} Q${cx} ${baseY - 14 * s} ${cx + 80 * s} ${baseY - 26 * s}`,
       svgFlower(cx + 58 * s, baseY - 32 * s, 0.72 * s, 5),
     ].join('');
   }
@@ -188,27 +145,17 @@ export function renderHeadAccessory(accessory: string, cx: number, topY: number,
 export function renderSideProp(prop: string, px: number, py: number, complexity: ColoringComplexity): string {
   if (prop === 'balloon') {
     return [
-      svgPath(
-        `M${round1(px)} ${round1(py + 20)} Q${round1(px + 24)} ${round1(py + 95)} ${round1(px - 10)} ${round1(py + 165)}`,
-        'none'
-      ),
+      PN`M${px} ${py + 20} Q${px + 24} ${py + 95} ${px - 10} ${py + 165}`,
       svgEllipse(px, py - 58, 72, 92, -6),
-      svgPath(
-        `M${round1(px - 14)} ${round1(py + 34)} L${round1(px)} ${round1(py + 22)} L${round1(px + 14)} ${round1(py + 34)} Z`
-      ),
+      P`M${px - 14} ${py + 34} L${px} ${py + 22} L${px + 14} ${py + 34} Z`,
       complexity >= 2 ? svgStar(px - 8, py - 65, 24) : svgCircle(px - 22, py - 88, 14),
     ].join('');
   }
 
   if (prop === 'ice_cream' || prop === 'cupcake') {
     return [
-      svgPath(
-        `M${round1(px - 44)} ${round1(py)} L${round1(px)} ${round1(py + 115)} L${round1(px + 44)} ${round1(py)} Z`
-      ),
-      svgPath(
-        `M${round1(px - 26)} ${round1(py + 40)} H${round1(px + 26)} M${round1(px - 14)} ${round1(py + 75)} H${round1(px + 14)}`,
-        'none'
-      ),
+      P`M${px - 44} ${py} L${px} ${py + 115} L${px + 44} ${py} Z`,
+      PN`M${px - 26} ${py + 40} H${px + 26} M${px - 14} ${py + 75} H${px + 14}`,
       svgCircle(px, py - 24, 48),
       complexity >= 2 ? svgCircle(px, py - 76, 36) : '',
       svgCircle(px + 4, py - (complexity >= 2 ? 116 : 76), 14),
@@ -217,23 +164,16 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
 
   if (prop === 'flower_bouquet' || prop === 'tulip') {
     return [
-      svgPath(
-        `M${round1(px)} ${round1(py - 28)} Q${round1(px + 12)} ${round1(py + 55)} ${round1(px)} ${round1(py + 135)}`,
-        'none'
-      ),
-      svgPath(
-        `M${round1(px)} ${round1(py + 55)} C${round1(px - 56)} ${round1(py + 24)} ${round1(px - 48)} ${round1(py + 88)} ${round1(px)} ${round1(py + 82)} Z`
-      ),
-      svgPath(
-        `M${round1(px)} ${round1(py + 62)} C${round1(px + 56)} ${round1(py + 32)} ${round1(px + 48)} ${round1(py + 96)} ${round1(px)} ${round1(py + 88)} Z`
-      ),
+      PN`M${px} ${py - 28} Q${px + 12} ${py + 55} ${px} ${py + 135}`,
+      P`M${px} ${py + 55} C${px - 56} ${py + 24} ${px - 48} ${py + 88} ${px} ${py + 82} Z`,
+      P`M${px} ${py + 62} C${px + 56} ${py + 32} ${px + 48} ${py + 96} ${px} ${py + 88} Z`,
       svgFlower(px, py - 46, 1.15, complexity === 3 ? 6 : 5),
     ].join('');
   }
 
   if (prop === 'star_wand' || prop === 'rainbow_wand') {
     return [
-      svgPath(`M${round1(px - 28)} ${round1(py + 125)} L${round1(px + 14)} ${round1(py - 32)}`, 'none'),
+      PN`M${px - 28} ${py + 125} L${px + 14} ${py - 32}`,
       svgStar(px + 18, py - 56, 56),
       svgStar(px + 18, py - 56, 26),
       complexity >= 2 ? svgSparkle(px - 34, py - 95, 20) : '',
@@ -244,15 +184,12 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
     return [
       svgCircle(px, py + 55, 52),
       svgCircle(px, py + 12, 30),
-      svgPath(`M${round1(px)} ${round1(py + 24)} V${round1(py + 106)}`, 'none'),
+      PN`M${px} ${py + 24} V${py + 106}`,
       svgCircle(px - 22, py + 52, 11),
       svgCircle(px + 22, py + 52, 11),
       svgCircle(px - 18, py + 82, 9),
       svgCircle(px + 18, py + 82, 9),
-      svgPath(
-        `M${round1(px - 14)} ${round1(py - 12)} L${round1(px - 26)} ${round1(py - 32)} M${round1(px + 14)} ${round1(py - 12)} L${round1(px + 26)} ${round1(py - 32)}`,
-        'none'
-      ),
+      PN`M${px - 14} ${py - 12} L${px - 26} ${py - 32} M${px + 14} ${py - 12} L${px + 26} ${py - 32}`,
     ].join('');
   }
 
@@ -260,13 +197,9 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
     return [
       svgRect(px - 62, py - 10, 124, 108, 14),
       svgRect(px - 70, py - 34, 140, 32, 10),
-      svgPath(`M${round1(px)} ${round1(py - 34)} V${round1(py + 98)}`, 'none'),
-      svgPath(
-        `M${round1(px - 8)} ${round1(py - 38)} C${round1(px - 52)} ${round1(py - 84)} ${round1(px - 62)} ${round1(py - 40)} ${round1(px - 8)} ${round1(py - 38)} Z`
-      ),
-      svgPath(
-        `M${round1(px + 8)} ${round1(py - 38)} C${round1(px + 52)} ${round1(py - 84)} ${round1(px + 62)} ${round1(py - 40)} ${round1(px + 8)} ${round1(py - 38)} Z`
-      ),
+      PN`M${px} ${py - 34} V${py + 98}`,
+      P`M${px - 8} ${py - 38} C${px - 52} ${py - 84} ${px - 62} ${py - 40} ${px - 8} ${py - 38} Z`,
+      P`M${px + 8} ${py - 38} C${px + 52} ${py - 84} ${px + 62} ${py - 40} ${px + 8} ${py - 38} Z`,
     ].join('');
   }
 
@@ -275,23 +208,15 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
       svgRect(px - 20, py - 78, 40, 26, 6),
       svgRect(px - 24, py - 54, 48, 40, 8),
       svgCircle(px, py + 32, 58),
-      svgPath(
-        `M${round1(px - 54)} ${round1(py + 30)} Q${round1(px)} ${round1(py + 48)} ${round1(px + 54)} ${round1(py + 30)}`,
-        'none'
-      ),
+      PN`M${px - 54} ${py + 30} Q${px} ${py + 48} ${px + 54} ${py + 30}`,
       svgHeart(px, py + 40, 22),
     ].join('');
   }
 
   if (prop === 'crystal_gem') {
     return [
-      svgPath(
-        `M${round1(px)} ${round1(py - 72)} L${round1(px + 56)} ${round1(py - 12)} L${round1(px + 38)} ${round1(py + 96)} H${round1(px - 38)} L${round1(px - 56)} ${round1(py - 12)} Z`
-      ),
-      svgPath(
-        `M${round1(px - 56)} ${round1(py - 12)} H${round1(px + 56)} M${round1(px)} ${round1(py - 72)} L${round1(px - 22)} ${round1(py - 12)} L${round1(px)} ${round1(py + 96)} M${round1(px)} ${round1(py - 72)} L${round1(px + 22)} ${round1(py - 12)} L${round1(px)} ${round1(py + 96)}`,
-        'none'
-      ),
+      P`M${px} ${py - 72} L${px + 56} ${py - 12} L${px + 38} ${py + 96} H${px - 38} L${px - 56} ${py - 12} Z`,
+      PN`M${px - 56} ${py - 12} H${px + 56} M${px} ${py - 72} L${px - 22} ${py - 12} L${px} ${py + 96} M${px} ${py - 72} L${px + 22} ${py - 12} L${px} ${py + 96}`,
     ].join('');
   }
 
@@ -299,20 +224,15 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
     return prop === 'starfish'
       ? [svgStar(px, py + 30, 68, 28, 5), svgCircle(px, py + 30, 14)].join('')
       : [
-          svgPath(
-            `M${round1(px - 68)} ${round1(py + 65)} C${round1(px - 82)} ${round1(py - 28)} ${round1(px + 82)} ${round1(py - 28)} ${round1(px + 68)} ${round1(py + 65)} H${round1(px - 68)} Z`
-          ),
-          svgPath(
-            `M${round1(px)} ${round1(py + 65)} L${round1(px - 36)} ${round1(py - 2)} M${round1(px)} ${round1(py + 65)} V${round1(py - 10)} M${round1(px)} ${round1(py + 65)} L${round1(px + 36)} ${round1(py - 2)}`,
-            'none'
-          ),
+          P`M${px - 68} ${py + 65} C${px - 82} ${py - 28} ${px + 82} ${py - 28} ${px + 68} ${py + 65} H${px - 68} Z`,
+          PN`M${px} ${py + 65} L${px - 36} ${py - 2} M${px} ${py + 65} V${py - 10} M${px} ${py + 65} L${px + 36} ${py - 2}`,
           svgCircle(px, py + 42, 20),
         ].join('');
   }
 
   if (prop === 'bubble_wand') {
     return [
-      svgPath(`M${round1(px)} ${round1(py + 120)} V${round1(py + 10)}`, 'none'),
+      PN`M${px} ${py + 120} V${py + 10}`,
       svgCircle(px, py - 18, 30),
       svgCircle(px - 24, py - 88, 26),
       svgCircle(px + 22, py - 135, 34),
@@ -327,9 +247,7 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
   if (prop === 'fish_friends') {
     const f = (fx: number, fy: number, s: number) =>
       [
-        svgPath(
-          `M${round1(fx + 38 * s)} ${round1(fy)} L${round1(fx + 74 * s)} ${round1(fy - 26 * s)} V${round1(fy + 26 * s)} Z`
-        ),
+        P`M${fx + 38 * s} ${fy} L${fx + 74 * s} ${fy - 26 * s} V${fy + 26 * s} Z`,
         svgEllipse(fx, fy, 48 * s, 30 * s),
         svgCircle(fx - 20 * s, fy - 5 * s, 7 * s, '#2B241D', true),
       ].join('');
@@ -338,29 +256,17 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
 
   if (prop === 'kite') {
     return [
-      svgPath(
-        `M${round1(px)} ${round1(py + 28)} Q${round1(px + 28)} ${round1(py + 96)} ${round1(px - 18)} ${round1(py + 158)}`,
-        'none'
-      ),
-      svgPath(
-        `M${round1(px)} ${round1(py - 120)} L${round1(px + 66)} ${round1(py - 46)} L${round1(px)} ${round1(py + 44)} L${round1(px - 66)} ${round1(py - 46)} Z`
-      ),
-      svgPath(
-        `M${round1(px)} ${round1(py - 120)} V${round1(py + 44)} M${round1(px - 66)} ${round1(py - 46)} H${round1(px + 66)}`,
-        'none'
-      ),
+      PN`M${px} ${py + 28} Q${px + 28} ${py + 96} ${px - 18} ${py + 158}`,
+      P`M${px} ${py - 120} L${px + 66} ${py - 46} L${px} ${py + 44} L${px - 66} ${py - 46} Z`,
+      PN`M${px} ${py - 120} V${py + 44} M${px - 66} ${py - 46} H${px + 66}`,
       svgHeart(px + 16, py + 110, 18),
     ].join('');
   }
 
   if (prop === 'giant_brush') {
     return [
-      svgPath(
-        `M${round1(px - 22)} ${round1(py + 135)} L${round1(px + 24)} ${round1(py - 32)} L${round1(px + 42)} ${round1(py - 22)} L${round1(px - 4)} ${round1(py + 142)} Z`
-      ),
-      svgPath(
-        `M${round1(px + 18)} ${round1(py - 32)} C${round1(px + 20)} ${round1(py - 92)} ${round1(px + 72)} ${round1(py - 110)} ${round1(px + 68)} ${round1(py - 60)} C${round1(px + 64)} ${round1(py - 28)} ${round1(px + 44)} ${round1(py - 18)} ${round1(px + 18)} ${round1(py - 32)} Z`
-      ),
+      P`M${px - 22} ${py + 135} L${px + 24} ${py - 32} L${px + 42} ${py - 22} L${px - 4} ${py + 142} Z`,
+      P`M${px + 18} ${py - 32} C${px + 20} ${py - 92} ${px + 72} ${py - 110} ${px + 68} ${py - 60} C${px + 64} ${py - 28} ${px + 44} ${py - 18} ${px + 18} ${py - 32} Z`,
       svgEllipse(px - 12, py + 112, 48, 34, -18),
       svgCircle(px - 26, py + 106, 8),
       svgCircle(px - 4, py + 120, 8),
@@ -369,10 +275,8 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
 
   if (prop === 'lantern') {
     return [
-      svgPath(`M${round1(px)} ${round1(py - 95)} V${round1(py - 46)}`, 'none'),
-      svgPath(
-        `M${round1(px - 36)} ${round1(py - 46)} H${round1(px + 36)} L${round1(px + 52)} ${round1(py - 20)} H${round1(px - 52)} Z`
-      ),
+      PN`M${px} ${py - 95} V${py - 46}`,
+      P`M${px - 36} ${py - 46} H${px + 36} L${px + 52} ${py - 20} H${px - 52} Z`,
       svgRect(px - 42, py - 20, 84, 96, 16),
       svgRect(px - 48, py + 76, 96, 22, 8),
       svgHeart(px, py + 28, 22),
@@ -382,10 +286,8 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
 
   if (prop === 'magic_book') {
     return [
-      svgPath(
-        `M${round1(px - 76)} ${round1(py + 4)} Q${round1(px - 36)} ${round1(py - 16)} ${round1(px)} ${round1(py + 12)} Q${round1(px + 36)} ${round1(py - 16)} ${round1(px + 76)} ${round1(py + 4)} V${round1(py + 96)} Q${round1(px + 36)} ${round1(py + 76)} ${round1(px)} ${round1(py + 102)} Q${round1(px - 36)} ${round1(py + 76)} ${round1(px - 76)} ${round1(py + 96)} Z`
-      ),
-      svgPath(`M${round1(px)} ${round1(py + 12)} V${round1(py + 102)}`, 'none'),
+      P`M${px - 76} ${py + 4} Q${px - 36} ${py - 16} ${px} ${py + 12} Q${px + 36} ${py - 16} ${px + 76} ${py + 4} V${py + 96} Q${px + 36} ${py + 76} ${px} ${py + 102} Q${px - 36} ${py + 76} ${px - 76} ${py + 96} Z`,
+      PN`M${px} ${py + 12} V${py + 102}`,
       svgStar(px, py - 46, 30),
       svgSparkle(px - 46, py - 74, 16),
     ].join('');
@@ -395,27 +297,16 @@ export function renderSideProp(prop: string, px: number, py: number, complexity:
     return [
       svgRect(px - 58, py + 18, 116, 76, 8),
       svgRect(px - 30, py - 34, 60, 56, 6),
-      svgPath(
-        `M${round1(px - 36)} ${round1(py - 34)} L${round1(px)} ${round1(py - 84)} L${round1(px + 36)} ${round1(py - 34)} Z`
-      ),
-      svgPath(
-        `M${round1(px)} ${round1(py - 84)} V${round1(py - 122)} L${round1(px + 34)} ${round1(py - 108)} L${round1(px)} ${round1(py - 96)} Z`
-      ),
-      svgPath(
-        `M${round1(px - 18)} ${round1(py + 94)} V${round1(py + 58)} A18 18 0 0 1 ${round1(px + 18)} ${round1(py + 58)} V${round1(py + 94)} Z`
-      ),
+      P`M${px - 36} ${py - 34} L${px} ${py - 84} L${px + 36} ${py - 34} Z`,
+      P`M${px} ${py - 84} V${py - 122} L${px + 34} ${py - 108} L${px} ${py - 96} Z`,
+      P`M${px - 18} ${py + 94} V${py + 58} A18 18 0 0 1 ${px + 18} ${py + 58} V${py + 94} Z`,
     ].join('');
   }
 
   if (prop === 'watering_can') {
     return [
-      svgPath(
-        `M${round1(px - 24)} ${round1(py - 2)} C${round1(px - 32)} ${round1(py - 56)} ${round1(px + 32)} ${round1(py - 56)} ${round1(px + 26)} ${round1(py - 2)}`,
-        'none'
-      ),
-      svgPath(
-        `M${round1(px - 42)} ${round1(py + 46)} L${round1(px - 88)} ${round1(py - 12)} L${round1(px - 72)} ${round1(py - 26)} L${round1(px - 34)} ${round1(py + 18)} Z`
-      ),
+      PN`M${px - 24} ${py - 2} C${px - 32} ${py - 56} ${px + 32} ${py - 56} ${px + 26} ${py - 2}`,
+      P`M${px - 42} ${py + 46} L${px - 88} ${py - 12} L${px - 72} ${py - 26} L${px - 34} ${py + 18} Z`,
       svgRect(px - 42, py - 4, 84, 92, 16),
       svgHeart(px, py + 42, 20),
     ].join('');

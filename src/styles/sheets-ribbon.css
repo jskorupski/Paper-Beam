@@ -6,6 +6,7 @@
   gap: var(--touch-gap);
   padding: 0;
   border: none;
+  border-radius: 16px;
   background: transparent;
   box-shadow: none;
   flex-shrink: 0;
@@ -17,7 +18,7 @@
   height: 56px;
   min-height: 56px;
   padding: 0 12px;
-  border-radius: 16px;
+  border-radius: 14px;
   gap: 7px;
 }
 
@@ -92,14 +93,6 @@ html[data-theme="dark"] .sheets-new-btn {
 }
 
 /* Unified 1-Tap Sheets Browser (`#gallery-dialog-card`) */
-.gallery-dialog-card {
-  width: min(calc(100vw - 32px), 1020px);
-  height: min(calc(var(--app-height, 100dvh) - 32px), calc(100dvh - 32px), 840px);
-  max-height: min(calc(var(--app-height, 100dvh) - 16px), calc(100dvh - 16px));
-  padding: 16px;
-  gap: 12px;
-}
-
 .gallery-header {
   display: flex;
   flex-wrap: wrap;
@@ -167,7 +160,7 @@ html[data-theme="dark"] .sheets-new-btn {
   min-height: 56px;
   height: 56px;
   padding: 0 14px;
-  border-radius: 14px;
+  border-radius: 12px;
   font-size: 13px;
   font-weight: 800;
   background: var(--birch-light);
@@ -181,30 +174,12 @@ html[data-theme="dark"] .sheets-new-btn {
   color: var(--ceramic-cream);
 }
 
-.gallery-new-btn {
-  height: 56px;
-  min-height: 56px;
-  padding: 0 14px;
-}
-
-.gallery-grid {
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 14px;
-  align-content: start;
-}
-
 .gallery-card.is-current {
   border-color: var(--terracotta);
   border-width: 2.5px;
   box-shadow:
     0 4px 0 var(--terracotta-soft),
     0 8px 18px rgba(217, 93, 57, 0.14);
-}
-
-.gallery-thumb-btn {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 4 / 3;
 }
 
 .gallery-thumb-placeholder {
@@ -352,11 +327,15 @@ html[data-theme="dark"] .sheets-new-btn {
 
 /* Phones & Phone Landscape */
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
+  .sheets-nav-pill {
+    border-radius: 14px;
+  }
+
   .sheets-pill-btn {
     min-width: 44px;
     min-height: 44px;
     height: 44px;
-    border-radius: 13px;
+    border-radius: 12px;
   }
 
   .sheets-new-btn {
@@ -408,7 +387,6 @@ html[data-theme="dark"] .sheets-new-btn {
     width: calc(100vw - 12px);
     height: min(calc(var(--app-height, 100dvh) - 12px), calc(100dvh - 12px));
     padding: 8px;
-    gap: 8px;
   }
 
   .gallery-header {
@@ -444,6 +422,7 @@ html[data-theme="dark"] .sheets-new-btn {
   }
 
   .gallery-card {
+    border-radius: 16px;
     padding: 5px;
     gap: 6px;
   }
@@ -528,34 +507,6 @@ html[data-theme="dark"] .sheets-new-btn {
     padding: 0 9px;
     gap: 4px;
   }
-}
-
-/* Subtle cue when painting on a lower layer underneath a populated visible upper layer */
-#btn-layers[data-layer-under="true"]:not(.active) {
-  background: var(--honey-soft);
-  border-color: var(--honey);
-  color: var(--tier-create-ink);
-  box-shadow:
-    0 0 0 1.5px var(--honey),
-    0 2px 0 var(--tier-create-lip);
-}
-
-body.high-contrast #btn-layers[data-layer-under="true"]:not(.active) {
-  background: var(--honey-soft);
-  border-color: #1b365d;
-  color: #10203a;
-  box-shadow:
-    0 0 0 1.5px #1b365d,
-    0 2px 0 #1b365d;
-}
-
-:root[data-theme="dark"] body.high-contrast #btn-layers[data-layer-under="true"]:not(.active) {
-  background: #3c2f14;
-  border-color: #ffe082;
-  color: #ffffff;
-  box-shadow:
-    0 0 0 1.5px #ffe082,
-    0 2px 0 #b89635;
 }
 
 /* Narrow phones <= 384px: 1-col generous browser cards prevent Hold-to-Delete wrap */

@@ -7,7 +7,6 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Unicorn & Rainbow',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M220 930 A580 580 0 0 1 1380 930 Z"/>
         <path d="M295 930 A505 505 0 0 1 1305 930 Z"/>
         <path d="M370 930 A430 430 0 0 1 1230 930 Z"/>
@@ -36,8 +35,7 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <ellipse cx="800" cy="592" rx="145" ry="88"/>
         <circle cx="745" cy="568" r="10" fill="#2B241D" stroke="none"/>
         <circle cx="855" cy="568" r="10" fill="#2B241D" stroke="none"/>
-        <path d="M745 615 Q800 655 855 615" fill="none"/>
-      </g>`,
+        <path d="M745 615 Q800 655 855 615" fill="none"/>`,
   },
   {
     id: 'fantasy-castle',
@@ -45,7 +43,6 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Fairy Castle',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M165 255 C135 255 120 220 150 198 C155 155 210 135 250 160 C285 130 350 145 365 190 C405 195 420 245 380 265 H185 Z"/>
         <path d="M1200 275 C1170 275 1155 240 1185 218 C1190 175 1245 155 1285 180 C1320 150 1385 165 1400 210 C1440 215 1455 265 1415 285 H1220 Z"/>
         <path d="M235 340 L250 375 L285 390 L250 405 L235 440 L220 405 L185 390 L220 375 Z"/>
@@ -72,8 +69,7 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M740 675 V925 M800 650 V925 M860 675 V925" fill="none"/>
         <path d="M680 925 L625 1075 H975 L920 925 Z"/>
         <path d="M665 965 H935 M650 1005 H950 M638 1042 H962" fill="none"/>
-        <path d="M655 775 L675 945 M945 775 L925 945" fill="none"/>
-      </g>`,
+        <path d="M655 775 L675 945 M945 775 L925 945" fill="none"/>`,
   },
   {
     id: 'fantasy-dragon',
@@ -81,7 +77,6 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Friendly Baby Dragon',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <ellipse cx="780" cy="1010" rx="465" ry="62"/>
         <path d="M575 545 C425 415 290 465 305 635 C345 615 385 655 410 705 C455 685 495 715 535 745 Z"/>
         <path d="M555 595 Q415 535 335 610 M550 645 Q445 630 410 700" fill="none"/>
@@ -111,8 +106,7 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M720 495 Q780 532 840 495" fill="none"/>
         <path d="M815 508 L828 530 L842 500" fill="none"/>
         <path d="M565 445 C475 375 355 405 345 480 C390 470 420 515 475 510 C520 505 545 475 565 445 Z"/>
-        <path d="M525 450 C475 415 425 435 420 475 C455 475 495 480 525 450 Z"/>
-      </g>`,
+        <path d="M525 450 C475 415 425 435 420 475 C455 475 495 480 525 450 Z"/>`,
   },
   {
     id: 'fantasy-mermaid',
@@ -120,7 +114,6 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Mermaid & Seashell',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M110 950 Q450 895 800 950 Q1150 1005 1490 940 V1090 H110 Z"/>
         <circle cx="245" cy="300" r="34"/>
         <circle cx="295" cy="215" r="22"/>
@@ -157,8 +150,7 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M1230 815 L1262 885 L1338 895 L1282 945 L1296 1020 L1230 982 L1164 1020 L1178 945 L1122 895 L1198 885 Z"/>
         <circle cx="1210" cy="915" r="7" fill="#2B241D" stroke="none"/>
         <circle cx="1250" cy="915" r="7" fill="#2B241D" stroke="none"/>
-        <path d="M1212 942 Q1230 958 1248 942" fill="none"/>
-      </g>`,
+        <path d="M1212 942 Q1230 958 1248 942" fill="none"/>`,
   },
   {
     id: 'fantasy-mushroom',
@@ -166,7 +158,6 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Fairy Mushroom House',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M1010 345 L1020 205 H1110 L1095 365 Z"/>
         <rect x="1005" y="185" width="115" height="32" rx="12"/>
         <circle cx="1105" cy="145" r="32"/>
@@ -207,8 +198,7 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="1240" cy="825" r="30"/>
         <circle cx="1175" cy="865" r="30"/>
         <circle cx="1225" cy="865" r="30"/>
-        <circle cx="1200" cy="832" r="24"/>
-      </g>`,
+        <circle cx="1200" cy="832" r="24"/>`,
   },
   {
     id: 'fantasy-pegasus',
@@ -216,7 +206,6 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Starry Pegasus',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M250 140 A105 105 0 1 0 325 310 A80 80 0 1 1 250 140 Z"/>
         <path d="M1265 180 L1295 250 L1370 260 L1315 310 L1328 385 L1265 350 L1202 385 L1215 310 L1160 260 L1235 250 Z"/>
         <path d="M510 155 L525 195 L565 210 L525 225 L510 265 L495 225 L455 210 L495 195 Z"/>
@@ -242,7 +231,6 @@ export const FANTASY_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M965 1025 C915 1025 895 965 940 935 C935 875 1005 835 1065 865 C1115 820 1205 835 1230 895 C1295 890 1335 960 1285 1010 C1285 1035 1250 1045 1205 1035 H990 Z"/>
         <path d="M625 785 L540 935 L425 910 L445 965 L565 985 L685 835 Z"/>
         <path d="M895 795 L1035 975 H1095 L965 785 Z"/>
-        <path d="M445 965 L465 918 M1018 945 H1078" fill="none"/>
-      </g>`,
+        <path d="M445 965 L465 918 M1018 945 H1078" fill="none"/>`,
   },
 ];

@@ -46,13 +46,13 @@ export interface TransformStickerPatch {
 export class StickerLayerManager {
   readonly instances: StickerInstance[] = [];
   readonly customAssets = new Map<string, StickerAsset>();
-  private readonly lruCache = new Map<string, CachedStickerCanvas>();
-  private nextInstanceSeq = 1;
+  readonly #lruCache = new Map<string, CachedStickerCanvas>();
+  #nextInstanceSeq = 1;
 
   registerCustomAsset(asset: StickerAsset): void {
     const finish = sanitizeStickerFinish(asset.finish);
     this.customAssets.set(asset.id, finish === asset.finish ? asset : { ...asset, finish });
-    this.invalidateCacheForAsset(asset.id);
+    this.#invalidateCacheForAsset(asset.id);
   }
 
   getCustomAsset(assetId: string): StickerAsset | undefined {
@@ -75,12 +75,12 @@ export class StickerLayerManager {
     this.customAssets.set(assetId, { ...existing, trayVisible: false });
   }
 
-  private advanceInstanceSeqFromId(instanceId: string): void {
+  #advanceInstanceSeqFromId(instanceId: string): void {
     const match = /^stk-inst-(\d+)$/.exec(instanceId);
     if (!match) return;
     const seq = Number.parseInt(match[1], 10);
-    if (Number.isFinite(seq) && seq >= this.nextInstanceSeq) {
-      this.nextInstanceSeq = seq + 1;
+    if (Number.isFinite(seq) && seq >= this.#nextInstanceSeq) {
+      this.#nextInstanceSeq = seq + 1;
     }
   }
 
@@ -88,12 +88,12 @@ export class StickerLayerManager {
     const custom = this.customAssets.get(input.assetId);
     let instanceId = input.instanceId;
     if (instanceId) {
-      this.advanceInstanceSeqFromId(instanceId);
+      this.#advanceInstanceSeqFromId(instanceId);
     } else {
-      while (this.instances.some((item) => item.instanceId === `stk-inst-${this.nextInstanceSeq}`)) {
-        this.nextInstanceSeq += 1;
+      while (this.instances.some((item) => item.instanceId === `stk-inst-${this.#nextInstanceSeq}`)) {
+        this.#nextInstanceSeq += 1;
       }
-      instanceId = `stk-inst-${this.nextInstanceSeq++}`;
+      instanceId = `stk-inst-${this.#nextInstanceSeq++}`;
     }
     const scale = Math.max(0.15, Math.min(3.0, input.scale ?? 1));
     const rotationRad = Number.isFinite(input.rotationRad) ? (input.rotationRad ?? 0) : 0;
@@ -166,7 +166,7 @@ export class StickerLayerManager {
   setInstances(next: readonly StickerInstance[]): void {
     this.instances.length = 0;
     for (const item of next) {
-      this.advanceInstanceSeqFromId(item.instanceId);
+      this.#advanceInstanceSeqFromId(item.instanceId);
       this.instances.push({ ...item, finish: sanitizeStickerFinish(item.finish) });
     }
   }
@@ -190,7 +190,7 @@ export class StickerLayerManager {
     for (let i = this.instances.length - 1; i >= 0; i--) {
       const inst = this.instances[i];
       if (!inst) continue;
-      const mode = this.hitTestInstanceInternal(inst, x, y, false, 1, Boolean(options?.opaqueOnly));
+      const mode = this.#hitTestInstanceInternal(inst, x, y, false, 1, Boolean(options?.opaqueOnly));
       if (mode) return inst;
     }
     return null;
@@ -204,10 +204,10 @@ export class StickerLayerManager {
   ): 'move' | 'scale' | 'rotate' | null {
     const inst = this.getInstanceById(instanceId);
     if (!inst) return null;
-    return this.hitTestInstanceInternal(inst, x, y, true, displayScale, false);
+    return this.#hitTestInstanceInternal(inst, x, y, true, displayScale, false);
   }
 
-  private hitTestInstanceInternal(
+  #hitTestInstanceInternal(
     inst: StickerInstance,
     x: number,
     y: number,
@@ -223,7 +223,7 @@ export class StickerLayerManager {
       includeHandles,
       displayScale,
       opaqueOnly,
-      getCachedCanvas: () => this.getOrRasterizeCanvas(inst.assetId, inst.finish),
+      getCachedCanvas: () => this.#getOrRasterizeCanvas(inst.assetId, inst.finish),
     });
   }
 
@@ -257,17 +257,17 @@ export class StickerLayerManager {
     this.clampInstancesToBounds(width, height);
   }
 
-  private resolveCacheKey(assetId: string, finish: StickerFinish): string {
+  #resolveCacheKey(assetId: string, finish: StickerFinish): string {
     const custom = this.customAssets.get(assetId);
     return custom ? custom.id : `${assetId}::${finish}`;
   }
 
-  private intersectsDirtyClips(
+  #intersectsDirtyClips(
     inst: StickerInstance,
     dirtyClips: readonly { minX: number; minY: number; maxX: number; maxY: number }[]
   ): boolean {
-    const key = this.resolveCacheKey(inst.assetId, inst.finish);
-    const hit = this.lruCache.get(key);
+    const key = this.#resolveCacheKey(inst.assetId, inst.finish);
+    const hit = this.#lruCache.get(key);
     const dims = hit ?? this.getAssetDimensions(inst.assetId);
     const shadowPad = hit ? hit.shadowPad : STICKER_SHADOW_PAD_PX;
     return stickerIntersectsDirtyClips(inst, dims, shadowPad, dirtyClips);
@@ -282,10 +282,10 @@ export class StickerLayerManager {
     const hasClips = Boolean(dirtyClips && dirtyClips.length > 0);
     for (const inst of this.instances) {
       const isSelected = selectedInstanceId !== null && inst.instanceId === selectedInstanceId;
-      if (hasClips && !isSelected && dirtyClips && !this.intersectsDirtyClips(inst, dirtyClips)) {
+      if (hasClips && !isSelected && dirtyClips && !this.#intersectsDirtyClips(inst, dirtyClips)) {
         continue;
       }
-      const cached = this.getOrRasterizeCanvas(inst.assetId, inst.finish);
+      const cached = this.#getOrRasterizeCanvas(inst.assetId, inst.finish);
       if (!cached) continue;
 
       ctx.save();
@@ -308,23 +308,23 @@ export class StickerLayerManager {
   }
 
   getCacheSize(): number {
-    return this.lruCache.size;
+    return this.#lruCache.size;
   }
 
   getBackingStoreBytes(): number {
     let total = 0;
-    for (const entry of this.lruCache.values()) {
+    for (const entry of this.#lruCache.values()) {
       total += entry.canvas.width * entry.canvas.height * 4;
     }
     return total;
   }
 
   clearCache(): void {
-    for (const entry of this.lruCache.values()) {
+    for (const entry of this.#lruCache.values()) {
       entry.canvas.width = 0;
       entry.canvas.height = 0;
     }
-    this.lruCache.clear();
+    this.#lruCache.clear();
   }
 
   clearCustomAssets(): void {
@@ -337,58 +337,58 @@ export class StickerLayerManager {
     this.clearInstances();
   }
 
-  private invalidateCacheForAsset(assetId: string): void {
+  #invalidateCacheForAsset(assetId: string): void {
     const prefix = `${assetId}::`;
-    for (const key of [...this.lruCache.keys()]) {
+    for (const key of [...this.#lruCache.keys()]) {
       if (key === assetId || key.startsWith(prefix)) {
-        const entry = this.lruCache.get(key);
+        const entry = this.#lruCache.get(key);
         if (entry) {
           entry.canvas.width = 0;
           entry.canvas.height = 0;
         }
-        this.lruCache.delete(key);
+        this.#lruCache.delete(key);
       }
     }
   }
 
-  private insertCacheEntry(entry: CachedStickerCanvas): void {
-    if (this.lruCache.has(entry.key)) {
-      const old = this.lruCache.get(entry.key);
+  #insertCacheEntry(entry: CachedStickerCanvas): void {
+    if (this.#lruCache.has(entry.key)) {
+      const old = this.#lruCache.get(entry.key);
       if (old && old.canvas !== entry.canvas) {
         old.canvas.width = 0;
         old.canvas.height = 0;
       }
-      this.lruCache.delete(entry.key);
+      this.#lruCache.delete(entry.key);
     }
 
-    if (this.lruCache.size >= STICKER_CACHE_MAX_LRU) {
+    if (this.#lruCache.size >= STICKER_CACHE_MAX_LRU) {
       const activeKeys = new Set<string>();
       for (const inst of this.instances) {
-        activeKeys.add(this.resolveCacheKey(inst.assetId, inst.finish));
+        activeKeys.add(this.#resolveCacheKey(inst.assetId, inst.finish));
       }
       const cap = Math.min(STICKER_CACHE_ACTIVE_CAP, Math.max(STICKER_CACHE_MAX_LRU, activeKeys.size + 2));
-      for (const oldestKey of [...this.lruCache.keys()]) {
-        if (this.lruCache.size < cap) break;
-        if (activeKeys.has(oldestKey) && this.lruCache.size < STICKER_CACHE_ACTIVE_CAP) continue;
-        const oldest = this.lruCache.get(oldestKey);
+      for (const oldestKey of [...this.#lruCache.keys()]) {
+        if (this.#lruCache.size < cap) break;
+        if (activeKeys.has(oldestKey) && this.#lruCache.size < STICKER_CACHE_ACTIVE_CAP) continue;
+        const oldest = this.#lruCache.get(oldestKey);
         if (oldest) {
           oldest.canvas.width = 0;
           oldest.canvas.height = 0;
         }
-        this.lruCache.delete(oldestKey);
+        this.#lruCache.delete(oldestKey);
       }
     }
 
-    this.lruCache.set(entry.key, entry);
+    this.#lruCache.set(entry.key, entry);
   }
 
-  private getOrRasterizeCanvas(assetId: string, finish: StickerFinish): CachedStickerCanvas | null {
-    const key = this.resolveCacheKey(assetId, finish);
-    const hit = this.lruCache.get(key);
+  #getOrRasterizeCanvas(assetId: string, finish: StickerFinish): CachedStickerCanvas | null {
+    const key = this.#resolveCacheKey(assetId, finish);
+    const hit = this.#lruCache.get(key);
     if (hit) {
-      if (this.lruCache.size >= STICKER_CACHE_MAX_LRU) {
-        this.lruCache.delete(key);
-        this.lruCache.set(key, hit);
+      if (this.#lruCache.size >= STICKER_CACHE_MAX_LRU) {
+        this.#lruCache.delete(key);
+        this.#lruCache.set(key, hit);
       }
       return hit;
     }
@@ -420,7 +420,7 @@ export class StickerLayerManager {
           shadowPad: baked === rawCanvas ? 0 : STICKER_SHADOW_PAD_PX,
           alphaBytes,
         };
-        this.insertCacheEntry(entry);
+        this.#insertCacheEntry(entry);
         return entry;
       } catch {
         return null;
@@ -508,7 +508,7 @@ export class StickerLayerManager {
       shadowPad: baked === rawOutCanvas ? 0 : STICKER_SHADOW_PAD_PX,
       alphaBytes: extractAlphaChannel(dieCut.rgba),
     };
-    this.insertCacheEntry(entry);
+    this.#insertCacheEntry(entry);
     return entry;
   }
 }

@@ -6,6 +6,7 @@ import {
 } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
 import { isCompactTabletViewport, isPhoneViewport } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 
 export interface PanRailCallbacks {
   onTapFeedback: () => void;
@@ -17,76 +18,85 @@ export interface PanRailCallbacks {
  * plus scrub-time axis locking so orthogonal scrollbars never flicker (`CANVAS-PAN-01`).
  */
 export class PanRailController {
-  private railH: HTMLElement | null;
-  private railV: HTMLElement | null;
-  private trackH: HTMLElement | null;
-  private trackV: HTMLElement | null;
-  private thumbH: HTMLElement | null;
-  private thumbV: HTMLElement | null;
-  private prevVisibleH = false;
-  private prevVisibleV = false;
-  private activeScrubAxis: 'x' | 'y' | null = null;
-  private grabOffsetPx = 0;
-  private scrubTrackOrigin = 0;
-  private scrubTrackSpan = 1;
-  private scrubThumbPx = 44;
-  private trackSpanH = 0;
-  private trackSpanV = 0;
-  private lastThumbSizeH = '';
-  private lastThumbTxH = '';
-  private lastAriaNowH = '';
-  private lastThumbSizeV = '';
-  private lastThumbTyV = '';
-  private lastAriaNowV = '';
-  private lastGridW = 0;
-  private lastGridH = 0;
-  private lastMatW = 1;
-  private lastMatH = 1;
-  private lastLayout: PanRailLayoutResult | null = null;
-  private gestureActive = false;
-  private listenerAbort = new AbortController();
+  #railH: HTMLElement | null;
+  #railV: HTMLElement | null;
+  #trackH: HTMLElement | null;
+  #trackV: HTMLElement | null;
+  #thumbH: HTMLElement | null;
+  #thumbV: HTMLElement | null;
+  #prevVisibleH = false;
+  #prevVisibleV = false;
+  #activeScrubAxis: 'x' | 'y' | null = null;
+  #grabOffsetPx = 0;
+  #scrubTrackOrigin = 0;
+  #scrubTrackSpan = 1;
+  #scrubThumbPx = 44;
+  #trackSpanH = 0;
+  #trackSpanV = 0;
+  #lastThumbSizeH = '';
+  #lastThumbTxH = '';
+  #lastAriaNowH = '';
+  #lastThumbSizeV = '';
+  #lastThumbTyV = '';
+  #lastAriaNowV = '';
+  #lastGridW = 0;
+  #lastGridH = 0;
+  #lastMatW = 1;
+  #lastMatH = 1;
+  #lastLayout: PanRailLayoutResult | null = null;
+  #gestureActive = false;
+  #listenerAbort = new AbortController();
+
+  #shell: HTMLElement;
+  #viewportGrid: HTMLElement;
+  #stack: CanvasStack;
+  #callbacks: PanRailCallbacks;
 
   constructor(
-    private shell: HTMLElement,
-    private viewportGrid: HTMLElement,
+    shell: HTMLElement,
+    viewportGrid: HTMLElement,
     _paperMat: HTMLElement,
-    private stack: CanvasStack,
-    private callbacks: PanRailCallbacks
+    stack: CanvasStack,
+    callbacks: PanRailCallbacks
   ) {
-    this.railH = document.getElementById('pan-rail-h');
-    this.railV = document.getElementById('pan-rail-v');
-    this.trackH = this.railH?.querySelector<HTMLElement>('.pan-rail-track') ?? null;
-    this.trackV = this.railV?.querySelector<HTMLElement>('.pan-rail-track') ?? null;
-    this.thumbH = document.getElementById('pan-thumb-h');
-    this.thumbV = document.getElementById('pan-thumb-v');
-    this.bindControls();
+    this.#shell = shell;
+    this.#viewportGrid = viewportGrid;
+    this.#stack = stack;
+    this.#callbacks = callbacks;
+    this.#railH = byId('pan-rail-h');
+    this.#railV = byId('pan-rail-v');
+    this.#trackH = this.#railH?.querySelector<HTMLElement>('.pan-rail-track') ?? null;
+    this.#trackV = this.#railV?.querySelector<HTMLElement>('.pan-rail-track') ?? null;
+    this.#thumbH = byId('pan-thumb-h');
+    this.#thumbV = byId('pan-thumb-v');
+    this.#bindControls();
   }
 
   dispose(): void {
-    this.listenerAbort.abort();
-    this.activeScrubAxis = null;
-    this.railH?.classList.remove('is-dragging');
-    this.railV?.classList.remove('is-dragging');
+    this.#listenerAbort.abort();
+    this.#activeScrubAxis = null;
+    this.#railH?.classList.remove('is-dragging');
+    this.#railV?.classList.remove('is-dragging');
   }
 
   /** Locks rail visibility during active 2-finger pinch/pan so canvas layout never shifts mid-gesture. */
   setGestureActive(active: boolean): void {
-    if (this.gestureActive === active) return;
-    this.gestureActive = active;
+    if (this.#gestureActive === active) return;
+    this.#gestureActive = active;
     if (!active) this.sync();
   }
 
-  private isBlocked(): boolean {
-    return this.shell.dataset.strokeActive === 'true';
+  #isBlocked(): boolean {
+    return this.#shell.dataset.strokeActive === 'true';
   }
 
-  private getRailSlotPx(): number {
+  #getRailSlotPx(): number {
     return isPhoneViewport() || isCompactTabletViewport() ? 26 : 32;
   }
 
-  private getInnerGridSize(): { width: number; height: number } {
-    const gr = this.viewportGrid.getBoundingClientRect();
-    const cs = getComputedStyle(this.viewportGrid);
+  #getInnerGridSize(): { width: number; height: number } {
+    const gr = this.#viewportGrid.getBoundingClientRect();
+    const cs = getComputedStyle(this.#viewportGrid);
     const padX = (Number.parseFloat(cs.paddingLeft) || 0) + (Number.parseFloat(cs.paddingRight) || 0);
     const padY = (Number.parseFloat(cs.paddingTop) || 0) + (Number.parseFloat(cs.paddingBottom) || 0);
     return {
@@ -95,112 +105,118 @@ export class PanRailController {
     };
   }
 
-  private nudgeAxis(axis: 'x' | 'y', direction: -1 | 1): void {
-    if (this.isBlocked() || !this.lastLayout) return;
-    const zoom = this.stack.getZoom();
-    const pan = this.stack.getPan();
-    const dims = this.stack.getDimensions();
-    if (axis === 'x' && this.lastLayout.showH) {
-      const step = dims.width * this.lastLayout.thumbRatioX * 0.15;
+  #nudgeAxis(axis: 'x' | 'y', direction: -1 | 1): void {
+    if (this.#isBlocked() || !this.#lastLayout) return;
+    const zoom = this.#stack.getZoom();
+    const pan = this.#stack.getPan();
+    const dims = this.#stack.getDimensions();
+    if (axis === 'x' && this.#lastLayout.showH) {
+      const step = dims.width * this.#lastLayout.thumbRatioX * 0.15;
       const nextX = Math.max(
-        -this.lastLayout.maxPanX,
-        Math.min(this.lastLayout.maxPanX, pan.x - direction * step)
+        -this.#lastLayout.maxPanX,
+        Math.min(this.#lastLayout.maxPanX, pan.x - direction * step)
       );
-      this.stack.setZoom(zoom, nextX, pan.y);
-      this.callbacks.onTapFeedback();
-    } else if (axis === 'y' && this.lastLayout.showV) {
-      const step = dims.height * this.lastLayout.thumbRatioY * 0.15;
+      this.#stack.setZoom(zoom, nextX, pan.y);
+      this.#callbacks.onTapFeedback();
+    } else if (axis === 'y' && this.#lastLayout.showV) {
+      const step = dims.height * this.#lastLayout.thumbRatioY * 0.15;
       const nextY = Math.max(
-        -this.lastLayout.maxPanY,
-        Math.min(this.lastLayout.maxPanY, pan.y - direction * step)
+        -this.#lastLayout.maxPanY,
+        Math.min(this.#lastLayout.maxPanY, pan.y - direction * step)
       );
-      this.stack.setZoom(zoom, pan.x, nextY);
-      this.callbacks.onTapFeedback();
+      this.#stack.setZoom(zoom, pan.x, nextY);
+      this.#callbacks.onTapFeedback();
     }
   }
 
-  private computeGrabOffset(axis: 'x' | 'y', clientX: number, clientY: number): number {
-    const track = axis === 'x' ? this.trackH : this.trackV;
-    const thumb = axis === 'x' ? this.thumbH : this.thumbV;
-    if (!track || !thumb || !this.lastLayout) return 22;
+  #computeGrabOffset(axis: 'x' | 'y', clientX: number, clientY: number): number {
+    const track = axis === 'x' ? this.#trackH : this.#trackV;
+    const thumb = axis === 'x' ? this.#thumbH : this.#thumbV;
+    if (!track || !thumb || !this.#lastLayout) return 22;
     const tr = track.getBoundingClientRect();
     const th = thumb.getBoundingClientRect();
     if (axis === 'x') {
       const span = Math.max(1, tr.width);
-      const thumbPx = Math.max(44, Math.min(span, th.width || span * this.lastLayout.thumbRatioX));
-      this.scrubTrackOrigin = tr.left;
-      this.scrubTrackSpan = span;
-      this.scrubThumbPx = thumbPx;
-      this.trackSpanH = span;
+      const thumbPx = Math.max(44, Math.min(span, th.width || span * this.#lastLayout.thumbRatioX));
+      this.#scrubTrackOrigin = tr.left;
+      this.#scrubTrackSpan = span;
+      this.#scrubThumbPx = thumbPx;
+      this.#trackSpanH = span;
       if (clientX >= th.left - 4 && clientX <= th.right + 4) {
         return clientX - th.left;
       }
       return thumbPx * 0.5;
     }
     const span = Math.max(1, tr.height);
-    const thumbPx = Math.max(44, Math.min(span, th.height || span * this.lastLayout.thumbRatioY));
-    this.scrubTrackOrigin = tr.top;
-    this.scrubTrackSpan = span;
-    this.scrubThumbPx = thumbPx;
-    this.trackSpanV = span;
+    const thumbPx = Math.max(44, Math.min(span, th.height || span * this.#lastLayout.thumbRatioY));
+    this.#scrubTrackOrigin = tr.top;
+    this.#scrubTrackSpan = span;
+    this.#scrubThumbPx = thumbPx;
+    this.#trackSpanV = span;
     if (clientY >= th.top - 4 && clientY <= th.bottom + 4) {
       return clientY - th.top;
     }
     return thumbPx * 0.5;
   }
 
-  private scrubAxisFromPointer(axis: 'x' | 'y', clientX: number, clientY: number): void {
-    if (this.isBlocked() || !this.lastLayout) return;
-    const zoom = this.stack.getZoom();
-    const pan = this.stack.getPan();
-    const travelPx = Math.max(1, this.scrubTrackSpan - this.scrubThumbPx);
+  #scrubAxisFromPointer(axis: 'x' | 'y', clientX: number, clientY: number): void {
+    if (this.#isBlocked() || !this.#lastLayout) return;
+    const zoom = this.#stack.getZoom();
+    const pan = this.#stack.getPan();
+    const travelPx = Math.max(1, this.#scrubTrackSpan - this.#scrubThumbPx);
 
-    if (axis === 'x' && this.lastLayout.showH) {
-      const norm = Math.max(0, Math.min(1, (clientX - this.grabOffsetPx - this.scrubTrackOrigin) / travelPx));
-      const nextX = panFromRailNorm(this.lastLayout.maxPanX, norm);
-      this.stack.setZoom(zoom, nextX, pan.y);
-    } else if (axis === 'y' && this.lastLayout.showV) {
-      const norm = Math.max(0, Math.min(1, (clientY - this.grabOffsetPx - this.scrubTrackOrigin) / travelPx));
-      const nextY = panFromRailNorm(this.lastLayout.maxPanY, norm);
-      this.stack.setZoom(zoom, pan.x, nextY);
+    if (axis === 'x' && this.#lastLayout.showH) {
+      const norm = Math.max(
+        0,
+        Math.min(1, (clientX - this.#grabOffsetPx - this.#scrubTrackOrigin) / travelPx)
+      );
+      const nextX = panFromRailNorm(this.#lastLayout.maxPanX, norm);
+      this.#stack.setZoom(zoom, nextX, pan.y);
+    } else if (axis === 'y' && this.#lastLayout.showV) {
+      const norm = Math.max(
+        0,
+        Math.min(1, (clientY - this.#grabOffsetPx - this.#scrubTrackOrigin) / travelPx)
+      );
+      const nextY = panFromRailNorm(this.#lastLayout.maxPanY, norm);
+      this.#stack.setZoom(zoom, pan.x, nextY);
     }
   }
 
-  private bindRailScrub(rail: HTMLElement | null, axis: 'x' | 'y'): void {
+  #bindRailScrub(rail: HTMLElement | null, axis: 'x' | 'y'): void {
     if (!rail) return;
-    const { signal } = this.listenerAbort;
+    const { signal } = this.#listenerAbort;
     let activePointerId: number | null = null;
     const stopDrag = () => {
       if (activePointerId === null) return;
       activePointerId = null;
-      if (this.activeScrubAxis === axis) this.activeScrubAxis = null;
+      if (this.#activeScrubAxis === axis) this.#activeScrubAxis = null;
       rail.classList.remove('is-dragging');
       this.sync();
     };
     rail.addEventListener(
       'pointerdown',
       (e) => {
-        if (this.isBlocked() || this.activeScrubAxis !== null || activePointerId !== null) return;
+        if (this.#isBlocked() || this.#activeScrubAxis !== null || activePointerId !== null) return;
         if (e.button > 0 && e.pointerType === 'mouse') return;
         e.preventDefault();
         activePointerId = e.pointerId;
-        this.activeScrubAxis = axis;
-        this.grabOffsetPx = this.computeGrabOffset(axis, e.clientX, e.clientY);
+        this.#activeScrubAxis = axis;
+        this.#grabOffsetPx = this.#computeGrabOffset(axis, e.clientX, e.clientY);
         rail.classList.add('is-dragging');
         try {
           rail.setPointerCapture(e.pointerId);
         } catch {
           // Ignore synthetic test pointers
         }
-        this.scrubAxisFromPointer(axis, e.clientX, e.clientY);
-        this.callbacks.onTapFeedback();
+        this.#scrubAxisFromPointer(axis, e.clientX, e.clientY);
+        this.#callbacks.onTapFeedback();
       },
       { signal }
     );
     const onMove = (e: PointerEvent) => {
       if (activePointerId !== e.pointerId) return;
       if (e.cancelable) e.preventDefault();
-      this.scrubAxisFromPointer(axis, e.clientX, e.clientY);
+      this.#scrubAxisFromPointer(axis, e.clientX, e.clientY);
     };
     const release = (e: PointerEvent) => {
       if (activePointerId !== e.pointerId) return;
@@ -234,34 +250,34 @@ export class PanRailController {
     rail.addEventListener(
       'keydown',
       (e) => {
-        if (this.isBlocked()) return;
+        if (this.#isBlocked()) return;
         if (axis === 'x') {
           if (e.key === 'ArrowLeft') {
             e.preventDefault();
-            this.nudgeAxis('x', -1);
+            this.#nudgeAxis('x', -1);
           } else if (e.key === 'ArrowRight') {
             e.preventDefault();
-            this.nudgeAxis('x', 1);
-          } else if (e.key === 'Home' && this.lastLayout) {
+            this.#nudgeAxis('x', 1);
+          } else if (e.key === 'Home' && this.#lastLayout) {
             e.preventDefault();
-            this.stack.setZoom(this.stack.getZoom(), this.lastLayout.maxPanX, this.stack.getPan().y);
-          } else if (e.key === 'End' && this.lastLayout) {
+            this.#stack.setZoom(this.#stack.getZoom(), this.#lastLayout.maxPanX, this.#stack.getPan().y);
+          } else if (e.key === 'End' && this.#lastLayout) {
             e.preventDefault();
-            this.stack.setZoom(this.stack.getZoom(), -this.lastLayout.maxPanX, this.stack.getPan().y);
+            this.#stack.setZoom(this.#stack.getZoom(), -this.#lastLayout.maxPanX, this.#stack.getPan().y);
           }
         } else {
           if (e.key === 'ArrowUp') {
             e.preventDefault();
-            this.nudgeAxis('y', -1);
+            this.#nudgeAxis('y', -1);
           } else if (e.key === 'ArrowDown') {
             e.preventDefault();
-            this.nudgeAxis('y', 1);
-          } else if (e.key === 'Home' && this.lastLayout) {
+            this.#nudgeAxis('y', 1);
+          } else if (e.key === 'Home' && this.#lastLayout) {
             e.preventDefault();
-            this.stack.setZoom(this.stack.getZoom(), this.stack.getPan().x, this.lastLayout.maxPanY);
-          } else if (e.key === 'End' && this.lastLayout) {
+            this.#stack.setZoom(this.#stack.getZoom(), this.#stack.getPan().x, this.#lastLayout.maxPanY);
+          } else if (e.key === 'End' && this.#lastLayout) {
             e.preventDefault();
-            this.stack.setZoom(this.stack.getZoom(), this.stack.getPan().x, -this.lastLayout.maxPanY);
+            this.#stack.setZoom(this.#stack.getZoom(), this.#stack.getPan().x, -this.#lastLayout.maxPanY);
           }
         }
       },
@@ -269,12 +285,12 @@ export class PanRailController {
     );
   }
 
-  private bindControls(): void {
-    this.bindRailScrub(this.railH, 'x');
-    this.bindRailScrub(this.railV, 'y');
+  #bindControls(): void {
+    this.#bindRailScrub(this.#railH, 'x');
+    this.#bindRailScrub(this.#railV, 'y');
   }
 
-  private pulseEntrance(rail: HTMLElement): void {
+  #pulseEntrance(rail: HTMLElement): void {
     if (typeof document !== 'undefined' && document.body.classList.contains('reduced-motion')) return;
     if (
       typeof window !== 'undefined' &&
@@ -288,7 +304,7 @@ export class PanRailController {
     }
   }
 
-  private ensureTrackSpans(
+  #ensureTrackSpans(
     showH: boolean,
     showV: boolean,
     wasVisibleH: boolean,
@@ -296,20 +312,20 @@ export class PanRailController {
     fallbackH: number,
     fallbackV: number
   ): void {
-    const needH = showH && (this.trackSpanH <= 0 || !wasVisibleH);
-    const needV = showV && (this.trackSpanV <= 0 || !wasVisibleV);
+    const needH = showH && (this.#trackSpanH <= 0 || !wasVisibleH);
+    const needV = showV && (this.#trackSpanV <= 0 || !wasVisibleV);
     // Batch both track layout reads before any thumb style writes to avoid read->write->read reflows.
-    const measuredH = needH && this.trackH ? this.trackH.clientWidth : 0;
-    const measuredV = needV && this.trackV ? this.trackV.clientHeight : 0;
+    const measuredH = needH && this.#trackH ? this.#trackH.clientWidth : 0;
+    const measuredV = needV && this.#trackV ? this.#trackV.clientHeight : 0;
     if (needH) {
-      this.trackSpanH = measuredH > 0 ? measuredH : Math.max(44, fallbackH - 4);
+      this.#trackSpanH = measuredH > 0 ? measuredH : Math.max(44, fallbackH - 4);
     }
     if (needV) {
-      this.trackSpanV = measuredV > 0 ? measuredV : Math.max(44, fallbackV - 4);
+      this.#trackSpanV = measuredV > 0 ? measuredV : Math.max(44, fallbackV - 4);
     }
   }
 
-  private applyRailState(
+  #applyRailState(
     axis: 'x' | 'y',
     rail: HTMLElement | null,
     thumb: HTMLElement | null,
@@ -327,11 +343,11 @@ export class PanRailController {
     if (thumb && visible) {
       const span =
         axis === 'x'
-          ? this.trackSpanH > 0
-            ? this.trackSpanH
+          ? this.#trackSpanH > 0
+            ? this.#trackSpanH
             : Math.max(44, fallbackSpan - 4)
-          : this.trackSpanV > 0
-            ? this.trackSpanV
+          : this.#trackSpanV > 0
+            ? this.#trackSpanV
             : Math.max(44, fallbackSpan - 4);
       const thumbPx = Math.max(44, Math.min(span, span * thumbRatio));
       const txPx = Math.round(Math.max(0, span - thumbPx) * norm * 10) / 10;
@@ -340,55 +356,55 @@ export class PanRailController {
       const txStr = `${txPx}px`;
       const ariaStr = String(Math.round(norm * 100));
       if (axis === 'x') {
-        if (sizeStr !== this.lastThumbSizeH) {
-          this.lastThumbSizeH = sizeStr;
+        if (sizeStr !== this.#lastThumbSizeH) {
+          this.#lastThumbSizeH = sizeStr;
           thumb.style.setProperty('--thumb-size', sizeStr);
         }
-        if (txStr !== this.lastThumbTxH) {
-          this.lastThumbTxH = txStr;
+        if (txStr !== this.#lastThumbTxH) {
+          this.#lastThumbTxH = txStr;
           thumb.style.setProperty('--thumb-tx', txStr);
         }
-        if (ariaStr !== this.lastAriaNowH) {
-          this.lastAriaNowH = ariaStr;
+        if (ariaStr !== this.#lastAriaNowH) {
+          this.#lastAriaNowH = ariaStr;
           rail.setAttribute('aria-valuenow', ariaStr);
         }
       } else {
-        if (sizeStr !== this.lastThumbSizeV) {
-          this.lastThumbSizeV = sizeStr;
+        if (sizeStr !== this.#lastThumbSizeV) {
+          this.#lastThumbSizeV = sizeStr;
           thumb.style.setProperty('--thumb-size', sizeStr);
         }
-        if (txStr !== this.lastThumbTyV) {
-          this.lastThumbTyV = txStr;
+        if (txStr !== this.#lastThumbTyV) {
+          this.#lastThumbTyV = txStr;
           thumb.style.setProperty('--thumb-ty', txStr);
         }
-        if (ariaStr !== this.lastAriaNowV) {
-          this.lastAriaNowV = ariaStr;
+        if (ariaStr !== this.#lastAriaNowV) {
+          this.#lastAriaNowV = ariaStr;
           rail.setAttribute('aria-valuenow', ariaStr);
         }
       }
     }
-    if (visible && !prevVisible) this.pulseEntrance(rail);
+    if (visible && !prevVisible) this.#pulseEntrance(rail);
     return visible;
   }
 
   sync(): boolean {
-    const dims = this.stack.getDimensions();
-    const zoom = this.stack.getZoom();
-    const pan = this.stack.getPan();
+    const dims = this.#stack.getDimensions();
+    const zoom = this.#stack.getZoom();
+    const pan = this.#stack.getPan();
 
-    if (this.activeScrubAxis !== null || this.gestureActive) {
+    if (this.#activeScrubAxis !== null || this.#gestureActive) {
       const ov = computePanOverflowAxes(
-        Math.max(1, this.lastMatW),
-        Math.max(1, this.lastMatH),
+        Math.max(1, this.#lastMatW),
+        Math.max(1, this.#lastMatH),
         dims.width,
         dims.height,
         zoom,
         pan.x,
         pan.y
       );
-      this.lastLayout = {
-        showH: this.prevVisibleH,
-        showV: this.prevVisibleV,
+      this.#lastLayout = {
+        showH: this.#prevVisibleH,
+        showV: this.#prevVisibleV,
         maxPanX: ov.maxPanX,
         maxPanY: ov.maxPanY,
         thumbRatioX: ov.thumbRatioX,
@@ -396,41 +412,41 @@ export class PanRailController {
         normX: ov.normX,
         normY: ov.normY,
       };
-      this.ensureTrackSpans(
-        this.prevVisibleH,
-        this.prevVisibleV,
-        this.prevVisibleH,
-        this.prevVisibleV,
-        this.lastMatW,
-        this.lastMatH
+      this.#ensureTrackSpans(
+        this.#prevVisibleH,
+        this.#prevVisibleV,
+        this.#prevVisibleH,
+        this.#prevVisibleV,
+        this.#lastMatW,
+        this.#lastMatH
       );
-      this.applyRailState(
+      this.#applyRailState(
         'x',
-        this.railH,
-        this.thumbH,
-        this.prevVisibleH,
+        this.#railH,
+        this.#thumbH,
+        this.#prevVisibleH,
         ov.thumbRatioX,
         ov.normX,
-        this.prevVisibleH,
-        this.lastMatW
+        this.#prevVisibleH,
+        this.#lastMatW
       );
-      this.applyRailState(
+      this.#applyRailState(
         'y',
-        this.railV,
-        this.thumbV,
-        this.prevVisibleV,
+        this.#railV,
+        this.#thumbV,
+        this.#prevVisibleV,
         ov.thumbRatioY,
         ov.normY,
-        this.prevVisibleV,
-        this.lastMatH
+        this.#prevVisibleV,
+        this.#lastMatH
       );
       return false;
     }
 
-    const wasVisibleH = this.prevVisibleH;
-    const wasVisibleV = this.prevVisibleV;
-    const grid = this.getInnerGridSize();
-    const slot = this.getRailSlotPx();
+    const wasVisibleH = this.#prevVisibleH;
+    const wasVisibleV = this.#prevVisibleV;
+    const grid = this.#getInnerGridSize();
+    const slot = this.#getRailSlotPx();
     const layout = resolvePanRailLayout({
       gridWidth: grid.width,
       gridHeight: grid.height,
@@ -440,49 +456,49 @@ export class PanRailController {
       panX: pan.x,
       panY: pan.y,
       railSlotPx: slot,
-      prevShowH: this.prevVisibleH,
-      prevShowV: this.prevVisibleV,
+      prevShowH: this.#prevVisibleH,
+      prevShowV: this.#prevVisibleV,
     });
-    this.lastMatW = layout.showV ? Math.max(1, grid.width - slot) : grid.width;
-    this.lastMatH = layout.showH ? Math.max(1, grid.height - slot) : grid.height;
+    this.#lastMatW = layout.showV ? Math.max(1, grid.width - slot) : grid.width;
+    this.#lastMatH = layout.showH ? Math.max(1, grid.height - slot) : grid.height;
     const gridSizeChanged =
-      Math.abs(grid.width - this.lastGridW) > 0.5 || Math.abs(grid.height - this.lastGridH) > 0.5;
-    this.lastGridW = grid.width;
-    this.lastGridH = grid.height;
-    if (gridSizeChanged || this.prevVisibleH !== layout.showH || this.prevVisibleV !== layout.showV) {
-      this.trackSpanH = 0;
-      this.trackSpanV = 0;
+      Math.abs(grid.width - this.#lastGridW) > 0.5 || Math.abs(grid.height - this.#lastGridH) > 0.5;
+    this.#lastGridW = grid.width;
+    this.#lastGridH = grid.height;
+    if (gridSizeChanged || this.#prevVisibleH !== layout.showH || this.#prevVisibleV !== layout.showV) {
+      this.#trackSpanH = 0;
+      this.#trackSpanV = 0;
     }
-    this.lastLayout = layout;
-    if (this.railH && this.railH.hidden !== !layout.showH) {
-      this.railH.hidden = !layout.showH;
+    this.#lastLayout = layout;
+    if (this.#railH && this.#railH.hidden !== !layout.showH) {
+      this.#railH.hidden = !layout.showH;
     }
-    if (this.railV && this.railV.hidden !== !layout.showV) {
-      this.railV.hidden = !layout.showV;
+    if (this.#railV && this.#railV.hidden !== !layout.showV) {
+      this.#railV.hidden = !layout.showV;
     }
     const fallbackH = layout.showV ? Math.max(44, grid.width - slot) : grid.width;
     const fallbackV = layout.showH ? Math.max(44, grid.height - slot) : grid.height;
-    this.ensureTrackSpans(layout.showH, layout.showV, wasVisibleH, wasVisibleV, fallbackH, fallbackV);
-    this.prevVisibleH = this.applyRailState(
+    this.#ensureTrackSpans(layout.showH, layout.showV, wasVisibleH, wasVisibleV, fallbackH, fallbackV);
+    this.#prevVisibleH = this.#applyRailState(
       'x',
-      this.railH,
-      this.thumbH,
+      this.#railH,
+      this.#thumbH,
       layout.showH,
       layout.thumbRatioX,
       layout.normX,
       wasVisibleH,
       fallbackH
     );
-    this.prevVisibleV = this.applyRailState(
+    this.#prevVisibleV = this.#applyRailState(
       'y',
-      this.railV,
-      this.thumbV,
+      this.#railV,
+      this.#thumbV,
       layout.showV,
       layout.thumbRatioY,
       layout.normY,
       wasVisibleV,
       fallbackV
     );
-    return this.prevVisibleH !== wasVisibleH || this.prevVisibleV !== wasVisibleV;
+    return this.#prevVisibleH !== wasVisibleH || this.#prevVisibleV !== wasVisibleV;
   }
 }

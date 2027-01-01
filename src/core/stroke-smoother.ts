@@ -78,136 +78,136 @@ export function quantizePointerSample(
  * - Stylus (`pen`) and `mouse` preserve raw coordinates while still suppressing duplicate/sub-pixel chords.
  */
 export class StrokeInputSmoother {
-  private readonly pointerType: SmootherPointerType;
-  private readonly minChordPx: number;
-  private prevRawX: number;
-  private prevRawY: number;
-  private filtX: number;
-  private filtY: number;
-  private lastAcceptedX: number;
-  private lastAcceptedY: number;
-  private prevMs: number;
-  private dFiltX = 0;
-  private dFiltY = 0;
-  private finished = false;
+  readonly #pointerType: SmootherPointerType;
+  readonly #minChordPx: number;
+  #prevRawX: number;
+  #prevRawY: number;
+  #filtX: number;
+  #filtY: number;
+  #lastAcceptedX: number;
+  #lastAcceptedY: number;
+  #prevMs: number;
+  #dFiltX = 0;
+  #dFiltY = 0;
+  #finished = false;
 
   constructor(pointerType: SmootherPointerType, initialX: number, initialY: number, initialMs: number) {
-    this.pointerType = pointerType;
-    this.minChordPx = pointerType === 'touch' ? TOUCH_MIN_CHORD_PX : PRECISION_MIN_CHORD_PX;
-    this.prevRawX = initialX;
-    this.prevRawY = initialY;
-    this.filtX = initialX;
-    this.filtY = initialY;
-    this.lastAcceptedX = initialX;
-    this.lastAcceptedY = initialY;
-    this.prevMs = initialMs;
+    this.#pointerType = pointerType;
+    this.#minChordPx = pointerType === 'touch' ? TOUCH_MIN_CHORD_PX : PRECISION_MIN_CHORD_PX;
+    this.#prevRawX = initialX;
+    this.#prevRawY = initialY;
+    this.#filtX = initialX;
+    this.#filtY = initialY;
+    this.#lastAcceptedX = initialX;
+    this.#lastAcceptedY = initialY;
+    this.#prevMs = initialMs;
   }
 
   /** Processes an intermediate stroke sample; returns filtered coordinates or `null` if gated by min-chord. */
   push(rawX: number, rawY: number, timestampMs: number): { x: number; y: number } | null {
-    if (this.pointerType !== 'touch') {
-      if (Math.hypot(rawX - this.lastAcceptedX, rawY - this.lastAcceptedY) < this.minChordPx) {
-        this.prevRawX = rawX;
-        this.prevRawY = rawY;
-        this.prevMs = Math.max(this.prevMs, timestampMs);
+    if (this.#pointerType !== 'touch') {
+      if (Math.hypot(rawX - this.#lastAcceptedX, rawY - this.#lastAcceptedY) < this.#minChordPx) {
+        this.#prevRawX = rawX;
+        this.#prevRawY = rawY;
+        this.#prevMs = Math.max(this.#prevMs, timestampMs);
         return null;
       }
-      this.lastAcceptedX = rawX;
-      this.lastAcceptedY = rawY;
-      this.prevRawX = rawX;
-      this.prevRawY = rawY;
-      this.filtX = rawX;
-      this.filtY = rawY;
-      this.prevMs = Math.max(this.prevMs, timestampMs);
+      this.#lastAcceptedX = rawX;
+      this.#lastAcceptedY = rawY;
+      this.#prevRawX = rawX;
+      this.#prevRawY = rawY;
+      this.#filtX = rawX;
+      this.#filtY = rawY;
+      this.#prevMs = Math.max(this.#prevMs, timestampMs);
       return { x: rawX, y: rawY };
     }
 
-    const rawDtMs = timestampMs - this.prevMs;
+    const rawDtMs = timestampMs - this.#prevMs;
     const dtSec = rawDtMs > 0 ? Math.max(0.004, Math.min(0.1, rawDtMs / 1000)) : 0.004;
-    const dx = (rawX - this.prevRawX) / dtSec;
-    const dy = (rawY - this.prevRawY) / dtSec;
+    const dx = (rawX - this.#prevRawX) / dtSec;
+    const dy = (rawY - this.#prevRawY) / dtSec;
 
     const alphaD = smoothingAlpha(TOUCH_ONE_EURO_D_CUTOFF_HZ, dtSec);
-    this.dFiltX += alphaD * (dx - this.dFiltX);
-    this.dFiltY += alphaD * (dy - this.dFiltY);
+    this.#dFiltX += alphaD * (dx - this.#dFiltX);
+    this.#dFiltY += alphaD * (dy - this.#dFiltY);
 
     // 2D Euclidean speed keeps circular arcs isotropic instead of flattening X vs Y separately.
-    const speed = Math.hypot(this.dFiltX, this.dFiltY);
+    const speed = Math.hypot(this.#dFiltX, this.#dFiltY);
     const cutoff = TOUCH_ONE_EURO_MIN_CUTOFF_HZ + TOUCH_ONE_EURO_BETA * speed;
     const alphaP = smoothingAlpha(cutoff, dtSec);
 
-    this.filtX += alphaP * (rawX - this.filtX);
-    this.filtY += alphaP * (rawY - this.filtY);
-    this.prevRawX = rawX;
-    this.prevRawY = rawY;
-    this.prevMs = Math.max(this.prevMs, timestampMs);
+    this.#filtX += alphaP * (rawX - this.#filtX);
+    this.#filtY += alphaP * (rawY - this.#filtY);
+    this.#prevRawX = rawX;
+    this.#prevRawY = rawY;
+    this.#prevMs = Math.max(this.#prevMs, timestampMs);
 
-    if (Math.hypot(this.filtX - this.lastAcceptedX, this.filtY - this.lastAcceptedY) < this.minChordPx) {
+    if (Math.hypot(this.#filtX - this.#lastAcceptedX, this.#filtY - this.#lastAcceptedY) < this.#minChordPx) {
       return null;
     }
 
-    this.lastAcceptedX = this.filtX;
-    this.lastAcceptedY = this.filtY;
-    return { x: this.filtX, y: this.filtY };
+    this.#lastAcceptedX = this.#filtX;
+    this.#lastAcceptedY = this.#filtY;
+    return { x: this.#filtX, y: this.#filtY };
   }
 
   /** Commits a bounded catch-up tail at `pointerup` so fast lifts finish near the finger without lift drift. */
   finish(rawX: number, rawY: number, timestampMs: number): { x: number; y: number } | null {
-    if (this.finished) return null;
-    this.finished = true;
-    if (this.pointerType !== 'touch') {
-      this.prevRawX = rawX;
-      this.prevRawY = rawY;
-      this.prevMs = Math.max(this.prevMs, timestampMs);
-      if (Math.hypot(rawX - this.lastAcceptedX, rawY - this.lastAcceptedY) < 0.5) {
+    if (this.#finished) return null;
+    this.#finished = true;
+    if (this.#pointerType !== 'touch') {
+      this.#prevRawX = rawX;
+      this.#prevRawY = rawY;
+      this.#prevMs = Math.max(this.#prevMs, timestampMs);
+      if (Math.hypot(rawX - this.#lastAcceptedX, rawY - this.#lastAcceptedY) < 0.5) {
         return null;
       }
-      this.filtX = rawX;
-      this.filtY = rawY;
-      this.lastAcceptedX = rawX;
-      this.lastAcceptedY = rawY;
+      this.#filtX = rawX;
+      this.#filtY = rawY;
+      this.#lastAcceptedX = rawX;
+      this.#lastAcceptedY = rawY;
       return { x: rawX, y: rawY };
     }
 
-    const gap = Math.hypot(rawX - this.filtX, rawY - this.filtY);
+    const gap = Math.hypot(rawX - this.#filtX, rawY - this.#filtY);
     const catchUp = gap > 12 ? 0.8 : 0.55;
-    const endX = this.filtX + catchUp * (rawX - this.filtX);
-    const endY = this.filtY + catchUp * (rawY - this.filtY);
+    const endX = this.#filtX + catchUp * (rawX - this.#filtX);
+    const endY = this.#filtY + catchUp * (rawY - this.#filtY);
 
-    this.prevRawX = rawX;
-    this.prevRawY = rawY;
-    this.prevMs = Math.max(this.prevMs, timestampMs);
+    this.#prevRawX = rawX;
+    this.#prevRawY = rawY;
+    this.#prevMs = Math.max(this.#prevMs, timestampMs);
 
-    if (Math.hypot(endX - this.lastAcceptedX, endY - this.lastAcceptedY) < 1.0) {
+    if (Math.hypot(endX - this.#lastAcceptedX, endY - this.#lastAcceptedY) < 1.0) {
       return null;
     }
 
-    this.filtX = endX;
-    this.filtY = endY;
-    this.lastAcceptedX = endX;
-    this.lastAcceptedY = endY;
+    this.#filtX = endX;
+    this.#filtY = endY;
+    this.#lastAcceptedX = endX;
+    this.#lastAcceptedY = endY;
     return { x: endX, y: endY };
   }
 
   /** Flushes any residual filtered tail from the last seen coordinate (idempotent across repeat calls). */
   finishAtLast(timestampMs?: number): { x: number; y: number } | null {
-    return this.finish(this.prevRawX, this.prevRawY, timestampMs ?? this.prevMs);
+    return this.finish(this.#prevRawX, this.#prevRawY, timestampMs ?? this.#prevMs);
   }
 }
 
 /** Coordinates active per-pointer `StrokeInputSmoother` instances and stroke start timestamps. */
 export class StrokeInputSession {
-  private readonly entries = new Map<
+  readonly #entries = new Map<
     number,
     { smoother: StrokeInputSmoother; startMs: number; lastEmittedMs: number }
   >();
 
   has(pointerId: number): boolean {
-    return this.entries.has(pointerId);
+    return this.#entries.has(pointerId);
   }
 
   keys(): IterableIterator<number> {
-    return this.entries.keys();
+    return this.#entries.keys();
   }
 
   start(
@@ -221,7 +221,7 @@ export class StrokeInputSession {
   ): QuantizedPoint {
     const sampleMs = Number.isFinite(timestampMs) ? (timestampMs as number) : startMs;
     const initialDt = Math.max(0, Math.round(sampleMs - startMs));
-    this.entries.set(pointerId, {
+    this.#entries.set(pointerId, {
       smoother: new StrokeInputSmoother(pointerType, rawX, rawY, startMs),
       startMs,
       lastEmittedMs: startMs + initialDt,
@@ -237,7 +237,7 @@ export class StrokeInputSession {
     meta: PointerSampleMeta,
     isFinal = false
   ): QuantizedPoint | null {
-    const entry = this.entries.get(pointerId);
+    const entry = this.#entries.get(pointerId);
     const startMs = entry ? entry.startMs : Number.isFinite(timestampMs) ? (timestampMs as number) : 0;
     const sampleMs = Number.isFinite(timestampMs) ? (timestampMs as number) : startMs;
     const pt = entry
@@ -256,7 +256,7 @@ export class StrokeInputSession {
   }
 
   finishTail(pointerId: number, fallbackNowMs: number, meta: PointerSampleMeta): QuantizedPoint | null {
-    const entry = this.entries.get(pointerId);
+    const entry = this.#entries.get(pointerId);
     if (!entry) return null;
     const tail = entry.smoother.finishAtLast(fallbackNowMs);
     if (!tail) return null;
@@ -267,10 +267,10 @@ export class StrokeInputSession {
   }
 
   delete(pointerId: number): void {
-    this.entries.delete(pointerId);
+    this.#entries.delete(pointerId);
   }
 
   clear(): void {
-    this.entries.clear();
+    this.#entries.clear();
   }
 }

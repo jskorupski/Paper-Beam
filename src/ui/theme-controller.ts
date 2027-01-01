@@ -1,6 +1,7 @@
 import { PREFS_STORAGE_KEY } from '../core/constants';
 import type { ResolvedTheme, StudioPreferences, ThemePreference } from '../core/types';
 import { sanitizePreferences } from '../storage/prefs-store';
+import { byId } from './dom-svg-helpers';
 
 const THEME_COLOR_LIGHT = '#F4ECE0';
 const THEME_COLOR_DARK = '#3F3832';
@@ -65,12 +66,12 @@ export function applyThemePreference(pref: ThemePreference, highContrast = false
   }
 
   const chromeColor = resolveThemeChromeColor(resolved, highContrast);
-  const metaTheme = document.getElementById('meta-theme-color');
+  const metaTheme = byId('meta-theme-color');
   if (metaTheme) {
     metaTheme.setAttribute('content', chromeColor);
   }
 
-  const metaThemeDark = document.getElementById('meta-theme-color-dark');
+  const metaThemeDark = byId('meta-theme-color-dark');
   if (metaThemeDark) {
     metaThemeDark.setAttribute(
       'content',

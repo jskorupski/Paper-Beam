@@ -22,12 +22,12 @@ interface PinchAnchorState {
  * snaps tiny accidental zooms (`< 1.04x`) back to clean `1.0x` fit on lift.
  */
 export class PinchGestureController {
-  private anchor: PinchAnchorState | null = null;
-  private pendingFrame: { span: number; midX: number; midY: number } | null = null;
-  private rafId: number | null = null;
+  #anchor: PinchAnchorState | null = null;
+  #pendingFrame: { span: number; midX: number; midY: number } | null = null;
+  #rafId: number | null = null;
 
   isActive(): boolean {
-    return this.anchor !== null;
+    return this.#anchor !== null;
   }
 
   begin(
@@ -39,11 +39,11 @@ export class PinchGestureController {
     maxZoom: number,
     pinchZoomEnabled: boolean
   ): void {
-    this.cancelPendingRaf();
+    this.#cancelPendingRaf();
     const dims = stack.getDimensions();
     const rect = canvas.getBoundingClientRect();
     const anchorLogical = stack.clientToLogical(midX, midY);
-    this.anchor = {
+    this.#anchor = {
       anchorZoom: stack.getZoom(),
       anchorSpan: Math.max(24, span),
       anchorLogicalX: anchorLogical.x,
@@ -61,60 +61,60 @@ export class PinchGestureController {
       maxZoom: Math.max(1, Math.min(4, maxZoom)),
       pinchZoomEnabled,
     };
-    this.pendingFrame = null;
+    this.#pendingFrame = null;
   }
 
   update(stack: CanvasStack, span: number, midX: number, midY: number): void {
-    if (!this.anchor) return;
-    this.pendingFrame = { span, midX, midY };
-    if (this.rafId !== null) return;
-    this.rafId = window.requestAnimationFrame(() => {
-      this.rafId = null;
-      this.flush(stack);
+    if (!this.#anchor) return;
+    this.#pendingFrame = { span, midX, midY };
+    if (this.#rafId !== null) return;
+    this.#rafId = window.requestAnimationFrame(() => {
+      this.#rafId = null;
+      this.#flush(stack);
     });
   }
 
   end(stack: CanvasStack): void {
-    this.cancelPendingRaf();
-    this.flush(stack);
+    this.#cancelPendingRaf();
+    this.#flush(stack);
     const z = stack.getZoom();
     if (z > 1 && z < 1.04) {
       stack.setZoom(1, 0, 0);
     }
-    this.anchor = null;
-    this.pendingFrame = null;
+    this.#anchor = null;
+    this.#pendingFrame = null;
   }
 
   dispose(): void {
-    this.cancelPendingRaf();
-    this.anchor = null;
-    this.pendingFrame = null;
+    this.#cancelPendingRaf();
+    this.#anchor = null;
+    this.#pendingFrame = null;
   }
 
-  private cancelPendingRaf(): void {
-    if (this.rafId !== null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+  #cancelPendingRaf(): void {
+    if (this.#rafId !== null) {
+      window.cancelAnimationFrame(this.#rafId);
+      this.#rafId = null;
     }
   }
 
   refreshRect(canvas: HTMLCanvasElement | null | undefined): void {
-    if (!this.anchor || !canvas) return;
+    if (!this.#anchor || !canvas) return;
     const r = canvas.getBoundingClientRect();
     if (r.width > 20 && r.height > 20) {
-      this.anchor.canvasRect = { left: r.left, top: r.top, width: r.width, height: r.height };
+      this.#anchor.canvasRect = { left: r.left, top: r.top, width: r.width, height: r.height };
     }
     if (canvas.width > 0 && canvas.height > 0) {
-      this.anchor.displayWidth = canvas.width;
-      this.anchor.displayHeight = canvas.height;
+      this.#anchor.displayWidth = canvas.width;
+      this.#anchor.displayHeight = canvas.height;
     }
   }
 
-  private flush(stack: CanvasStack): void {
-    if (!this.anchor || !this.pendingFrame) return;
-    const { anchor } = this;
-    const { span, midX, midY } = this.pendingFrame;
-    this.pendingFrame = null;
+  #flush(stack: CanvasStack): void {
+    if (!this.#anchor || !this.#pendingFrame) return;
+    const anchor = this.#anchor;
+    const { span, midX, midY } = this.#pendingFrame;
+    this.#pendingFrame = null;
     const canvas = stack.getDisplayCanvas();
     if (
       canvas &&

@@ -5,8 +5,9 @@ import { renderBackdrop } from './backdrops';
 import { renderExtraNatureSubject } from './nature-extra';
 import type { ProceduralRecipeV1 } from './recipe';
 import {
+  P,
+  PN,
   pickFaceMood,
-  round1,
   svgCircle,
   svgCuteEyes,
   svgEllipse,
@@ -57,17 +58,13 @@ function renderShellOrBellDetail(
       const sy = cy + Math.sin(a) * ry * 0.42;
       const ex = cx + Math.cos(a) * rx * 0.94;
       const ey = cy + Math.sin(a) * ry * 0.94;
-      parts.push(svgPath(`M${round1(sx)} ${round1(sy)} L${round1(ex)} ${round1(ey)}`, 'none'));
+      parts.push(PN`M${sx} ${sy} L${ex} ${ey}`);
     }
     return parts.join('');
   }
   // bands
   parts.push(
-    svgPath(
-      `M${round1(cx - rx * 0.85)} ${round1(cy - ry * 0.32)} Q${round1(cx)} ${round1(cy - ry * 0.12)} ${round1(cx + rx * 0.85)} ${round1(cy - ry * 0.32)} ` +
-        `M${round1(cx - rx * 0.92)} ${round1(cy + ry * 0.25)} Q${round1(cx)} ${round1(cy + ry * 0.45)} ${round1(cx + rx * 0.92)} ${round1(cy + ry * 0.25)}`,
-      'none'
-    )
+    PN`M${cx - rx * 0.85} ${cy - ry * 0.32} Q${cx} ${cy - ry * 0.12} ${cx + rx * 0.85} ${cy - ry * 0.32} M${cx - rx * 0.92} ${cy + ry * 0.25} Q${cx} ${cy + ry * 0.45} ${cx + rx * 0.92} ${cy + ry * 0.25}`
   );
   if (complexity >= 2) {
     parts.push(svgCircle(cx, cy - ry * 0.56, 26), svgStar(cx, cy + ry * 0.02, 34));
@@ -106,10 +103,10 @@ export function buildNatureOceanPage(
     propPos = extra.propPos;
   } else if (recipe.subject === 'sea_turtle') {
     parts.push(
-      svgPath('M565 445 C425 365 360 475 445 575 C495 625 565 595 595 535 Z'),
-      svgPath('M1035 445 C1175 365 1240 475 1155 575 C1105 625 1035 595 1005 535 Z'),
-      svgPath('M615 800 C515 895 540 995 635 970 C675 945 695 875 680 810 Z'),
-      svgPath('M985 800 C1085 895 1060 995 965 970 C925 945 905 875 920 810 Z'),
+      P`M565 445 C425 365 360 475 445 575 C495 625 565 595 595 535 Z`,
+      P`M1035 445 C1175 365 1240 475 1155 575 C1105 625 1035 595 1005 535 Z`,
+      P`M615 800 C515 895 540 995 635 970 C675 945 695 875 680 810 Z`,
+      P`M985 800 C1085 895 1060 995 965 970 C925 945 905 875 920 810 Z`,
       svgEllipse(cx, 355, 118, 125),
       svgCuteEyes(cx, 330, 56, 22, true, mood),
       svgSmile(cx, 385, 32, false),
@@ -145,22 +142,18 @@ export function buildNatureOceanPage(
   } else if (recipe.subject === 'whale') {
     // Playful smiling whale + fluke + water spout hearts/drops
     parts.push(
-      svgPath(
-        'M1145 645 C1265 620 1355 510 1320 435 C1245 450 1205 515 1175 565 C1205 505 1295 470 1365 515 C1355 605 1245 675 1145 700 Z'
-      ),
-      svgPath(
-        'M430 635 C430 415 620 355 835 385 C1040 412 1170 535 1170 675 C1170 815 1010 865 765 865 C545 865 430 775 430 635 Z'
-      ),
-      svgPath('M485 755 Q745 865 1035 765 Q985 865 755 865 Q545 865 485 755 Z'),
-      svgPath('M585 795 V852 M675 810 V864 M765 815 V865 M855 810 V862', 'none'),
-      svgPath('M765 725 C715 805 635 885 690 925 C745 965 820 875 815 745 Z'),
+      P`M1145 645 C1265 620 1355 510 1320 435 C1245 450 1205 515 1175 565 C1205 505 1295 470 1365 515 C1355 605 1245 675 1145 700 Z`,
+      P`M430 635 C430 415 620 355 835 385 C1040 412 1170 535 1170 675 C1170 815 1010 865 765 865 C545 865 430 775 430 635 Z`,
+      P`M485 755 Q745 865 1035 765 Q985 865 755 865 Q545 865 485 755 Z`,
+      PN`M585 795 V852 M675 810 V864 M765 815 V865 M855 810 V862`,
+      P`M765 725 C715 805 635 885 690 925 C745 965 820 875 815 745 Z`,
       // Water spout
-      svgPath('M740 375 C730 275 675 215 605 235 C585 245 605 290 645 280 C680 272 715 315 722 375 Z'),
-      svgPath('M775 375 C785 265 845 205 920 225 C945 235 925 285 882 275 C845 265 805 310 798 375 Z'),
+      P`M740 375 C730 275 675 215 605 235 C585 245 605 290 645 280 C680 272 715 315 722 375 Z`,
+      P`M775 375 C785 265 845 205 920 225 C945 235 925 285 882 275 C845 265 805 310 798 375 Z`,
       svgHeart(760, 210, 30),
       svgCircle(575, 585, 32),
       svgCircle(582, 588, 11, '#2B241D', true),
-      svgPath('M455 695 Q545 745 625 700', 'none')
+      PN`M455 695 Q545 745 625 700`
     );
     headX = 720;
     headTopY = 365;
@@ -168,12 +161,10 @@ export function buildNatureOceanPage(
   } else if (recipe.subject === 'jellyfish') {
     const waveX = [605, 685, 765, 845, 925];
     for (const wx of waveX) {
-      parts.push(svgPath(`M${wx} 615 Q${wx - 42} 725 ${wx + 14} 825 Q${wx + 62} 910 ${wx - 6} 995`, 'none'));
+      parts.push(PN`M${wx} 615 Q${wx - 42} 725 ${wx + 14} 825 Q${wx + 62} 910 ${wx - 6} 995`);
     }
     parts.push(
-      svgPath(
-        'M540 595 C520 335 1080 335 1060 595 Q1000 645 940 605 Q870 650 800 605 Q730 650 660 605 Q600 645 540 595 Z'
-      ),
+      P`M540 595 C520 335 1080 335 1060 595 Q1000 645 940 605 Q870 650 800 605 Q730 650 660 605 Q600 645 540 595 Z`,
       renderShellOrBellDetail(recipe.detail, recipe.complexity, cx, 465, 195, 115),
       svgCuteEyes(cx, 535, 72, 24, true, mood),
       svgSmile(cx, 562, 26, false)
@@ -183,10 +174,10 @@ export function buildNatureOceanPage(
   } else if (recipe.subject === 'butterfly') {
     // Large joyful symmetrical wings + ornate detail zones + cute smiling butterfly head
     parts.push(
-      svgPath('M775 545 C655 315 335 280 325 495 C315 655 520 695 775 650 Z'),
-      svgPath('M825 545 C945 315 1265 280 1275 495 C1285 655 1080 695 825 650 Z'),
-      svgPath('M775 655 C555 685 405 795 455 925 C500 1035 685 995 775 805 Z'),
-      svgPath('M825 655 C1045 685 1195 795 1145 925 C1100 1035 915 995 825 805 Z'),
+      P`M775 545 C655 315 335 280 325 495 C315 655 520 695 775 650 Z`,
+      P`M825 545 C945 315 1265 280 1275 495 C1285 655 1080 695 825 650 Z`,
+      P`M775 655 C555 685 405 795 455 925 C500 1035 685 995 775 805 Z`,
+      P`M825 655 C1045 685 1195 795 1145 925 C1100 1035 915 995 825 805 Z`,
       // Wing inner ornate medallions scaled by detail & complexity
       svgCircle(525, 495, 92),
       svgCircle(1075, 495, 92),
@@ -212,9 +203,9 @@ export function buildNatureOceanPage(
     // Segmented thorax & abdomen + head + antennae
     parts.push(
       svgEllipse(cx, 695, 58, 175),
-      svgPath('M748 635 H852 M744 705 H856 M754 775 H846', 'none'),
+      PN`M748 635 H852 M744 705 H856 M754 775 H846`,
       svgCircle(cx, 465, 88),
-      svgPath('M765 385 Q725 275 660 285 M835 385 Q875 275 940 285', 'none'),
+      PN`M765 385 Q725 275 660 285 M835 385 Q875 275 940 285`,
       svgCircle(652, 285, 22),
       svgCircle(948, 285, 22),
       svgCuteEyes(cx, 455, 38, 18, true, mood),
@@ -225,17 +216,12 @@ export function buildNatureOceanPage(
   } else {
     // snail
     parts.push(
-      svgPath(
-        'M445 865 C430 785 520 755 585 780 L945 780 C1050 780 1170 725 1190 835 C1205 915 1115 955 960 955 H545 C465 955 445 915 445 865 Z'
-      ),
+      P`M445 865 C430 785 520 755 585 780 L945 780 C1050 780 1170 725 1190 835 C1205 915 1115 955 960 955 H545 C465 955 445 915 445 865 Z`,
       svgCircle(835, 620, 225),
       renderShellOrBellDetail(recipe.detail, recipe.complexity, 835, 620, 200, 200),
-      svgPath(
-        'M835 620 m-14 0 a 22 22 0 1 0 44 0 a 52 52 0 1 0 -104 0 a 86 86 0 1 0 172 0 a 122 122 0 1 0 -244 0',
-        'none'
-      ),
+      PN`M835 620 m-14 0 a 22 22 0 1 0 44 0 a 52 52 0 1 0 -104 0 a 86 86 0 1 0 172 0 a 122 122 0 1 0 -244 0`,
       // Smiling snail head on left
-      svgPath('M525 615 L495 505 M585 605 L615 495', 'none'),
+      PN`M525 615 L495 505 M585 605 L615 495`,
       svgCircle(495, 490, 28),
       svgCircle(615, 490, 28),
       svgCircle(498, 492, 10, '#2B241D', true),

@@ -259,11 +259,8 @@
     justify-self: end;
   }
 
-  #top-calm-bar .top-group-left,
-  #top-calm-bar .top-group-right,
-  #top-calm-bar .top-history-actions,
-  #top-calm-bar .sheets-nav-pill,
-  #top-calm-bar .history-rocker {
+  #top-calm-bar
+    :is(.top-group-left, .top-group-right, .top-history-actions, .sheets-nav-pill, .history-rocker) {
     gap: 5px;
   }
 
@@ -271,9 +268,7 @@
     display: none;
   }
 
-  #top-calm-bar .clay-btn,
-  #top-calm-bar .rocker-btn,
-  #top-calm-bar .sheets-pill-btn {
+  #top-calm-bar :is(.clay-btn, .rocker-btn, .sheets-pill-btn) {
     min-width: 48px;
     min-height: 48px;
     height: 48px;
@@ -370,8 +365,7 @@
     display: none;
   }
 
-  #app-shell .color-tray-popover #btn-palette-brights,
-  #app-shell .color-tray-popover #btn-palette-softs {
+  #app-shell .color-tray-popover :is(#btn-palette-brights, #btn-palette-softs) {
     display: none;
   }
 
@@ -461,23 +455,16 @@
     box-shadow: none;
   }
 
-  #top-calm-bar .clay-btn,
-  #top-calm-bar .rocker-btn,
-  #top-calm-bar .sheets-pill-btn,
-  #top-calm-bar .util-btn,
-  #top-calm-bar #btn-clear-trigger,
-  #top-calm-bar #btn-tier,
+  #top-calm-bar :is(.clay-btn, .rocker-btn, .sheets-pill-btn, .util-btn),
+  #top-calm-bar :is(#btn-clear-trigger, #btn-tier),
   #top-calm-bar .compact-top-context .folio-pill {
     min-width: 46px;
     height: 46px;
     min-height: 46px;
   }
 
-  #top-calm-bar .rocker-btn,
-  #top-calm-bar .util-btn,
-  #top-calm-bar #btn-clear-trigger,
-  #top-calm-bar #btn-sheets-ribbon,
-  #top-calm-bar #btn-tier,
+  #top-calm-bar :is(.rocker-btn, .util-btn),
+  #top-calm-bar :is(#btn-clear-trigger, #btn-sheets-ribbon, #btn-tier),
   #top-calm-bar .compact-top-context .folio-pill {
     width: 46px;
     padding: 0;

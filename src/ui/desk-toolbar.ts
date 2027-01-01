@@ -38,6 +38,7 @@ import {
   TOOL_BUTTON_META,
 } from './desk-tool-grid';
 import {
+  byId,
   setAttrIfChanged,
   setElementHidden,
   setTextIfChanged,
@@ -140,8 +141,8 @@ export function syncDeskPopoverTriggers(): void {
   ];
   const phone = isPhoneViewport();
   const compactTablet = isCompactTabletViewport();
-  const drawerOpen = document.getElementById('app-shell')?.dataset.stickerDrawerOpen === 'true';
-  const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
+  const drawerOpen = byId('app-shell')?.dataset.stickerDrawerOpen === 'true';
+  const shapeArmed = byId('btn-shapes')?.dataset.shapeArmed === 'true';
   const selectedBrushTool = document.querySelector?.<HTMLElement>('#brush-picker-grid .tool-btn.active')
     ?.dataset.tool;
   for (const railTool of document.querySelectorAll?.<HTMLButtonElement>('#tool-rail .tool-btn[data-tool]') ??
@@ -163,8 +164,8 @@ export function syncDeskPopoverTriggers(): void {
     }
   }
   for (const [btnId, popId] of map) {
-    const pop = document.getElementById(popId);
-    const btn = document.getElementById(btnId);
+    const pop = byId(popId);
+    const btn = byId(btnId);
     if (!btn || !pop) continue;
     const isDisabled =
       ('disabled' in btn && Boolean((btn as HTMLButtonElement).disabled)) ||
@@ -212,8 +213,8 @@ export function syncDeskPopoverTriggers(): void {
       removeAttrIfPresent(btn, 'aria-pressed');
     }
   }
-  const potBtn = document.getElementById('btn-color-pot');
-  const colorTray = document.getElementById('color-tray-popover');
+  const potBtn = byId('btn-color-pot');
+  const colorTray = byId('color-tray-popover');
   if (potBtn && colorTray) {
     const openOnPhone = phone && !colorTray.hidden;
     toggleClassIfChanged(potBtn, 'active', openOnPhone);
@@ -271,7 +272,7 @@ export function resolveActiveBrushDisplayTool(activeTool: BrushToolId): BrushToo
 
 /** Syncs active brush highlights, phone/compact dock brush icon/label, and Pattern Fill badges. */
 export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false): void {
-  const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
+  const shapeArmed = byId('btn-shapes')?.dataset.shapeArmed === 'true';
   for (const el of document.querySelectorAll<HTMLButtonElement>('.tool-btn')) {
     const inRail = Boolean(el.closest('#tool-rail'));
     const active = el.dataset.tool === activeTool && !(shapeArmed && inRail);
@@ -283,7 +284,7 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
   const compactTablet = isCompactTabletViewport();
   if (compactTablet && !NON_BRUSH_TOOLS.has(activeTool)) lastCompactTabletBrush = activeTool;
   if (!CORE_TABLET_TOOLS.has(activeTool)) lastExtraTabletBrush = activeTool;
-  const activeBrushBtn = document.getElementById('btn-active-brush');
+  const activeBrushBtn = byId('btn-active-brush');
   if (activeBrushBtn) {
     const isExtra = !CORE_TABLET_TOOLS.has(activeTool);
     const meta = TOOL_BUTTON_META[resolveActiveBrushDisplayTool(activeTool)];
@@ -294,7 +295,7 @@ export function syncToolButtonsUi(activeTool: BrushToolId, patternActive = false
       activeBrushBtn.dataset.extraBrushActive = nextExtra;
     setAttrIfChanged(document.querySelector('#active-brush-icon > use'), 'href', meta.icon);
     setTextIfChanged(
-      document.getElementById('active-brush-label'),
+      byId('active-brush-label'),
       phone || compactTablet ? `${meta.label} ▾` : isExtra ? meta.label : 'Brushes'
     );
   }
@@ -326,11 +327,11 @@ export function syncPopoverUiState(prefs: StudioPreferences, symmetryMode: Symme
     toggleClassIfChanged(el, 'active', active);
     setAttrIfChanged(el, 'aria-pressed', active ? 'true' : 'false');
   }
-  const pebblesRow = document.getElementById('brush-size-pebbles-row');
+  const pebblesRow = byId('brush-size-pebbles-row');
   if (pebblesRow) {
     setElementHidden(pebblesRow, SIZE_HIDDEN_TOOLS.has(prefs.activeTool));
   }
-  const subGroup = document.getElementById('rainbow-sub-toggle');
+  const subGroup = byId('rainbow-sub-toggle');
   if (subGroup) {
     setElementHidden(subGroup, prefs.activeTool !== 'rainbow_glitter');
   }
@@ -364,13 +365,13 @@ export function bindDeskToolbarEvents(
     bindTactileButtonTap(toolBtn, shell, () => {
       const toolId = toolBtn.dataset.tool as BrushToolId | undefined;
       if (!toolId) return;
-      const shapeArmed = document.getElementById('btn-shapes')?.dataset.shapeArmed === 'true';
+      const shapeArmed = byId('btn-shapes')?.dataset.shapeArmed === 'true';
       actions.onSelectTool(toolId, getPrefs().activeTool === toolId && !shapeArmed);
     });
   }
 
   const bindById = (id: string, fn: () => void) => {
-    const el = document.getElementById(id);
+    const el = byId(id);
     if (el instanceof HTMLButtonElement) bindTactileButtonTap(el, shell, fn);
   };
   const idBindings: ReadonlyArray<readonly [string, () => void]> = [
@@ -438,7 +439,7 @@ export function bindDeskToolbarEvents(
     const tab = b.dataset.paletteTab as PaletteTabId | undefined;
     if (tab) actions.onSelectPaletteTab(tab);
   });
-  bindRovingTablist(document.getElementById('palette-tabs'), (b) => {
+  bindRovingTablist(byId('palette-tabs'), (b) => {
     const tab = b.dataset.paletteTab as PaletteTabId | undefined;
     if (tab) actions.onSelectPaletteTab(tab);
   });
@@ -455,8 +456,8 @@ export function bindDeskToolbarEvents(
     if (paperId && PAPER_STOCKS[paperId]) actions.onSelectPaperStock(paperId);
   });
 
-  const clearTriggerBtn = document.getElementById('btn-clear-trigger');
-  const clearDialog = document.getElementById('confirm-clear-dialog');
+  const clearTriggerBtn = byId('btn-clear-trigger');
+  const clearDialog = byId('confirm-clear-dialog');
   if (clearTriggerBtn instanceof HTMLButtonElement && clearDialog instanceof HTMLDialogElement) {
     bindTactileButtonTap(clearTriggerBtn, shell, () => {
       if (hasOtherOpenDialog(clearDialog)) return;

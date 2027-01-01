@@ -1,8 +1,55 @@
+/* --- Studio Brush Controls --- */
+#app-shell[data-tier="studio"] .brush-size-pebbles-row {
+  display: none;
+}
+
+.studio-slider-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--espresso-muted);
+  padding: 0 2px;
+}
+
+.studio-slider-value {
+  color: var(--terracotta-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-edge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.studio-edge-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--espresso-muted);
+}
+
+.studio-edge-group {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.studio-edge-group .edge-chip {
+  width: auto;
+  min-width: 56px;
+  min-height: 56px;
+  height: 56px;
+  padding: 0 12px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
 /* --- Phones & Phone Landscape --- */
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
   .rocker-btn {
     width: 44px;
-    min-width: 44px;
     padding: 0;
   }
 
@@ -96,8 +143,10 @@
     height: 22px;
   }
 
-  .paper-mat {
-    padding: 0;
+  .studio-edge-group .edge-chip {
+    min-width: 44px;
+    min-height: 44px;
+    height: 44px;
   }
 
   .paper-viewport-grid {
@@ -162,8 +211,6 @@
 
 @media (max-width: 699px) and (orientation: landscape), (max-height: 450px) and (orientation: landscape) {
   .layers-popover {
-    top: 4px;
-    bottom: 4px;
     max-height: calc(100% - 8px);
     overflow: hidden;
     display: flex;
@@ -242,59 +289,4 @@ html[data-theme="dark"] .clay-btn.modifier-active {
 body.high-contrast .clay-btn.modifier-active {
   border-color: var(--indigo-studio);
   box-shadow: 0 0 0 2.5px var(--indigo-studio);
-}
-
-#app-shell[data-tier="studio"] .brush-size-pebbles-row {
-  display: none;
-}
-
-.studio-slider-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 0.76rem;
-  font-weight: 800;
-  color: var(--espresso-muted);
-  padding: 0 2px;
-}
-
-.studio-slider-value {
-  color: var(--terracotta-text);
-  font-variant-numeric: tabular-nums;
-}
-
-.studio-edge-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.studio-edge-label {
-  font-size: 0.76rem;
-  font-weight: 800;
-  color: var(--espresso-muted);
-}
-
-.studio-edge-group {
-  display: inline-flex;
-  gap: 6px;
-}
-
-.studio-edge-group .edge-chip {
-  width: auto;
-  min-width: 56px;
-  min-height: 56px;
-  height: 56px;
-  padding: 0 12px;
-  font-size: 0.78rem;
-  font-weight: 800;
-}
-
-@media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
-  .studio-edge-group .edge-chip {
-    min-width: 44px;
-    min-height: 44px;
-    height: 44px;
-  }
 }

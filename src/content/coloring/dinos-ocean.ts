@@ -7,7 +7,6 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Happy Brontosaurus',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Prehistoric sky clouds, volcano & palm tree in background -->
         <path d="M170 235 C140 235 125 200 155 182 C165 142 225 135 250 168 C280 148 335 168 330 205 C355 218 345 252 315 252 H185 C175 252 170 245 170 235 Z"/>
         <path d="M520 190 C495 190 482 160 508 145 C518 112 568 106 588 134 C612 118 655 134 652 165 C672 176 664 205 640 205 H532 C525 205 520 198 520 190 Z"/>
@@ -53,8 +52,7 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M528 990 A18 18 0 0 1 564 990" fill="none"/>
         <path d="M576 990 A18 18 0 0 1 612 990" fill="none"/>
         <path d="M778 990 A18 18 0 0 1 814 990" fill="none"/>
-        <path d="M826 990 A18 18 0 0 1 862 990" fill="none"/>
-      </g>`,
+        <path d="M826 990 A18 18 0 0 1 862 990" fill="none"/>`,
   },
   {
     id: 'dinos-trex',
@@ -62,7 +60,6 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Baby Dino Hatchling',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Prehistoric meadow & ferns behind egg -->
         <path d="M110 985 Q800 925 1490 985 V1100 H110 Z"/>
         <path d="M235 980 C165 890 135 785 180 715 C225 775 245 875 265 980 Z"/>
@@ -97,8 +94,7 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M720 715 L770 795 L735 865 L785 925" fill="none"/>
         <circle cx="625" cy="835" r="38"/>
         <circle cx="955" cy="795" r="46"/>
-        <circle cx="890" cy="930" r="28"/>
-      </g>`,
+        <circle cx="890" cy="930" r="28"/>`,
   },
   {
     id: 'dinos-train',
@@ -106,7 +102,6 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Choo-Choo Train',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Puffing smoke clouds & sky sun -->
         <circle cx="1365" cy="205" r="78"/>
         <path d="M765 205 C715 205 695 145 745 122 C768 82 848 82 872 122 C922 145 902 205 852 205 Z"/>
@@ -173,8 +168,7 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
         <rect x="440" y="852" width="640" height="36" rx="18"/>
         <circle cx="455" cy="870" r="28"/>
         <circle cx="695" cy="870" r="28"/>
-        <circle cx="1065" cy="862" r="34"/>
-      </g>`,
+        <circle cx="1065" cy="862" r="34"/>`,
   },
   {
     id: 'dinos-firetruck',
@@ -182,7 +176,6 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Fire Truck',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky clouds & road surface -->
         <path d="M185 235 C150 235 135 198 168 180 C180 138 245 132 270 165 C302 145 358 166 352 204 C378 218 368 252 336 252 H200 C190 252 185 245 185 235 Z"/>
         <path d="M1265 215 C1235 215 1222 182 1250 166 C1260 130 1318 125 1340 154 C1368 136 1418 154 1412 188 C1435 200 1425 230 1398 230 H1278 C1270 230 1265 224 1265 215 Z"/>
@@ -232,8 +225,7 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="485" cy="875" r="32"/>
         <circle cx="1145" cy="875" r="122"/>
         <circle cx="1145" cy="875" r="74"/>
-        <circle cx="1145" cy="875" r="32"/>
-      </g>`,
+        <circle cx="1145" cy="875" r="32"/>`,
   },
   {
     id: 'dinos-whale',
@@ -241,7 +233,6 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Smiling Whale',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky sun, clouds & sailboat on distant horizon -->
         <circle cx="215" cy="200" r="72"/>
         <line x1="215" y1="95" x2="215" y2="115" fill="none"/>
@@ -286,8 +277,7 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M100 845 Q240 765 380 845 T660 845 T940 845 T1220 845 T1500 845 V1100 H100 Z"/>
         <path d="M100 965 Q275 895 450 965 T800 965 T1150 965 T1500 965 V1100 H100 Z"/>
         <path d="M280 915 Q325 895 365 920" fill="none"/>
-        <path d="M845 920 Q890 900 930 925" fill="none"/>
-      </g>`,
+        <path d="M845 920 Q890 900 930 925" fill="none"/>`,
   },
   {
     id: 'dinos-octopus',
@@ -295,7 +285,6 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Coral Reef Octopus',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Ocean bubbles -->
         <circle cx="440" cy="235" r="46"/>
         <path d="M418 220 A24 24 0 0 1 445 202" fill="none"/>
@@ -343,7 +332,6 @@ export const DINOS_OCEAN_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="876" cy="385" r="7" stroke="none"/>
         <circle cx="662" cy="455" r="22"/>
         <circle cx="938" cy="455" r="22"/>
-        <path d="M748 470 Q800 518 852 470" fill="none"/>
-      </g>`,
+        <path d="M748 470 Q800 518 852 470" fill="none"/>`,
   },
 ];

@@ -20,6 +20,7 @@ import { WetTilePool } from '../render/wet-tile-pool';
 import { parseAndValidateStudioBackup, serializeStudioBackup } from '../storage/backup-codec';
 import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
+import { mkEl } from './dom-svg-helpers';
 
 /** Marks oldest custom patterns `trayVisible = false` so live tray remains bounded at `<= maxKeep`. */
 /** Resolves persisted initial snapshot overrides when legacy clear resets replay to v2. */
@@ -574,7 +575,7 @@ export async function captureSnapshotBuffersFromOriginOp(
     for (const c of stack.stickers.getCustomAssets()) tempStickers.registerCustomAsset(c);
     tempStickers.setInstances(meta.stickers);
     for (let i = 0; i < meta.layersRle.length; i++) {
-      const c = document.createElement('canvas');
+      const c = mkEl('canvas');
       c.width = meta.width;
       c.height = meta.height;
       tempLayers.push(c);
@@ -589,7 +590,7 @@ export async function captureSnapshotBuffersFromOriginOp(
       }
     }
     if (meta.lineArtAlphaRle) {
-      tempLineArt = document.createElement('canvas');
+      tempLineArt = mkEl('canvas');
       tempLineArt.width = meta.width;
       tempLineArt.height = meta.height;
       const lctx = tempLineArt.getContext('2d');

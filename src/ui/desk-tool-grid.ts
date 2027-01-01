@@ -1,5 +1,6 @@
 import { SIZE_HIDDEN_TOOLS } from '../core/brush-math';
 import type { BrushToolId, PaperId, StudioPreferences, SymmetryMode } from '../core/types';
+import { byId, mkEl, setAttrs } from './dom-svg-helpers';
 
 export const TOOL_BUTTON_META: Record<BrushToolId, { icon: string; label: string }> = {
   crayon: { icon: '#icon-tool-crayon', label: 'Crayon' },
@@ -74,22 +75,21 @@ export function formatRailBrushSizeState(prefs: StudioPreferences): RailBrushSiz
 
 /** Syncs the wide-viewport `#btn-rail-brush-size` live dot, label, and disabled state. */
 export function syncRailBrushSizeButton(prefs: StudioPreferences): void {
-  const el = document.getElementById('btn-rail-brush-size');
+  const el = byId('btn-rail-brush-size');
   if (!el) return;
   const btn = el as HTMLButtonElement;
   const state = formatRailBrushSizeState(prefs);
   if (btn.disabled !== state.disabled) btn.disabled = state.disabled;
   btn.classList.toggle('is-disabled', state.disabled);
-  btn.setAttribute('aria-disabled', state.disabled ? 'true' : 'false');
-  btn.setAttribute('aria-label', state.ariaLabel);
-  const dot = document.getElementById('rail-size-dot');
+  setAttrs(btn, { 'aria-disabled': state.disabled ? 'true' : 'false', 'aria-label': state.ariaLabel });
+  const dot = byId('rail-size-dot');
   if (dot) {
     const pxVal = `${state.dotPx}px`;
     if (dot.style.getPropertyValue('--rail-size-dot-px') !== pxVal) {
       dot.style.setProperty('--rail-size-dot-px', pxVal);
     }
   }
-  const lbl = document.getElementById('rail-size-label');
+  const lbl = byId('rail-size-label');
   if (lbl && lbl.textContent !== state.label) lbl.textContent = state.label;
 }
 
@@ -158,7 +158,7 @@ export function makeRangeInput(
   className: string,
   ariaLabel: string
 ): HTMLInputElement {
-  const input = document.createElement('input');
+  const input = mkEl('input');
   input.type = 'range';
   input.min = min;
   input.max = max;
@@ -272,7 +272,7 @@ function makeIconUseBtn(opts: {
   pressed?: boolean;
   tool?: BrushToolId;
 }): HTMLButtonElement {
-  const btn = document.createElement('button');
+  const btn = mkEl('button');
   btn.type = 'button';
   if (opts.id) btn.id = opts.id;
   btn.className = opts.className;
@@ -282,8 +282,7 @@ function makeIconUseBtn(opts: {
   if (opts.pressed !== undefined) btn.setAttribute('aria-pressed', opts.pressed ? 'true' : 'false');
   const svg = svgNode('svg', { class: 'btn-svg', viewBox: '0 0 48 48', 'aria-hidden': 'true' });
   svg.appendChild(svgNode('use', { href: opts.icon }));
-  const span = document.createElement('span');
-  span.className = 'cta-label';
+  const span = mkEl('span', 'cta-label');
   if (opts.labelId) span.id = opts.labelId;
   span.textContent = opts.label;
   btn.append(svg, span);
@@ -295,7 +294,7 @@ function makeIconUseBtn(opts: {
  * and `#studio-quick-strip` before `bindDeskToolbarEvents()` runs (`ARCH-ERGONOMICS-01`).
  */
 export function renderDynamicDeskControls(): void {
-  const pickerGrid = document.getElementById('brush-picker-grid');
+  const pickerGrid = byId('brush-picker-grid');
   if (pickerGrid && pickerGrid.childElementCount === 0) {
     for (const s of POPOVER_BRUSH_SPECS) {
       pickerGrid.appendChild(
@@ -311,10 +310,9 @@ export function renderDynamicDeskControls(): void {
     }
   }
 
-  const toolRail = document.getElementById('tool-rail');
+  const toolRail = byId('tool-rail');
   const bucketBtn = toolRail?.querySelector('[data-tool="bucket"]') ?? null;
-  const paperAnchor =
-    document.getElementById('btn-dock-mirror') ?? document.getElementById('btn-paper-sheet');
+  const paperAnchor = byId('btn-dock-mirror') ?? byId('btn-paper-sheet');
   if (toolRail && !toolRail.querySelector('[data-tool="chalk"]')) {
     for (const s of POPOVER_BRUSH_SPECS) {
       const isPlayExtra = s.tool === 'chalk' || s.tool === 'spray';
@@ -352,16 +350,14 @@ export function renderDynamicDeskControls(): void {
       'aria-hidden': 'true',
     });
     svg.appendChild(svgNode('use', { href: spec.icon }));
-    const span = document.createElement('span');
-    span.className = 'cta-label';
-    span.textContent = spec.label;
+    const span = mkEl('span', 'cta-label', spec.label);
     chip.append(svg, span);
   }
 }
 
 /** Updates `--active-color` on the mobile color pot or studio shell root. */
 export function syncActiveColorVar(shell: HTMLElement, hex: string): void {
-  const target = document.getElementById('btn-color-pot') ?? shell;
+  const target = byId('btn-color-pot') ?? shell;
   if (target.style.getPropertyValue('--active-color') !== hex) {
     target.style.setProperty('--active-color', hex);
   }
@@ -401,7 +397,7 @@ export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
     ['btn-undo', canUndo],
     ['btn-redo', canRedo],
   ] as const) {
-    const btn = document.getElementById(id);
+    const btn = byId(id);
     if (!(btn instanceof HTMLButtonElement)) continue;
     if (btn.hidden) btn.hidden = false;
     if (btn.disabled !== !enabled) btn.disabled = !enabled;
@@ -412,7 +408,7 @@ export function syncUndoRedoButtons(canUndo: boolean, canRedo: boolean): void {
 }
 
 export function syncMuteButtonUi(sfxEnabled: boolean): void {
-  const muteBtn = document.getElementById('btn-mute');
+  const muteBtn = byId('btn-mute');
   if (!muteBtn) return;
   muteBtn.setAttribute('aria-pressed', sfxEnabled ? 'true' : 'false');
   muteBtn.classList.toggle('muted', !sfxEnabled);

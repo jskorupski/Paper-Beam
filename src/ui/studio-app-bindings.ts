@@ -21,6 +21,7 @@ import {
   isCompactTabletViewport,
   isPhoneViewport,
 } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 import type { FoldStudioModal } from './fold-studio-ui';
 import type { GalleryView } from './gallery-view';
 import type { PatternStudioModal } from './pattern-maker-ui';
@@ -169,7 +170,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       tapFeedback();
     },
     onCyclePaletteTab: () => {
-      const isBrights = document.getElementById('btn-palette-brights')?.classList.contains('active') ?? true;
+      const isBrights = byId('btn-palette-brights')?.classList.contains('active') ?? true;
       h.setPaletteTab(isBrights ? 'softs' : 'brights');
       h.syncPaletteTabsUi();
       h.renderSwatches();
@@ -260,9 +261,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       ) {
         h.openPopover('brush-popover');
         const focusEl =
-          toolId === 'rainbow_glitter'
-            ? document.getElementById('rainbow-sub-toggle')
-            : document.getElementById('brush-pattern-picker');
+          toolId === 'rainbow_glitter' ? byId('rainbow-sub-toggle') : byId('brush-pattern-picker');
         focusEl?.scrollIntoView({ block: 'nearest' });
       } else {
         h.closePopovers();
@@ -316,7 +315,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onToggleSymmetryPopover: () => {
       h.stickerStudio.close();
       tapFeedback();
-      const wasOpen = !(document.getElementById('symmetry-popover')?.hidden ?? true);
+      const wasOpen = !(byId('symmetry-popover')?.hidden ?? true);
       if (!wasOpen && h.stack.getSymmetryMode() === 'none') {
         h.ensureDefaultSymmetry();
       }
@@ -335,7 +334,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onToggleShapesPopover: () => {
       h.stickerStudio.close();
       tapFeedback();
-      const wasOpen = !(document.getElementById('shapes-popover')?.hidden ?? true);
+      const wasOpen = !(byId('shapes-popover')?.hidden ?? true);
       if (!wasOpen) {
         if (h.stack.getSelectedStickerId() !== null) {
           h.stack.selectSticker(null);
@@ -377,7 +376,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         h.syncUndoRedoUi();
         h.syncPopoverUi();
         h.syncColoringUi();
-        if (!document.getElementById('layers-popover')?.hidden) {
+        if (!byId('layers-popover')?.hidden) {
           h.tierController.renderLayersPopover();
         }
       }
@@ -397,7 +396,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         h.syncUndoRedoUi();
         h.syncPopoverUi();
         h.syncColoringUi();
-        if (!document.getElementById('layers-popover')?.hidden) {
+        if (!byId('layers-popover')?.hidden) {
           h.tierController.renderLayersPopover();
         }
       }
@@ -479,7 +478,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       }
       h.syncUndoRedoUi();
       h.syncColoringUi();
-      if (!document.getElementById('layers-popover')?.hidden) {
+      if (!byId('layers-popover')?.hidden) {
         h.tierController.renderLayersPopover();
       }
       h.sound.playClearWhoosh();
@@ -519,7 +518,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.stack.setLineArtVisible(!h.stack.isLineArtVisible());
       void h.persistSceneMetaOnly();
       h.syncColoringUi();
-      if (!document.getElementById('layers-popover')?.hidden) {
+      if (!byId('layers-popover')?.hidden) {
         h.tierController.renderLayersPopover();
       }
       tapFeedback();

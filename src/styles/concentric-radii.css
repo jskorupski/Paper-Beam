@@ -1,92 +1,28 @@
 /* Concentric Button, CTA & Container Corner-Radius System (`CORNER-RADIUS-01`) */
 
-/* Folio stage & artboard */
-.folio-card {
-  border-radius: 18px;
-}
-
-#studio-canvas {
-  border-radius: 11px;
-}
-
-.folio-pill,
-.sticker-floating-delete,
-.surprise-floating-reroll {
-  border-radius: 12px;
-}
-
-.fold-step-badge,
-.tier-hold-hint {
-  border-radius: 8px;
-}
-
-.history-rocker {
-  border-radius: 16px;
-  padding: 2px;
-}
-
-.sheets-nav-pill {
-  border-radius: 16px;
-  padding: 0;
-}
-
-.rocker-btn,
-.sheets-pill-btn {
-  border-radius: 14px;
-}
-
-/* Popovers & half-sheet sticker drawer (default / tablet) */
-.desk-popover {
-  border-radius: 24px;
-}
-
+/* Popover overrides & nested child radii */
 .color-tray-popover {
   border-radius: 20px;
 }
 
-.sticker-drawer {
-  border-radius: 22px;
-}
-
-.palette-tabs,
-.sticker-finish-strip,
-.shapes-toggle-group {
-  border-radius: 14px;
-  padding: 2px;
-}
-
-.layer-row {
-  border-radius: 16px;
-  padding: 4px;
-}
-
-.desk-popover .clay-btn,
-.sticker-drawer .clay-btn,
-.desk-popover .done-pill-btn,
-.sticker-drawer .done-pill-btn,
-.desk-popover .palette-tab,
-.sticker-drawer .palette-tab,
-.desk-popover .craft-tile-btn,
-.desk-popover .paper-chip,
-.desk-popover .size-pebble,
-.desk-popover .danger-chip,
-.desk-popover .opacity-chip,
-.desk-popover .studio-save-swatch-btn,
-.sticker-drawer .finish-chip,
-.sticker-drawer .sticker-card-btn,
-.desk-popover .tool-btn,
-.layer-row .clay-btn {
-  border-radius: 12px;
-}
-
-#sticker-draw-canvas {
-  border-radius: 14px;
-}
-
-/* Dialog modals & inner cards/buttons */
+:is(.desk-popover, .sticker-drawer)
+  :is(
+    .clay-btn,
+    .done-pill-btn,
+    .palette-tab,
+    .craft-tile-btn,
+    .paper-chip,
+    .size-pebble,
+    .danger-chip,
+    .opacity-chip,
+    .studio-save-swatch-btn,
+    .finish-chip,
+    .sticker-card-btn,
+    .tool-btn
+  ),
+.layer-row .clay-btn,
 .picker-header .clay-btn,
 .parent-gate-header .clay-btn,
-.modal-close-btn,
 .fold-bottom-actions .clay-btn,
 .fold-mode-btn,
 .fold-punch-btn,
@@ -97,84 +33,21 @@
 .replay-speed-btn,
 .gallery-new-btn,
 .gallery-empty-new-btn,
-.gallery-filter-btn,
-.undo-toast-btn {
+.undo-toast-btn,
+.fold-canvas-mat :is(#fold-preview-canvas, #fold-live-unfolded-canvas) {
   border-radius: 12px;
 }
 
-.gallery-nudge-close {
-  border-radius: 10px;
-}
-
-.replay-dialog-card,
-.install-help-card {
-  border-radius: 28px;
-}
-
-.parent-theme-card {
-  border-radius: 16px;
-  padding: 10px;
-}
-
-.parent-theme-card .parent-theme-btn {
-  border-radius: 10px;
-}
-
-.parent-toggle-row,
-.parent-action-btn,
-.parent-storage-card,
-.parent-tip-card,
-.parent-status-banner {
-  border-radius: 14px;
-}
-
-.gallery-card {
-  border-radius: 18px;
-  padding: 8px;
-}
-
-.gallery-card .gallery-thumb-btn,
-.gallery-card .gallery-action-btn {
-  border-radius: 10px;
-}
-
-.tier-card,
-.coloring-card-btn,
-#pattern-draw-canvas,
-#pattern-tiled-preview {
-  border-radius: 14px;
-}
-
-.fold-canvas-mat {
-  border-radius: 20px;
-  padding: 8px;
-}
-
-.fold-canvas-mat #fold-preview-canvas,
-.fold-canvas-mat #fold-live-unfolded-canvas {
-  border-radius: 12px;
-}
-
-.replay-canvas-stage {
-  border-radius: 18px;
-  padding: 8px;
-}
-
+.gallery-nudge-close,
+.parent-theme-card .parent-theme-btn,
+.gallery-card :is(.gallery-thumb-btn, .gallery-action-btn),
 .replay-canvas-stage .replay-canvas {
   border-radius: 10px;
 }
 
 @media (min-width: 700px) and (min-height: 451px) {
-  .color-tray-popover {
-    border-radius: 20px;
-  }
-
   .color-tray-popover .palette-tab {
     border-radius: 12px;
-  }
-
-  .desk-menu-popover {
-    border-radius: 0;
   }
 
   .desk-menu-popover .clay-btn {
@@ -183,47 +56,13 @@
 }
 
 @media (max-width: 699px), (max-height: 450px) and (orientation: landscape) {
-  .folio-card {
-    border-radius: 16px;
-  }
-
-  #studio-canvas {
-    border-radius: 11px;
-  }
-
-  .folio-pill,
   .sticker-floating-delete,
-  .surprise-floating-reroll,
-  .gallery-nudge-close {
+  .surprise-floating-reroll {
     border-radius: 10px;
-  }
-
-  .history-rocker,
-  .sheets-nav-pill {
-    border-radius: 14px;
-  }
-
-  .rocker-btn,
-  .sheets-pill-btn {
-    border-radius: 12px;
   }
 
   .desk-popover {
     border-radius: 22px;
-  }
-
-  .sticker-drawer {
-    border-radius: 20px;
-  }
-
-  #sticker-draw-canvas {
-    border-radius: 12px;
-  }
-
-  .replay-dialog-card,
-  .install-help-card,
-  .visual-confirm-card {
-    border-radius: 20px;
   }
 
   .fold-canvas-mat {
@@ -231,20 +70,15 @@
     padding: 6px;
   }
 
-  .fold-canvas-mat #fold-preview-canvas,
-  .fold-canvas-mat #fold-live-unfolded-canvas {
+  .fold-canvas-mat :is(#fold-preview-canvas, #fold-live-unfolded-canvas) {
     border-radius: 8px;
-  }
-
-  .replay-canvas-stage {
-    border-radius: 12px;
-    padding: 6px;
   }
 
   .replay-canvas-stage .replay-canvas {
     border-radius: 6px;
   }
 
+  #sticker-draw-canvas,
   .parent-toggle-row,
   .parent-action-btn,
   .parent-storage-card,
@@ -255,21 +89,5 @@
   #pattern-draw-canvas,
   #pattern-tiled-preview {
     border-radius: 12px;
-  }
-
-  .brush-pattern-thumb {
-    border-radius: 8px;
-  }
-
-  .gallery-card {
-    border-radius: 16px;
-    padding: 5px;
-  }
-}
-
-@media (max-width: 359px) {
-  .history-rocker,
-  body.high-contrast .history-rocker {
-    padding: 0;
   }
 }

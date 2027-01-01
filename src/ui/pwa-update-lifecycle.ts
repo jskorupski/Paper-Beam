@@ -1,3 +1,5 @@
+import { byId } from './dom-svg-helpers';
+
 /**
  * PWA Offline & Update Lifecycle Coordinator (`PWA-UPDATE-01`).
  * Latches `hasUserInteracted` on first pointer/keyboard input so cold-boot SW activations
@@ -38,173 +40,177 @@ export interface PwaLifecycleHost {
 }
 
 export class PwaUpdateStateMachine {
-  private interacted = false;
-  private interactionSeq = 0;
-  private idleResumeWindowOpen = false;
-  private approved = false;
-  private pendingActivationReload = false;
-  private reloadTriggered = false;
-  private needsReloadForNewControllerFlag = false;
-  private waitingWorker: ServiceWorker | null = null;
-  private listeners = new Set<(waiting: boolean) => void>();
+  #interacted = false;
+  #interactionSeq = 0;
+  #idleResumeWindowOpen = false;
+  #approved = false;
+  #pendingActivationReload = false;
+  #reloadTriggered = false;
+  #needsReloadForNewControllerFlag = false;
+  #waitingWorker: ServiceWorker | null = null;
+  #listeners = new Set<(waiting: boolean) => void>();
 
-  constructor(private readonly host: PwaLifecycleHost) {}
+  readonly #host: PwaLifecycleHost;
+
+  constructor(host: PwaLifecycleHost) {
+    this.#host = host;
+  }
 
   markUserInteracted(): void {
-    this.interacted = true;
-    this.interactionSeq += 1;
-    this.idleResumeWindowOpen = false;
+    this.#interacted = true;
+    this.#interactionSeq += 1;
+    this.#idleResumeWindowOpen = false;
   }
 
   hasUserInteracted(): boolean {
-    return this.interacted;
+    return this.#interacted;
   }
 
   isIdleResumeWindowOpen(): boolean {
-    return this.idleResumeWindowOpen;
+    return this.#idleResumeWindowOpen;
   }
 
   beginIdleResumeWindow(hiddenDurationMs: number): boolean {
     if (hiddenDurationMs < IDLE_RESUME_THRESHOLD_MS) return false;
-    if (this.reloadTriggered) return false;
-    if (this.host.isStrokeActive()) return false;
-    if (this.host.isModalOpen?.()) return false;
-    if (this.isInReloadCooldown()) return false;
-    this.idleResumeWindowOpen = true;
+    if (this.#reloadTriggered) return false;
+    if (this.#host.isStrokeActive()) return false;
+    if (this.#host.isModalOpen?.()) return false;
+    if (this.#isInReloadCooldown()) return false;
+    this.#idleResumeWindowOpen = true;
     return true;
   }
 
   closeIdleResumeWindow(): void {
-    this.idleResumeWindowOpen = false;
+    this.#idleResumeWindowOpen = false;
   }
 
   isUpdateApproved(): boolean {
-    return this.approved;
+    return this.#approved;
   }
 
   hasWaitingWorker(): boolean {
-    return this.waitingWorker !== null;
+    return this.#waitingWorker !== null;
   }
 
   hasPendingActivationReload(): boolean {
-    return this.pendingActivationReload;
+    return this.#pendingActivationReload;
   }
 
   needsReloadForNewController(): boolean {
-    return this.needsReloadForNewControllerFlag;
+    return this.#needsReloadForNewControllerFlag;
   }
 
   markControllerChangedWithoutReload(): void {
-    this.needsReloadForNewControllerFlag = true;
+    this.#needsReloadForNewControllerFlag = true;
     this.notifyListeners();
   }
 
   notifyListeners(): void {
-    const has = this.waitingWorker !== null;
-    for (const listener of this.listeners) {
+    const has = this.#waitingWorker !== null;
+    for (const listener of this.#listeners) {
       listener(has);
     }
   }
 
   approveAndReload(): boolean {
-    if (this.reloadTriggered || this.host.isStrokeActive()) return false;
-    this.approved = true;
+    if (this.#reloadTriggered || this.#host.isStrokeActive()) return false;
+    this.#approved = true;
     this.triggerSafeReload();
     return true;
   }
 
   onWaitingChange(listener: (waiting: boolean) => void): () => void {
-    this.listeners.add(listener);
+    this.#listeners.add(listener);
     listener(this.hasWaitingWorker());
-    return () => this.listeners.delete(listener);
+    return () => this.#listeners.delete(listener);
   }
 
   setWaitingWorker(worker: ServiceWorker | null): void {
-    this.waitingWorker = worker;
+    this.#waitingWorker = worker;
     this.notifyListeners();
   }
 
   canAutoReloadColdBoot(): boolean {
     return (
-      !this.interacted &&
-      !this.host.isStrokeActive() &&
-      this.host.hadControllerAtBoot &&
-      !this.isInReloadCooldown()
+      !this.#interacted &&
+      !this.#host.isStrokeActive() &&
+      this.#host.hadControllerAtBoot &&
+      !this.#isInReloadCooldown()
     );
   }
 
   canAutoReloadOnIdleResume(hiddenDurationMs: number): boolean {
     if (hiddenDurationMs < IDLE_RESUME_THRESHOLD_MS) return false;
-    if (this.waitingWorker === null || this.reloadTriggered) return false;
-    if (this.host.isStrokeActive()) return false;
-    if (this.host.isModalOpen?.()) return false;
-    return !this.isInReloadCooldown();
+    if (this.#waitingWorker === null || this.#reloadTriggered) return false;
+    if (this.#host.isStrokeActive()) return false;
+    if (this.#host.isModalOpen?.()) return false;
+    return !this.#isInReloadCooldown();
   }
 
   canAutoReloadPendingIdleResume(): boolean {
-    if (!this.idleResumeWindowOpen) return false;
-    if (this.waitingWorker === null || this.reloadTriggered) return false;
-    if (this.host.isStrokeActive()) return false;
-    if (this.host.isModalOpen?.()) return false;
-    return !this.isInReloadCooldown();
+    if (!this.#idleResumeWindowOpen) return false;
+    if (this.#waitingWorker === null || this.#reloadTriggered) return false;
+    if (this.#host.isStrokeActive()) return false;
+    if (this.#host.isModalOpen?.()) return false;
+    return !this.#isInReloadCooldown();
   }
 
-  canAutoReloadOnControllerChange(hasWaiting = this.waitingWorker !== null): boolean {
-    if (this.host.isStrokeActive()) return false;
-    if (this.approved) return true;
-    if (this.interacted || this.host.isModalOpen?.()) return false;
-    return this.host.hadControllerAtBoot || hasWaiting;
+  canAutoReloadOnControllerChange(hasWaiting = this.#waitingWorker !== null): boolean {
+    if (this.#host.isStrokeActive()) return false;
+    if (this.#approved) return true;
+    if (this.#interacted || this.#host.isModalOpen?.()) return false;
+    return this.#host.hadControllerAtBoot || hasWaiting;
   }
 
   notifyStrokeSettled(): void {
-    if (this.pendingActivationReload && !this.reloadTriggered && !this.host.isStrokeActive()) {
+    if (this.#pendingActivationReload && !this.#reloadTriggered && !this.#host.isStrokeActive()) {
       this.triggerSafeReload();
     }
   }
 
-  private isInReloadCooldown(): boolean {
-    const nowMs = this.host.now?.() ?? Date.now();
-    const lastMs = this.host.readLastReloadAt?.() ?? 0;
+  #isInReloadCooldown(): boolean {
+    const nowMs = this.#host.now?.() ?? Date.now();
+    const lastMs = this.#host.readLastReloadAt?.() ?? 0;
     return lastMs > 0 && nowMs - lastMs < RELOAD_COOLDOWN_MS;
   }
 
   triggerSafeReload(): void {
-    if (this.reloadTriggered) return;
-    if (this.host.isStrokeActive()) {
-      this.pendingActivationReload = true;
+    if (this.#reloadTriggered) return;
+    if (this.#host.isStrokeActive()) {
+      this.#pendingActivationReload = true;
       return;
     }
-    if (!this.approved && this.isInReloadCooldown()) return;
-    this.pendingActivationReload = false;
-    this.reloadTriggered = true;
-    this.host.writeLastReloadAt?.(this.host.now?.() ?? Date.now());
-    this.host.reloadPage();
+    if (!this.#approved && this.#isInReloadCooldown()) return;
+    this.#pendingActivationReload = false;
+    this.#reloadTriggered = true;
+    this.#host.writeLastReloadAt?.(this.#host.now?.() ?? Date.now());
+    this.#host.reloadPage();
   }
 
   applyPendingUpdate(fallbackTimerMs = 4000, explicit = true): boolean {
-    const waiting = this.waitingWorker;
-    if (!waiting || this.host.isStrokeActive()) return false;
+    const waiting = this.#waitingWorker;
+    if (!waiting || this.#host.isStrokeActive()) return false;
     if (explicit) {
-      this.approved = true;
-    } else if (this.isInReloadCooldown() || this.host.isModalOpen?.()) {
+      this.#approved = true;
+    } else if (this.#isInReloadCooldown() || this.#host.isModalOpen?.()) {
       return false;
     }
 
-    const startInteractionSeq = this.interactionSeq;
+    const startInteractionSeq = this.#interactionSeq;
     const canFinishReload = (): boolean =>
       explicit ||
-      this.approved ||
-      (this.interactionSeq === startInteractionSeq &&
-        !this.host.isStrokeActive() &&
-        !this.host.isModalOpen?.() &&
-        !this.isInReloadCooldown());
+      this.#approved ||
+      (this.#interactionSeq === startInteractionSeq &&
+        !this.#host.isStrokeActive() &&
+        !this.#host.isModalOpen?.() &&
+        !this.#isInReloadCooldown());
 
     const finishReload = () => {
-      if (this.reloadTriggered) return;
+      if (this.#reloadTriggered) return;
       if (!canFinishReload()) return;
-      if (this.host.flushBeforeReload) {
-        void this.host.flushBeforeReload().then(() => {
-          if (this.reloadTriggered || !canFinishReload()) return;
+      if (this.#host.flushBeforeReload) {
+        void this.#host.flushBeforeReload().then(() => {
+          if (this.#reloadTriggered || !canFinishReload()) return;
           this.triggerSafeReload();
         });
         return;
@@ -238,13 +244,13 @@ export class PwaUpdateStateMachine {
 
     fallbackId = window.setTimeout(() => {
       waiting.removeEventListener('statechange', onStateChange);
-      if (this.reloadTriggered) return;
+      if (this.#reloadTriggered) return;
       if (waiting.state === 'redundant') {
         this.setWaitingWorker(null);
         return;
       }
-      if ((explicit || this.approved) && this.host.isStrokeActive()) {
-        this.pendingActivationReload = true;
+      if ((explicit || this.#approved) && this.#host.isStrokeActive()) {
+        this.#pendingActivationReload = true;
       } else {
         finishReload();
       }
@@ -284,10 +290,10 @@ function safeWriteLastReloadAt(ts: number): void {
 export function initPwaUpdateLifecycle(): PwaUpdateController {
   if (activeController) return activeController;
 
-  const isStrokeActive = () => document.getElementById('app-shell')?.dataset.strokeActive === 'true';
+  const isStrokeActive = () => byId('app-shell')?.dataset.strokeActive === 'true';
   const isModalOpen = () => {
     if (document.querySelector('dialog[open]')) return true;
-    const stickerDrawer = document.getElementById('sticker-studio-drawer');
+    const stickerDrawer = byId('sticker-studio-drawer');
     return Boolean(stickerDrawer && !stickerDrawer.hidden);
   };
   const hadControllerAtBoot =

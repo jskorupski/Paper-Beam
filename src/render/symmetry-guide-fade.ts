@@ -33,30 +33,30 @@ export function hasActiveSymmetricStroke(
  * holds briefly between rapid strokes, and fades cleanly back out when admiring the artwork.
  */
 export class SymmetryGuideFadeController {
-  private raw = 0;
-  private opacity = 0;
-  private phase: SymmetryGuidePhase = 'hidden';
-  private lastTickMs = 0;
-  private holdUntilMs = 0;
+  #raw = 0;
+  #opacity = 0;
+  #phase: SymmetryGuidePhase = 'hidden';
+  #lastTickMs = 0;
+  #holdUntilMs = 0;
 
   getOpacity(): number {
-    return this.opacity;
+    return this.#opacity;
   }
 
   getPhase(): SymmetryGuidePhase {
-    return this.phase;
+    return this.#phase;
   }
 
   getHoldRemainingMs(nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now()): number {
-    return this.phase === 'holding' ? Math.max(0, this.holdUntilMs - nowMs) : 0;
+    return this.#phase === 'holding' ? Math.max(0, this.#holdUntilMs - nowMs) : 0;
   }
 
   reset(): void {
-    this.raw = 0;
-    this.opacity = 0;
-    this.phase = 'hidden';
-    this.lastTickMs = 0;
-    this.holdUntilMs = 0;
+    this.#raw = 0;
+    this.#opacity = 0;
+    this.#phase = 'hidden';
+    this.#lastTickMs = 0;
+    this.#holdUntilMs = 0;
   }
 
   step(
@@ -66,7 +66,7 @@ export class SymmetryGuideFadeController {
     reducedMotion = typeof document !== 'undefined' &&
       document.body?.classList.contains('reduced-motion') === true
   ): SymmetryGuideStepResult {
-    const prevOpacity = this.opacity;
+    const prevOpacity = this.#opacity;
     if (symmetryMode === 'none') {
       this.reset();
       return { opacity: 0, animating: false, changed: prevOpacity > 0.001 };
@@ -74,36 +74,36 @@ export class SymmetryGuideFadeController {
 
     if (hasSymmetricStroke) {
       if (reducedMotion) {
-        this.raw = 1;
-        this.opacity = 1;
-        this.phase = 'visible';
-        this.lastTickMs = nowMs;
+        this.#raw = 1;
+        this.#opacity = 1;
+        this.#phase = 'visible';
+        this.#lastTickMs = nowMs;
         return { opacity: 1, animating: false, changed: Math.abs(1 - prevOpacity) > 0.001 };
       }
 
-      if (this.phase === 'hidden' || this.phase === 'holding' || this.phase === 'fading_out') {
-        this.phase = 'fading_in';
-        this.raw = Math.max(this.raw, 0.12);
-        this.lastTickMs = nowMs;
-      } else if (this.phase === 'fading_in') {
-        const dt = Math.max(0, Math.min(64, nowMs - this.lastTickMs));
-        this.lastTickMs = nowMs;
-        this.raw = Math.min(1, this.raw + dt / SYMMETRY_GUIDE_FADE_IN_MS);
+      if (this.#phase === 'hidden' || this.#phase === 'holding' || this.#phase === 'fading_out') {
+        this.#phase = 'fading_in';
+        this.#raw = Math.max(this.#raw, 0.12);
+        this.#lastTickMs = nowMs;
+      } else if (this.#phase === 'fading_in') {
+        const dt = Math.max(0, Math.min(64, nowMs - this.#lastTickMs));
+        this.#lastTickMs = nowMs;
+        this.#raw = Math.min(1, this.#raw + dt / SYMMETRY_GUIDE_FADE_IN_MS);
       }
 
-      if (this.raw >= 1) {
-        this.raw = 1;
-        this.phase = 'visible';
+      if (this.#raw >= 1) {
+        this.#raw = 1;
+        this.#phase = 'visible';
       }
-      this.opacity = 1 - (1 - this.raw) * (1 - this.raw);
+      this.#opacity = 1 - (1 - this.#raw) * (1 - this.#raw);
       return {
-        opacity: this.opacity,
-        animating: this.phase === 'fading_in',
-        changed: Math.abs(this.opacity - prevOpacity) > 0.001,
+        opacity: this.#opacity,
+        animating: this.#phase === 'fading_in',
+        changed: Math.abs(this.#opacity - prevOpacity) > 0.001,
       };
     }
 
-    if (this.phase === 'hidden') {
+    if (this.#phase === 'hidden') {
       return { opacity: 0, animating: false, changed: false };
     }
     if (reducedMotion) {
@@ -111,34 +111,34 @@ export class SymmetryGuideFadeController {
       return { opacity: 0, animating: false, changed: prevOpacity > 0.001 };
     }
 
-    if (this.phase === 'visible' || this.phase === 'fading_in') {
-      this.phase = 'holding';
-      this.holdUntilMs = nowMs + SYMMETRY_GUIDE_HOLD_MS;
-      this.lastTickMs = nowMs;
-      return { opacity: this.opacity, animating: true, changed: false };
+    if (this.#phase === 'visible' || this.#phase === 'fading_in') {
+      this.#phase = 'holding';
+      this.#holdUntilMs = nowMs + SYMMETRY_GUIDE_HOLD_MS;
+      this.#lastTickMs = nowMs;
+      return { opacity: this.#opacity, animating: true, changed: false };
     }
 
-    if (this.phase === 'holding') {
-      if (nowMs < this.holdUntilMs) {
-        return { opacity: this.opacity, animating: true, changed: false };
+    if (this.#phase === 'holding') {
+      if (nowMs < this.#holdUntilMs) {
+        return { opacity: this.#opacity, animating: true, changed: false };
       }
-      this.phase = 'fading_out';
-      this.lastTickMs = this.holdUntilMs;
+      this.#phase = 'fading_out';
+      this.#lastTickMs = this.#holdUntilMs;
     }
 
-    const dt = Math.max(0, Math.min(64, nowMs - this.lastTickMs));
-    this.lastTickMs = nowMs;
-    this.raw = Math.max(0, this.raw - dt / SYMMETRY_GUIDE_FADE_OUT_MS);
-    if (this.raw <= 0) {
+    const dt = Math.max(0, Math.min(64, nowMs - this.#lastTickMs));
+    this.#lastTickMs = nowMs;
+    this.#raw = Math.max(0, this.#raw - dt / SYMMETRY_GUIDE_FADE_OUT_MS);
+    if (this.#raw <= 0) {
       this.reset();
       return { opacity: 0, animating: false, changed: prevOpacity > 0.001 };
     }
 
-    this.opacity = this.raw * this.raw * (3 - 2 * this.raw);
+    this.#opacity = this.#raw * this.#raw * (3 - 2 * this.#raw);
     return {
-      opacity: this.opacity,
+      opacity: this.#opacity,
       animating: true,
-      changed: Math.abs(this.opacity - prevOpacity) > 0.001,
+      changed: Math.abs(this.#opacity - prevOpacity) > 0.001,
     };
   }
 }

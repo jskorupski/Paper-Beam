@@ -1,12 +1,5 @@
 /* --- Phone Portrait (<= 699px portrait): 1-Row 5-Button Slim Dock & Floating Live Drawer --- */
 @media (max-width: 699px) and (orientation: portrait) {
-  .desk-workspace {
-    grid-template-rows: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "stage"
-      "tools";
-  }
-
   .sticker-drawer {
     position: absolute;
     left: 2px;
@@ -16,7 +9,6 @@
     overflow: hidden;
     padding: 6px 6px;
     gap: 6px;
-    border-radius: 18px;
     max-height: min(calc(50% + 16px), 368px);
   }
 
@@ -53,21 +45,12 @@
     height: clamp(120px, 16dvh, 136px);
   }
 
-  .tool-rail {
-    grid-template-columns: repeat(5, minmax(44px, 1fr));
-  }
-
   .desk-popover:not(.desk-menu-popover):not(.layers-popover),
   .color-tray-popover {
     bottom: 52px;
-    max-height: calc(100% - 58px);
   }
 
   .layers-popover {
-    top: 6px;
-    bottom: auto;
-    left: auto;
-    right: 4px;
     max-height: calc(100% - 58px);
     overflow: hidden;
   }
@@ -93,37 +76,6 @@
   }
 }
 
-/* --- Compact Portrait Phones (<= 359px): compact layout guards --- */
-@media (max-width: 359px) {
-  #top-calm-bar,
-  .top-calm-bar {
-    gap: 4px;
-  }
-
-  .rocker-btn,
-  .clear-top-btn {
-    width: 44px;
-    min-width: 44px;
-    padding: 0;
-  }
-
-  .clear-top-btn .cta-label,
-  #desk-menu-tier-label,
-  .rocker-divider {
-    display: none;
-  }
-
-  .history-rocker {
-    padding: 1px;
-  }
-
-  .parent-theme-btn {
-    padding: 0 6px;
-    font-size: 0.78rem;
-    white-space: nowrap;
-  }
-}
-
 /* --- Narrowest 320px-340px Bezel & Gap Guard --- */
 @media (max-width: 340px) {
   .desk-menu-popover {
@@ -141,22 +93,10 @@
     overscroll-behavior: contain;
   }
 
-  .tool-rail {
-    grid-template-columns: 48px;
-    gap: var(--touch-gap);
-    align-content: center;
-  }
-
   .tool-rail .cta-label {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .desk-popover:not(.desk-menu-popover):not(.layers-popover),
-  .color-tray-popover {
-    left: 54px;
-    max-width: calc(100% - 58px);
   }
 
   .sticker-drawer {
@@ -184,17 +124,6 @@
     height: 44px;
     min-height: 44px;
     padding: 0 8px;
-  }
-
-  body.left-handed .desk-popover.symmetry-popover,
-  body.left-handed .desk-popover.layers-popover {
-    left: auto;
-    right: 54px;
-  }
-
-  body.left-handed .desk-popover:not(.layers-popover):not(.desk-menu-popover):not(.symmetry-popover) {
-    left: 4px;
-    right: 54px;
   }
 
   body.left-handed .sticker-drawer {
@@ -230,7 +159,29 @@ body.high-contrast .tool-btn.active.pattern-active {
     0 3px 0 var(--terracotta-deep);
 }
 
+/* --- Compact Phones (<= 359px): compact layout guards --- */
 @media (max-width: 359px) {
+  #top-calm-bar,
+  .top-calm-bar {
+    gap: 4px;
+  }
+
+  .clear-top-btn {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+  }
+
+  .clear-top-btn .cta-label {
+    display: none;
+  }
+
+  .parent-theme-btn {
+    padding: 0 6px;
+    font-size: 0.78rem;
+    white-space: nowrap;
+  }
+
   .history-rocker,
   body.high-contrast .history-rocker {
     border: none;

@@ -110,16 +110,20 @@ body.high-contrast {
   container-type: scroll-state;
 }
 
-.brush-scroll-body::before,
-.brush-scroll-body::after,
-.sticker-maker-panel::before,
-.sticker-maker-panel::after,
-.fold-studio-body::before,
-.fold-studio-body::after,
-.pattern-studio-body::before,
-.pattern-studio-body::after,
-.parent-gate-body::before,
-.parent-gate-body::after {
+:is(
+  .brush-scroll-body,
+  .sticker-maker-panel,
+  .fold-studio-body,
+  .pattern-studio-body,
+  .parent-gate-body
+)::before,
+:is(
+  .brush-scroll-body,
+  .sticker-maker-panel,
+  .fold-studio-body,
+  .pattern-studio-body,
+  .parent-gate-body
+)::after {
   content: "";
   display: block;
   position: sticky;
@@ -131,11 +135,13 @@ body.high-contrast {
   transition: opacity 0.2s ease;
 }
 
-.brush-scroll-body::before,
-.sticker-maker-panel::before,
-.fold-studio-body::before,
-.pattern-studio-body::before,
-.parent-gate-body::before {
+:is(
+  .brush-scroll-body,
+  .sticker-maker-panel,
+  .fold-studio-body,
+  .pattern-studio-body,
+  .parent-gate-body
+)::before {
   inset-block-start: 0;
   margin-block-end: -12px;
   background: radial-gradient(
@@ -145,11 +151,13 @@ body.high-contrast {
   );
 }
 
-.brush-scroll-body::after,
-.sticker-maker-panel::after,
-.fold-studio-body::after,
-.pattern-studio-body::after,
-.parent-gate-body::after {
+:is(
+  .brush-scroll-body,
+  .sticker-maker-panel,
+  .fold-studio-body,
+  .pattern-studio-body,
+  .parent-gate-body
+)::after {
   inset-block-end: 0;
   margin-block-start: -12px;
   background: radial-gradient(
@@ -160,53 +168,65 @@ body.high-contrast {
 }
 
 @container scroll-state(scrollable: block-start) {
-  .brush-scroll-body::before,
-  .sticker-maker-panel::before,
-  .fold-studio-body::before,
-  .pattern-studio-body::before,
-  .parent-gate-body::before {
+  :is(
+    .brush-scroll-body,
+    .sticker-maker-panel,
+    .fold-studio-body,
+    .pattern-studio-body,
+    .parent-gate-body
+  )::before {
     opacity: 1;
   }
 }
 
 @container scroll-state(scrollable: block-end) {
-  .brush-scroll-body::after,
-  .sticker-maker-panel::after,
-  .fold-studio-body::after,
-  .pattern-studio-body::after,
-  .parent-gate-body::after {
+  :is(
+    .brush-scroll-body,
+    .sticker-maker-panel,
+    .fold-studio-body,
+    .pattern-studio-body,
+    .parent-gate-body
+  )::after {
     opacity: 1;
   }
 }
 
 @supports (not (container-type: scroll-state)) and (animation-timeline: scroll()) {
-  .brush-scroll-body::before,
-  .brush-scroll-body::after,
-  .sticker-maker-panel::before,
-  .sticker-maker-panel::after,
-  .fold-studio-body::before,
-  .fold-studio-body::after,
-  .pattern-studio-body::before,
-  .pattern-studio-body::after,
-  .parent-gate-body::before,
-  .parent-gate-body::after {
+  :is(
+    .brush-scroll-body,
+    .sticker-maker-panel,
+    .fold-studio-body,
+    .pattern-studio-body,
+    .parent-gate-body
+  )::before,
+  :is(
+    .brush-scroll-body,
+    .sticker-maker-panel,
+    .fold-studio-body,
+    .pattern-studio-body,
+    .parent-gate-body
+  )::after {
     animation: paperbeam-scroll-shadow linear both;
     animation-timeline: scroll();
   }
 
-  .brush-scroll-body::before,
-  .sticker-maker-panel::before,
-  .fold-studio-body::before,
-  .pattern-studio-body::before,
-  .parent-gate-body::before {
+  :is(
+    .brush-scroll-body,
+    .sticker-maker-panel,
+    .fold-studio-body,
+    .pattern-studio-body,
+    .parent-gate-body
+  )::before {
     animation-range: 0 2rem;
   }
 
-  .brush-scroll-body::after,
-  .sticker-maker-panel::after,
-  .fold-studio-body::after,
-  .pattern-studio-body::after,
-  .parent-gate-body::after {
+  :is(
+    .brush-scroll-body,
+    .sticker-maker-panel,
+    .fold-studio-body,
+    .pattern-studio-body,
+    .parent-gate-body
+  )::after {
     animation-direction: reverse;
     animation-range: calc(100% - 2rem) 100%;
   }

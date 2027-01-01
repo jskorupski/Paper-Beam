@@ -4,7 +4,7 @@ import { bindTactileButtonTap } from '../input/pointer-controller';
 import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import { captureFocusWithin, findActiveDeskPopoverTrigger, focusNoScroll } from './a11y-focus-helpers';
 import { setElementHidden } from './desk-toolbar';
-import { createSvgEl, createSvgUse } from './dom-svg-helpers';
+import { createSvgEl, createSvgUse, mkEl, setAttrs } from './dom-svg-helpers';
 
 export interface LayersPopoverViewCallbacks {
   getPrefs(): StudioPreferences;
@@ -35,8 +35,7 @@ function createLayerMiniThumb(
   layerCanvas: HTMLCanvasElement | undefined,
   paperId: PaperId
 ): HTMLCanvasElement {
-  const thumb = document.createElement('canvas');
-  thumb.className = 'layer-thumb-canvas';
+  const thumb = mkEl('canvas', 'layer-thumb-canvas');
   thumb.width = 56;
   thumb.height = 42;
   thumb.setAttribute('aria-hidden', 'true');
@@ -94,12 +93,9 @@ export function renderLayersPopoverView(
   }
   pop.innerHTML = '';
 
-  const head = document.createElement('div');
-  head.className = 'tray-head';
-  const title = document.createElement('span');
-  title.className = 'tray-title';
-  title.textContent = 'Layers';
-  const doneBtn = document.createElement('button');
+  const head = mkEl('div', 'tray-head');
+  const title = mkEl('span', 'tray-title', 'Layers');
+  const doneBtn = mkEl('button');
   doneBtn.type = 'button';
   doneBtn.id = 'btn-close-layers-popover';
   doneBtn.className = 'clay-btn done-pill-btn';
@@ -115,27 +111,24 @@ export function renderLayersPopoverView(
   head.append(title, doneBtn);
   pop.appendChild(head);
 
-  const scrollBody = document.createElement('div');
-  scrollBody.className = 'layers-scroll-body explicit-scroll';
+  const scrollBody = mkEl('div', 'layers-scroll-body explicit-scroll');
   scrollBody.dataset.allowScroll = 'y';
 
-  const list = document.createElement('div');
-  list.className = 'layers-list';
+  const list = mkEl('div', 'layers-list');
 
   if (prefs.tier === 'studio' && info.hasColoringLineArt) {
     const inkVisible = info.lineArtVisible !== false;
-    const inkRow = document.createElement('div');
-    inkRow.className = 'layer-row layer-row-ink';
-    const inkPill = document.createElement('span');
-    inkPill.className = 'layer-ink-pill';
-    inkPill.textContent = 'Ink Lines';
-    const inkEye = document.createElement('button');
+    const inkRow = mkEl('div', 'layer-row layer-row-ink');
+    const inkPill = mkEl('span', 'layer-ink-pill', 'Ink Lines');
+    const inkEye = mkEl('button');
     inkEye.type = 'button';
     inkEye.id = 'btn-toggle-lineart';
     inkEye.className = inkVisible ? 'clay-btn layer-eye-btn active' : 'clay-btn layer-eye-btn dim';
     inkEye.dataset.touchRole = 'primary';
-    inkEye.setAttribute('aria-label', 'Toggle Coloring Lines Visibility');
-    inkEye.setAttribute('aria-pressed', inkVisible ? 'true' : 'false');
+    setAttrs(inkEye, {
+      'aria-label': 'Toggle Coloring Lines Visibility',
+      'aria-pressed': inkVisible ? 'true' : 'false',
+    });
     inkEye.appendChild(createSvgUse(inkVisible ? '#icon-eye-open' : '#icon-eye-off'));
     bindTactileButtonTap(inkEye, shell, () => {
       callbacks.onToggleLineArtVisibility?.();
@@ -151,21 +144,17 @@ export function renderLayersPopoverView(
     const isSelected = i === info.activeIndex;
     const isVisible = info.visibility[i] ?? true;
 
-    const row = document.createElement('div');
-    row.className = isSelected ? 'layer-row active' : 'layer-row';
+    const row = mkEl('div', isSelected ? 'layer-row active' : 'layer-row');
     row.dataset.layerIndex = String(i);
 
-    const selectBtn = document.createElement('button');
+    const selectBtn = mkEl('button');
     selectBtn.type = 'button';
     selectBtn.className = isSelected ? 'clay-btn layer-select-btn active' : 'clay-btn layer-select-btn';
     selectBtn.dataset.touchRole = 'primary';
-    selectBtn.setAttribute('aria-label', `Layer ${i + 1}`);
-    selectBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
+    setAttrs(selectBtn, { 'aria-label': `Layer ${i + 1}`, 'aria-pressed': isSelected ? 'true' : 'false' });
     selectBtn.appendChild(createLayerMiniThumb(info.canvases?.[i], paperId));
 
-    const badge = document.createElement('span');
-    badge.className = 'layer-num-badge';
-    badge.textContent = String(i + 1);
+    const badge = mkEl('span', 'layer-num-badge', String(i + 1));
     selectBtn.appendChild(badge);
 
     bindTactileButtonTap(selectBtn, shell, () => {
@@ -175,12 +164,14 @@ export function renderLayersPopoverView(
       callbacks.onRerender();
     });
 
-    const eyeBtn = document.createElement('button');
+    const eyeBtn = mkEl('button');
     eyeBtn.type = 'button';
     eyeBtn.className = isVisible ? 'clay-btn layer-eye-btn active' : 'clay-btn layer-eye-btn dim';
     eyeBtn.dataset.touchRole = 'primary';
-    eyeBtn.setAttribute('aria-label', `Toggle Layer ${i + 1} Visibility`);
-    eyeBtn.setAttribute('aria-pressed', isVisible ? 'true' : 'false');
+    setAttrs(eyeBtn, {
+      'aria-label': `Toggle Layer ${i + 1} Visibility`,
+      'aria-pressed': isVisible ? 'true' : 'false',
+    });
     eyeBtn.appendChild(createSvgUse(isVisible ? '#icon-eye-open' : '#icon-eye-off'));
     bindTactileButtonTap(eyeBtn, shell, () => {
       callbacks.onToggleLayerVisibility(i);
@@ -194,7 +185,7 @@ export function renderLayersPopoverView(
       { dir: 'up' as const, to: i + 1, blocked: i + 1 >= rowCount, label: 'Up' },
       { dir: 'down' as const, to: i - 1, blocked: i <= 0, label: 'Down' },
     ]) {
-      const moveBtn = document.createElement('button');
+      const moveBtn = mkEl('button');
       moveBtn.type = 'button';
       moveBtn.className = move.blocked ? 'clay-btn layer-move-btn is-disabled' : 'clay-btn layer-move-btn';
       moveBtn.dataset.touchRole = 'primary';
@@ -220,35 +211,34 @@ export function renderLayersPopoverView(
     const currentOp = info.opacities?.[activeIdx] ?? 1;
     const currentBlend = info.blendModes?.[activeIdx] ?? 'normal';
 
-    const styleBar = document.createElement('div');
-    styleBar.className = 'layer-style-strip';
-    styleBar.setAttribute('role', 'group');
-    styleBar.setAttribute('aria-label', `Layer ${activeIdx + 1} Style`);
+    const styleBar = mkEl('div', 'layer-style-strip', undefined, {
+      role: 'group',
+      'aria-label': `Layer ${activeIdx + 1} Style`,
+    });
 
-    const opGroup = document.createElement('div');
-    opGroup.className = 'layer-style-row';
+    const opGroup = mkEl('div', 'layer-style-row');
     for (const preset of [
       { value: 1, label: '100%', icon: '#icon-layer-op-100' },
       { value: 0.7, label: '70%', icon: '#icon-layer-op-70' },
       { value: 0.4, label: '40%', icon: '#icon-layer-op-40' },
     ]) {
-      const btn = document.createElement('button');
+      const btn = mkEl('button');
       btn.type = 'button';
       const active = Math.abs(currentOp - preset.value) < 0.08;
       btn.className = active ? 'clay-btn layer-style-chip active' : 'clay-btn layer-style-chip';
       btn.dataset.touchRole = 'primary';
       btn.dataset.layerOpacity = String(preset.value);
-      btn.setAttribute('aria-label', `Layer Opacity ${preset.label}`);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      setAttrs(btn, {
+        'aria-label': `Layer Opacity ${preset.label}`,
+        'aria-pressed': active ? 'true' : 'false',
+      });
       const iconSvg = createSvgEl('svg', {
         class: 'btn-svg layer-chip-svg',
         viewBox: '0 0 24 24',
         'aria-hidden': 'true',
       });
       iconSvg.appendChild(createSvgEl('use', { href: preset.icon }));
-      const lbl = document.createElement('span');
-      lbl.className = 'cta-label';
-      lbl.textContent = preset.label;
+      const lbl = mkEl('span', 'cta-label', preset.label);
       btn.append(iconSvg, lbl);
       bindTactileButtonTap(btn, shell, () => {
         callbacks.onSetLayerStyle?.(activeIdx, { opacity: preset.value });
@@ -261,8 +251,7 @@ export function renderLayersPopoverView(
     styleBar.appendChild(opGroup);
 
     if (prefs.tier === 'studio') {
-      const blendGroup = document.createElement('div');
-      blendGroup.className = 'layer-style-row';
+      const blendGroup = mkEl('div', 'layer-style-row');
       for (const spec of [
         { mode: 'normal' as const, label: 'Normal', icon: '#icon-blend-normal', aria: 'Normal Layer Blend' },
         {
@@ -273,23 +262,20 @@ export function renderLayersPopoverView(
         },
         { mode: 'screen' as const, label: 'Glow', icon: '#icon-blend-screen', aria: 'Glow Screen Blend' },
       ]) {
-        const btn = document.createElement('button');
+        const btn = mkEl('button');
         btn.type = 'button';
         const active = currentBlend === spec.mode;
         btn.className = active ? 'clay-btn layer-style-chip active' : 'clay-btn layer-style-chip';
         btn.dataset.touchRole = 'primary';
         btn.dataset.layerBlend = spec.mode;
-        btn.setAttribute('aria-label', spec.aria);
-        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        setAttrs(btn, { 'aria-label': spec.aria, 'aria-pressed': active ? 'true' : 'false' });
         const iconSvg = createSvgEl('svg', {
           class: 'btn-svg layer-chip-svg',
           viewBox: '0 0 24 24',
           'aria-hidden': 'true',
         });
         iconSvg.appendChild(createSvgEl('use', { href: spec.icon }));
-        const lbl = document.createElement('span');
-        lbl.className = 'cta-label';
-        lbl.textContent = spec.label;
+        const lbl = mkEl('span', 'cta-label', spec.label);
         btn.append(iconSvg, lbl);
         bindTactileButtonTap(btn, shell, () => {
           callbacks.onSetLayerStyle?.(activeIdx, { blendMode: spec.mode });

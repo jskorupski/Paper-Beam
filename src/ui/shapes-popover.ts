@@ -10,7 +10,7 @@ import {
 import type { ShapeKind, ShapeStyleMode, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/tactile-tap';
 import { captureFocusWithin } from './a11y-focus-helpers';
-import { createSvgEl } from './dom-svg-helpers';
+import { byId, createSvgEl, mkEl, setAttrs } from './dom-svg-helpers';
 
 export const SHAPE_META: Record<ShapeKind, { icon: string; label: string }> = {
   circle: { icon: '#icon-shape-circle', label: 'Circle' },
@@ -43,18 +43,15 @@ function makeToggleBtn(
   dataset: Record<string, string>,
   onTap: () => void
 ): HTMLButtonElement {
-  const btn = document.createElement('button');
+  const btn = mkEl('button');
   btn.type = 'button';
   btn.className = active ? 'clay-btn shapes-mode-btn active' : 'clay-btn shapes-mode-btn';
   btn.dataset.touchRole = 'primary';
   for (const [k, v] of Object.entries(dataset)) btn.dataset[k] = v;
-  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  btn.setAttribute('aria-label', label);
+  setAttrs(btn, { 'aria-pressed': active ? 'true' : 'false', 'aria-label': label });
   const svg = createSvgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
   svg.appendChild(createSvgEl('use', { href: iconHref }));
-  const span = document.createElement('span');
-  span.className = 'cta-label';
-  span.textContent = label;
+  const span = mkEl('span', 'cta-label', label);
   btn.append(svg, span);
   bindTactileButtonTap(btn, shell, onTap);
   return btn;
@@ -82,18 +79,17 @@ export function renderShapesPopover(params: {
   onChangeSizePreset: (size: ShapeSizePreset) => void;
   onSelectShape: (spec: ArmedShapeSpec) => void;
 }): void {
-  const grid = document.getElementById('shapes-popover-grid');
+  const grid = byId('shapes-popover-grid');
   if (!grid) return;
   const restoreFocus = captureFocusWithin(grid);
   grid.innerHTML = '';
 
-  const controlsBar = document.createElement('div');
-  controlsBar.className = 'shapes-controls-bar';
+  const controlsBar = mkEl('div', 'shapes-controls-bar');
 
-  const styleGroup = document.createElement('div');
-  styleGroup.className = 'shapes-toggle-group';
-  styleGroup.setAttribute('role', 'group');
-  styleGroup.setAttribute('aria-label', 'Shape Style');
+  const styleGroup = mkEl('div', 'shapes-toggle-group', undefined, {
+    role: 'group',
+    'aria-label': 'Shape Style',
+  });
   styleGroup.appendChild(
     makeToggleBtn(
       params.shell,
@@ -116,10 +112,10 @@ export function renderShapesPopover(params: {
   );
   controlsBar.appendChild(styleGroup);
 
-  const modeGroup = document.createElement('div');
-  modeGroup.className = 'shapes-toggle-group';
-  modeGroup.setAttribute('role', 'group');
-  modeGroup.setAttribute('aria-label', 'Shape Draw Mode');
+  const modeGroup = mkEl('div', 'shapes-toggle-group', undefined, {
+    role: 'group',
+    'aria-label': 'Shape Draw Mode',
+  });
   for (const modeId of getAllowedShapeModesForTier(params.tier)) {
     const meta = DRAW_MODE_META[modeId];
     modeGroup.appendChild(
@@ -136,24 +132,21 @@ export function renderShapesPopover(params: {
   controlsBar.appendChild(modeGroup);
 
   if (shouldShowShapeSizePresets(params.tier)) {
-    const sizeGroup = document.createElement('div');
-    sizeGroup.className = 'shapes-toggle-group';
-    sizeGroup.setAttribute('role', 'group');
-    sizeGroup.setAttribute('aria-label', 'Shape Size');
+    const sizeGroup = mkEl('div', 'shapes-toggle-group', undefined, {
+      role: 'group',
+      'aria-label': 'Shape Size',
+    });
     for (const preset of SHAPE_SIZE_PRESETS) {
       const isSelected = params.sizePreset === preset.id;
-      const btn = document.createElement('button');
+      const btn = mkEl('button');
       btn.type = 'button';
       btn.className = isSelected
         ? 'clay-btn shapes-mode-btn shapes-size-btn active'
         : 'clay-btn shapes-mode-btn shapes-size-btn';
       btn.dataset.touchRole = 'primary';
       btn.dataset.shapeSize = preset.id;
-      btn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
-      btn.setAttribute('aria-label', preset.label);
-      const dot = document.createElement('span');
-      dot.className = `pebble-dot ${preset.dotClass}`;
-      dot.setAttribute('aria-hidden', 'true');
+      setAttrs(btn, { 'aria-pressed': isSelected ? 'true' : 'false', 'aria-label': preset.label });
+      const dot = mkEl('span', `pebble-dot ${preset.dotClass}`, undefined, { 'aria-hidden': 'true' });
       btn.appendChild(dot);
       bindTactileButtonTap(btn, params.shell, () => params.onChangeSizePreset(preset.id));
       sizeGroup.appendChild(btn);
@@ -163,19 +156,17 @@ export function renderShapesPopover(params: {
 
   grid.appendChild(controlsBar);
 
-  const itemsRow = document.createElement('div');
-  itemsRow.className = 'shapes-items-row';
+  const itemsRow = mkEl('div', 'shapes-items-row');
 
   for (const kind of getShapesForTier(params.tier)) {
     const meta = SHAPE_META[kind];
     const isArmed = params.armed?.kind === kind && !params.armed.stampPath;
-    const btn = document.createElement('button');
+    const btn = mkEl('button');
     btn.type = 'button';
     btn.className = isArmed ? 'clay-btn active' : 'clay-btn';
     btn.dataset.shapeStamp = kind;
     btn.dataset.touchRole = 'primary';
-    btn.setAttribute('aria-label', `${meta.label} Shape Tool`);
-    btn.setAttribute('aria-pressed', isArmed ? 'true' : 'false');
+    setAttrs(btn, { 'aria-label': `${meta.label} Shape Tool`, 'aria-pressed': isArmed ? 'true' : 'false' });
     const svg = createSvgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
     svg.appendChild(createSvgEl('use', { href: meta.icon }));
     btn.appendChild(svg);
@@ -186,13 +177,12 @@ export function renderShapesPopover(params: {
   const stampLimit = params.tier === 'play' ? 0 : params.tier === 'studio' ? 12 : 6;
   for (const st of SCENE_STAMPS.slice(0, stampLimit)) {
     const isArmed = params.armed?.stampPath === st.pathData;
-    const btn = document.createElement('button');
+    const btn = mkEl('button');
     btn.type = 'button';
     btn.className = isArmed ? 'clay-btn active' : 'clay-btn';
     btn.dataset.sceneStampId = st.id;
     btn.dataset.touchRole = 'primary';
-    btn.setAttribute('aria-label', `${st.label} Stamp Tool`);
-    btn.setAttribute('aria-pressed', isArmed ? 'true' : 'false');
+    setAttrs(btn, { 'aria-label': `${st.label} Stamp Tool`, 'aria-pressed': isArmed ? 'true' : 'false' });
     const svg = createSvgEl('svg', { class: 'btn-svg', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
     svg.appendChild(createSvgEl('path', { d: st.pathData, fill: 'currentColor' }));
     btn.appendChild(svg);

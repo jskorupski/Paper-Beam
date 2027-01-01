@@ -89,32 +89,35 @@ export function packTileKey(tx: number, ty: number): number {
  * Allows bounded temporary overflow under the 96 MB registry ceiling mid-stroke and trims back on release.
  */
 export class WetTilePool {
-  private freeTiles: PoolTile[] = [];
-  private allocatedCount = 0;
-  private warmReserve = DEFAULT_WARM_FREE_TILE_RESERVE;
-  private sessions = new Map<number, Map<number, StrokeTileEntry>>();
+  #freeTiles: PoolTile[] = [];
+  #allocatedCount = 0;
+  #warmReserve = DEFAULT_WARM_FREE_TILE_RESERVE;
+  #sessions = new Map<number, Map<number, StrokeTileEntry>>();
 
-  constructor(
-    private readonly getExternalBytes: () => number = () => 0,
-    private readonly onMemoryPressure?: () => void
-  ) {}
+  readonly #getExternalBytes: () => number;
+  readonly #onMemoryPressure?: () => void;
+
+  constructor(getExternalBytes: () => number = () => 0, onMemoryPressure?: () => void) {
+    this.#getExternalBytes = getExternalBytes;
+    this.#onMemoryPressure = onMemoryPressure;
+  }
 
   setSymmetryWarmReserve(active: boolean): void {
-    this.warmReserve = active ? SYMMETRY_WARM_FREE_TILE_RESERVE : DEFAULT_WARM_FREE_TILE_RESERVE;
+    this.#warmReserve = active ? SYMMETRY_WARM_FREE_TILE_RESERVE : DEFAULT_WARM_FREE_TILE_RESERVE;
     if (!active) {
-      this.trimExcessFreeTiles();
+      this.#trimExcessFreeTiles();
     }
   }
 
-  private borrowTile(): PoolTile | null {
-    const recycled = this.freeTiles.pop();
+  #borrowTile(): PoolTile | null {
+    const recycled = this.#freeTiles.pop();
     if (recycled) {
       return recycled;
     }
     const tileBytes = WET_TILE_SIZE * WET_TILE_SIZE * 4;
-    if (this.getExternalBytes() + this.getBackingStoreBytes() + tileBytes > MAX_BACKING_STORE_BYTES) {
-      this.onMemoryPressure?.();
-      if (this.getExternalBytes() + this.getBackingStoreBytes() + tileBytes > MAX_BACKING_STORE_BYTES) {
+    if (this.#getExternalBytes() + this.getBackingStoreBytes() + tileBytes > MAX_BACKING_STORE_BYTES) {
+      this.#onMemoryPressure?.();
+      if (this.#getExternalBytes() + this.getBackingStoreBytes() + tileBytes > MAX_BACKING_STORE_BYTES) {
         return null;
       }
     }
@@ -123,26 +126,26 @@ export class WetTilePool {
     canvas.height = WET_TILE_SIZE;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    this.allocatedCount += 1;
+    this.#allocatedCount += 1;
     return { canvas, ctx };
   }
 
-  private trimExcessFreeTiles(): void {
+  #trimExcessFreeTiles(): void {
     while (
-      this.freeTiles.length > this.warmReserve ||
-      (this.allocatedCount > WET_TILE_POOL_CAP && this.freeTiles.length > 0)
+      this.#freeTiles.length > this.#warmReserve ||
+      (this.#allocatedCount > WET_TILE_POOL_CAP && this.#freeTiles.length > 0)
     ) {
-      const excess = this.freeTiles.pop();
+      const excess = this.#freeTiles.pop();
       if (!excess) break;
       excess.canvas.width = 0;
       excess.canvas.height = 0;
-      this.allocatedCount -= 1;
+      this.#allocatedCount -= 1;
     }
   }
 
   beginStroke(pointerId: number): void {
-    if (!this.sessions.has(pointerId)) {
-      this.sessions.set(pointerId, new Map());
+    if (!this.#sessions.has(pointerId)) {
+      this.#sessions.set(pointerId, new Map());
     }
   }
 
@@ -160,10 +163,10 @@ export class WetTilePool {
     canvasHeight: number,
     out: StrokeTileEntry[]
   ): number {
-    let map = this.sessions.get(pointerId);
+    let map = this.#sessions.get(pointerId);
     if (!map) {
       map = new Map();
-      this.sessions.set(pointerId, map);
+      this.#sessions.set(pointerId, map);
     }
 
     const tx0 = Math.max(0, Math.floor(minX / WET_TILE_SIZE));
@@ -177,7 +180,7 @@ export class WetTilePool {
         const key = packTileKey(tx, ty);
         let entry = map.get(key);
         if (!entry) {
-          const tile = this.borrowTile();
+          const tile = this.#borrowTile();
           if (!tile) continue;
           entry = { tx, ty, tile, version: 0 };
           map.set(key, entry);
@@ -204,21 +207,21 @@ export class WetTilePool {
   }
 
   getStrokeTiles(pointerId: number): StrokeTileEntry[] {
-    const map = this.sessions.get(pointerId);
+    const map = this.#sessions.get(pointerId);
     return map ? [...map.values()] : [];
   }
 
   getStrokeTileMap(pointerId: number): ReadonlyMap<number, StrokeTileEntry> | undefined {
-    return this.sessions.get(pointerId);
+    return this.#sessions.get(pointerId);
   }
 
   getStrokeTile(pointerId: number, tx: number, ty: number): StrokeTileEntry | undefined {
-    return this.sessions.get(pointerId)?.get(packTileKey(tx, ty));
+    return this.#sessions.get(pointerId)?.get(packTileKey(tx, ty));
   }
 
   getAllActiveTiles(): Array<{ pointerId: number; entry: StrokeTileEntry }> {
     const out: Array<{ pointerId: number; entry: StrokeTileEntry }> = [];
-    for (const [pointerId, map] of this.sessions.entries()) {
+    for (const [pointerId, map] of this.#sessions.entries()) {
       for (const entry of map.values()) {
         out.push({ pointerId, entry });
       }
@@ -234,7 +237,7 @@ export class WetTilePool {
     clipMask?: RegionClipMask | null,
     retainTiles = false
   ): void {
-    const map = this.sessions.get(pointerId);
+    const map = this.#sessions.get(pointerId);
     if (!map) return;
 
     targetCtx.save();
@@ -244,61 +247,61 @@ export class WetTilePool {
       if (clipMask && !maskTileCtxWithClip(entry.tile.ctx, entry.tx, entry.ty, clipMask)) {
         if (!retainTiles) {
           entry.tile.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
-          this.freeTiles.push(entry.tile);
+          this.#freeTiles.push(entry.tile);
         }
         continue;
       }
       targetCtx.drawImage(entry.tile.canvas, entry.tx * WET_TILE_SIZE, entry.ty * WET_TILE_SIZE);
       if (!retainTiles) {
         entry.tile.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
-        this.freeTiles.push(entry.tile);
+        this.#freeTiles.push(entry.tile);
       }
     }
     targetCtx.restore();
     if (!retainTiles) {
-      this.sessions.delete(pointerId);
-      this.trimExcessFreeTiles();
+      this.#sessions.delete(pointerId);
+      this.#trimExcessFreeTiles();
     }
   }
 
   rollbackStroke(pointerId: number): void {
-    const map = this.sessions.get(pointerId);
+    const map = this.#sessions.get(pointerId);
     if (!map) return;
     for (const entry of map.values()) {
       entry.tile.ctx.clearRect(0, 0, WET_TILE_SIZE, WET_TILE_SIZE);
-      this.freeTiles.push(entry.tile);
+      this.#freeTiles.push(entry.tile);
     }
-    this.sessions.delete(pointerId);
-    this.trimExcessFreeTiles();
+    this.#sessions.delete(pointerId);
+    this.#trimExcessFreeTiles();
   }
 
   getAllocatedTileCount(): number {
-    return this.allocatedCount;
+    return this.#allocatedCount;
   }
 
   getInUseTileCount(): number {
     let count = 0;
-    for (const map of this.sessions.values()) count += map.size;
+    for (const map of this.#sessions.values()) count += map.size;
     return count;
   }
 
   getBackingStoreBytes(): number {
-    return this.allocatedCount * WET_TILE_SIZE * WET_TILE_SIZE * 4;
+    return this.#allocatedCount * WET_TILE_SIZE * WET_TILE_SIZE * 4;
   }
 
   disposeAll(): void {
-    for (const map of this.sessions.values()) {
+    for (const map of this.#sessions.values()) {
       for (const entry of map.values()) {
         entry.tile.canvas.width = 0;
         entry.tile.canvas.height = 0;
       }
     }
-    this.sessions.clear();
-    for (const tile of this.freeTiles) {
+    this.#sessions.clear();
+    for (const tile of this.#freeTiles) {
       tile.canvas.width = 0;
       tile.canvas.height = 0;
     }
-    this.freeTiles = [];
-    this.allocatedCount = 0;
+    this.#freeTiles = [];
+    this.#allocatedCount = 0;
   }
 }

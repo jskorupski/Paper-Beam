@@ -411,9 +411,9 @@ function estimateEntryBytes(entry: Omit<TileUndoEntry, 'bytes'>): number {
  * Copy-on-Write touched-tile (`128x128`) session Undo/Redo manager (`1-4 ms` undo, `24 MB` cap).
  */
 export class TileUndoManager {
-  private entries: TileUndoEntry[] = [];
-  private cursor = 0; // index of next push (= undo depth)
-  private totalBytes = 0;
+  #entries: TileUndoEntry[] = [];
+  #cursor = 0; // index of next push (= undo depth)
+  #totalBytes = 0;
 
   canUndo(): boolean {
     return this.getUndoDepth() > 0;
@@ -425,45 +425,45 @@ export class TileUndoManager {
 
   getUndoDepth(): number {
     let count = 0;
-    for (let i = 0; i < this.cursor; i++) {
-      if (!this.entries[i]?.remapTransition) count += 1;
+    for (let i = 0; i < this.#cursor; i++) {
+      if (!this.#entries[i]?.remapTransition) count += 1;
     }
     return count;
   }
 
   getRedoDepth(): number {
     let count = 0;
-    for (let i = this.cursor; i < this.entries.length; i++) {
-      if (!this.entries[i]?.remapTransition) count += 1;
+    for (let i = this.#cursor; i < this.#entries.length; i++) {
+      if (!this.#entries[i]?.remapTransition) count += 1;
     }
     return count;
   }
 
   peekUndoEntry(): TileUndoEntry | undefined {
-    return this.cursor > 0 ? this.entries[this.cursor - 1] : undefined;
+    return this.#cursor > 0 ? this.#entries[this.#cursor - 1] : undefined;
   }
 
   peekRedoEntry(): TileUndoEntry | undefined {
-    return this.cursor < this.entries.length ? this.entries[this.cursor] : undefined;
+    return this.#cursor < this.#entries.length ? this.#entries[this.#cursor] : undefined;
   }
 
   stepUndoRemapTransition(): TileUndoEntry | null {
     const top = this.peekUndoEntry();
     if (!top?.remapTransition) return null;
-    this.cursor -= 1;
+    this.#cursor -= 1;
     return top;
   }
 
   stepRedoRemapTransition(): TileUndoEntry | null {
     const next = this.peekRedoEntry();
     if (!next?.remapTransition) return null;
-    this.cursor += 1;
+    this.#cursor += 1;
     return next;
   }
 
   canCoalesceTopSetPaper(): boolean {
-    if (this.cursor <= 0 || this.cursor !== this.entries.length) return false;
-    const top = this.entries[this.cursor - 1];
+    if (this.#cursor <= 0 || this.#cursor !== this.#entries.length) return false;
+    const top = this.#entries[this.#cursor - 1];
     return Boolean(
       top &&
         top.commandCursorDelta === 1 &&
@@ -476,31 +476,31 @@ export class TileUndoManager {
 
   getTopBeforePaper(): PaperId | null {
     if (!this.canCoalesceTopSetPaper()) return null;
-    return this.entries[this.cursor - 1]?.beforeScene.paperId ?? null;
+    return this.#entries[this.#cursor - 1]?.beforeScene.paperId ?? null;
   }
 
   popTopSetPaper(): boolean {
     if (!this.canCoalesceTopSetPaper()) return false;
-    const popped = this.entries.pop();
+    const popped = this.#entries.pop();
     if (!popped) return false;
-    this.cursor = this.entries.length;
-    this.totalBytes = Math.max(0, this.totalBytes - popped.bytes);
+    this.#cursor = this.#entries.length;
+    this.#totalBytes = Math.max(0, this.#totalBytes - popped.bytes);
     return true;
   }
 
   updateTopAfterPaper(paperId: PaperId): void {
-    if (this.cursor <= 0 || this.cursor !== this.entries.length) return;
-    const top = this.entries[this.cursor - 1];
+    if (this.#cursor <= 0 || this.#cursor !== this.#entries.length) return;
+    const top = this.#entries[this.#cursor - 1];
     if (top) top.afterScene = { ...top.afterScene, paperId };
   }
 
   getTotalBytes(): number {
-    return this.totalBytes;
+    return this.#totalBytes;
   }
 
   collectSceneAssetRefs(): string[] {
     const refs = new Set<string>();
-    for (const entry of this.entries) {
+    for (const entry of this.#entries) {
       for (const scene of [entry.beforeScene, entry.afterScene]) {
         if (scene.coloringPageId) refs.add(scene.coloringPageId);
         for (const s of scene.stickers) refs.add(s.assetId);
@@ -515,18 +515,18 @@ export class TileUndoManager {
   }
 
   clear(): void {
-    this.entries = [];
-    this.cursor = 0;
-    this.totalBytes = 0;
+    this.#entries = [];
+    this.#cursor = 0;
+    this.#totalBytes = 0;
   }
 
   push(raw: Omit<TileUndoEntry, 'bytes'>, tier: StudioTier): void {
     // Discard redo tail when branching after undo
-    if (this.cursor < this.entries.length) {
-      for (let i = this.cursor; i < this.entries.length; i++) {
-        this.totalBytes -= this.entries[i].bytes;
+    if (this.#cursor < this.#entries.length) {
+      for (let i = this.#cursor; i < this.#entries.length; i++) {
+        this.#totalBytes -= this.#entries[i].bytes;
       }
-      this.entries.length = this.cursor;
+      this.#entries.length = this.#cursor;
     }
 
     const bytes = estimateEntryBytes(raw);
@@ -536,27 +536,27 @@ export class TileUndoManager {
       afterScene: cloneUndoScene(raw.afterScene),
       bytes,
     };
-    this.entries.push(entry);
-    this.cursor = this.entries.length;
-    this.totalBytes += bytes;
+    this.#entries.push(entry);
+    this.#cursor = this.#entries.length;
+    this.#totalBytes += bytes;
 
     const maxDepth = UNDO_DEPTH_BY_TIER[tier];
     let userEntryCount = 0;
-    for (const e of this.entries) {
+    for (const e of this.#entries) {
       if (!e.remapTransition) userEntryCount += 1;
     }
-    while (userEntryCount > maxDepth || (this.entries.length > 1 && this.totalBytes > UNDO_MAX_BYTES)) {
-      const dropped = this.entries.shift();
+    while (userEntryCount > maxDepth || (this.#entries.length > 1 && this.#totalBytes > UNDO_MAX_BYTES)) {
+      const dropped = this.#entries.shift();
       if (!dropped) break;
       if (!dropped.remapTransition) userEntryCount -= 1;
-      this.totalBytes = Math.max(0, this.totalBytes - dropped.bytes);
-      this.cursor = Math.max(0, this.cursor - 1);
+      this.#totalBytes = Math.max(0, this.#totalBytes - dropped.bytes);
+      this.#cursor = Math.max(0, this.#cursor - 1);
     }
-    while (this.entries.length > 0 && this.entries[0]?.remapTransition) {
-      const orphan = this.entries.shift();
+    while (this.#entries.length > 0 && this.#entries[0]?.remapTransition) {
+      const orphan = this.#entries.shift();
       if (!orphan) break;
-      this.totalBytes = Math.max(0, this.totalBytes - orphan.bytes);
-      this.cursor = Math.max(0, this.cursor - 1);
+      this.#totalBytes = Math.max(0, this.#totalBytes - orphan.bytes);
+      this.#cursor = Math.max(0, this.#cursor - 1);
     }
   }
 
@@ -565,9 +565,9 @@ export class TileUndoManager {
     logicalWidth: number,
     logicalHeight: number
   ): TileUndoResult | null {
-    if (this.cursor <= 0) return null;
-    this.cursor -= 1;
-    const entry = this.entries[this.cursor];
+    if (this.#cursor <= 0) return null;
+    this.#cursor -= 1;
+    const entry = this.#entries[this.#cursor];
     const dirtyUndoTiles = restoreCompressedUndoTiles(
       entry.beforeTiles,
       layerCtxs,
@@ -591,9 +591,9 @@ export class TileUndoManager {
     logicalWidth: number,
     logicalHeight: number
   ): TileUndoResult | null {
-    if (this.cursor >= this.entries.length) return null;
-    const entry = this.entries[this.cursor];
-    this.cursor += 1;
+    if (this.#cursor >= this.#entries.length) return null;
+    const entry = this.#entries[this.#cursor];
+    this.#cursor += 1;
     const dirtyUndoTiles = restoreCompressedUndoTiles(
       entry.afterTiles,
       layerCtxs,

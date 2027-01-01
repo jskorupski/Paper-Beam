@@ -66,8 +66,7 @@
   }
 
   .util-btn .btn-svg,
-  .tier-btn .btn-svg,
-  .rocker-btn .btn-svg {
+  .tier-btn .btn-svg {
     width: 19px;
     height: 19px;
   }
@@ -82,7 +81,6 @@
 
   .history-rocker {
     gap: var(--touch-gap);
-    padding: 2px;
     border-radius: 14px;
   }
 
@@ -113,10 +111,6 @@
   .folio-pill .btn-svg {
     width: 18px;
     height: 18px;
-  }
-
-  .paper-mat {
-    padding: 0;
   }
 
   .color-tray-popover {
@@ -190,9 +184,7 @@
   .studio-sb-cell,
   .studio-saved-swatch,
   .studio-save-swatch-btn,
-  .gallery-action-btn,
-  .fold-mode-btn,
-  .fold-punch-btn {
+  .gallery-action-btn {
     width: auto;
     min-width: 44px;
     min-height: 44px;
@@ -296,7 +288,7 @@
 
   .replay-canvas-stage {
     padding: 6px;
-    border-radius: 14px;
+    border-radius: 12px;
   }
 }
 
@@ -351,24 +343,13 @@
 
 /* --- Compact Phones (<= 359px, e.g. 320px iPhone SE) --- */
 @media (max-width: 359px) {
-  #btn-phone-zoom .cta-label,
   #btn-layers .cta-label {
     display: none;
   }
 
-  #btn-phone-zoom,
   #btn-layers {
     width: 44px;
     padding: 0;
-  }
-
-  #color-tray-popover .palette-tab {
-    padding: 0 7px;
-    gap: 4px;
-  }
-
-  #color-tray-popover .palette-dots {
-    width: 18px;
   }
 
   .paper-swatches-grid {
@@ -408,10 +389,6 @@
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "tools stage";
     gap: 4px;
-  }
-
-  .paper-mat {
-    padding: 0;
   }
 
   .tool-rail {

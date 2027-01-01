@@ -4,7 +4,7 @@ import { flushPendingPreferences } from '../storage/prefs-store';
 import { isPhoneViewport } from './a11y-focus-helpers';
 import { shouldHighlightSolidSwatch } from './desk-header-and-swatches';
 import { hexToHsv, makeRangeInput } from './desk-tool-grid';
-import { createSvgEl, setCssProps } from './dom-svg-helpers';
+import { createSvgEl, mkEl, setAttrs, setCssProps } from './dom-svg-helpers';
 
 function hsvToHex(h: number, s: number, v: number): string {
   const hue = ((h % 360) + 360) % 360;
@@ -59,10 +59,8 @@ export function renderStudioColorMixer(
     prefs.rainbowSubMode,
     Boolean(hooks.hasActivePattern)
   );
-  const colorMixer = document.createElement('div');
-  colorMixer.className = 'studio-color-mixer';
-  const hueRow = document.createElement('div');
-  hueRow.className = 'studio-hue-row';
+  const colorMixer = mkEl('div', 'studio-color-mixer');
+  const hueRow = mkEl('div', 'studio-hue-row');
 
   const wheelPreview = createSvgEl('svg', {
     viewBox: '0 0 36 36',
@@ -92,8 +90,7 @@ export function renderStudioColorMixer(
     'studio-range studio-hue-range',
     'Color Hue'
   );
-  const savedRow = document.createElement('div');
-  savedRow.className = 'studio-saved-swatches';
+  const savedRow = mkEl('div', 'studio-saved-swatches');
   const sbCells: HTMLButtonElement[] = [];
   const syncMixerSelection = (hex: string, allowSolid = true) => {
     const upper = hex.toUpperCase();
@@ -117,20 +114,18 @@ export function renderStudioColorMixer(
     }
   };
 
-  const sbGrid = document.createElement('div');
-  sbGrid.className = 'studio-sb-grid';
+  const sbGrid = mkEl('div', 'studio-sb-grid');
   for (let i = 0; i < SB_SAMPLES.length; i++) {
     const sample = SB_SAMPLES[i];
     const hex = hsvToHex(activeHue, sample.s, sample.v);
     const isCellActive = allowSolidActive && hex.toUpperCase() === prefs.activeColor.toUpperCase();
-    const cell = document.createElement('button');
+    const cell = mkEl('button');
     cell.type = 'button';
     cell.className = isCellActive ? 'studio-sb-cell active' : 'studio-sb-cell';
     cell.dataset.touchRole = 'primary';
     cell.dataset.sbIndex = String(i);
     cell.dataset.hex = hex;
-    cell.setAttribute('aria-label', `Select Shade ${hex}`);
-    cell.setAttribute('aria-pressed', isCellActive ? 'true' : 'false');
+    setAttrs(cell, { 'aria-label': `Select Shade ${hex}`, 'aria-pressed': isCellActive ? 'true' : 'false' });
     cell.style.setProperty('background-color', hex);
     bindTactileButtonTap(cell, shell, () => {
       const picked = cell.dataset.hex ?? hex;
@@ -183,7 +178,7 @@ export function renderStudioColorMixer(
   }
   colorMixer.append(hueRow, sbGrid);
   if (!isPhoneViewport()) setCssProps(savedRow, { 'grid-column': '1 / -1', 'justify-content': 'center' });
-  const saveBtn = document.createElement('button');
+  const saveBtn = mkEl('button');
   saveBtn.type = 'button';
   saveBtn.className = 'clay-btn studio-save-swatch-btn';
   saveBtn.dataset.touchRole = 'primary';
@@ -200,14 +195,13 @@ export function renderStudioColorMixer(
   const swatches = prefs.savedSwatches.slice(0, 6);
   for (let i = 0; i < 6; i++) {
     const savedHex = swatches[i];
-    const swBtn = document.createElement('button');
+    const swBtn = mkEl('button');
     swBtn.type = 'button';
     swBtn.dataset.touchRole = 'primary';
     if (!savedHex) {
       swBtn.className = 'studio-saved-swatch is-empty';
       swBtn.disabled = true;
-      swBtn.setAttribute('aria-disabled', 'true');
-      swBtn.setAttribute('aria-label', `Empty Swatch Slot ${i + 1}`);
+      setAttrs(swBtn, { 'aria-disabled': 'true', 'aria-label': `Empty Swatch Slot ${i + 1}` });
       setCssProps(swBtn, {
         background: 'transparent',
         'border-style': 'dashed',
@@ -221,8 +215,10 @@ export function renderStudioColorMixer(
     swBtn.className = isActive ? 'studio-saved-swatch active' : 'studio-saved-swatch';
     swBtn.dataset.savedSlot = String(i);
     swBtn.dataset.savedSwatch = savedHex;
-    swBtn.setAttribute('aria-label', `Saved Color Swatch ${i + 1}`);
-    swBtn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    setAttrs(swBtn, {
+      'aria-label': `Saved Color Swatch ${i + 1}`,
+      'aria-pressed': isActive ? 'true' : 'false',
+    });
     swBtn.style.setProperty('background-color', savedHex);
     bindTactileButtonTap(swBtn, shell, () => {
       hooks.setActiveHue(hexToHsv(savedHex).h);
@@ -234,15 +230,14 @@ export function renderStudioColorMixer(
     savedRow.appendChild(swBtn);
   }
 
-  const whiteBtn = document.createElement('button');
+  const whiteBtn = mkEl('button');
   whiteBtn.type = 'button';
   const isWhiteActive = allowSolidActive && prefs.activeColor.toUpperCase() === '#FFFFFF';
   whiteBtn.className = isWhiteActive ? 'swatch-btn active' : 'swatch-btn';
   whiteBtn.dataset.touchRole = 'primary';
   whiteBtn.dataset.swatchId = 'white';
   whiteBtn.dataset.shapeHint = 'diamond';
-  whiteBtn.setAttribute('aria-label', 'Paper White');
-  whiteBtn.setAttribute('aria-pressed', isWhiteActive ? 'true' : 'false');
+  setAttrs(whiteBtn, { 'aria-label': 'Paper White', 'aria-pressed': isWhiteActive ? 'true' : 'false' });
   whiteBtn.style.setProperty('background-color', '#FFFFFF');
   bindTactileButtonTap(whiteBtn, shell, () => {
     hooks.onSelectColorHex('#FFFFFF');

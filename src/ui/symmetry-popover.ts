@@ -2,6 +2,7 @@ import { getSymmetryModesForTier } from '../core/fold-math';
 import type { StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { captureFocusWithin } from './a11y-focus-helpers';
+import { byId, mkEl, setAttrs } from './dom-svg-helpers';
 
 const SYMMETRY_META: Record<SymmetryMode, { label: string; shortLabel: string; icon: string }> = {
   none: { label: 'Symmetry Off (Normal)', shortLabel: 'Off', icon: '#icon-sym-none' },
@@ -37,20 +38,19 @@ export function syncSymmetryModifierButtons(mode: SymmetryMode): void {
   const aria = isOn ? `Mirror Symmetry On (${SYMMETRY_META[mode].label})` : 'Mirror Symmetry Off';
 
   for (const id of ['btn-dock-mirror', 'btn-tablet-mirror']) {
-    const btn = document.getElementById(id);
+    const btn = byId(id);
     if (!btn) continue;
     btn.dataset.symmetryActive = isOn ? 'true' : 'false';
     btn.classList.toggle('modifier-active', isOn);
     btn.classList.remove('active');
-    btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
-    btn.setAttribute('aria-label', aria);
+    setAttrs(btn, { 'aria-pressed': isOn ? 'true' : 'false', 'aria-label': aria });
     const useEl = btn.querySelector('use');
     if (useEl && useEl.getAttribute('href') !== iconHref) {
       useEl.setAttribute('href', iconHref);
     }
     let badge = btn.querySelector<HTMLElement>('.modifier-badge');
     if (!badge) {
-      badge = document.createElement('span');
+      badge = mkEl('span');
       badge.className = 'modifier-badge';
       badge.setAttribute('aria-hidden', 'true');
       btn.appendChild(badge);
@@ -64,45 +64,45 @@ export function syncSymmetryModifierButtons(mode: SymmetryMode): void {
  * Renders tier-appropriate Live Symmetry buttons inside `#symmetry-popover`.
  */
 export class SymmetryPopover {
-  private container: HTMLElement;
-  private popoverEl: HTMLElement | null;
-  private shell: HTMLElement;
-  private onSelect: (mode: SymmetryMode) => void;
-  private renderedTier: StudioTier | null = null;
-  private renderedMode: SymmetryMode | null = null;
+  #container: HTMLElement;
+  #popoverEl: HTMLElement | null;
+  #shell: HTMLElement;
+  #onSelect: (mode: SymmetryMode) => void;
+  #renderedTier: StudioTier | null = null;
+  #renderedMode: SymmetryMode | null = null;
 
   constructor(shell: HTMLElement, containerId: string, onSelect: (mode: SymmetryMode) => void) {
-    const el = document.getElementById(containerId);
+    const el = byId(containerId);
     if (!el) throw new Error(`Missing symmetry popover container #${containerId}`);
-    this.container = el;
-    this.popoverEl =
+    this.#container = el;
+    this.#popoverEl =
       (typeof el.closest === 'function' ? el.closest<HTMLElement>('.desk-popover') : null) ??
-      document.getElementById('symmetry-popover');
-    this.shell = shell;
-    this.onSelect = onSelect;
+      byId('symmetry-popover');
+    this.#shell = shell;
+    this.#onSelect = onSelect;
   }
 
-  private isHidden(): boolean {
-    const pop = this.popoverEl ?? document.getElementById('symmetry-popover');
+  #isHidden(): boolean {
+    const pop = this.#popoverEl ?? byId('symmetry-popover');
     if (pop) return Boolean(pop.hidden);
-    return Boolean(this.container.hidden);
+    return Boolean(this.#container.hidden);
   }
 
   render(tier: StudioTier, activeMode: SymmetryMode, force = false): void {
-    if (!force && this.isHidden()) return;
-    const hasButtons = (this.container.childElementCount ?? this.container.children?.length ?? 0) > 0;
-    if (!force && this.renderedTier === tier && this.renderedMode === activeMode && hasButtons) {
+    if (!force && this.#isHidden()) return;
+    const hasButtons = (this.#container.childElementCount ?? this.#container.children?.length ?? 0) > 0;
+    if (!force && this.#renderedTier === tier && this.#renderedMode === activeMode && hasButtons) {
       return;
     }
     if (
       !force &&
-      this.renderedTier === tier &&
+      this.#renderedTier === tier &&
       hasButtons &&
-      typeof this.container.querySelectorAll === 'function'
+      typeof this.#container.querySelectorAll === 'function'
     ) {
-      const buttons = this.container.querySelectorAll<HTMLButtonElement>('[data-symmetry-mode]');
+      const buttons = this.#container.querySelectorAll<HTMLButtonElement>('[data-symmetry-mode]');
       if (buttons.length > 0) {
-        this.renderedMode = activeMode;
+        this.#renderedMode = activeMode;
         for (const btn of buttons) {
           const active = btn.dataset.symmetryMode === activeMode;
           btn.classList.toggle('active', active);
@@ -111,12 +111,12 @@ export class SymmetryPopover {
         return;
       }
     }
-    this.renderedTier = tier;
-    this.renderedMode = activeMode;
-    const restoreFocus = captureFocusWithin(this.container);
-    this.container.innerHTML = '';
+    this.#renderedTier = tier;
+    this.#renderedMode = activeMode;
+    const restoreFocus = captureFocusWithin(this.#container);
+    this.#container.innerHTML = '';
     for (const mode of getSymmetryModesForTier(tier)) {
-      const btn = document.createElement('button');
+      const btn = mkEl('button');
       btn.type = 'button';
       const active = mode === activeMode;
       const cls =
@@ -130,26 +130,21 @@ export class SymmetryPopover {
       btn.className = cls;
       btn.dataset.touchRole = 'primary';
       btn.dataset.symmetryMode = mode;
-      btn.setAttribute('aria-label', SYMMETRY_META[mode].label);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      setAttrs(btn, { 'aria-label': SYMMETRY_META[mode].label, 'aria-pressed': active ? 'true' : 'false' });
 
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      svg.setAttribute('class', 'btn-svg');
-      svg.setAttribute('viewBox', '0 0 24 24');
-      svg.setAttribute('aria-hidden', 'true');
+      setAttrs(svg, { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
       const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
       use.setAttribute('href', SYMMETRY_META[mode].icon);
       svg.appendChild(use);
-      const lbl = document.createElement('span');
-      lbl.className = 'cta-label';
-      lbl.textContent = SYMMETRY_META[mode].shortLabel;
+      const lbl = mkEl('span', 'cta-label', SYMMETRY_META[mode].shortLabel);
       btn.append(svg, lbl);
 
-      bindTactileButtonTap(btn, this.shell, () => {
+      bindTactileButtonTap(btn, this.#shell, () => {
         // Clicking an already-active symmetry mode turns symmetry off for quick toggling
-        this.onSelect(mode !== 'none' && this.renderedMode === mode ? 'none' : mode);
+        this.#onSelect(mode !== 'none' && this.#renderedMode === mode ? 'none' : mode);
       });
-      this.container.appendChild(btn);
+      this.#container.appendChild(btn);
     }
     restoreFocus();
   }

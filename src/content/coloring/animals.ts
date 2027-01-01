@@ -7,7 +7,6 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Happy Puppy',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <ellipse cx="800" cy="995" rx="490" ry="70"/>
         <path d="M1000 835 C1155 795 1235 645 1170 580 C1120 535 1055 615 1015 730 C1000 775 985 815 1000 835 Z"/>
         <path d="M1230 615 Q1265 660 1245 715" fill="none"/>
@@ -31,8 +30,7 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M775 560 C775 614 825 614 825 560"/>
         <path d="M758 475 Q800 460 842 475 Q846 512 800 526 Q754 512 758 475 Z"/>
         <path d="M800 526 V552 M745 548 Q772 578 800 552 Q828 578 855 548" fill="none"/>
-        <path d="M265 950 C225 930 205 975 235 995 C205 1015 225 1060 265 1040 L395 1040 C435 1060 455 1015 425 995 C455 975 435 930 395 950 Z"/>
-      </g>`,
+        <path d="M265 950 C225 930 205 975 235 995 C205 1015 225 1060 265 1040 L395 1040 C435 1060 455 1015 425 995 C455 975 435 930 395 950 Z"/>`,
   },
   {
     id: 'animals-kitten',
@@ -40,7 +38,6 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Kitten in Basket',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M1070 960 C1140 1005 1230 1030 1335 995 C1400 975 1440 1020 1475 995" fill="none"/>
         <circle cx="1275" cy="925" r="95"/>
         <path d="M1200 885 Q1275 915 1355 880 M1195 950 Q1275 975 1355 945 M1245 835 Q1295 925 1255 1015" fill="none"/>
@@ -65,8 +62,7 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M510 568 Q540 600 570 634 M690 568 Q720 600 750 634 M850 568 Q880 600 910 634 M1030 568 Q1060 600 1090 634" fill="none"/>
         <ellipse cx="640" cy="602" rx="74" ry="50"/>
         <ellipse cx="960" cy="602" rx="74" ry="50"/>
-        <path d="M615 618 V646 M665 618 V646 M935 618 V646 M985 618 V646" fill="none"/>
-      </g>`,
+        <path d="M615 618 V646 M665 618 V646 M935 618 V646 M985 618 V646" fill="none"/>`,
   },
   {
     id: 'animals-bunny',
@@ -74,7 +70,6 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Bunny and Carrot',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <ellipse cx="780" cy="1015" rx="580" ry="68"/>
         <path d="M515 805 C440 770 385 830 415 890 C385 940 445 990 510 955 C550 975 595 940 575 880 Z"/>
         <ellipse cx="680" cy="245" rx="64" ry="165" transform="rotate(-10 680 245)"/>
@@ -107,8 +102,7 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="290" cy="940" r="24"/>
         <circle cx="260" cy="915" r="22"/>
         <circle cx="320" cy="915" r="22"/>
-        <path d="M290 964 V1025" fill="none"/>
-      </g>`,
+        <path d="M290 964 V1025" fill="none"/>`,
   },
   {
     id: 'animals-elephant',
@@ -116,7 +110,6 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Splashing Elephant',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <ellipse cx="800" cy="1015" rx="510" ry="75"/>
         <path d="M460 1020 Q560 995 660 1020 M960 1020 Q1060 995 1160 1020" fill="none"/>
         <path d="M635 340 C445 255 290 380 325 545 C340 620 390 695 480 710 C570 725 630 645 645 555 Z"/>
@@ -142,8 +135,7 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
         <path d="M510 155 C555 215 565 265 525 280 C485 295 455 245 510 155 Z"/>
         <path d="M365 235 C420 280 435 325 395 345 C360 365 325 325 365 235 Z"/>
         <path d="M645 205 C675 260 675 305 640 315 C605 325 590 275 645 205 Z"/>
-        <path d="M250 385 C315 405 345 445 315 475 C285 505 245 470 250 385 Z"/>
-      </g>`,
+        <path d="M250 385 C315 405 345 445 315 475 C285 505 245 470 250 385 Z"/>`,
   },
   {
     id: 'animals-owl',
@@ -151,7 +143,6 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Smiling Owl',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M295 140 A105 105 0 1 0 365 305 A80 80 0 1 1 295 140 Z"/>
         <path d="M1290 150 L1315 210 L1375 230 L1315 250 L1290 310 L1265 250 L1205 230 L1265 210 Z"/>
         <path d="M1130 140 L1145 178 L1185 190 L1145 202 L1130 240 L1115 202 L1075 190 L1115 178 Z"/>
@@ -177,8 +168,7 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="905" cy="432" r="10" fill="#2B241D" stroke="none"/>
         <path d="M760 492 Q800 475 840 492 L800 568 Z"/>
         <path d="M640 855 C620 855 610 905 635 905 H660 C665 905 675 912 695 905 H725 C745 905 740 855 720 855 Z"/>
-        <path d="M880 855 C860 855 855 905 875 905 H905 C925 912 935 905 940 905 H965 C990 905 980 855 960 855 Z"/>
-      </g>`,
+        <path d="M880 855 C860 855 855 905 875 905 H905 C925 912 935 905 940 905 H965 C990 905 980 855 960 855 Z"/>`,
   },
   {
     id: 'animals-barn',
@@ -186,7 +176,6 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Farmyard Barn',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <path d="M110 900 Q460 790 860 860 Q1220 920 1490 825 V1085 H110 Z"/>
         <circle cx="1335" cy="200" r="80"/>
         <path d="M1335 92 V108 M1335 292 V308 M1227 200 H1243 M1427 200 H1443 M1260 125 L1272 137 M1398 263 L1410 275 M1410 125 L1398 137 M1272 263 L1260 275" fill="none"/>
@@ -208,7 +197,6 @@ export const ANIMALS_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="1235" cy="915" r="85"/>
         <circle cx="1390" cy="915" r="85"/>
         <path d="M1235 880 A35 35 0 1 1 1210 935 M1390 880 A35 35 0 1 1 1365 935" fill="none"/>
-        <rect x="140" y="990" width="1320" height="90" rx="40"/>
-      </g>`,
+        <rect x="140" y="990" width="1320" height="90" rx="40"/>`,
   },
 ];

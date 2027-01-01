@@ -10,7 +10,10 @@ import {
 } from './a11y-focus-helpers';
 import { PAPER_SHORT_NAMES, SYMMETRY_SHORT_NAMES, scheduleContainerScrollCue } from './desk-tool-grid';
 import {
+  byId,
+  mkEl,
   setAttrIfChanged,
+  setAttrs,
   setElementHidden,
   setTextIfChanged,
   toggleClassIfChanged,
@@ -43,7 +46,7 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
 
   const linesHidden = hasColoring && state.lineArtVisible === false;
   const stayEffectiveOn = prefs.stayInsideLines && !linesHidden;
-  const stayBtn = document.getElementById('btn-stay-inside');
+  const stayBtn = byId('btn-stay-inside');
   if (stayBtn) {
     setElementHidden(stayBtn, !hasColoring);
     if (stayBtn instanceof HTMLButtonElement && stayBtn.disabled !== linesHidden) {
@@ -65,14 +68,11 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     );
   }
   setTextIfChanged(
-    document.getElementById('stay-inside-label'),
+    byId('stay-inside-label'),
     linesHidden ? 'No Spill: Paused' : prefs.stayInsideLines ? 'No Spill: ON' : 'No Spill: OFF'
   );
 
-  for (const inkLinesBtn of [
-    document.getElementById('btn-tablet-ink-lines'),
-    document.getElementById('btn-paper-ink-lines'),
-  ]) {
+  for (const inkLinesBtn of [byId('btn-tablet-ink-lines'), byId('btn-paper-ink-lines')]) {
     if (!inkLinesBtn) continue;
     setElementHidden(inkLinesBtn, !(prefs.tier === 'studio' && hasColoring));
     const lineVis = state.lineArtVisible ?? true;
@@ -81,7 +81,7 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     setAttrIfChanged(inkLinesBtn.querySelector('use'), 'href', lineVis ? '#icon-eye-open' : '#icon-eye-off');
   }
   toggleClassIfChanged(
-    document.getElementById('btn-paper-sheet'),
+    byId('btn-paper-sheet'),
     'has-page-tools',
     prefs.tier === 'studio' && isCompactTabletViewport() && hasColoring
   );
@@ -94,7 +94,7 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     ['btn-phone-zoom', true],
     ['btn-desk-zoom', false],
   ] as const) {
-    const btn = document.getElementById(id);
+    const btn = byId(id);
     if (!btn) continue;
     if (hideUnzoomed) setElementHidden(btn, !zoomed);
     toggleClassIfChanged(btn, 'active', zoomed);
@@ -102,17 +102,17 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     setAttrIfChanged(btn, 'aria-label', zoomAria);
     setAttrIfChanged(btn.querySelector('use'), 'href', zoomIconHref);
   }
-  setTextIfChanged(document.getElementById('zoom-label'), zoomLabel);
-  setTextIfChanged(document.getElementById('desk-zoom-label'), zoomLabel);
+  setTextIfChanged(byId('zoom-label'), zoomLabel);
+  setTextIfChanged(byId('desk-zoom-label'), zoomLabel);
 
   const effectiveLayerCount = Math.max(1, layerCount);
   const layerBadgeText = `L${layerIndex + 1}/${effectiveLayerCount}`;
   const layerAria = `Paint Layers (Layer ${layerIndex + 1} of ${effectiveLayerCount})`;
   const nextActiveLayer = String(layerIndex + 1);
-  setTextIfChanged(document.getElementById('layers-label'), layerBadgeText);
-  const deskLayersBtn = document.getElementById('btn-desk-layers');
+  setTextIfChanged(byId('layers-label'), layerBadgeText);
+  const deskLayersBtn = byId('btn-desk-layers');
   setTextIfChanged(deskLayersBtn?.querySelector('.cta-label') ?? null, layerBadgeText);
-  for (const lBtn of [document.getElementById('btn-layers'), deskLayersBtn]) {
+  for (const lBtn of [byId('btn-layers'), deskLayersBtn]) {
     if (!lBtn) continue;
     setAttrIfChanged(lBtn, 'aria-label', layerAria);
     if (lBtn.dataset.activeLayer !== nextActiveLayer) lBtn.dataset.activeLayer = nextActiveLayer;
@@ -124,13 +124,13 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
   }
 
   for (const rId of ['btn-top-replay', 'btn-desk-replay']) {
-    const btn = document.getElementById(rId);
+    const btn = byId(rId);
     if (!(btn instanceof HTMLButtonElement)) continue;
     if (btn.disabled !== !canReplay) btn.disabled = !canReplay;
     toggleClassIfChanged(btn, 'is-disabled', !canReplay);
     setAttrIfChanged(btn, 'aria-disabled', canReplay ? 'false' : 'true');
   }
-  const clearBtn = document.getElementById('btn-clear-trigger');
+  const clearBtn = byId('btn-clear-trigger');
   if (clearBtn instanceof HTMLButtonElement) {
     const canClear = state.canClear ?? true;
     if (clearBtn.disabled !== !canClear) clearBtn.disabled = !canClear;
@@ -138,7 +138,7 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     setAttrIfChanged(clearBtn, 'aria-disabled', canClear ? 'false' : 'true');
   }
 
-  const statusLabel = document.getElementById('folio-status-label');
+  const statusLabel = byId('folio-status-label');
   if (statusLabel) {
     const symName = SYMMETRY_SHORT_NAMES[symmetryMode];
     let nextStatus = symName
@@ -154,9 +154,9 @@ export function syncFolioHeaderUi(state: FolioHeaderState): void {
     setTextIfChanged(statusLabel, nextStatus);
   }
 
-  setElementHidden(document.getElementById('btn-sticker-delete'), !state.hasSelectedSticker);
+  setElementHidden(byId('btn-sticker-delete'), !state.hasSelectedSticker);
 
-  const folioHeader = document.getElementById('folio-header');
+  const folioHeader = byId('folio-header');
   if (folioHeader) {
     const nextHud = isPhone ? (hasColoring || zoomed ? 'true' : 'false') : 'true';
     if (folioHeader.dataset.hasPhoneHud !== nextHud) folioHeader.dataset.hasPhoneHud = nextHud;
@@ -175,15 +175,14 @@ function appendSwatchButton(
   isActive: boolean,
   onClick: () => void
 ): HTMLButtonElement {
-  const btn = document.createElement('button');
+  const btn = mkEl('button');
   btn.type = 'button';
   btn.className = isActive ? 'swatch-btn active' : 'swatch-btn';
   btn.dataset.touchRole = 'primary';
   btn.dataset.swatchId = sw.id;
   btn.dataset.swatchHex = sw.hex.toUpperCase();
   btn.dataset.shapeHint = sw.shapeHint;
-  btn.setAttribute('aria-label', sw.label);
-  btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  setAttrs(btn, { 'aria-label': sw.label, 'aria-pressed': isActive ? 'true' : 'false' });
   btn.style.setProperty('background-color', sw.hex);
   bindTactileButtonTap(btn, shell, onClick);
   rack.appendChild(btn);
@@ -316,13 +315,15 @@ export function renderDeskSwatches(
         memo.onSelectColor(sw.hex);
       });
     }
-    const rainbowBtn = document.createElement('button');
+    const rainbowBtn = mkEl('button');
     rainbowBtn.type = 'button';
     rainbowBtn.className = isRainbow ? 'swatch-btn active' : 'swatch-btn';
     rainbowBtn.dataset.touchRole = 'primary';
     rainbowBtn.dataset.swatchId = 'rainbow-swirl';
-    rainbowBtn.setAttribute('aria-label', 'Rainbow Magic Brush');
-    rainbowBtn.setAttribute('aria-pressed', isRainbow ? 'true' : 'false');
+    setAttrs(rainbowBtn, {
+      'aria-label': 'Rainbow Magic Brush',
+      'aria-pressed': isRainbow ? 'true' : 'false',
+    });
     rainbowBtn.style.setProperty(
       'background',
       'conic-gradient(#ee3233, #ff7a1a, #fcd116, #00a86b, #00aeef, #7b4bb7, #ff69b4, #ee3233)'

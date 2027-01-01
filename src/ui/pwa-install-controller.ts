@@ -1,4 +1,5 @@
 import { hasOtherOpenDialog, prepDialogReturn } from './a11y-focus-helpers';
+import { byId } from './dom-svg-helpers';
 import { ensureInstallHelpDialogShell } from './studio-dialog-shells';
 
 /**
@@ -155,7 +156,7 @@ export function initPwaInstallController(): PwaInstallController {
   }
 
   const closeInstallHelpDialog = () => {
-    const dlg = typeof document !== 'undefined' ? document.getElementById('install-help-dialog') : null;
+    const dlg = typeof document !== 'undefined' ? byId('install-help-dialog') : null;
     if (dlg instanceof HTMLDialogElement && dlg.open) {
       dlg.close();
     }
@@ -163,18 +164,18 @@ export function initPwaInstallController(): PwaInstallController {
 
   const openInstallHelpDialog = (returnTrigger?: HTMLElement | null) => {
     ensureInstallHelpDialogShell();
-    const dlg = typeof document !== 'undefined' ? document.getElementById('install-help-dialog') : null;
+    const dlg = typeof document !== 'undefined' ? byId('install-help-dialog') : null;
     if (!(dlg instanceof HTMLDialogElement) || hasOtherOpenDialog(dlg)) return;
     const isAltIos = computePlatform() === 'ios-other';
     const heading = dlg.querySelector<HTMLElement>('.parent-gate-title');
     if (heading) {
       heading.textContent = isAltIos ? 'Open in Safari to Install' : 'Add PaperBeam to Home Screen';
     }
-    const stepsList = document.getElementById('install-help-steps');
+    const stepsList = byId('install-help-steps');
     if (stepsList) {
       stepsList.hidden = isAltIos;
     }
-    const altNote = document.getElementById('install-help-alt-browser');
+    const altNote = byId('install-help-alt-browser');
     if (altNote) {
       altNote.hidden = !isAltIos;
     }
@@ -225,8 +226,8 @@ export function initPwaInstallController(): PwaInstallController {
 export function bindDeskInstallUi(): () => void {
   ensureInstallHelpDialogShell();
   const ctrl = activeInstallCtrl ?? initPwaInstallController();
-  const installBtn = document.getElementById('btn-desk-install');
-  const installDlg = document.getElementById('install-help-dialog');
+  const installBtn = byId('btn-desk-install');
+  const installDlg = byId('install-help-dialog');
   const onBackdropClick = (e: MouseEvent) => {
     if (installDlg instanceof HTMLDialogElement && e.target === installDlg) {
       installDlg.close();

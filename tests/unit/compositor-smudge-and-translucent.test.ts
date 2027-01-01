@@ -577,7 +577,7 @@ describe('Watercolor smooth slow-swell near 0.500 & ReplayPlayer ripple bounds',
 
     try {
       const player = new ReplayPlayer({ onTapFeedback: NOOP });
-      const disp = canvases[0];
+      expect(canvases).toHaveLength(0);
       const fb = { kind: 'fill' as const, layerIndex: 0, y: 12, glitter: false, stayInsideLines: false };
       const mkF = (i: number): FillCommand => ({
         ...fb,
@@ -594,6 +594,7 @@ describe('Watercolor smooth slow-swell near 0.500 & ReplayPlayer ripple bounds',
         player.open({ artworkId, seed: 1, commands }, { width: 32, height: 32 }, ro);
 
       await openR('rip-1', cmds);
+      const disp = canvases[0];
       disp.arcLog.length = 0;
       await flush(95);
       expect(disp.arcLog).toHaveLength(MAX_ACTIVE_RIPPLES);

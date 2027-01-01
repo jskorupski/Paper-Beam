@@ -41,7 +41,7 @@
   align-items: center;
   background: var(--palette-tabs-bg);
   border: 1.5px solid var(--walnut-outline);
-  border-radius: 999px;
+  border-radius: 14px;
   padding: 2px;
   gap: var(--touch-gap);
   flex-shrink: 0;

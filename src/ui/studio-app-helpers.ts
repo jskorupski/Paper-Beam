@@ -21,6 +21,7 @@ import {
   isPortraitPhoneViewport,
   syncDeskPopoverTriggers,
 } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 import { DEFAULT_PATTERN_SWATCH_ID, type PatternPickerPopover } from './pattern-picker-popover';
 import { showInfoToast } from './studio-toast';
 import { resolveFreshSheetTool } from './studio-viewport-sync';
@@ -39,7 +40,7 @@ export function openDeskPopoverOp(
   if (id !== 'color-tray-popover') h.closeDesktopMix();
   h.closeStickerDrawer();
   closeDeskPopovers(id);
-  const el = document.getElementById(id);
+  const el = byId(id);
   const wasHidden = el?.hidden ?? true;
   if (el) el.hidden = false;
   h.onShown(id);
@@ -52,7 +53,7 @@ export function toggleDeskPopoverOp(
   id: string,
   h: { closePopovers: () => boolean; onShown: (id: string) => void }
 ): void {
-  const el = document.getElementById(id);
+  const el = byId(id);
   if (!el) return;
   const wasHidden = el.hidden;
   h.closePopovers();

@@ -8,7 +8,7 @@ import { isPhoneViewport, syncRovingTablist } from './a11y-focus-helpers';
 import { type PaletteTabId, shouldHighlightSolidSwatch } from './desk-header-and-swatches';
 import { syncActiveColorVar } from './desk-tool-grid';
 import { clampPickerRememberedBrushes } from './desk-toolbar';
-import { setElementHidden } from './dom-svg-helpers';
+import { byId, setElementHidden } from './dom-svg-helpers';
 import type { ParentGateModal } from './parent-gate-modal';
 import { applyThemePreference } from './theme-controller';
 
@@ -61,10 +61,10 @@ export function resolveToolAfterEyedropper(tier: StudioTier, previousDrawingTool
 
 /** Updates `#btn-palette-cycle` dot swatches & label so 1-row portrait dish toggles Brights/Softs cleanly. */
 export function syncPaletteCycleButton(activeTab: PaletteTabId): void {
-  const btn = document.getElementById('btn-palette-cycle');
+  const btn = byId('btn-palette-cycle');
   if (!btn) return;
   const dots = btn.querySelector<HTMLElement>('.palette-dots');
-  const label = document.getElementById('palette-cycle-label');
+  const label = byId('palette-cycle-label');
   const isSofts = activeTab === 'softs';
   dots?.classList.toggle('palette-dots-soft', isSofts);
   dots?.classList.toggle('palette-dots-bright', !isSofts);
@@ -86,7 +86,7 @@ export function syncPaletteTabsDom(
     tabBtn.classList.toggle('active', active);
     tabBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
-  syncRovingTablist(document.getElementById('palette-tabs'));
+  syncRovingTablist(byId('palette-tabs'));
   syncPaletteCycleButton(nextTab);
   setElementHidden(rack, isMix);
   return nextTab;
@@ -178,11 +178,9 @@ export function syncBrightsRackSelection(
 let paintDishHeightRaf = 0;
 
 /** Publishes the live docked Paint Dish height onto `#app-shell` so bottom popovers clear 1- or 2-row dishes. */
-export function syncPaintDishHeightVar(
-  shell: HTMLElement | null = document.getElementById('app-shell')
-): void {
+export function syncPaintDishHeightVar(shell: HTMLElement | null = byId('app-shell')): void {
   if (!shell) return;
-  const tray = document.getElementById('color-tray-popover');
+  const tray = byId('color-tray-popover');
   if (!tray || tray.hidden || isPhoneViewport()) {
     shell.style.removeProperty('--paint-dish-height');
     return;
@@ -197,9 +195,7 @@ export function syncPaintDishHeightVar(
 }
 
 /** Coalesces `--paint-dish-height` measurements onto one rAF to avoid post-write forced reflows. */
-export function schedulePaintDishHeightVar(
-  shell: HTMLElement | null = document.getElementById('app-shell')
-): void {
+export function schedulePaintDishHeightVar(shell: HTMLElement | null = byId('app-shell')): void {
   if (!shell) return;
   if (typeof requestAnimationFrame !== 'function') {
     syncPaintDishHeightVar(shell);
@@ -228,7 +224,7 @@ export function preApplyColdBootLayoutPrefs(shell: HTMLElement, prefs: StudioPre
     if (h > 0) document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
     if (!isPhoneViewport()) {
       for (const id of ['color-tray-popover', 'desk-menu-popover']) {
-        const el = document.getElementById(id);
+        const el = byId(id);
         if (el) el.hidden = false;
       }
     }

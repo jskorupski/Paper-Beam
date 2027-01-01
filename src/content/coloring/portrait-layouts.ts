@@ -1,5 +1,7 @@
 import type { ColoringPageDef } from '../../core/types';
 import {
+  P,
+  PN,
   round1,
   svgCircle,
   svgCloud,
@@ -7,7 +9,6 @@ import {
   svgEllipse,
   svgFlower,
   svgHeart,
-  svgPath,
   svgSparkle,
   svgStar,
   svgToadstool,
@@ -53,60 +54,82 @@ const DEFAULT_PORTRAIT_SPEC: PortraitSpec = {
   ground: 'meadow_flowers',
 };
 
-const PORTRAIT_SPECS: Record<string, PortraitSpec> = {
-  // Animals
-  'animals-puppy': { scale: 0.9, centerY: 750, sky: 'sunny', ground: 'meadow_flowers' },
-  'animals-kitten': { scale: 0.82, centerY: 825, sky: 'party_bunting', ground: 'table_mat' },
-  'animals-bunny': { scale: 0.82, centerY: 825, sky: 'sunny', ground: 'meadow_flowers' },
-  'animals-elephant': { scale: 0.84, centerY: 825, sky: 'sunny', ground: 'meadow_flowers' },
-  'animals-owl': { scale: 0.84, centerY: 820, sky: 'cosmos_stars', ground: 'hills_stars' },
-  'animals-barn': { scale: 0.78, centerY: 825, sky: 'clouds_only', ground: 'meadow_flowers' },
-  // Fantasy
-  'fantasy-unicorn': { scale: 0.84, centerY: 825, sky: 'rainbow_sparkle', ground: 'clouds' },
-  'fantasy-castle': { scale: 0.82, centerY: 830, sky: 'night_magic', ground: 'hills_stars' },
-  'fantasy-dragon': { scale: 0.84, centerY: 825, sky: 'rainbow_sparkle', ground: 'hills_stars' },
-  'fantasy-mermaid': { scale: 0.82, centerY: 825, sky: 'ocean', ground: 'seabed_shells' },
-  'fantasy-mushroom': { scale: 0.82, centerY: 830, sky: 'night_magic', ground: 'meadow_flowers' },
-  'fantasy-pegasus': { scale: 0.82, centerY: 815, sky: 'rainbow_sparkle', ground: 'clouds' },
-  // Nature
-  'nature-sunflower': { scale: 0.88, centerY: 825, sky: 'sunny', ground: 'meadow_flowers' },
-  'nature-rainbow': { scale: 0.84, centerY: 815, sky: 'clouds_only', ground: 'meadow_flowers' },
-  'nature-butterfly': { scale: 0.84, centerY: 825, sky: 'sunny', ground: 'meadow_flowers' },
-  'nature-autumn': { scale: 0.82, centerY: 825, sky: 'autumn', ground: 'hills_stars' },
-  'nature-snowman': { scale: 0.82, centerY: 830, sky: 'snow', ground: 'snow_drifts' },
-  'nature-picnic': { scale: 0.78, centerY: 825, sky: 'clouds_only', ground: 'meadow_flowers' },
-  // Space
-  'space-rocket': { scale: 0.88, centerY: 820, sky: 'cosmos_stars', ground: 'craters' },
-  'space-robot': { scale: 0.86, centerY: 825, sky: 'cosmos', ground: 'craters' },
-  'space-saturn': { scale: 0.84, centerY: 805, sky: 'cosmos_stars', ground: 'craters' },
-  'space-astronaut': { scale: 0.84, centerY: 825, sky: 'cosmos', ground: 'craters' },
-  'space-ufo': { scale: 0.84, centerY: 825, sky: 'cosmos_stars', ground: 'craters' },
-  'space-solar': { scale: 0.8, centerY: 805, sky: 'cosmos', ground: 'craters' },
-  // Dinos, Vehicles & Ocean
-  'dinos-bronto': { scale: 0.78, centerY: 825, sky: 'sunny', ground: 'meadow_flowers' },
-  'dinos-trex': { scale: 0.77, centerY: 820, sky: 'sunny', ground: 'meadow_flowers' },
-  'dinos-train': { scale: 0.78, centerY: 825, sky: 'sunny', ground: 'hills_stars' },
-  'dinos-firetruck': { scale: 0.78, centerY: 825, sky: 'sunny', ground: 'hills_stars' },
-  'dinos-whale': { scale: 0.8, centerY: 825, sky: 'clouds_only', ground: 'seabed_shells' },
-  'dinos-octopus': { scale: 0.82, centerY: 825, sky: 'ocean', ground: 'seabed_shells' },
-  // Everyday
-  'everyday-sundae': { scale: 0.88, centerY: 820, sky: 'party_bunting', ground: 'table_mat' },
-  'everyday-cupcake': { scale: 0.88, centerY: 820, sky: 'party_bunting', ground: 'table_mat' },
-  'everyday-cottage': { scale: 0.8, centerY: 825, sky: 'sunny', ground: 'meadow_flowers' },
-  'everyday-dress': { scale: 0.88, centerY: 815, sky: 'party_bunting', ground: 'hills_stars' },
-  'everyday-bakery': { scale: 0.78, centerY: 825, sky: 'party_bunting', ground: 'table_mat' },
-  'everyday-treehouse': { scale: 0.8, centerY: 825, sky: 'sunny', ground: 'meadow_flowers' },
-};
+const SKY_STYLES: readonly SkyStyle[] = [
+  'sunny',
+  'clouds_only',
+  'night_magic',
+  'ocean',
+  'cosmos',
+  'cosmos_stars',
+  'snow',
+  'autumn',
+  'party_bunting',
+  'rainbow_sparkle',
+];
+
+const GROUND_STYLES: readonly GroundStyle[] = [
+  'meadow_flowers',
+  'hills_stars',
+  'seabed_shells',
+  'craters',
+  'snow_drifts',
+  'table_mat',
+  'clouds',
+  'none',
+];
+
+const PORTRAIT_SPEC_ROWS: readonly (readonly [string, number, number, number, number])[] = [
+  ['animals-puppy', 0.9, 750, 0, 0],
+  ['animals-kitten', 0.82, 825, 8, 5],
+  ['animals-bunny', 0.82, 825, 0, 0],
+  ['animals-elephant', 0.84, 825, 0, 0],
+  ['animals-owl', 0.84, 820, 5, 1],
+  ['animals-barn', 0.78, 825, 1, 0],
+  ['fantasy-unicorn', 0.84, 825, 9, 6],
+  ['fantasy-castle', 0.82, 830, 2, 1],
+  ['fantasy-dragon', 0.84, 825, 9, 1],
+  ['fantasy-mermaid', 0.82, 825, 3, 2],
+  ['fantasy-mushroom', 0.82, 830, 2, 0],
+  ['fantasy-pegasus', 0.82, 815, 9, 6],
+  ['nature-sunflower', 0.88, 825, 0, 0],
+  ['nature-rainbow', 0.84, 815, 1, 0],
+  ['nature-butterfly', 0.84, 825, 0, 0],
+  ['nature-autumn', 0.82, 825, 7, 1],
+  ['nature-snowman', 0.82, 830, 6, 4],
+  ['nature-picnic', 0.78, 825, 1, 0],
+  ['space-rocket', 0.88, 820, 5, 3],
+  ['space-robot', 0.86, 825, 4, 3],
+  ['space-saturn', 0.84, 805, 5, 3],
+  ['space-astronaut', 0.84, 825, 4, 3],
+  ['space-ufo', 0.84, 825, 5, 3],
+  ['space-solar', 0.8, 805, 4, 3],
+  ['dinos-bronto', 0.78, 825, 0, 0],
+  ['dinos-trex', 0.77, 820, 0, 0],
+  ['dinos-train', 0.78, 825, 0, 1],
+  ['dinos-firetruck', 0.78, 825, 0, 1],
+  ['dinos-whale', 0.8, 825, 1, 2],
+  ['dinos-octopus', 0.82, 825, 3, 2],
+  ['everyday-sundae', 0.88, 820, 8, 5],
+  ['everyday-cupcake', 0.88, 820, 8, 5],
+  ['everyday-cottage', 0.8, 825, 0, 0],
+  ['everyday-dress', 0.88, 815, 8, 1],
+  ['everyday-bakery', 0.78, 825, 8, 5],
+  ['everyday-treehouse', 0.8, 825, 0, 0],
+];
+
+const PORTRAIT_SPECS: Record<string, PortraitSpec> = Object.fromEntries(
+  PORTRAIT_SPEC_ROWS.map(([id, scale, centerY, skyIdx, groundIdx]) => [
+    id,
+    { scale, centerY, sky: SKY_STYLES[skyIdx], ground: GROUND_STYLES[groundIdx] },
+  ])
+);
 
 function renderPortraitSky(sky: SkyStyle): string {
   switch (sky) {
     case 'sunny':
       return [
         svgCircle(210, 195, 56),
-        svgPath(
-          'M210 112 V128 M210 262 V278 M128 195 H144 M276 195 H292 M152 138 L164 150 M256 240 L268 252 M152 252 L164 240 M256 150 L268 138',
-          'none'
-        ),
+        PN`M210 112 V128 M210 262 V278 M128 195 H144 M276 195 H292 M152 138 L164 150 M256 240 L268 252 M152 252 L164 240 M256 150 L268 138`,
         svgCloud(905, 205, 0.92),
         svgCloud(540, 175, 0.62),
       ].join('');
@@ -169,11 +192,11 @@ function renderPortraitSky(sky: SkyStyle): string {
       ].join('');
     case 'party_bunting':
       return [
-        svgPath('M85 170 Q320 270 570 185 M630 185 Q880 270 1115 170', 'none'),
-        svgPath('M185 208 L220 268 L255 215 Z'),
-        svgPath('M345 220 L380 280 L415 218 Z'),
-        svgPath('M785 218 L820 280 L855 220 Z'),
-        svgPath('M945 215 L980 268 L1015 208 Z'),
+        PN`M85 170 Q320 270 570 185 M630 185 Q880 270 1115 170`,
+        P`M185 208 L220 268 L255 215 Z`,
+        P`M345 220 L380 280 L415 218 Z`,
+        P`M785 218 L820 280 L855 220 Z`,
+        P`M945 215 L980 268 L1015 208 Z`,
         svgStar(600, 155, 34),
       ].join('');
     case 'rainbow_sparkle':
@@ -191,11 +214,8 @@ function renderPortraitGround(ground: GroundStyle): string {
   switch (ground) {
     case 'meadow_flowers':
       return [
-        svgPath('M120 1370 Q360 1320 600 1365 Q840 1320 1080 1370', 'none'),
-        svgPath(
-          'M170 1460 L185 1415 L200 1460 M585 1470 L600 1425 L615 1470 M1000 1460 L1015 1415 L1030 1460',
-          'none'
-        ),
+        PN`M120 1370 Q360 1320 600 1365 Q840 1320 1080 1370`,
+        PN`M170 1460 L185 1415 L200 1460 M585 1470 L600 1425 L615 1470 M1000 1460 L1015 1415 L1030 1460`,
         svgFlower(265, 1420, 0.96, 5),
         svgFlower(935, 1420, 0.96, 5),
         svgToadstool(445, 1478, 0.62, true),
@@ -203,7 +223,7 @@ function renderPortraitGround(ground: GroundStyle): string {
       ].join('');
     case 'hills_stars':
       return [
-        svgPath('M120 1375 Q360 1315 600 1365 Q840 1315 1080 1375', 'none'),
+        PN`M120 1375 Q360 1315 600 1365 Q840 1315 1080 1375`,
         svgStar(265, 1425, 30),
         svgHeart(600, 1420, 28),
         svgStar(935, 1425, 30),
@@ -212,15 +232,15 @@ function renderPortraitGround(ground: GroundStyle): string {
       ].join('');
     case 'seabed_shells':
       return [
-        svgPath('M120 1355 Q300 1315 480 1355 Q660 1315 840 1355 Q960 1325 1080 1355', 'none'),
+        PN`M120 1355 Q300 1315 480 1355 Q660 1315 840 1355 Q960 1325 1080 1355`,
         svgStar(265, 1430, 36, 16, 5),
-        svgPath('M545 1455 C545 1395 655 1395 655 1455 Z'),
-        svgPath('M600 1405 V1455 M575 1412 L592 1455 M625 1412 L608 1455', 'none'),
+        P`M545 1455 C545 1395 655 1395 655 1455 Z`,
+        PN`M600 1405 V1455 M575 1412 L592 1455 M625 1412 L608 1455`,
         svgEllipse(935, 1430, 42, 22),
       ].join('');
     case 'craters':
       return [
-        svgPath('M130 1360 Q600 1300 1070 1360', 'none'),
+        PN`M130 1360 Q600 1300 1070 1360`,
         svgEllipse(275, 1425, 58, 22),
         svgEllipse(600, 1450, 46, 18),
         svgEllipse(925, 1425, 58, 22),
@@ -229,14 +249,14 @@ function renderPortraitGround(ground: GroundStyle): string {
       ].join('');
     case 'snow_drifts':
       return [
-        svgPath('M120 1370 Q360 1320 600 1365 Q840 1320 1080 1370', 'none'),
+        PN`M120 1370 Q360 1320 600 1365 Q840 1320 1080 1370`,
         svgSparkle(265, 1430, 28),
         svgCircle(600, 1430, 22),
         svgSparkle(935, 1430, 28),
       ].join('');
     case 'table_mat':
       return [
-        svgPath('M140 1365 Q290 1420 445 1365 Q600 1420 755 1365 Q910 1420 1060 1365', 'none'),
+        PN`M140 1365 Q290 1420 445 1365 Q600 1420 755 1365 Q910 1420 1060 1365`,
         svgHeart(290, 1445, 28),
         svgStar(600, 1445, 30),
         svgHeart(910, 1445, 28),

@@ -28,22 +28,19 @@
     max-height: calc(100% - var(--paint-dish-height, 100px) - 16px);
   }
 
-  #app-shell #brush-popover,
-  #app-shell #paper-popover {
+  #app-shell :is(#brush-popover, #paper-popover) {
     top: auto;
     left: 152px;
     right: auto;
     transform: none;
   }
 
-  body.left-handed #app-shell #brush-popover,
-  body.left-handed #app-shell #paper-popover {
+  body.left-handed #app-shell :is(#brush-popover, #paper-popover) {
     left: auto;
     right: 152px;
   }
 
-  #app-shell #symmetry-popover,
-  #app-shell #shapes-popover {
+  #app-shell :is(#symmetry-popover, #shapes-popover) {
     top: 64px;
     bottom: auto;
     left: calc(50% + 72px);
@@ -52,8 +49,7 @@
     max-height: calc(100% - var(--paint-dish-height, 100px) - 72px);
   }
 
-  body.left-handed #app-shell #symmetry-popover,
-  body.left-handed #app-shell #shapes-popover {
+  body.left-handed #app-shell :is(#symmetry-popover, #shapes-popover) {
     left: calc(50% - 72px);
     right: auto;
   }
@@ -81,6 +77,11 @@
   body.left-handed #app-shell .layers-popover {
     left: auto;
     right: 160px;
+  }
+
+  #sticker-studio-drawer #sticker-draw-canvas {
+    width: clamp(144px, min(42vw, 24dvh), 196px);
+    height: clamp(144px, min(42vw, 24dvh), 196px);
   }
 }
 
@@ -181,7 +182,6 @@
   }
 
   #app-shell .layers-popover,
-  #app-shell .layers-popover,
   body.left-handed #app-shell .layers-popover {
     top: 6px;
     right: 6px;
@@ -214,8 +214,7 @@
     max-height: calc(100% - var(--paint-dish-height, 58px) - 16px);
   }
 
-  #app-shell #shapes-popover,
-  #app-shell #paper-popover {
+  #app-shell :is(#shapes-popover, #paper-popover) {
     top: auto;
     bottom: calc(var(--paint-dish-height, 58px) + 8px);
     left: 78px;
@@ -226,10 +225,7 @@
     max-height: calc(100% - var(--paint-dish-height, 58px) - 16px);
   }
 
-  body.left-handed #app-shell #brush-popover,
-  body.left-handed #app-shell #symmetry-popover,
-  body.left-handed #app-shell #shapes-popover,
-  body.left-handed #app-shell #paper-popover {
+  body.left-handed #app-shell :is(#brush-popover, #symmetry-popover, #shapes-popover, #paper-popover) {
     left: auto;
     right: 78px;
   }
@@ -370,13 +366,6 @@
   padding-top: 2px;
   background: var(--ceramic-cream);
   z-index: 3;
-}
-
-@media (min-width: 700px) and (min-height: 451px) {
-  #sticker-studio-drawer #sticker-draw-canvas {
-    width: clamp(144px, min(42vw, 24dvh), 196px);
-    height: clamp(144px, min(42vw, 24dvh), 196px);
-  }
 }
 
 @media (max-height: 450px) and (orientation: landscape) {

@@ -7,7 +7,6 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Blast-Off Rocket',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky stars & distant ringed planet -->
         <ellipse cx="275" cy="260" rx="145" ry="38" transform="rotate(-18 275 260)"/>
         <ellipse cx="275" cy="260" rx="102" ry="20" transform="rotate(-18 275 260)"/>
@@ -42,8 +41,7 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <!-- Porthole window -->
         <circle cx="800" cy="520" r="108"/>
         <circle cx="800" cy="520" r="72"/>
-        <path d="M755 490 A52 52 0 0 1 810 468" fill="none"/>
-      </g>`,
+        <path d="M755 490 A52 52 0 0 1 810 468" fill="none"/>`,
   },
   {
     id: 'space-robot',
@@ -51,7 +49,6 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Helper Robot',
     complexity: 1,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky stars -->
         <path d="M235 170 L255 215 L302 222 L266 254 L276 300 L235 276 L194 300 L204 254 L168 222 L215 215 Z"/>
         <path d="M1355 180 L1373 222 L1418 228 L1384 258 L1393 302 L1355 279 L1317 302 L1326 258 L1292 228 L1337 222 Z"/>
@@ -109,8 +106,7 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <rect x="695" y="395" width="210" height="44" rx="22"/>
         <line x1="748" y1="395" x2="748" y2="439" fill="none"/>
         <line x1="800" y1="395" x2="800" y2="439" fill="none"/>
-        <line x1="852" y1="395" x2="852" y2="439" fill="none"/>
-      </g>`,
+        <line x1="852" y1="395" x2="852" y2="439" fill="none"/>`,
   },
   {
     id: 'space-saturn',
@@ -118,7 +114,6 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Saturn & Moon',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Crescent moon & cratered small moon -->
         <path d="M290 140 A145 145 0 1 0 390 385 A110 110 0 1 1 290 140 Z"/>
         <circle cx="265" cy="915" r="115"/>
@@ -148,8 +143,7 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <!-- Saturn front ring occlusion & crisp front arcs (wraps genuinely in front!) -->
         <path d="M403 752 A460 116 -20 0 0 1267 438 L1103 498 A285 62 -20 0 1 567 692 Z" stroke="none"/>
         <path d="M403 752 A460 116 -20 0 0 1267 438" fill="none"/>
-        <path d="M567 692 A285 62 -20 0 0 1103 498" fill="none"/>
-      </g>`,
+        <path d="M567 692 A285 62 -20 0 0 1103 498" fill="none"/>`,
   },
   {
     id: 'space-astronaut',
@@ -157,7 +151,6 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Space Astronaut',
     complexity: 2,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky planets & stars -->
         <circle cx="245" cy="240" r="95"/>
         <circle cx="215" cy="215" r="24"/>
@@ -215,8 +208,7 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="852" cy="332" r="18" fill="#2B241D"/>
         <circle cx="846" cy="325" r="6" stroke="none"/>
         <path d="M758 380 Q800 416 842 380" fill="none"/>
-        <path d="M695 292 A92 72 0 0 1 755 250" fill="none"/>
-      </g>`,
+        <path d="M695 292 A92 72 0 0 1 755 250" fill="none"/>`,
   },
   {
     id: 'space-ufo',
@@ -224,7 +216,6 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Alien Saucer',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Sky moons & stars -->
         <circle cx="240" cy="235" r="88"/>
         <circle cx="212" cy="212" r="22"/>
@@ -272,8 +263,7 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
         <circle cx="755" cy="332" r="11" fill="#2B241D"/>
         <circle cx="845" cy="332" r="26"/>
         <circle cx="845" cy="332" r="11" fill="#2B241D"/>
-        <path d="M768 380 Q800 406 832 380" fill="none"/>
-      </g>`,
+        <path d="M768 380 Q800 406 832 380" fill="none"/>`,
   },
   {
     id: 'space-solar',
@@ -281,7 +271,6 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
     title: 'Solar System',
     complexity: 3,
     svgBody: `
-      <g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">
         <!-- Non-clipped dashed orbit arcs (planets sit on top cleanly) -->
         <path d="M485 180 A420 420 0 0 1 485 1020" fill="none" stroke-width="7" stroke-dasharray="20 22"/>
         <path d="M710 130 A670 670 0 0 1 710 1070" fill="none" stroke-width="7" stroke-dasharray="20 22"/>
@@ -342,7 +331,6 @@ export const SPACE_COLORING_PAGES: readonly ColoringPageDef[] = [
 
         <!-- Background stars -->
         <path d="M510 960 L526 998 L566 1014 L526 1030 L510 1068 L494 1030 L454 1014 L494 998 Z"/>
-        <path d="M1425 480 L1437 508 L1465 520 L1437 532 L1425 560 L1413 532 L1385 520 L1413 508 Z"/>
-      </g>`,
+        <path d="M1425 480 L1437 508 L1465 520 L1437 532 L1425 560 L1413 532 L1385 520 L1413 508 Z"/>`,
   },
 ];

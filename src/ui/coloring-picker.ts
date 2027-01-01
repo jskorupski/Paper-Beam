@@ -9,6 +9,7 @@ import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../core/constants';
 import type { ColoringPageDef, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { hasOtherOpenDialog, prepDialogReturn } from './a11y-focus-helpers';
+import { byId, mkEl, setAttrs } from './dom-svg-helpers';
 
 export interface ColoringPickerOptions {
   getActivePageId?: () => string | null;
@@ -29,13 +30,17 @@ function buildFlatTemplateOrder(): ColoringPageDef[] {
   return out;
 }
 
-const FLAT_COLORING_TEMPLATES: readonly ColoringPageDef[] = buildFlatTemplateOrder();
+let cachedFlatColoringTemplates: readonly ColoringPageDef[] | null = null;
+function getFlatColoringTemplates(): readonly ColoringPageDef[] {
+  if (!cachedFlatColoringTemplates) {
+    cachedFlatColoringTemplates = buildFlatTemplateOrder();
+  }
+  return cachedFlatColoringTemplates;
+}
 
 function makeSymbolIcon(href: string, className: string): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 48 48');
-  svg.setAttribute('class', className);
-  svg.setAttribute('aria-hidden', 'true');
+  setAttrs(svg, { viewBox: '0 0 48 48', class: className, 'aria-hidden': 'true' });
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   use.setAttribute('href', href);
   svg.appendChild(use);
@@ -47,15 +52,15 @@ function makeSymbolIcon(href: string, className: string): SVGSVGElement {
  * Surprise (`?`), and all 36 Coloring Templates in one quick-scroll tray.
  */
 export class ColoringPickerModal {
-  private dialog: HTMLDialogElement;
-  private gridContainer: HTMLElement;
-  private shell: HTMLElement;
-  private onSelectPage: (page: ColoringPageDef | null) => void;
-  private onTapFeedback: () => void;
-  private options: ColoringPickerOptions;
-  private selectionLocked = false;
-  private gridBuilt = false;
-  private pageCardById = new Map<string, HTMLButtonElement>();
+  #dialog: HTMLDialogElement;
+  #gridContainer: HTMLElement;
+  #shell: HTMLElement;
+  #onSelectPage: (page: ColoringPageDef | null) => void;
+  #onTapFeedback: () => void;
+  #options: ColoringPickerOptions;
+  #selectionLocked = false;
+  #gridBuilt = false;
+  #pageCardById = new Map<string, HTMLButtonElement>();
 
   constructor(
     shell: HTMLElement,
@@ -63,57 +68,57 @@ export class ColoringPickerModal {
     onTapFeedback: () => void,
     options: ColoringPickerOptions = {}
   ) {
-    const dlg = document.getElementById('coloring-picker-dialog');
-    const grid = document.getElementById('coloring-pages-grid');
+    const dlg = byId('coloring-picker-dialog');
+    const grid = byId('coloring-pages-grid');
     if (!(dlg instanceof HTMLDialogElement) || !grid) {
       throw new Error('Missing New Sheet dialog elements');
     }
-    this.dialog = dlg;
-    this.gridContainer = grid;
-    this.options = options;
-    this.shell = shell;
-    this.onSelectPage = onSelectPage;
-    this.onTapFeedback = onTapFeedback;
+    this.#dialog = dlg;
+    this.#gridContainer = grid;
+    this.#options = options;
+    this.#shell = shell;
+    this.#onSelectPage = onSelectPage;
+    this.#onTapFeedback = onTapFeedback;
 
-    const closeBtn = document.getElementById('btn-close-coloring-picker');
+    const closeBtn = byId('btn-close-coloring-picker');
     if (closeBtn instanceof HTMLButtonElement) {
-      bindTactileButtonTap(closeBtn, this.shell, () => {
-        this.onTapFeedback();
+      bindTactileButtonTap(closeBtn, this.#shell, () => {
+        this.#onTapFeedback();
         this.close();
       });
     }
-    this.dialog.addEventListener('cancel', (e) => {
+    this.#dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
-      this.onTapFeedback();
+      this.#onTapFeedback();
       this.close();
     });
   }
 
   open(): void {
-    if (this.dialog.open || hasOtherOpenDialog(this.dialog)) return;
-    this.selectionLocked = false;
-    if (!this.gridBuilt || this.gridContainer.childElementCount === 0) {
-      this.renderGrid();
-      this.gridBuilt = true;
+    if (this.#dialog.open || hasOtherOpenDialog(this.#dialog)) return;
+    this.#selectionLocked = false;
+    if (!this.#gridBuilt || this.#gridContainer.childElementCount === 0) {
+      this.#renderGrid();
+      this.#gridBuilt = true;
     } else {
-      this.syncActivePageCard();
+      this.#syncActivePageCard();
     }
-    this.gridContainer.scrollTop = 0;
-    if (!this.dialog.open) {
-      prepDialogReturn(this.dialog, ['btn-quick-new-sheet', 'btn-sheets-ribbon']);
-      this.dialog.showModal();
+    this.#gridContainer.scrollTop = 0;
+    if (!this.#dialog.open) {
+      prepDialogReturn(this.#dialog, ['btn-quick-new-sheet', 'btn-sheets-ribbon']);
+      this.#dialog.showModal();
     }
   }
 
   close(): void {
-    if (this.dialog.open) {
-      this.dialog.close();
+    if (this.#dialog.open) {
+      this.#dialog.close();
     }
   }
 
-  private syncActivePageCard(): void {
-    const activePageId = this.options.getActivePageId?.() ?? null;
-    for (const [pageId, card] of this.pageCardById) {
+  #syncActivePageCard(): void {
+    const activePageId = this.#options.getActivePageId?.() ?? null;
+    for (const [pageId, card] of this.#pageCardById) {
       const isActive = pageId === activePageId;
       card.classList.toggle('active', isActive);
       if (isActive) card.setAttribute('aria-current', 'true');
@@ -121,7 +126,7 @@ export class ColoringPickerModal {
     }
   }
 
-  private renderChoiceCard(params: {
+  #renderChoiceCard(params: {
     choice: string;
     label: string;
     ariaLabel: string;
@@ -130,7 +135,7 @@ export class ColoringPickerModal {
     magicTheme?: ProceduralTheme | null;
     onPick: () => void;
   }): HTMLButtonElement {
-    const card = document.createElement('button');
+    const card = mkEl('button');
     card.type = 'button';
     card.className = `coloring-card-btn sheet-choice-card ${params.extraClass}`;
     card.dataset.touchRole = 'primary';
@@ -140,66 +145,57 @@ export class ColoringPickerModal {
     }
     card.setAttribute('aria-label', params.ariaLabel);
     if (params.magicTheme !== undefined) {
-      const badge = document.createElement('span');
-      badge.className = 'sheet-magic-badge';
-      badge.setAttribute('aria-hidden', 'true');
+      const badge = mkEl('span', 'sheet-magic-badge', undefined, { 'aria-hidden': 'true' });
       badge.appendChild(makeSymbolIcon('#icon-tool-sparkle', 'sheet-magic-badge-svg'));
       card.appendChild(badge);
     }
     card.appendChild(makeSymbolIcon(params.iconHref, 'sheet-choice-icon'));
 
-    const lbl = document.createElement('span');
-    lbl.className = 'sheet-choice-label';
-    lbl.textContent = params.label;
+    const lbl = mkEl('span', 'sheet-choice-label', params.label);
     card.appendChild(lbl);
 
-    bindTactileButtonTap(card, this.shell, () => {
-      if (this.selectionLocked) return;
-      this.selectionLocked = true;
-      this.onTapFeedback();
+    bindTactileButtonTap(card, this.#shell, () => {
+      if (this.#selectionLocked) return;
+      this.#selectionLocked = true;
+      this.#onTapFeedback();
       this.close();
       params.onPick();
     });
     return card;
   }
 
-  private renderGrid(): void {
-    this.gridContainer.innerHTML = '';
-    this.pageCardById.clear();
-    const activePageId = this.options.getActivePageId?.() ?? null;
+  #renderGrid(): void {
+    this.#gridContainer.innerHTML = '';
+    this.#pageCardById.clear();
+    const activePageId = this.#options.getActivePageId?.() ?? null;
 
-    const shelf = document.createElement('div');
-    shelf.className = 'sheet-create-shelf';
+    const shelf = mkEl('div', 'sheet-create-shelf');
 
     shelf.appendChild(
-      this.renderChoiceCard({
+      this.#renderChoiceCard({
         choice: 'blank',
         label: 'Blank',
         ariaLabel: 'New Blank Paper Sheet',
         iconHref: '#icon-new-sheet',
         extraClass: 'sheet-choice-blank',
-        onPick: () => this.onSelectPage(null),
+        onPick: () => this.#onSelectPage(null),
       })
     );
 
-    const magicGroup = document.createElement('section');
-    magicGroup.className = 'sheet-magic-group';
-    magicGroup.setAttribute('aria-label', 'Magic Generated Sheets');
+    const magicGroup = mkEl('section', 'sheet-magic-group', undefined, {
+      'aria-label': 'Magic Generated Sheets',
+    });
 
-    const magicHead = document.createElement('div');
-    magicHead.className = 'sheet-magic-header';
-    magicHead.setAttribute('aria-hidden', 'true');
+    const magicHead = mkEl('div', 'sheet-magic-header', undefined, { 'aria-hidden': 'true' });
     magicHead.appendChild(makeSymbolIcon('#icon-tool-sparkle', 'sheet-magic-head-svg'));
-    const magicTitle = document.createElement('span');
-    magicTitle.textContent = 'Magic';
+    const magicTitle = mkEl('span', undefined, 'Magic');
     magicHead.appendChild(magicTitle);
     magicGroup.appendChild(magicHead);
 
-    const magicGrid = document.createElement('div');
-    magicGrid.className = 'sheet-magic-grid';
+    const magicGrid = mkEl('div', 'sheet-magic-grid');
 
     magicGrid.appendChild(
-      this.renderChoiceCard({
+      this.#renderChoiceCard({
         choice: 'random',
         label: 'Surprise',
         ariaLabel: 'Surprise Magic Coloring Sheet (Any Theme)',
@@ -207,20 +203,20 @@ export class ColoringPickerModal {
         extraClass: 'sheet-choice-random sheet-choice-magic',
         magicTheme: null,
         onPick: () => {
-          this.options.onPickSurpriseTheme?.(null);
-          const tier = this.options.getTier?.() ?? 'play';
+          this.#options.onPickSurpriseTheme?.(null);
+          const tier = this.#options.getTier?.() ?? 'play';
           const picked = createSurpriseColoringPage({
             complexity: tierToComplexity(tier),
-            excludeId: this.options.getActivePageId?.() ?? null,
+            excludeId: this.#options.getActivePageId?.() ?? null,
           });
-          this.onSelectPage(picked);
+          this.#onSelectPage(picked);
         },
       })
     );
 
     for (const themeMeta of PROCEDURAL_THEMES) {
       magicGrid.appendChild(
-        this.renderChoiceCard({
+        this.#renderChoiceCard({
           choice: `magic-${themeMeta.id}`,
           label: themeMeta.label,
           ariaLabel: `Magic ${themeMeta.label} Generated Coloring Sheet`,
@@ -228,14 +224,14 @@ export class ColoringPickerModal {
           extraClass: 'sheet-choice-random sheet-choice-magic',
           magicTheme: themeMeta.id,
           onPick: () => {
-            this.options.onPickSurpriseTheme?.(themeMeta.id);
-            const tier = this.options.getTier?.() ?? 'play';
+            this.#options.onPickSurpriseTheme?.(themeMeta.id);
+            const tier = this.#options.getTier?.() ?? 'play';
             const picked = createSurpriseColoringPage({
               theme: themeMeta.id,
               complexity: tierToComplexity(tier),
-              excludeId: this.options.getActivePageId?.() ?? null,
+              excludeId: this.#options.getActivePageId?.() ?? null,
             });
-            this.onSelectPage(picked);
+            this.#onSelectPage(picked);
           },
         })
       );
@@ -243,17 +239,15 @@ export class ColoringPickerModal {
 
     magicGroup.appendChild(magicGrid);
     shelf.appendChild(magicGroup);
-    this.gridContainer.appendChild(shelf);
+    this.#gridContainer.appendChild(shelf);
 
-    const presetsDivider = document.createElement('div');
-    presetsDivider.className = 'sheet-presets-divider';
-    const presetsLabel = document.createElement('span');
-    presetsLabel.textContent = 'Coloring Pages';
+    const presetsDivider = mkEl('div', 'sheet-presets-divider');
+    const presetsLabel = mkEl('span', undefined, 'Coloring Pages');
     presetsDivider.appendChild(presetsLabel);
-    this.gridContainer.appendChild(presetsDivider);
+    this.#gridContainer.appendChild(presetsDivider);
 
-    for (const page of FLAT_COLORING_TEMPLATES) {
-      const card = document.createElement('button');
+    for (const page of getFlatColoringTemplates()) {
+      const card = mkEl('button');
       card.type = 'button';
       const isActive = page.id === activePageId;
       card.className = isActive ? 'coloring-card-btn active' : 'coloring-card-btn';
@@ -266,31 +260,30 @@ export class ColoringPickerModal {
       const usePortrait = isPortraitVp && Boolean(page.portraitSvgBody);
       const vb = usePortrait ? ARTBOARD_PORTRAIT : ARTBOARD_LANDSCAPE;
       const thumbSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      thumbSvg.setAttribute('viewBox', `0 0 ${vb.width} ${vb.height}`);
-      thumbSvg.setAttribute('class', 'coloring-thumb-svg');
-      thumbSvg.setAttribute('aria-hidden', 'true');
+      setAttrs(thumbSvg, {
+        viewBox: `0 0 ${vb.width} ${vb.height}`,
+        class: 'coloring-thumb-svg',
+        'aria-hidden': 'true',
+      });
       thumbSvg.innerHTML = usePortrait && page.portraitSvgBody ? page.portraitSvgBody : page.svgBody;
       card.appendChild(thumbSvg);
 
-      const dots = document.createElement('span');
-      dots.className = 'complexity-dots';
-      dots.setAttribute('aria-hidden', 'true');
+      const dots = mkEl('span', 'complexity-dots', undefined, { 'aria-hidden': 'true' });
       for (let d = 0; d < page.complexity; d++) {
-        const dot = document.createElement('span');
-        dot.className = 'complexity-dot';
+        const dot = mkEl('span', 'complexity-dot');
         dots.appendChild(dot);
       }
       card.appendChild(dots);
 
-      bindTactileButtonTap(card, this.shell, () => {
-        if (this.selectionLocked) return;
-        this.selectionLocked = true;
-        this.onTapFeedback();
+      bindTactileButtonTap(card, this.#shell, () => {
+        if (this.#selectionLocked) return;
+        this.#selectionLocked = true;
+        this.#onTapFeedback();
         this.close();
-        this.onSelectPage(page);
+        this.#onSelectPage(page);
       });
-      this.pageCardById.set(page.id, card);
-      this.gridContainer.appendChild(card);
+      this.#pageCardById.set(page.id, card);
+      this.#gridContainer.appendChild(card);
     }
   }
 }

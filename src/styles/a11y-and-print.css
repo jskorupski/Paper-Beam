@@ -1,9 +1,6 @@
-/* Accessibility (Focus, Left-Handed, Color-Shape Helpers, Light High Contrast) */
+/* Accessibility (Focus, Left-Handed, Color-Shape Helpers, High Contrast) */
 
-button:focus-visible,
-input:focus-visible,
-[role="button"]:focus-visible,
-[role="slider"]:focus-visible,
+:is(button, input, [role="button"], [role="slider"]):focus-visible,
 .parent-file-label:has(:focus-visible) {
   outline: 3px solid var(--terracotta-text, #b03e1e);
   outline-offset: 2px;
@@ -12,10 +9,8 @@ input:focus-visible,
 /* Inset focus rings on pan rails & scroll-clipped controls (zero layout inflation) */
 :is(
   .pan-rail,
-  .explicit-scroll button,
-  .explicit-scroll input,
-  [data-allow-scroll="y"] button,
-  [data-allow-scroll="y"] input,
+  .explicit-scroll :is(button, input),
+  [data-allow-scroll="y"] :is(button, input),
   .layers-scroll-body button,
   .folio-card button,
   .palette-tabs button,
@@ -75,18 +70,21 @@ body.color-shape-helpers .swatch-btn::after {
   pointer-events: none;
 }
 
-body.color-shape-helpers .swatch-btn[data-swatch-id="white"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="sunshine"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="tangerine"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="cyan"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="pink"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="butter"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="peach"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="mint_ice"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="rose"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="lavender"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-id="peach_skin"]::after,
-body.color-shape-helpers .swatch-btn[data-swatch-tone="light"]::after {
+body.color-shape-helpers
+  .swatch-btn:is(
+    [data-swatch-id="white"],
+    [data-swatch-id="sunshine"],
+    [data-swatch-id="tangerine"],
+    [data-swatch-id="cyan"],
+    [data-swatch-id="pink"],
+    [data-swatch-id="butter"],
+    [data-swatch-id="peach"],
+    [data-swatch-id="mint_ice"],
+    [data-swatch-id="rose"],
+    [data-swatch-id="lavender"],
+    [data-swatch-id="peach_skin"],
+    [data-swatch-tone="light"]
+  )::after {
   color: #23272f;
   text-shadow: none;
 }
@@ -135,6 +133,159 @@ body.color-shape-helpers .swatch-btn[data-shape-hint="hex"]::after {
     0 0 0 4.5px var(--terracotta);
 }
 
+/* Sync root `--birch-oat` before body rules so iOS overscroll & status-bar chrome match High Contrast */
+:root[data-contrast="high"] {
+  --birch-oat: #ebe3d5;
+}
+
+:root[data-theme="dark"][data-contrast="high"] {
+  --birch-oat: #120e0b;
+}
+
+/* High Contrast Theme (Light #1B365D navy / Dark #FFE082 gold via parameterized tokens) */
+body.high-contrast {
+  --birch-oat: #ebe3d5;
+  --walnut-outline: #1b365d;
+  --clay-bevel: #1b365d;
+  --espresso-ink: #10203a;
+  --terracotta: #1b365d;
+  --terracotta-text: #10203a;
+  --terracotta-deep: #10203a;
+  --clay-border: #1b365d;
+  --clay-lip: #1b365d;
+  --hc-focus-inner: #fffdf8;
+  --hc-focus-ring: #1b365d;
+  --hc-disabled-bg: #e5dfd5;
+  --hc-disabled-border: #51617a;
+  --hc-disabled-ink: #465368;
+  --hc-toast-bg: #10203a;
+  --hc-toast-border: #fffdf8;
+  --hc-filter-border: var(--espresso-ink);
+  --hc-storage-bg: var(--ceramic-cream);
+  --hc-palette-active-bg: #1b365d;
+  --hc-palette-active-ink: #fffdf8;
+  --hc-layer-under-bg: var(--honey-soft);
+}
+
+body.high-contrast
+  :is(
+    .clay-btn:where(:not(.is-disabled):not(:disabled)),
+    .tier-card,
+    .gallery-card,
+    .parent-action-btn,
+    .parent-theme-card,
+    .coloring-card-btn,
+    .sticker-card-btn,
+    .folio-card,
+    .history-rocker,
+    .desk-popover,
+    .tier-color-controls
+  ) {
+  border-width: 2.5px;
+  border-color: var(--walnut-outline);
+  color: var(--espresso-ink);
+}
+
+body.high-contrast .clay-btn:is(.is-disabled, :disabled),
+body.high-contrast #app-shell .tool-rail > #btn-rail-brush-size:disabled {
+  background: var(--hc-disabled-bg);
+  border: 2px dashed var(--hc-disabled-border);
+  box-shadow: none;
+  color: var(--hc-disabled-ink);
+  opacity: 0.72;
+}
+
+body.high-contrast :is(.parent-toggle-row, .parent-storage-card) {
+  border: 2px solid var(--walnut-outline);
+}
+
+body.high-contrast .studio-info-toast {
+  background: var(--hc-toast-bg);
+  border: 2.5px solid var(--hc-toast-border);
+  color: #ffffff;
+}
+
+html body.high-contrast #app-shell[data-tier] #btn-desk-menu {
+  border-color: var(--walnut-outline);
+  color: var(--espresso-ink);
+}
+
+body.high-contrast .theme-tab-btn.active {
+  border-color: var(--walnut-outline);
+  box-shadow:
+    0 0 0 2px var(--walnut-outline),
+    0 4px 0 var(--terracotta-deep);
+}
+
+body.high-contrast .fold-canvas-mat,
+body.high-contrast .confirm-sheet-preview,
+body.high-contrast #sticker-draw-canvas {
+  border: 2.5px dashed var(--walnut-outline);
+}
+
+body.high-contrast .clay-btn.gallery-filter-btn.active {
+  background: var(--espresso-ink);
+  border-color: var(--hc-filter-border);
+  color: var(--ceramic-cream);
+}
+
+body.high-contrast .parent-storage-track {
+  background: var(--hc-storage-bg);
+  border: 2px solid var(--walnut-outline);
+}
+
+body.high-contrast .install-step-badge {
+  background: #1b365d;
+  color: #fffdf8;
+}
+
+body.high-contrast #btn-tier,
+body.high-contrast #btn-parent-gate,
+body.high-contrast .gallery-delete-btn {
+  --hold-ring-color: var(--walnut-outline);
+}
+
+body.high-contrast .hold-border-ring {
+  padding: 4.5px;
+}
+
+body.high-contrast
+  .paper-chip:is(
+    [data-paper-stock="warm_ivory"],
+    [data-paper-stock="cold_press"],
+    [data-paper-stock="kraft_tan"]
+  ) {
+  color: #10203a;
+}
+
+body.high-contrast .paper-chip[data-paper-stock="starry_midnight"] {
+  color: #ffffff;
+}
+
+body.high-contrast .undo-toast {
+  border: 2.5px solid var(--walnut-outline);
+}
+
+body.high-contrast #app-shell .tier-btn,
+body.high-contrast :is(.done-pill-btn, .modal-close-btn) {
+  border-color: var(--walnut-outline);
+  box-shadow: 0 3px 0 var(--clay-bevel);
+  color: var(--espresso-ink);
+}
+
+body.high-contrast :is(.swatch-btn, .studio-sb-cell, .studio-saved-swatch) {
+  border: 2.5px solid var(--walnut-outline);
+  box-shadow: 0 2px 0 var(--clay-bevel);
+}
+
+body.high-contrast :is(.swatch-btn, .studio-sb-cell).active {
+  box-shadow:
+    inset 0 0 0 2px var(--hc-focus-inner),
+    0 5px 0 var(--clay-bevel),
+    0 0 0 4px var(--walnut-outline);
+}
+
+/* Dark Mode Contrast Overrides (placed after Light+HC for ascending specificity) */
 :root[data-theme="dark"] {
   --surprise-plum-ink: #e4d4ff;
 }
@@ -147,6 +298,19 @@ body.color-shape-helpers .swatch-btn[data-shape-hint="hex"]::after {
   background: var(--surprise-plum-ink, #e4d4ff);
   color: #241838;
   border: 1.5px solid #241838;
+}
+
+:root[data-theme="dark"] .install-step-badge {
+  background: var(--terracotta);
+  color: #1c140e;
+}
+
+:root[data-theme="dark"] .modifier-badge {
+  color: #12182b;
+}
+
+:root[data-theme="dark"] body:not(.high-contrast) .studio-sb-cell:not(.active) {
+  border-color: color-mix(in srgb, var(--espresso-ink) 28%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -163,122 +327,7 @@ body.color-shape-helpers .swatch-btn[data-shape-hint="hex"]::after {
     color: #241838;
     border: 1.5px solid #241838;
   }
-}
 
-/* Sync root `--birch-oat` before body rules so iOS overscroll & status-bar chrome match High Contrast */
-:root[data-contrast="high"] {
-  --birch-oat: #ebe3d5;
-}
-
-:root[data-theme="dark"][data-contrast="high"] {
-  --birch-oat: #120e0b;
-}
-
-/* High Contrast Theme (#1B365D crisp borders across every tile, binder tab, swatch & card) */
-body.high-contrast {
-  --birch-oat: #ebe3d5;
-  --walnut-outline: #1b365d;
-  --clay-bevel: #1b365d;
-  --espresso-ink: #10203a;
-  --terracotta: #1b365d;
-  --terracotta-text: #10203a;
-  --terracotta-deep: #10203a;
-  --clay-border: #1b365d;
-  --clay-lip: #1b365d;
-  --ink-primary: #10203a;
-  --accent-coral: #1b365d;
-  --hc-focus-inner: #fffdf8;
-  --hc-focus-ring: #1b365d;
-}
-
-body.high-contrast .clay-btn:where(:not(.is-disabled):not(:disabled)),
-body.high-contrast .tier-card,
-body.high-contrast .gallery-card,
-body.high-contrast .parent-action-btn,
-body.high-contrast .coloring-card-btn,
-body.high-contrast .sticker-card-btn,
-body.high-contrast .folio-card,
-body.high-contrast .history-rocker,
-body.high-contrast .desk-popover,
-body.high-contrast .tier-color-controls {
-  border-width: 2.5px;
-  border-color: #1b365d;
-  color: #10203a;
-}
-
-body.high-contrast .clay-btn.is-disabled,
-body.high-contrast .clay-btn:disabled {
-  background: #e5dfd5;
-  border: 2px dashed #51617a;
-  box-shadow: none;
-  color: #465368;
-  opacity: 0.72;
-}
-
-body.high-contrast #app-shell .tool-rail > #btn-rail-brush-size:disabled {
-  background: #e5dfd5;
-  border: 2px dashed #51617a;
-  box-shadow: none;
-  color: #465368;
-  opacity: 0.72;
-}
-
-body.high-contrast .parent-toggle-row,
-body.high-contrast .parent-storage-card {
-  border: 2px solid var(--walnut-outline);
-}
-
-body.high-contrast .studio-info-toast {
-  background: #10203a;
-  border: 2.5px solid #fffdf8;
-  color: #ffffff;
-}
-
-html body.high-contrast #app-shell[data-tier] #btn-desk-menu {
-  border-color: #1b365d;
-  color: #10203a;
-}
-
-body.high-contrast .theme-tab-btn.active {
-  border-color: #1b365d;
-  box-shadow:
-    0 0 0 2px #1b365d,
-    0 4px 0 #10203a;
-}
-
-body.high-contrast .fold-canvas-mat,
-body.high-contrast .confirm-sheet-preview,
-body.high-contrast #sticker-draw-canvas {
-  border: 2.5px dashed var(--walnut-outline);
-}
-
-body.high-contrast .clay-btn.gallery-filter-btn.active {
-  background: var(--espresso-ink);
-  border-color: var(--espresso-ink);
-  color: var(--ceramic-cream);
-}
-
-body.high-contrast .parent-storage-track {
-  background: var(--ceramic-cream);
-  border: 2px solid #1b365d;
-}
-
-body.high-contrast .install-step-badge {
-  background: #1b365d;
-  color: #fffdf8;
-}
-
-/* Dark Mode Badge Contrast (placed after Light+HC for ascending specificity) */
-:root[data-theme="dark"] .install-step-badge {
-  background: var(--terracotta);
-  color: #1c140e;
-}
-
-:root[data-theme="dark"] .modifier-badge {
-  color: #12182b;
-}
-
-@media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .install-step-badge {
     background: var(--terracotta);
     color: #1c140e;
@@ -287,77 +336,13 @@ body.high-contrast .install-step-badge {
   :root:not([data-theme="light"]) .modifier-badge {
     color: #12182b;
   }
-}
 
-body.high-contrast #btn-tier,
-body.high-contrast #btn-parent-gate,
-body.high-contrast .gallery-delete-btn {
-  --hold-ring-color: #1b365d;
-}
-
-body.high-contrast .hold-border-ring {
-  padding: 4.5px;
-}
-
-body.high-contrast .paper-chip[data-paper-stock="warm_ivory"],
-body.high-contrast .paper-chip[data-paper-stock="cold_press"],
-body.high-contrast .paper-chip[data-paper-stock="kraft_tan"] {
-  color: #10203a;
-}
-
-body.high-contrast .paper-chip[data-paper-stock="starry_midnight"] {
-  color: #ffffff;
-}
-
-body.high-contrast .parent-theme-card,
-body.high-contrast .undo-toast {
-  border: 2.5px solid #1b365d;
-}
-
-body.high-contrast #app-shell .tier-btn,
-body.high-contrast .done-pill-btn,
-body.high-contrast .modal-close-btn {
-  border-color: #1b365d;
-  box-shadow: 0 3px 0 #1b365d;
-  color: #10203a;
-}
-
-body.high-contrast .sheets-new-btn {
-  background: #a62f0f;
-  border-color: #1b365d;
-  box-shadow: 0 3px 0 #1b365d;
-  color: #ffffff;
-}
-
-body.high-contrast .swatch-btn,
-body.high-contrast .studio-sb-cell,
-body.high-contrast .studio-saved-swatch {
-  border: 2.5px solid #1b365d;
-  box-shadow: 0 2px 0 #1b365d;
-}
-
-body.high-contrast .swatch-btn.active,
-body.high-contrast .studio-sb-cell.active {
-  box-shadow:
-    inset 0 0 0 2px #fffdf8,
-    0 5px 0 #1b365d,
-    0 0 0 4px #1b365d;
-}
-
-:root[data-theme="dark"] .studio-sb-cell:not(.active) {
-  border-color: color-mix(in srgb, var(--espresso-ink) 28%, transparent);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .studio-sb-cell:not(.active) {
+  :root:not([data-theme="light"]) body:not(.high-contrast) .studio-sb-cell:not(.active) {
     border-color: color-mix(in srgb, var(--espresso-ink) 28%, transparent);
   }
 }
 
-body.high-contrast button:focus-visible,
-body.high-contrast input:focus-visible,
-body.high-contrast [role="button"]:focus-visible,
-body.high-contrast [role="slider"]:focus-visible,
+body.high-contrast :is(button, input, [role="button"], [role="slider"]):focus-visible,
 body.high-contrast .parent-file-label:has(:focus-visible) {
   outline: 3px solid var(--hc-focus-ring);
   outline-offset: 2px;

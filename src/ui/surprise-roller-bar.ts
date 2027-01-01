@@ -9,6 +9,7 @@ import {
 import type { StudioMode, StudioTier } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { svgNode } from './desk-toolbar';
+import { byId, mkEl } from './dom-svg-helpers';
 
 export interface SurpriseRollerBarOptions {
   getTier: () => StudioTier;
@@ -24,21 +25,23 @@ const THEME_LABELS = new Map<ProceduralTheme, string>(PROCEDURAL_THEMES.map((t) 
  * Appears only before the child starts drawing and vanishes immediately on stroke/commit.
  */
 export class SurpriseRollerBar {
-  private rerollBtn: HTMLButtonElement;
-  private selectedTheme: ProceduralTheme | null = null;
-  private anyThemeExplicit = false;
-  private lastSyncedPageId: string | null = null;
-  private lastRolledPageId: string | null = null;
-  private rolling = false;
+  #rerollBtn: HTMLButtonElement;
+  #selectedTheme: ProceduralTheme | null = null;
+  #anyThemeExplicit = false;
+  #lastSyncedPageId: string | null = null;
+  #lastRolledPageId: string | null = null;
+  #rolling = false;
 
-  constructor(
-    private shell: HTMLElement,
-    private opts: SurpriseRollerBarOptions
-  ) {
-    document.getElementById('surprise-roller-bar')?.remove();
-    document.getElementById('btn-surprise-reroll')?.remove();
+  #shell: HTMLElement;
+  #opts: SurpriseRollerBarOptions;
 
-    const rerollBtn = document.createElement('button');
+  constructor(shell: HTMLElement, opts: SurpriseRollerBarOptions) {
+    this.#shell = shell;
+    this.#opts = opts;
+    byId('surprise-roller-bar')?.remove();
+    byId('btn-surprise-reroll')?.remove();
+
+    const rerollBtn = mkEl('button');
     rerollBtn.type = 'button';
     rerollBtn.id = 'btn-surprise-reroll';
     rerollBtn.className = 'clay-btn surprise-floating-reroll';
@@ -50,79 +53,77 @@ export class SurpriseRollerBar {
     icon.appendChild(svgNode('use', { href: '#icon-refresh' }));
     rerollBtn.appendChild(icon);
 
-    const lbl = document.createElement('span');
-    lbl.className = 'cta-label';
-    lbl.textContent = 'New';
+    const lbl = mkEl('span', 'cta-label', 'New');
     rerollBtn.appendChild(lbl);
 
-    bindTactileButtonTap(rerollBtn, this.shell, () => {
-      void this.roll(this.selectedTheme ?? undefined);
+    bindTactileButtonTap(rerollBtn, this.#shell, () => {
+      void this.roll(this.#selectedTheme ?? undefined);
     });
 
     const paperMat = document.querySelector<HTMLElement>('.paper-mat');
     if (paperMat) {
       paperMat.appendChild(rerollBtn);
     }
-    this.rerollBtn = rerollBtn;
+    this.#rerollBtn = rerollBtn;
   }
 
   setTheme(theme: ProceduralTheme | null): void {
-    this.selectedTheme = theme;
-    this.anyThemeExplicit = theme === null;
+    this.#selectedTheme = theme;
+    this.#anyThemeExplicit = theme === null;
   }
 
   async roll(theme?: ProceduralTheme): Promise<string> {
-    if (this.rolling) return this.opts.getActivePageId() ?? '';
+    if (this.#rolling) return this.#opts.getActivePageId() ?? '';
     if (theme !== undefined) {
-      this.selectedTheme = theme;
-      this.anyThemeExplicit = false;
+      this.#selectedTheme = theme;
+      this.#anyThemeExplicit = false;
     }
-    this.rolling = true;
-    this.rerollBtn.disabled = true;
-    this.rerollBtn.classList.add('is-disabled');
-    this.rerollBtn.setAttribute('aria-busy', 'true');
+    this.#rolling = true;
+    this.#rerollBtn.disabled = true;
+    this.#rerollBtn.classList.add('is-disabled');
+    this.#rerollBtn.setAttribute('aria-busy', 'true');
     const page = createSurpriseColoringPage({
-      theme: theme ?? this.selectedTheme ?? undefined,
-      complexity: tierToComplexity(this.opts.getTier()),
-      excludeId: this.opts.getActivePageId(),
+      theme: theme ?? this.#selectedTheme ?? undefined,
+      complexity: tierToComplexity(this.#opts.getTier()),
+      excludeId: this.#opts.getActivePageId(),
     });
-    this.lastRolledPageId = page.id;
+    this.#lastRolledPageId = page.id;
     try {
-      this.opts.onTapFeedback();
-      await this.opts.onRerollPage(page.id);
+      this.#opts.onTapFeedback();
+      await this.#opts.onRerollPage(page.id);
       return page.id;
     } finally {
-      this.rolling = false;
-      this.rerollBtn.disabled = false;
-      this.rerollBtn.classList.remove('is-disabled');
-      this.rerollBtn.setAttribute('aria-busy', 'false');
+      this.#rolling = false;
+      this.#rerollBtn.disabled = false;
+      this.#rerollBtn.classList.remove('is-disabled');
+      this.#rerollBtn.setAttribute('aria-busy', 'false');
     }
   }
 
   sync(state: { mode: StudioMode; activeColoringPageId: string | null; hasMarks: boolean }): void {
-    if (state.activeColoringPageId !== this.lastSyncedPageId) {
-      this.lastSyncedPageId = state.activeColoringPageId;
+    if (state.activeColoringPageId !== this.#lastSyncedPageId) {
+      this.#lastSyncedPageId = state.activeColoringPageId;
       const id = state.activeColoringPageId;
       if (id && isProceduralColoringId(id)) {
-        if (id !== this.lastRolledPageId) {
+        if (id !== this.#lastRolledPageId) {
           const parsed = parseProceduralRecipe(id);
-          if (parsed) this.selectedTheme = this.anyThemeExplicit ? null : parsed.theme;
-          this.anyThemeExplicit = false;
+          if (parsed) this.#selectedTheme = this.#anyThemeExplicit ? null : parsed.theme;
+          this.#anyThemeExplicit = false;
         }
       } else {
-        this.selectedTheme = null;
-        this.anyThemeExplicit = false;
+        this.#selectedTheme = null;
+        this.#anyThemeExplicit = false;
       }
     }
     const visible =
       state.mode === 'color' && isProceduralColoringId(state.activeColoringPageId) && !state.hasMarks;
-    if (this.rerollBtn.hidden !== !visible) {
-      this.rerollBtn.hidden = !visible;
+    if (this.#rerollBtn.hidden !== !visible) {
+      this.#rerollBtn.hidden = !visible;
     }
-    const themeLabel = this.selectedTheme ? THEME_LABELS.get(this.selectedTheme) : undefined;
+    const themeLabel = this.#selectedTheme ? THEME_LABELS.get(this.#selectedTheme) : undefined;
     const nextAria = themeLabel ? `Roll New ${themeLabel} Magic Drawing` : 'Roll New Magic Drawing';
-    if (this.rerollBtn.getAttribute('aria-label') !== nextAria) {
-      this.rerollBtn.setAttribute('aria-label', nextAria);
+    if (this.#rerollBtn.getAttribute('aria-label') !== nextAria) {
+      this.#rerollBtn.setAttribute('aria-label', nextAria);
     }
   }
 }

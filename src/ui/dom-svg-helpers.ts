@@ -1,5 +1,31 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** Shorthand for `document.getElementById(id)`. */
+export function byId(id: string): HTMLElement | null {
+  return document.getElementById(id);
+}
+
+/** Creates an HTML element with optional className, textContent, and attributes. */
+export function mkEl<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+  attrs?: Record<string, string>
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text !== undefined) el.textContent = text;
+  if (attrs) {
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  }
+  return el;
+}
+
+/** Applies multiple attributes via `setAttribute`. */
+export function setAttrs(el: Element, attrs: Record<string, string>): void {
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+}
+
 /** Creates an SVG element with attributes (CSP-safe, zero innerHTML). */
 export function createSvgEl<K extends keyof SVGElementTagNameMap>(
   tag: K,

@@ -358,31 +358,31 @@ export async function restorePersistTilesToLayers(
  * instant `< 25 ms` Draw<->Color sheet switching without keeping duplicate GPU canvases alive.
  */
 export class WarmNotebookCache {
-  private entry: WarmNotebookEntry | null = null;
+  #entry: WarmNotebookEntry | null = null;
 
   put(next: Omit<WarmNotebookEntry, 'approxBytes'>): void {
     let approxBytes = 256;
     for (const t of next.tiles) approxBytes += t.bytes.byteLength + 48;
     if (approxBytes > MAX_WARM_CACHE_BYTES) {
-      if (this.entry?.artworkId === next.artworkId) this.entry = null;
+      if (this.#entry?.artworkId === next.artworkId) this.#entry = null;
       return;
     }
-    this.entry = { ...next, approxBytes };
+    this.#entry = { ...next, approxBytes };
   }
 
   get(artworkId: string): WarmNotebookEntry | null {
-    return this.entry?.artworkId === artworkId ? this.entry : null;
+    return this.#entry?.artworkId === artworkId ? this.#entry : null;
   }
 
   invalidate(artworkId: string): void {
-    if (this.entry?.artworkId === artworkId) this.entry = null;
+    if (this.#entry?.artworkId === artworkId) this.#entry = null;
   }
 
   clear(): void {
-    this.entry = null;
+    this.#entry = null;
   }
 
   getApproxBytes(): number {
-    return this.entry?.approxBytes ?? 0;
+    return this.#entry?.approxBytes ?? 0;
   }
 }

@@ -11,7 +11,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   align-items: start;
-  width: 100%;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .fold-preview-col,
@@ -27,7 +28,7 @@
   display: inline-flex;
   align-items: center;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--palette-tabs-bg);
   border: 1.5px solid var(--walnut-outline);
   font-size: 11px;
@@ -58,23 +59,6 @@
   display: none;
 }
 
-.fold-controls-col {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.fold-tools-strip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--touch-gap);
-  width: 100%;
-}
-
 .fold-bottom-actions .clay-btn,
 #rainbow-sub-toggle .clay-btn,
 .fold-mode-btn,
@@ -96,11 +80,6 @@
 }
 
 /* Desktop/Tablet Craft Studio Fit, Canvas Parity & Pattern/Icon Polish */
-.fold-previews-row {
-  width: fit-content;
-  max-width: 100%;
-}
-
 #fold-mode-tabs {
   justify-content: center;
   flex: 0 1 auto;
@@ -172,10 +151,6 @@
   color: var(--confirm-no-ink);
 }
 
-.pattern-studio-card {
-  width: min(calc(100vw - 16px), 660px);
-}
-
 @media (min-width: 700px) and (min-height: 451px) {
   #fold-live-unfolded-canvas {
     width: clamp(160px, min(28vw, 29dvh), 236px);
@@ -196,12 +171,6 @@
   height: 18px;
 }
 
-.paper-chip {
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px 6px;
-}
-
 .paper-chip .paper-chip-svg {
   width: 20px;
   height: 20px;
@@ -214,13 +183,6 @@
   height: 56px;
   padding: 0 12px;
   gap: 6px;
-}
-
-.layer-style-chip {
-  width: auto;
-  min-width: 56px;
-  padding: 0 8px;
-  gap: 5px;
 }
 
 .parent-theme-btn {
@@ -244,16 +206,11 @@
   }
 
   .opacity-chip {
-    min-width: 44px;
-    min-height: 44px;
-    height: 44px;
     padding: 0 10px;
     gap: 4px;
   }
 
   .layer-style-chip {
-    min-width: 44px;
-    padding: 0 5px;
     gap: 3px;
   }
 

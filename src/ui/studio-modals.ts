@@ -16,6 +16,7 @@ import {
 import { ColoringPickerModal } from './coloring-picker';
 import { syncRailBrushSizeButton } from './desk-tool-grid';
 import { closeDeskPopovers, isPhoneViewport } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 import { FoldStudioModal } from './fold-studio-ui';
 import { GalleryView, syncTopBarSheetsCountBadge } from './gallery-view';
 import { ParentGateModal } from './parent-gate-modal';
@@ -406,7 +407,7 @@ export { bindAppDebugApi, closeAllStudioDialogs, findActiveDeskPopoverTrigger };
 
 export function isDesktopMixPanelVisible(): boolean {
   if (isPhoneViewport()) return false;
-  const mixEl = document.getElementById('tier-color-controls');
+  const mixEl = byId('tier-color-controls');
   return Boolean(mixEl && !mixEl.hidden);
 }
 
@@ -419,7 +420,7 @@ export function dismissOpenDeskPopoverIfAny(closeDesktopMix?: () => void): boole
     'symmetry-popover',
     'layers-popover',
   ]) {
-    const el = document.getElementById(id);
+    const el = byId(id);
     if (el && !el.hidden) {
       closeDeskPopovers();
       closeDesktopMix?.();
@@ -428,7 +429,7 @@ export function dismissOpenDeskPopoverIfAny(closeDesktopMix?: () => void): boole
   }
   if (isPhoneViewport()) {
     for (const id of ['desk-menu-popover', 'color-tray-popover']) {
-      const el = document.getElementById(id);
+      const el = byId(id);
       if (el && !el.hidden) {
         closeDeskPopovers();
         return true;
@@ -437,7 +438,7 @@ export function dismissOpenDeskPopoverIfAny(closeDesktopMix?: () => void): boole
   } else if (isDesktopMixPanelVisible()) {
     if (closeDesktopMix) closeDesktopMix();
     else {
-      const mixEl = document.getElementById('tier-color-controls');
+      const mixEl = byId('tier-color-controls');
       if (mixEl) mixEl.hidden = true;
     }
     return true;

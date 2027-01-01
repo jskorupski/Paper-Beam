@@ -511,73 +511,73 @@ function filterStrokeSamples(
 
 /** Coalesces active stroke extensions per animation frame with clean per-pointer flush on end/cancel. */
 export class StrokeExtendBatcher {
-  private readonly pending = new Map<number, { points: QuantizedPoint[]; tool: BrushToolId }>();
-  private rafId: number | null = null;
-  private readonly stack: CanvasStack;
-  private readonly onSample: (tool: BrushToolId, velocity: number) => void;
+  readonly #pending = new Map<number, { points: QuantizedPoint[]; tool: BrushToolId }>();
+  #rafId: number | null = null;
+  readonly #stack: CanvasStack;
+  readonly #onSample: (tool: BrushToolId, velocity: number) => void;
 
   constructor(stack: CanvasStack, onSample: (tool: BrushToolId, velocity: number) => void) {
-    this.stack = stack;
-    this.onSample = onSample;
+    this.#stack = stack;
+    this.#onSample = onSample;
   }
 
   queue(pointerId: number, points: QuantizedPoint[] | null, tool: BrushToolId): void {
     if (!points || points.length === 0) return;
-    const existing = this.pending.get(pointerId);
+    const existing = this.#pending.get(pointerId);
     if (existing) {
       existing.points.push(...points);
       existing.tool = tool;
     } else {
-      this.pending.set(pointerId, { points, tool });
+      this.#pending.set(pointerId, { points, tool });
     }
   }
 
   schedule(): void {
-    if (this.rafId !== null) return;
-    this.rafId = window.requestAnimationFrame(() => {
-      this.rafId = null;
+    if (this.#rafId !== null) return;
+    this.#rafId = window.requestAnimationFrame(() => {
+      this.#rafId = null;
       this.flush();
     });
   }
 
   flush(onlyPointerId?: number): void {
     if (onlyPointerId === undefined) {
-      if (this.rafId !== null) {
-        window.cancelAnimationFrame(this.rafId);
-        this.rafId = null;
+      if (this.#rafId !== null) {
+        window.cancelAnimationFrame(this.#rafId);
+        this.#rafId = null;
       }
-      if (this.pending.size === 0) return;
+      if (this.#pending.size === 0) return;
       const runBatch = () => {
-        for (const [pid, item] of this.pending.entries()) {
-          this.pending.delete(pid);
-          this.stack.extendStroke(pid, item.points);
-          this.onSample(item.tool, 0.7);
+        for (const [pid, item] of this.#pending.entries()) {
+          this.#pending.delete(pid);
+          this.#stack.extendStroke(pid, item.points);
+          this.#onSample(item.tool, 0.7);
         }
       };
-      if (typeof this.stack.runBatchedRender === 'function') {
-        this.stack.runBatchedRender(runBatch);
+      if (typeof this.#stack.runBatchedRender === 'function') {
+        this.#stack.runBatchedRender(runBatch);
       } else {
         runBatch();
-        this.stack.flushRenderIfDirty();
+        this.#stack.flushRenderIfDirty();
       }
       return;
     }
-    const item = this.pending.get(onlyPointerId);
+    const item = this.#pending.get(onlyPointerId);
     if (!item) return;
-    this.pending.delete(onlyPointerId);
-    this.stack.extendStroke(onlyPointerId, item.points);
-    this.onSample(item.tool, 0.7);
+    this.#pending.delete(onlyPointerId);
+    this.#stack.extendStroke(onlyPointerId, item.points);
+    this.#onSample(item.tool, 0.7);
   }
 
   delete(pointerId: number): void {
-    this.pending.delete(pointerId);
+    this.#pending.delete(pointerId);
   }
 
   dispose(): void {
-    if (this.rafId !== null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+    if (this.#rafId !== null) {
+      window.cancelAnimationFrame(this.#rafId);
+      this.#rafId = null;
     }
-    this.pending.clear();
+    this.#pending.clear();
   }
 }

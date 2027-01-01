@@ -3,6 +3,7 @@ import type { ColoringComplexity } from '../../core/types';
 import type { ProceduralBackdropId, ProceduralRecipeV1 } from './recipe';
 import {
   svgHorizonBand as horizonBand,
+  P,
   round1,
   svgCircle,
   svgCloud,
@@ -108,9 +109,7 @@ function renderAdaptiveHabitat(
       const r = baseR - i * unit * 44;
       const inner = Math.max(40, r - unit * 40);
       parts.push(
-        svgPath(
-          `M${round1(w * 0.5 - r)} ${round1(bandCenterY)} A${round1(r)} ${round1(r)} 0 0 1 ${round1(w * 0.5 + r)} ${round1(bandCenterY)} L${round1(w * 0.5 + inner)} ${round1(bandCenterY)} A${round1(inner)} ${round1(inner)} 0 0 0 ${round1(w * 0.5 - inner)} ${round1(bandCenterY)} Z`
-        )
+        P`M${w * 0.5 - r} ${bandCenterY} A${r} ${r} 0 0 1 ${w * 0.5 + r} ${bandCenterY} L${w * 0.5 + inner} ${bandCenterY} A${inner} ${inner} 0 0 0 ${w * 0.5 - inner} ${bandCenterY} Z`
       );
     }
     parts.push(horizonBand(w, h, bandCenterY + h * 0.02, Math.round(h * 0.02), 3));
@@ -136,15 +135,9 @@ function renderAdaptiveHabitat(
       const th = Number(s(95));
       for (const tx of [w * 0.1, w * 0.9]) {
         const ty = groundY - h * 0.02;
+        parts.push(P`M${tx - tw * 0.5} ${ty} V${ty - th} H${tx + tw * 0.5} V${ty} Z`);
         parts.push(
-          svgPath(
-            `M${round1(tx - tw * 0.5)} ${round1(ty)} V${round1(ty - th)} H${round1(tx + tw * 0.5)} V${round1(ty)} Z`
-          )
-        );
-        parts.push(
-          svgPath(
-            `M${round1(tx - tw * 0.6)} ${round1(ty - th)} L${round1(tx)} ${round1(ty - th - Number(s(55)))} L${round1(tx + tw * 0.6)} ${round1(ty - th)} Z`
-          )
+          P`M${tx - tw * 0.6} ${ty - th} L${tx} ${ty - th - Number(s(55))} L${tx + tw * 0.6} ${ty - th} Z`
         );
       }
     }
@@ -227,15 +220,9 @@ function renderAdaptiveHabitat(
     const peakH = h * 0.27;
     for (const px of [w * 0.14, w * 0.86]) {
       const pw = w * 0.16;
+      parts.push(P`M${px - pw} ${py} L${px} ${py - peakH} L${px + pw} ${py} Z`);
       parts.push(
-        svgPath(
-          `M${round1(px - pw)} ${round1(py)} L${round1(px)} ${round1(py - peakH)} L${round1(px + pw)} ${round1(py)} Z`
-        )
-      );
-      parts.push(
-        svgPath(
-          `M${round1(px - pw * 0.36)} ${round1(py - peakH * 0.64)} L${round1(px)} ${round1(py - peakH)} L${round1(px + pw * 0.36)} ${round1(py - peakH * 0.64)} L${round1(px)} ${round1(py - peakH * 0.58)} Z`
-        )
+        P`M${px - pw * 0.36} ${py - peakH * 0.64} L${px} ${py - peakH} L${px + pw * 0.36} ${py - peakH * 0.64} L${px} ${py - peakH * 0.58} Z`
       );
     }
     parts.push(horizonBand(w, h, groundY, Math.round(h * 0.04), 2));

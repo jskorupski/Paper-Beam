@@ -101,7 +101,7 @@
   gap: 12px;
   min-height: 176px;
   padding: 18px 12px;
-  border-radius: 22px;
+  border-radius: 14px;
   border: 2px solid var(--walnut-outline);
   background: var(--ceramic-cream);
   color: var(--espresso-ink);
@@ -139,7 +139,6 @@
   gap: 8px;
 }
 
-.tier-card-icon,
 .tier-card-svg {
   width: 28px;
   height: 28px;
@@ -190,13 +189,6 @@
 .pebble-xl {
   width: 28px;
   height: 28px;
-}
-
-.opacity-chip {
-  min-width: 48px;
-  min-height: 48px;
-  width: 48px;
-  height: 48px;
 }
 
 .studio-range,
@@ -275,7 +267,7 @@
   top: 54px;
   right: 12px;
   left: auto;
-  min-width: 244px;
+  min-width: 268px;
 }
 
 .layers-list {

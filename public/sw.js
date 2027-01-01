@@ -12,14 +12,8 @@ const APP_SHELL_URLS = [
   '/manifest.webmanifest',
   '/early-install.js',
   '/favicon.ico',
-  '/favicon-32x32.png',
-  '/favicon-48x48.png',
   '/icon.svg',
-  '/icon-maskable.svg',
   '/icon-192.png',
-  '/icon-512.png',
-  '/icon-maskable-192.png',
-  '/icon-maskable-512.png',
   '/apple-touch-icon.png',
   '/fonts/fraunces-latin-var.woff2',
   '/fonts/plus-jakarta-sans-latin-var.woff2',
@@ -191,10 +185,10 @@ self.addEventListener('install', (event) => {
         const uniqueAssets = [...new Set(assetMatches)];
         const expectedAssets = APP_SHELL_URLS.filter((u) => u.startsWith('/assets/'));
         if (expectedAssets.length > 0) {
-          const assetSet = new Set(uniqueAssets);
-          for (const expectedAsset of expectedAssets) {
-            if (!assetSet.has(expectedAsset)) {
-              throw new Error(`App shell HTML asset skew detected (missing ${expectedAsset})`);
+          const expectedSet = new Set(expectedAssets);
+          for (const htmlAsset of uniqueAssets) {
+            if (!expectedSet.has(htmlAsset)) {
+              throw new Error(`App shell HTML asset skew detected (missing ${htmlAsset})`);
             }
           }
         }

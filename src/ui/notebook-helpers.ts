@@ -4,6 +4,7 @@ import { computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
 import type { CanvasStack } from '../render/canvas-stack';
 import { savePreferences } from '../storage/prefs-store';
 import { isCompactTabletViewport, isPhoneViewport } from './desk-toolbar';
+import { byId } from './dom-svg-helpers';
 
 export function resolveScreenMatchedSheetDims(): { width: number; height: number } {
   const grid =
@@ -32,7 +33,7 @@ export function preSyncPhoneFolioHeaderForMeasurement(
   tier?: StudioPreferences['tier']
 ): void {
   if (typeof document === 'undefined') return;
-  const header = document.getElementById('folio-header');
+  const header = byId('folio-header');
   if (!header) return;
   if (isPhoneViewport()) {
     header.dataset.hasPhoneHud = showHud ? 'true' : 'false';

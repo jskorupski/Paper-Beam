@@ -27,7 +27,6 @@
   border: 2.5px solid var(--walnut-outline);
   border-radius: 28px;
   padding: 16px;
-  width: min(calc(100vw - 16px), 840px);
   max-width: 100%;
   max-height: calc(var(--app-height, 100dvh) - 16px);
   box-shadow:
@@ -39,8 +38,16 @@
   overflow: hidden;
 }
 
+.coloring-picker-card {
+  width: min(calc(100vw - 16px), 840px);
+}
+
 .fold-studio-card {
   width: min(calc(100vw - 16px), 680px);
+}
+
+.pattern-studio-card {
+  width: min(calc(100vw - 16px), 660px);
 }
 
 .picker-header {
@@ -89,7 +96,7 @@
   contain-intrinsic-size: 140px 112px;
   overflow: hidden;
   padding: 10px;
-  border-radius: 20px;
+  border-radius: 14px;
   border: 2px solid var(--walnut-outline);
   background: var(--artwork-paper-bg);
   box-shadow: 0 3px 0 var(--clay-bevel);
@@ -231,8 +238,8 @@ html[data-theme="dark"] .sheet-choice-label {
 }
 
 .fold-canvas-mat {
-  padding: 10px;
-  border-radius: 22px;
+  padding: 8px;
+  border-radius: 20px;
   background: radial-gradient(circle at 30% 25%, var(--birch-light) 0%, var(--birch-grain) 100%);
   border: 2px dashed var(--walnut-deep);
   display: flex;
@@ -258,7 +265,7 @@ html[data-theme="dark"] .sheet-choice-label {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .fold-tools-strip,
@@ -270,6 +277,10 @@ html[data-theme="dark"] .sheet-choice-label {
   justify-content: center;
   gap: var(--touch-gap);
   flex-wrap: wrap;
+}
+
+.fold-tools-strip {
+  width: 100%;
 }
 
 .fold-bottom-actions {
@@ -327,7 +338,7 @@ html[data-theme="dark"] .sheet-choice-label {
 #sticker-draw-canvas {
   width: clamp(128px, min(52vw, 28dvh), 220px);
   height: clamp(128px, min(52vw, 28dvh), 220px);
-  border-radius: 20px;
+  border-radius: 14px;
   background: repeating-conic-gradient(#f5ece0 0% 25%, #fffdf9 0% 50%) 50% / 20px 20px;
   border: 2px dashed var(--walnut-deep);
   touch-action: none;
@@ -369,7 +380,7 @@ html[data-theme="dark"] .sheet-choice-label {
 #pattern-tiled-preview {
   width: clamp(124px, min(38vw, 28dvh), 210px);
   height: clamp(124px, min(38vw, 28dvh), 210px);
-  border-radius: 18px;
+  border-radius: 14px;
   border: 2px solid var(--walnut-outline);
   background: var(--artwork-paper-bg);
   touch-action: none;
@@ -391,7 +402,7 @@ html[data-theme="dark"] .sheet-choice-label {
   max-width: 100%;
   max-height: calc(var(--app-height, 100dvh) - 24px);
   padding: 18px;
-  border-radius: 24px;
+  border-radius: 28px;
   border: 2.5px solid var(--walnut-outline);
   background: var(--ceramic-cream);
   box-shadow:

@@ -15,7 +15,6 @@
     justify-content: space-between;
     gap: var(--touch-gap);
     padding: 6px 12px;
-    border-radius: 20px;
     max-width: none;
     max-height: none;
     overflow: visible;
@@ -54,17 +53,6 @@
 
   .tablet-only-actions {
     display: flex;
-  }
-
-  .layers-popover {
-    top: 64px;
-    right: 16px;
-  }
-
-  .gallery-action-btn {
-    min-width: 56px;
-    min-height: 56px;
-    height: 56px;
   }
 
   .gallery-action-btn,
@@ -134,8 +122,7 @@
 
 /* 921-1080px Studio tablets (e.g. 1024x768 Studio): pair #btn-palette-cycle + #btn-palette-mix to fit 1 row with 12px gaps */
 @media (min-width: 921px) and (max-width: 1080px) and (min-height: 451px) {
-  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-brights,
-  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-softs {
+  #app-shell[data-tier="studio"] .color-tray-popover :is(#btn-palette-brights, #btn-palette-softs) {
     display: none;
   }
 
@@ -148,8 +135,7 @@
     padding: 0;
   }
 
-  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-cycle:not(.active),
-  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-mix:not(.active) {
+  #app-shell[data-tier="studio"] .color-tray-popover :is(#btn-palette-cycle, #btn-palette-mix):not(.active) {
     border-color: var(--walnut-outline);
     background: var(--ceramic-cream);
   }
@@ -202,8 +188,14 @@
     padding: 0 8px;
   }
 
-  #tier-label {
+  #tier-label,
+  .rocker-btn .cta-label {
     display: none;
+  }
+
+  .rocker-btn {
+    width: 56px;
+    padding: 0;
   }
 }
 
@@ -214,17 +206,6 @@
   }
 
   .util-btn .cta-label {
-    display: none;
-  }
-}
-
-@media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) {
-  .rocker-btn {
-    width: 56px;
-    padding: 0;
-  }
-
-  .rocker-btn .cta-label {
     display: none;
   }
 }

@@ -14,16 +14,12 @@
     min-height: 50px;
   }
 
-  #top-calm-bar .top-group-left,
-  #top-calm-bar .top-history-actions,
-  #top-calm-bar .top-group-right,
-  #top-calm-bar .sheets-nav-pill,
-  #top-calm-bar .history-rocker {
+  #top-calm-bar
+    :is(.top-group-left, .top-history-actions, .top-group-right, .sheets-nav-pill, .history-rocker) {
     gap: 5px;
   }
 
-  #top-calm-bar .top-group-left,
-  #top-calm-bar .top-history-actions {
+  #top-calm-bar :is(.top-group-left, .top-history-actions) {
     justify-self: start;
   }
 
@@ -31,9 +27,7 @@
     justify-self: end;
   }
 
-  #top-calm-bar .clay-btn,
-  #top-calm-bar .rocker-btn,
-  #top-calm-bar .sheets-pill-btn,
+  #top-calm-bar :is(.clay-btn, .rocker-btn, .sheets-pill-btn),
   #btn-tier {
     min-width: 48px;
     min-height: 48px;
@@ -155,9 +149,7 @@
   }
 
   #top-calm-bar .rocker-btn,
-  #top-calm-bar #btn-clear-trigger,
-  #top-calm-bar #btn-sheets-ribbon,
-  #top-calm-bar #btn-tier {
+  #top-calm-bar :is(#btn-clear-trigger, #btn-sheets-ribbon, #btn-tier) {
     width: 48px;
     padding: 0;
   }
@@ -196,8 +188,7 @@
   }
 
   #app-shell:not([data-tier="studio"]) .color-tray-popover #palette-tabs,
-  #app-shell .color-tray-popover #btn-palette-brights,
-  #app-shell .color-tray-popover #btn-palette-softs,
+  #app-shell .color-tray-popover :is(#btn-palette-brights, #btn-palette-softs),
   #app-shell[data-tier="studio"] .color-tray-popover #palette-cycle-label,
   #app-shell[data-tier="studio"] #palette-tabs #btn-palette-mix .cta-label {
     display: none;
@@ -209,12 +200,14 @@
     min-width: 46px;
     height: 46px;
     min-height: 46px;
-    padding: 0 7px;
     gap: 4px;
   }
 
-  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-cycle,
-  #app-shell[data-tier="studio"] .color-tray-popover #btn-palette-mix {
+  #app-shell .color-tray-popover #btn-palette-cycle {
+    padding: 0 7px;
+  }
+
+  #app-shell[data-tier="studio"] .color-tray-popover :is(#btn-palette-cycle, #btn-palette-mix) {
     width: 46px;
     padding: 0;
   }

@@ -4,7 +4,7 @@ import { bindTactileButtonTap } from '../input/tactile-tap';
 import { MAX_BACKUP_BYTES } from '../storage/backup-codec';
 import { printCurrentArtworkSheet, shareOrDownloadArtworkPng } from '../storage/export-media';
 import { focusNoScroll } from './a11y-focus-helpers';
-import { createSvgUse, setCssProps } from './dom-svg-helpers';
+import { byId, createSvgUse, mkEl, setAttrs, setCssProps } from './dom-svg-helpers';
 import { getPwaInstallController, populateParentInstallSection } from './pwa-install-controller';
 import { getPwaUpdateController } from './pwa-update-lifecycle';
 
@@ -81,13 +81,12 @@ function createActionButton(
   label: string,
   onClick: () => void | Promise<void>
 ): HTMLButtonElement {
-  const btn = document.createElement('button');
+  const btn = mkEl('button');
   btn.type = 'button';
   btn.id = id;
   btn.className = 'parent-action-btn';
   btn.dataset.touchRole = 'primary';
-  const span = document.createElement('span');
-  span.textContent = label;
+  const span = mkEl('span', undefined, label);
   btn.append(createParentIconSvg(iconHref, true), span);
   bindTactileButtonTap(btn, shell, () => {
     void onClick();
@@ -99,25 +98,19 @@ function createActionButton(
 export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardElements {
   h.card.innerHTML = '';
 
-  const header = document.createElement('div');
-  header.className = 'parent-gate-header';
+  const header = mkEl('div', 'parent-gate-header');
 
-  const titleWrap = document.createElement('div');
-  titleWrap.className = 'parent-gate-heading-wrap';
+  const titleWrap = mkEl('div', 'parent-gate-heading-wrap');
 
-  const title = document.createElement('h2');
-  title.className = 'parent-gate-title';
-  title.textContent = 'Parent Settings';
+  const title = mkEl('h2', 'parent-gate-title', 'Parent Settings');
   setCssProps(title, { 'font-family': 'var(--font-display)', margin: '0' });
 
-  const badge = document.createElement('p');
-  badge.className = 'parent-gate-subtitle';
-  badge.textContent = 'Offline-first on-device art studio';
+  const badge = mkEl('p', 'parent-gate-subtitle', 'Offline-first on-device art studio');
   setCssProps(badge, { 'font-family': 'var(--font-ui)', margin: '2px 0 0' });
 
   titleWrap.append(title, badge);
 
-  const closeBtn = document.createElement('button');
+  const closeBtn = mkEl('button');
   closeBtn.type = 'button';
   closeBtn.id = 'btn-close-parent-gate';
   closeBtn.className = 'clay-btn modal-close-btn';
@@ -131,22 +124,19 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
 
   header.append(titleWrap, closeBtn);
 
-  const toggleList = document.createElement('div');
-  toggleList.className = 'parent-toggle-list';
+  const toggleList = mkEl('div', 'parent-toggle-list');
 
-  const themeCard = document.createElement('div');
-  themeCard.className = 'parent-theme-card';
-  const themeTitle = document.createElement('div');
-  themeTitle.className = 'parent-toggle-label';
-  themeTitle.textContent = 'Desk Appearance';
-  const themeHint = document.createElement('div');
-  themeHint.className = 'parent-toggle-hint';
-  themeHint.textContent = 'Match device setting or choose light/dark desk (canvas colors stay true)';
-  const themeGroup = document.createElement('div');
+  const themeCard = mkEl('div', 'parent-theme-card');
+  const themeTitle = mkEl('div', 'parent-toggle-label', 'Desk Appearance');
+  const themeHint = mkEl(
+    'div',
+    'parent-toggle-hint',
+    'Match device setting or choose light/dark desk (canvas colors stay true)'
+  );
+  const themeGroup = mkEl('div');
   themeGroup.id = 'parent-theme-group';
   themeGroup.className = 'parent-theme-group';
-  themeGroup.setAttribute('role', 'radiogroup');
-  themeGroup.setAttribute('aria-label', 'Desk Appearance');
+  setAttrs(themeGroup, { role: 'radiogroup', 'aria-label': 'Desk Appearance' });
 
   const themeOptions: readonly { pref: ThemePreference; label: string; icon: string }[] = [
     { pref: 'system', label: 'Auto', icon: '#icon-theme-auto' },
@@ -154,15 +144,13 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
     { pref: 'dark', label: 'Dark', icon: '#icon-theme-dark' },
   ];
   for (const opt of themeOptions) {
-    const btn = document.createElement('button');
+    const btn = mkEl('button');
     btn.type = 'button';
     btn.className = 'clay-btn parent-theme-btn';
     btn.setAttribute('role', 'radio');
     btn.dataset.touchRole = 'primary';
     btn.dataset.themePref = opt.pref;
-    const span = document.createElement('span');
-    span.className = 'cta-label';
-    span.textContent = opt.label;
+    const span = mkEl('span', 'cta-label', opt.label);
     btn.append(createParentIconSvg(opt.icon), span);
     bindTactileButtonTap(btn, h.shell, () => {
       h.onTapFeedback();
@@ -192,23 +180,17 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
   toggleList.appendChild(themeCard);
 
   for (const spec of PARENT_TOGGLE_SPECS) {
-    const row = document.createElement('label');
-    row.className = 'parent-toggle-row';
+    const row = mkEl('label', 'parent-toggle-row');
 
-    const textCol = document.createElement('span');
-    textCol.className = 'parent-toggle-text';
+    const textCol = mkEl('span', 'parent-toggle-text');
 
-    const labelEl = document.createElement('span');
-    labelEl.className = 'parent-toggle-label';
-    labelEl.textContent = spec.title;
+    const labelEl = mkEl('span', 'parent-toggle-label', spec.title);
 
-    const hintEl = document.createElement('span');
-    hintEl.className = 'parent-toggle-hint';
-    hintEl.textContent = spec.hint;
+    const hintEl = mkEl('span', 'parent-toggle-hint', spec.hint);
 
     textCol.append(labelEl, hintEl);
 
-    const input = document.createElement('input');
+    const input = mkEl('input');
     input.type = 'checkbox';
     input.role = 'switch';
     input.className = 'parent-switch-input';
@@ -225,8 +207,7 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
     toggleList.appendChild(row);
   }
 
-  const actionsGrid = document.createElement('div');
-  actionsGrid.className = 'parent-actions-grid';
+  const actionsGrid = mkEl('div', 'parent-actions-grid');
 
   const exportPngBtn = createActionButton(
     h.shell,
@@ -293,7 +274,7 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
         const url = URL.createObjectURL(blob);
         try {
           const stamp = new Date().toISOString().slice(0, 10);
-          const anchor = document.createElement('a');
+          const anchor = mkEl('a');
           anchor.href = url;
           anchor.download = `paperbeam-${stamp}.paperbeam-backup.json`;
           anchor.rel = 'noopener';
@@ -310,14 +291,12 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
     }
   );
 
-  const restoreLabel = document.createElement('label');
-  restoreLabel.className = 'parent-action-btn parent-file-label';
+  const restoreLabel = mkEl('label', 'parent-action-btn parent-file-label');
   restoreLabel.dataset.touchRole = 'primary';
-  const restoreSpan = document.createElement('span');
-  restoreSpan.textContent = 'Restore Backup File';
+  const restoreSpan = mkEl('span', undefined, 'Restore Backup File');
   restoreLabel.append(createParentIconSvg('#icon-upload'), restoreSpan);
 
-  const restoreInput = document.createElement('input');
+  const restoreInput = mkEl('input');
   restoreInput.type = 'file';
   restoreInput.id = 'input-parent-backup-restore';
   restoreInput.className = 'parent-file-input';
@@ -353,39 +332,34 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
   restoreLabel.appendChild(restoreInput);
   actionsGrid.append(exportPngBtn, printBtn, downloadBackupBtn, restoreLabel);
 
-  const storageCard = document.createElement('section');
-  storageCard.className = 'parent-storage-card';
-  storageCard.setAttribute('aria-label', 'Device Storage Usage');
+  const storageCard = mkEl('section', 'parent-storage-card', undefined, {
+    'aria-label': 'Device Storage Usage',
+  });
 
-  const storageText = document.createElement('div');
-  storageText.className = 'parent-storage-label';
-  storageText.textContent = 'Storage: checking...';
+  const storageText = mkEl('div', 'parent-storage-label', 'Storage: checking...');
 
-  const storageTrack = document.createElement('div');
-  storageTrack.className = 'parent-storage-track';
-  storageTrack.setAttribute('role', 'progressbar');
-  storageTrack.setAttribute('aria-label', 'Local Storage Usage');
-  storageTrack.setAttribute('aria-valuemin', '0');
-  storageTrack.setAttribute('aria-valuemax', '100');
-  storageTrack.setAttribute('aria-valuenow', '0');
-  const storageFill = document.createElement('div');
-  storageFill.className = 'parent-storage-fill';
+  const storageTrack = mkEl('div', 'parent-storage-track', undefined, {
+    role: 'progressbar',
+    'aria-label': 'Local Storage Usage',
+    'aria-valuemin': '0',
+    'aria-valuemax': '100',
+    'aria-valuenow': '0',
+  });
+  const storageFill = mkEl('div', 'parent-storage-fill');
   storageFill.style.setProperty('width', '0%');
 
   storageTrack.appendChild(storageFill);
   storageCard.append(storageText, storageTrack);
 
-  const tipCard = document.createElement('section');
+  const tipCard = mkEl('section');
   tipCard.id = 'parent-install-card';
   tipCard.className = 'parent-tip-card';
   tipCard.setAttribute('aria-label', 'Offline App Install Status');
   tipCard.style.setProperty('border', '1.5px solid var(--walnut-outline)');
 
-  const tipTitle = document.createElement('h3');
-  tipTitle.className = 'parent-tip-title';
+  const tipTitle = mkEl('h3', 'parent-tip-title');
 
-  const tipBody = document.createElement('p');
-  tipBody.className = 'parent-tip-body';
+  const tipBody = mkEl('p', 'parent-tip-body');
 
   const pwaInstall = getPwaInstallController();
   const installBtn = createActionButton(
@@ -402,7 +376,7 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
             ? 'Installing PaperBeam for offline use...'
             : 'Install dismissed — you can install anytime from your browser menu.'
         );
-        focusNoScroll(document.getElementById('btn-close-parent-gate'));
+        focusNoScroll(byId('btn-close-parent-gate'));
       }
     }
   );
@@ -423,10 +397,10 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
 
   tipCard.append(tipTitle, tipBody, installBtn);
 
-  const statusBanner = document.createElement('div');
-  statusBanner.className = 'parent-status-banner';
-  statusBanner.setAttribute('role', 'status');
-  statusBanner.setAttribute('aria-live', 'polite');
+  const statusBanner = mkEl('div', 'parent-status-banner', undefined, {
+    role: 'status',
+    'aria-live': 'polite',
+  });
   statusBanner.hidden = true;
   setCssProps(statusBanner, { 'font-size': '0.86rem', 'font-weight': '600' });
 
@@ -459,8 +433,7 @@ export function renderParentGateCard(h: ParentGateViewHost): ParentGateCardEleme
     }
   });
 
-  const bodyWrap = document.createElement('div');
-  bodyWrap.className = 'parent-gate-body explicit-scroll';
+  const bodyWrap = mkEl('div', 'parent-gate-body explicit-scroll');
   bodyWrap.dataset.allowScroll = 'y';
   bodyWrap.append(toggleList, actionsGrid, updateBtn, statusBanner, storageCard, tipCard);
   h.card.append(header, bodyWrap);

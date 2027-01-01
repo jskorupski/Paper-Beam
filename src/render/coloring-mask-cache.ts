@@ -80,15 +80,15 @@ const MAX_REGION_MASK_BYTES = 16 * 1024 * 1024;
  * symmetry union masks (`'l2-sym-mask'*`) for `ColoringLayerController`.
  */
 export class RegionMaskCache {
-  private cache = new Map<number, RegionClipMask>();
-  private activeUnionMaskIds = new Set<string>();
+  #cache = new Map<number, RegionClipMask>();
+  #activeUnionMaskIds = new Set<string>();
 
   evictUnpinned(registry: CanvasSurfaceRegistry, pinnedRegionIds?: ReadonlySet<number>): number {
     let evicted = 0;
-    for (const candidateId of [...this.cache.keys()]) {
+    for (const candidateId of [...this.#cache.keys()]) {
       if (pinnedRegionIds?.has(candidateId)) continue;
       registry.releaseCanvas(`l2-mask-${candidateId}`);
-      this.cache.delete(candidateId);
+      this.#cache.delete(candidateId);
       evicted += 1;
     }
     return evicted;
@@ -97,18 +97,18 @@ export class RegionMaskCache {
   releaseUnionMask(surfaceId: string | undefined, registry: CanvasSurfaceRegistry): void {
     if (!surfaceId) return;
     registry.releaseCanvas(surfaceId);
-    this.activeUnionMaskIds.delete(surfaceId);
+    this.#activeUnionMaskIds.delete(surfaceId);
   }
 
   clear(registry: CanvasSurfaceRegistry): void {
-    for (const rid of this.cache.keys()) {
+    for (const rid of this.#cache.keys()) {
       registry.releaseCanvas(`l2-mask-${rid}`);
     }
-    this.cache.clear();
-    for (const symId of this.activeUnionMaskIds) {
+    this.#cache.clear();
+    for (const symId of this.#activeUnionMaskIds) {
       registry.releaseCanvas(symId);
     }
-    this.activeUnionMaskIds.clear();
+    this.#activeUnionMaskIds.clear();
     registry.releaseCanvas('l2-sym-mask');
   }
 
@@ -144,7 +144,7 @@ export class RegionMaskCache {
     if (!clipMask) {
       return { lockedRegionId: 0, clipMask: null };
     }
-    this.activeUnionMaskIds.add(symMaskSurfaceId);
+    this.#activeUnionMaskIds.add(symMaskSurfaceId);
     return {
       lockedRegionId: arm0Rid > 0 ? arm0Rid : unique[0],
       lockedRegionIds: unique,
@@ -192,7 +192,7 @@ export class RegionMaskCache {
         const mask = buildUnionRegionClipMask(regionMap, rids, registry, 'l2-sym-mask', () => {
           this.evictUnpinned(registry);
         });
-        if (mask) this.activeUnionMaskIds.add('l2-sym-mask');
+        if (mask) this.#activeUnionMaskIds.add('l2-sym-mask');
         return mask;
       }
     }
@@ -229,10 +229,10 @@ export class RegionMaskCache {
     pinnedRegionIds?: ReadonlySet<number>
   ): RegionClipMask | null {
     if (!regionMap || regionId <= 0) return null;
-    const cached = this.cache.get(regionId);
+    const cached = this.#cache.get(regionId);
     if (cached) {
-      this.cache.delete(regionId);
-      this.cache.set(regionId, cached);
+      this.#cache.delete(regionId);
+      this.#cache.set(regionId, cached);
       return cached;
     }
 
@@ -248,19 +248,19 @@ export class RegionMaskCache {
     const height = Math.max(1, endY - offsetY);
     const maskBytes = width * height * 4;
     let totalMaskBytes = 0;
-    for (const m of this.cache.values()) {
+    for (const m of this.#cache.values()) {
       totalMaskBytes += m.bytes ?? m.width * m.height * 4;
     }
 
-    for (const candidateId of [...this.cache.keys()]) {
-      if (this.cache.size < REGION_MASK_LRU_CAP && totalMaskBytes + maskBytes <= MAX_REGION_MASK_BYTES) {
+    for (const candidateId of [...this.#cache.keys()]) {
+      if (this.#cache.size < REGION_MASK_LRU_CAP && totalMaskBytes + maskBytes <= MAX_REGION_MASK_BYTES) {
         break;
       }
       if (pinnedRegionIds?.has(candidateId)) continue;
-      const evicted = this.cache.get(candidateId);
+      const evicted = this.#cache.get(candidateId);
       totalMaskBytes -= evicted?.bytes ?? (evicted ? evicted.width * evicted.height * 4 : 0);
       registry.releaseCanvas(`l2-mask-${candidateId}`);
-      this.cache.delete(candidateId);
+      this.#cache.delete(candidateId);
     }
 
     let maskCanvas: HTMLCanvasElement;
@@ -282,7 +282,7 @@ export class RegionMaskCache {
     ctx.putImageData(imgData, 0, 0);
 
     const mask: RegionClipMask = { canvas: maskCanvas, offsetX, offsetY, width, height, bytes: maskBytes };
-    this.cache.set(regionId, mask);
+    this.#cache.set(regionId, mask);
     return mask;
   }
 }
