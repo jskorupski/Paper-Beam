@@ -5,6 +5,7 @@ import {
   resolveEffectiveToolEdge,
   resolveEffectiveToolOpacity,
   SIZE_HIDDEN_TOOLS,
+  shouldUseWetTileComposite,
 } from '../../src/core/brush-math';
 import { CommandHistory } from '../../src/core/command-log';
 import {
@@ -16,13 +17,19 @@ import {
   MAX_TRAY_CUSTOM_STICKERS,
   UNDO_CHECKPOINT_STRIDE,
 } from '../../src/core/constants';
+import { buildRegionIdMap } from '../../src/core/region-mask';
 import { compressRgba32, decompressRgba32 } from '../../src/core/rle-codec';
 import { computeShapeTrailStep, shiftHexColorHsl } from '../../src/core/shape-trail-math';
 import type { FillCommand, PatternFillCommand, StoredArtworkMeta, StrokeCommand } from '../../src/core/types';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import { computeSobelClosedEdgeMask } from '../../src/render/coloring-converter';
+import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import { type CommandRunnerHost, executeStudioCommand } from '../../src/render/command-runner';
 import { stackHasVisualMarksOp, stackSetPaperOp } from '../../src/render/stack-host-builders';
 import { CURATED_STICKER_RASTER_PX, StickerLayerManager } from '../../src/render/sticker-layer';
+import { commitWetToolStroke } from '../../src/render/stroke-commit';
 import { TileUndoManager } from '../../src/render/tile-undo';
+import { WetTilePool } from '../../src/render/wet-tile-pool';
 import { createDefaultPreferences, sanitizePreferences } from '../../src/storage/prefs-store';
 import { formatRailBrushSizeState } from '../../src/ui/desk-tool-grid';
 import { syncPopoverUiState } from '../../src/ui/desk-toolbar';
@@ -45,28 +52,57 @@ import { resolveFreshSheetTool } from '../../src/ui/studio-viewport-sync';
 import { SYMMETRY_BADGE_LABELS, syncSymmetryModifierButtons } from '../../src/ui/symmetry-popover';
 
 function makeStroke(id: number, layerIndex = 0, tool: 'crayon' | 'eraser' = 'crayon'): StrokeCommand {
-  return {
-    kind: 'stroke',
-    id,
-    layerIndex,
-    tool,
-    color: '#EE3233',
-    size: 28,
-    opacity: 1,
-    symmetry: 'none',
-    slotIndex: 0,
-    seed: 100 + id,
-    eraseAllLayers: tool === 'eraser' ? true : undefined,
-    points: [
-      { x: 40 + id, y: 40, p: 0.5, t: 0, a: 0, dt: 0 },
-      { x: 90 + id, y: 90, p: 0.5, t: 0, a: 0, dt: 16 },
-    ],
+  const pts = [
+    { x: 40 + id, y: 40, p: 0.5, t: 0, a: 0, dt: 0 },
+    { x: 90 + id, y: 90, p: 0.5, t: 0, a: 0, dt: 16 },
+  ];
+  const base = { kind: 'stroke' as const, id, layerIndex, tool, color: '#EE3233', size: 28, opacity: 1 };
+  const rest = { symmetry: 'none' as const, slotIndex: 0, seed: 100 + id, points: pts };
+  return { ...base, ...rest, eraseAllLayers: tool === 'eraser' ? true : undefined };
+}
+
+type StubFn<T> = (ctx: CanvasRenderingContext2D, c: HTMLCanvasElement) => T;
+function withStubDoc<T>(ops: string[], readW: number[], fn: StubFn<T>): T {
+  const img = (w: number, hh: number) => ({ width: w, height: hh, data: new Uint8ClampedArray(w * hh * 4) });
+  const gd = (_x: number, _y: number, w: number, hh: number) => {
+    readW.push(w);
+    return img(w, hh);
   };
+  const mk = () => {
+    const c = { width: 48, height: 48, dataset: {}, getContext: () => ctx };
+    const t: Record<string, unknown> = { canvas: c, globalCompositeOperation: 'source-over', globalAlpha: 1 };
+    const h: Record<string, unknown> = { createPattern: () => ({}), createImageData: img, getImageData: gd };
+    h.drawImage = () => ops.push(String(t.globalCompositeOperation));
+    const ctx = new Proxy(t, { get: (o, k) => (k in o ? o[k as string] : (h[k as string] ?? (() => 0))) });
+    return { c: c as unknown as HTMLCanvasElement, ctx: ctx as unknown as CanvasRenderingContext2D };
+  };
+  const prev = globalThis.document;
+  globalThis.document = { createElement: () => mk().c } as unknown as Document;
+  try {
+    const { c, ctx } = mk();
+    return fn(ctx, c);
+  } finally {
+    globalThis.document = prev;
+  }
 }
 
 describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
   it('INTERACT-02: routes Soft Eraser through WetTilePool so cancelled strokes roll back with zero holes', () => {
-    expect(BRUSH_SPECS.eraser.isWetComposite).toBe(true);
+    const ops: string[] = [];
+    withStubDoc(ops, [], (layerCtx) => {
+      expect(BRUSH_SPECS.eraser.isWetComposite && shouldUseWetTileComposite('eraser', 1, false)).toBe(true);
+      const wetPool = new WetTilePool();
+      wetPool.beginStroke(1);
+      expect(wetPool.touchBounds(1, 20, 20, 40, 40, 128, 128).length).toBeGreaterThan(0);
+      wetPool.rollbackStroke(1);
+      expect([wetPool.getStrokeTiles(1).length, ops.length]).toEqual([0, 0]);
+      wetPool.beginStroke(2);
+      wetPool.touchBounds(2, 20, 20, 40, 40, 128, 128);
+      const p = { wetPool, pointerId: 2, tool: 'eraser' as const, color: '#000', opacity: 1 };
+      commitWetToolStroke({ ...p, targetCtx: layerCtx, clipMask: null });
+      expect(ops).toContain('destination-out');
+      wetPool.disposeAll();
+    });
   });
 
   it('INTERACT-06: preserves extraLayers in multi-layer RLE checkpoints across Undo and multi-layer clears', () => {
@@ -143,28 +179,32 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
   });
 
   it('NOTEBOOK-MODES-01 & REPLAY-DET-01: preserves stayInsideLines on fills and sanitizes activeDraw/Color notebook pointers', () => {
-    const fill: FillCommand = {
-      kind: 'fill',
-      id: 1,
-      layerIndex: 0,
-      x: 120,
-      y: 120,
-      color: '#EE3233',
-      glitter: false,
-      seed: 1,
-      stayInsideLines: false,
-    };
-    const patFill: PatternFillCommand = {
-      kind: 'pattern_fill',
-      id: 2,
-      layerIndex: 0,
-      x: 240,
-      y: 240,
-      patternId: 'starter-polka',
-      stayInsideLines: true,
-    };
-    expect(fill.stayInsideLines).toBe(false);
-    expect(patFill.stayInsideLines).toBe(true);
+    const readW: number[] = [];
+    withStubDoc([], readW, (layerCtx, patCanvas) => {
+      const ink = new Uint8ClampedArray(48 * 48 * 4);
+      for (let y = 0; y < 48; y++) ink[(y * 48 + 24) * 4 + 3] = 255;
+      const [coloring, registry] = [new ColoringLayerController(), new CanvasSurfaceRegistry()];
+      const map = buildRegionIdMap(ink, 48, 48);
+      coloring.setCustomColoringLayer('split', {} as HTMLCanvasElement, map, registry);
+      const sz = { getLogicalSize: () => ({ width: 48, height: 48 }), getLayerCtx: () => layerCtx };
+      const h0 = { registry, coloring, customPatternTiles: new Map([['starter-polka', patCanvas]]) };
+      const host = { ...h0, ...sz, isLayerBlank: () => true } as unknown as CommandRunnerHost;
+      const fill: FillCommand = JSON.parse(
+        '{"kind":"fill","id":1,"layerIndex":0,"x":10,"y":24,"color":"#EE3233","glitter":false,"seed":1,"stayInsideLines":true}'
+      );
+      executeStudioCommand(host, fill);
+      expect(readW[readW.length - 1]).toBeLessThan(48);
+      executeStudioCommand(host, { ...fill, id: 2, stayInsideLines: false });
+      expect(readW[readW.length - 1]).toBe(48);
+      const pat: PatternFillCommand = JSON.parse(
+        '{"kind":"pattern_fill","id":3,"layerIndex":0,"x":10,"y":24,"patternId":"starter-polka","stayInsideLines":true}'
+      );
+      executeStudioCommand(host, pat);
+      expect(registry.getSurfaceCount()).toBeGreaterThan(0);
+      coloring.clearRegionMaskCache(registry);
+      executeStudioCommand(host, { ...pat, id: 4, stayInsideLines: false });
+      expect(registry.getSurfaceCount()).toBe(0);
+    });
 
     const defaults = createDefaultPreferences();
     expect(defaults.activeDrawArtworkId).toBeUndefined();
@@ -185,19 +225,15 @@ describe('Core Interaction Philosophy Invariants (INTERACT-01..08)', () => {
 });
 
 function makeArtworkStub(id: string, updatedAt: number, deletedAt?: number): StoredArtworkMeta {
-  return {
-    id,
-    createdAt: updatedAt,
-    updatedAt,
-    width: 1600,
-    height: 1200,
-    layerCount: 1,
-    paperId: 'warm_ivory',
+  const empty = new ArrayBuffer(0);
+  const a = { id, createdAt: updatedAt, updatedAt, width: 1600, height: 1200, layerCount: 1 };
+  return Object.assign(a, {
+    paperId: 'warm_ivory' as const,
     deletedAt,
     referencedAssetIds: [],
-    thumbnailBytes: new ArrayBuffer(0),
-    compositeBytes: new ArrayBuffer(0),
-  };
+    thumbnailBytes: empty,
+    compositeBytes: empty,
+  });
 }
 
 describe('Unified Sheets Browser filtering and recency helpers', () => {
@@ -245,31 +281,21 @@ describe('Unified Sheets Browser filtering and recency helpers', () => {
 
 describe('Magical deterministic shape trails (computeShapeTrailStep)', () => {
   it('stays 100% deterministic for identical seeds, denser spacing (<1.3x), and varied size/opacity/tint', () => {
-    const stepsA = Array.from({ length: 8 }, (_, idx) =>
-      computeShapeTrailStep({
-        kind: 'star',
-        hasStampPath: false,
-        baseR: 32,
-        baseColor: '#EE3233',
-        isRainbowSwirl: false,
-        stepIndex: idx,
-        moveAngle: 0.4,
-        seed: 123456,
-      })
-    );
-    const stepsB = Array.from({ length: 8 }, (_, idx) =>
-      computeShapeTrailStep({
-        kind: 'star',
-        hasStampPath: false,
-        baseR: 32,
-        baseColor: '#EE3233',
-        isRainbowSwirl: false,
-        stepIndex: idx,
-        moveAngle: 0.4,
-        seed: 123456,
-      })
-    );
-    expect(stepsA).toEqual(stepsB);
+    const run = () =>
+      Array.from({ length: 8 }, (_, stepIndex) =>
+        computeShapeTrailStep({
+          kind: 'star',
+          hasStampPath: false,
+          baseR: 32,
+          baseColor: '#EE3233',
+          isRainbowSwirl: false,
+          stepIndex,
+          moveAngle: 0.4,
+          seed: 123456,
+        })
+      );
+    const stepsA = run();
+    expect(stepsA).toEqual(run());
     expect(stepsA[0].spacingMul).toBeLessThan(1.3);
     expect(new Set(stepsA.map((s) => s.rx)).size).toBeGreaterThan(2);
     expect(new Set(stepsA.map((s) => s.opacity)).size).toBeGreaterThan(2);
@@ -424,14 +450,17 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
   });
 
   it('persists Mirror modifier badges & highlight across closed popovers and cleans them on Off', () => {
-    expect(SYMMETRY_BADGE_LABELS.none).toBe('');
-    expect(SYMMETRY_BADGE_LABELS.mirror_x).toBe('2×');
-    expect(SYMMETRY_BADGE_LABELS.radial_6).toBe('6×');
-    expect(SYMMETRY_BADGE_LABELS.spiral).toBe('∞');
-
-    const attrs = new Map<string, string>();
-    const classes = new Set<string>();
-    const useAttrs = new Map<string, string>();
+    expect([
+      SYMMETRY_BADGE_LABELS.none,
+      SYMMETRY_BADGE_LABELS.mirror_x,
+      SYMMETRY_BADGE_LABELS.radial_6,
+      SYMMETRY_BADGE_LABELS.spiral,
+    ]).toEqual(['', '2×', '6×', '∞']);
+    const [attrs, classes, useAttrs] = [
+      new Map<string, string>(),
+      new Set<string>(),
+      new Map<string, string>(),
+    ];
     const badge = { className: 'modifier-badge', textContent: '', hidden: true, setAttribute: () => {} };
     const useEl = {
       getAttribute: (k: string) => useAttrs.get(k) ?? null,
@@ -440,12 +469,12 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     const fakeBtn = {
       dataset: {} as Record<string, string>,
       classList: {
-        toggle: (cls: string, force?: boolean) => {
-          if (force === undefined ? !classes.has(cls) : force) classes.add(cls);
-          else classes.delete(cls);
-          return classes.has(cls);
+        toggle: (c: string, f?: boolean) => {
+          if (f ?? !classes.has(c)) classes.add(c);
+          else classes.delete(c);
+          return classes.has(c);
         },
-        remove: (cls: string) => classes.delete(cls),
+        remove: (c: string) => classes.delete(c),
       },
       setAttribute: (k: string, v: string) => attrs.set(k, v),
       querySelector: (sel: string) => (sel === 'use' ? useEl : sel === '.modifier-badge' ? badge : null),
@@ -458,15 +487,18 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     } as unknown as Document;
     try {
       syncSymmetryModifierButtons('quad');
-      expect(fakeBtn.dataset.symmetryActive).toBe('true');
-      expect(classes.has('modifier-active')).toBe(true);
-      expect(badge.textContent).toBe('4×');
-      expect(badge.hidden).toBe(false);
-
+      expect([
+        fakeBtn.dataset.symmetryActive,
+        classes.has('modifier-active'),
+        badge.textContent,
+        badge.hidden,
+      ]).toEqual(['true', true, '4×', false]);
       syncSymmetryModifierButtons('none');
-      expect(fakeBtn.dataset.symmetryActive).toBe('false');
-      expect(classes.has('modifier-active')).toBe(false);
-      expect(badge.hidden).toBe(true);
+      expect([fakeBtn.dataset.symmetryActive, classes.has('modifier-active'), badge.hidden]).toEqual([
+        'false',
+        false,
+        true,
+      ]);
     } finally {
       globalThis.document = prevDoc;
     }
@@ -474,13 +506,12 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
 
   it('syncs S/M/L/XL size pebble highlights cleanly across presets and fine Studio sizes', () => {
     const mkBtn = (preset: string) => {
-      const cls = new Set<string>();
-      const attrs = new Map<string, string>();
+      const [cls, attrs] = [new Set<string>(), new Map<string, string>()];
       return {
         dataset: { sizePreset: preset },
         classList: {
-          toggle: (c: string, force?: boolean) => {
-            if (force === undefined ? !cls.has(c) : force) cls.add(c);
+          toggle: (c: string, f?: boolean) => {
+            if (f === undefined ? !cls.has(c) : f) cls.add(c);
             else cls.delete(c);
             return cls.has(c);
           },
@@ -490,10 +521,7 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
         getAttribute: (k: string) => attrs.get(k) ?? null,
       };
     };
-    const sBtn = mkBtn('s');
-    const mBtn = mkBtn('m');
-    const lBtn = mkBtn('l');
-    const xlBtn = mkBtn('xl');
+    const [sBtn, mBtn, lBtn, xlBtn] = ['s', 'm', 'l', 'xl'].map(mkBtn);
     const pebblesRow = {
       hidden: false,
       style: { setProperty: () => undefined, removeProperty: () => undefined },
@@ -520,9 +548,7 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
           expect(btn.getAttribute('aria-pressed')).toBe(btn === expected ? 'true' : 'false');
         }
       }
-
-      expect(SIZE_HIDDEN_TOOLS.has('bucket')).toBe(true);
-      expect(SIZE_HIDDEN_TOOLS.has('eyedropper')).toBe(true);
+      expect([SIZE_HIDDEN_TOOLS.has('bucket'), SIZE_HIDDEN_TOOLS.has('eyedropper')]).toEqual([true, true]);
       prefs.activeTool = 'bucket';
       syncPopoverUiState(prefs, 'none');
       expect(pebblesRow.hidden).toBe(true);
@@ -536,67 +562,49 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
 
   it('isolates Play from Studio/Create opacity & edge and remembers tuning per tool', () => {
     const prefs = createDefaultPreferences();
-    prefs.tier = 'studio';
-    prefs.activeTool = 'watercolor';
-    prefs.toolOpacities = { watercolor: 0.4, marker: 0.75 };
-    prefs.toolEdges = { eraser: 'soft', marker: 'soft' };
-
-    expect(resolveEffectiveToolOpacity(prefs)).toBe(0.4);
-    expect(resolveEffectiveToolEdge(prefs)).toBe('sharp');
-
+    Object.assign(prefs, {
+      tier: 'studio',
+      activeTool: 'watercolor',
+      toolOpacities: { watercolor: 0.4, marker: 0.75 },
+      toolEdges: { eraser: 'soft', marker: 'soft' },
+    });
+    expect([resolveEffectiveToolOpacity(prefs), resolveEffectiveToolEdge(prefs)]).toEqual([0.4, 'sharp']);
     prefs.activeTool = 'fineliner';
-    expect(resolveEffectiveToolOpacity(prefs)).toBe(1);
-    expect(resolveEffectiveToolEdge(prefs)).toBe('sharp');
-
+    expect([resolveEffectiveToolOpacity(prefs), resolveEffectiveToolEdge(prefs)]).toEqual([1, 'sharp']);
     prefs.activeTool = 'eraser';
-    expect(resolveEffectiveToolOpacity(prefs)).toBe(1);
-    expect(resolveEffectiveToolEdge(prefs)).toBe('soft');
-
-    // Play tier stays vibrant (1.0 opacity, sharp edge) regardless of stored Create/Studio tuning
+    expect([resolveEffectiveToolOpacity(prefs), resolveEffectiveToolEdge(prefs)]).toEqual([1, 'soft']);
     prefs.tier = 'play';
     prefs.activeTool = 'watercolor';
-    expect(resolveEffectiveToolOpacity(prefs)).toBe(1);
-    expect(resolveEffectiveToolEdge(prefs)).toBe('sharp');
+    expect([resolveEffectiveToolOpacity(prefs), resolveEffectiveToolEdge(prefs)]).toEqual([1, 'sharp']);
   });
 
   it('formats wide-rail Size control live dot/label across tiers and disables on non-sized tools', () => {
     const prefs = createDefaultPreferences();
-    prefs.tier = 'play';
-    prefs.activeTool = 'crayon';
-    prefs.brushSizePx = 9;
+    Object.assign(prefs, { tier: 'play', activeTool: 'crayon', brushSizePx: 9 });
     expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: false, label: 'Size S' });
-
     prefs.brushSizePx = 28;
     expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: false, label: 'Size M' });
-
-    prefs.tier = 'create';
-    prefs.brushSizePx = 68;
-    const xl = formatRailBrushSizeState(prefs);
-    expect(xl.disabled).toBe(false);
-    expect(xl.label).toBe('Size XL');
-
-    prefs.tier = 'studio';
-    prefs.activeTool = 'eraser';
-    prefs.brushSizePx = 42;
+    Object.assign(prefs, { tier: 'create', brushSizePx: 68 });
+    expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: false, label: 'Size XL' });
+    Object.assign(prefs, { tier: 'studio', activeTool: 'eraser', brushSizePx: 42 });
     const studioState = formatRailBrushSizeState(prefs);
-    expect(studioState.disabled).toBe(false);
-    expect(studioState.label).toBe('Size 42');
+    expect(studioState).toMatchObject({ disabled: false, label: 'Size 42' });
     expect(studioState.dotPx).toBeGreaterThan(8);
-
     prefs.activeTool = 'bucket';
     expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: true, label: 'Size' });
-
     prefs.activeTool = 'eyedropper';
     expect(formatRailBrushSizeState(prefs)).toMatchObject({ disabled: true, label: 'Size' });
   });
 
   it('enforces bounded kid-spam resource caps and button-tap audio cooldown', () => {
-    expect(MAX_STICKERS_PER_SHEET).toBe(40);
-    expect(MAX_FOLD_CUT_OPS).toBe(24);
-    expect(MAX_ACTIVE_RIPPLES).toBe(4);
-    expect(MAX_TRAY_CUSTOM_STICKERS).toBe(32);
-    expect(MAX_TRAY_CUSTOM_PATTERNS).toBe(24);
-    expect(BUTTON_TAP_AUDIO_COOLDOWN_MS).toBe(45);
+    expect([
+      MAX_STICKERS_PER_SHEET,
+      MAX_FOLD_CUT_OPS,
+      MAX_ACTIVE_RIPPLES,
+      MAX_TRAY_CUSTOM_STICKERS,
+      MAX_TRAY_CUSTOM_PATTERNS,
+      BUTTON_TAP_AUDIO_COOLDOWN_MS,
+    ]).toEqual([40, 24, 4, 32, 24, 45]);
 
     const sound = new SoundEngine();
     let unlocked = 0;
@@ -652,6 +660,7 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
     let activePaper: 'warm_ivory' | 'cold_press' | 'kraft_tan' | 'starry_midnight' = 'warm_ivory';
     let coalesceDeltas = 0;
     const snap = () => ({ ...baseScene, paperId: activePaper });
+    const noop = () => undefined;
     const switchPaper = (next: typeof activePaper) =>
       stackSetPaperOp({
         paperId: next,
@@ -659,20 +668,21 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
         recordCommand: true,
         tileUndo: u2,
         history: h2,
-        commitRotation: () => undefined,
+        commitRotation: noop,
+        setInitialPaper: noop,
+        redraw: noop,
+        captureScene: snap,
         setActivePaper: (p) => {
           activePaper = p;
         },
-        setInitialPaper: () => undefined,
         setCoalesceDelta: () => {
           coalesceDeltas += 1;
         },
-        captureScene: snap,
-        recordSceneUndo: (before) =>
+        recordSceneUndo: (beforeScene) =>
           u2.push(
             {
               commandCursorDelta: 1,
-              beforeScene: before,
+              beforeScene,
               afterScene: snap(),
               beforeTiles: [],
               afterTiles: [],
@@ -680,7 +690,6 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
             },
             'play'
           ),
-        redraw: () => undefined,
       });
 
     expect(switchPaper('kraft_tan')).toBe('pushed');

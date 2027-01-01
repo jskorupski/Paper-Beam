@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getStarterPatternById, STARTER_PATTERNS } from '../../src/content/starter-patterns';
+import { FREEHAND_GAP_CLOSE_ALPHA, WET_TILE_SIZE } from '../../src/core/constants';
 import {
   getPatternTilingsForTier,
   getWrappedStampPositions,
@@ -11,9 +12,15 @@ import { buildRegionIdMap } from '../../src/core/region-mask';
 import type { PatternTilingMode, StarterPatternMotif } from '../../src/core/types';
 import type { CanvasStack } from '../../src/render/canvas-stack';
 import {
+  applyPatternBucketFill,
   fillColoringRegionWithPatternRgba,
   fillFreehandRegionWithPatternRgba,
-} from '../../src/render/pattern-renderer';
+} from '../../src/render/pattern-bucket-fill';
+import {
+  compositePatternWetTile,
+  disposePatternWetCaches,
+  renderPatternBrushDab,
+} from '../../src/render/pattern-wet-compositor';
 import type { StudioDatabase } from '../../src/storage/studio-db';
 import { ArtworkSessionManager } from '../../src/ui/artwork-session';
 import {
@@ -34,6 +41,7 @@ import {
 } from '../../src/ui/pattern-picker-popover';
 import { shouldClearActivePatternOnToolChange } from '../../src/ui/studio-app-bindings';
 import { resolveToolAfterPatternCommit } from '../../src/ui/studio-modals';
+import { installSpyCanvasDoc } from './canvas-test-helpers';
 
 const VALID_TILINGS = new Set<PatternTilingMode>(['grid', 'brick', 'half_drop', 'kaleidoscope']);
 const VALID_MOTIFS = new Set<StarterPatternMotif>([
@@ -442,28 +450,16 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
   it('builds fixed-height 2-row pages (8 desktop/portrait, 12 phone landscape) and jumps to active page', () => {
     expect(resolvePatternPickerPageSize(false)).toBe(8);
     expect(resolvePatternPickerPageSize(true)).toBe(12);
-
-    const custom = [
-      {
-        id: 'pat-c2',
-        createdAt: 200,
-        trayVisible: true,
-        width: 256,
-        height: 256,
-        tiling: 'grid' as const,
-        rgbaBytes: new ArrayBuffer(8),
-      },
-      {
-        id: 'pat-c1',
-        createdAt: 100,
-        trayVisible: true,
-        width: 256,
-        height: 256,
-        tiling: 'grid' as const,
-        rgbaBytes: new ArrayBuffer(8),
-      },
-    ];
-
+    const mkPat = (id: string, createdAt: number) => ({
+      id,
+      createdAt,
+      trayVisible: true,
+      width: 256,
+      height: 256,
+      tiling: 'grid' as const,
+      rgbaBytes: new ArrayBuffer(8),
+    });
+    const custom = [mkPat('pat-c2', 200), mkPat('pat-c1', 100)];
     const patItems = buildPatternPickerItemIds('pattern_brush', custom);
     expect(patItems[0]).toBe(PATTERN_ADD_ITEM_ID);
     expect(patItems[1]).toBe('pat-c2');
@@ -474,13 +470,9 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
     expect(fillItems[0]).toBe(PATTERN_SOLID_ITEM_ID);
     expect(fillItems[1]).toBe(PATTERN_ADD_ITEM_ID);
     expect(fillItems).toHaveLength(2 + custom.length + STARTER_PATTERNS.length);
-
-    // 16 items on Fill at 8/page = 2 full pages; active Solid -> page 0, pat-leaves -> page 1
     expect(resolvePatternPickerPage(fillItems, null, 8)).toEqual({ page: 0, totalPages: 2 });
     expect(resolvePatternPickerPage(fillItems, 'pat-c2', 8)).toEqual({ page: 0, totalPages: 2 });
     expect(resolvePatternPickerPage(fillItems, 'pat-leaves', 8)).toEqual({ page: 1, totalPages: 2 });
-
-    // On 12/page phone landscape, 16 items = 2 pages (12 + 4); idx >= 12 jumps to page 1
     expect(resolvePatternPickerPage(fillItems, 'pat-leaves', 12)).toEqual({ page: 1, totalPages: 2 });
     expect(resolvePatternPickerPage(fillItems, 'pat-missing', 8)).toEqual({ page: 0, totalPages: 2 });
   });
@@ -558,6 +550,199 @@ describe('Tool-Owned Inline Pattern Picker & Live Badge Logic', () => {
     } finally {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
+    }
+  });
+});
+
+describe('Pattern Bucket GPU Fast Paths, Gap Barriers & Wet Tile Compositor', () => {
+  it('runs GPU fast paths with 0 getImageData, handles rid=0 early exit, and expands brick/half_drop tiles', () => {
+    const { state, noop, restore } = installSpyCanvasDoc({ defaultDim: 128 });
+    const patternSources: HTMLCanvasElement[] = [];
+    const layerRects: number[][] = [];
+    const layerDraws: number[][] = [];
+    const layerCtx = {
+      canvas: {},
+      save: noop,
+      restore: noop,
+      setTransform: noop,
+      fillRect: (...args: number[]) => layerRects.push(args),
+      drawImage: (_src: unknown, ...args: number[]) => layerDraws.push(args),
+      createPattern: (src: HTMLCanvasElement) => {
+        patternSources.push(src);
+        return {};
+      },
+      globalCompositeOperation: 'source-over',
+      globalAlpha: 1,
+      fillStyle: '',
+    } as unknown as CanvasRenderingContext2D;
+
+    try {
+      const tile = { width: 32, height: 32, dataset: {} } as unknown as HTMLCanvasElement;
+      expect(
+        applyPatternBucketFill(
+          layerCtx,
+          120,
+          80,
+          10,
+          10,
+          { width: 0, height: 32, dataset: {} } as never,
+          null
+        )
+      ).toBe(false);
+
+      for (const tiling of ['grid', 'brick', 'half_drop'] as const) {
+        expect(
+          applyPatternBucketFill(layerCtx, 120, 80, 10, 10, tile, null, tiling, { layerIsBlank: true })
+        ).toBe(true);
+      }
+      expect(state.getImageCalls).toBe(0);
+      expect(layerRects).toHaveLength(3);
+      expect(patternSources[0]).toBe(tile);
+      expect([patternSources[1].width, patternSources[1].height]).toEqual([32, 64]);
+      expect([patternSources[2].width, patternSources[2].height]).toEqual([64, 32]);
+
+      const map = buildRegionIdMap(new Uint8ClampedArray(64 * 64 * 4), 64, 64);
+      const clipMask = {
+        canvas: { width: 20, height: 24 } as HTMLCanvasElement,
+        offsetX: 12,
+        offsetY: 18,
+        width: 20,
+        height: 24,
+      };
+      const beforeStaging = state.created.length;
+      expect(applyPatternBucketFill(layerCtx, 64, 64, 20, 24, tile, map, 'grid', { clipMask })).toBe(true);
+      expect(state.getImageCalls).toBe(0);
+      expect(state.ops).toContain('source-in');
+      expect(state.translates).toContainEqual([-12, -18]);
+      expect(layerDraws[0]).toEqual([0, 0, 20, 24, 12, 18, 20, 24]);
+      expect(state.created[beforeStaging].width).toBe(0);
+
+      const wallMap = buildRegionIdMap(new Uint8ClampedArray(32 * 32 * 4).fill(255), 32, 32);
+      const countBeforeWall = state.created.length;
+      expect(applyPatternBucketFill(layerCtx, 32, 32, 16, 16, tile, wallMap, 'grid')).toBe(false);
+      expect(state.created.length).toBe(countBeforeWall);
+      expect(state.getImageCalls).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it('closes 1px horizontal/vertical gaps and enforces alpha-48 white barriers in freehand pattern fill', () => {
+    const w = 36;
+    const pat = new Uint8ClampedArray([
+      238, 50, 51, 255, 0, 174, 239, 255, 255, 200, 0, 255, 43, 36, 29, 255,
+    ]);
+    const makeWhiteBox = (alpha: number, gapWidth: number) => {
+      const buf = new Uint8ClampedArray(w * w * 4);
+      const setPx = (x: number, y: number) => {
+        const p = (y * w + x) * 4;
+        buf[p] = 255;
+        buf[p + 1] = 255;
+        buf[p + 2] = 255;
+        buf[p + 3] = alpha;
+      };
+      for (let i = 8; i <= 28; i++) {
+        if (i >= 18 && i < 18 + gapWidth) continue;
+        setPx(i, 8);
+        setPx(i, 28);
+        setPx(8, i);
+        setPx(28, i);
+      }
+      return buf;
+    };
+    const sealed = makeWhiteBox(FREEHAND_GAP_CLOSE_ALPHA, 1);
+    expect(fillFreehandRegionWithPatternRgba(sealed, w, w, 18, 18, pat, 2, 2)).toBe(true);
+    expect(sealed[(18 * w + 18) * 4 + 3]).toBe(255);
+    expect(sealed[(2 * w + 2) * 4 + 3]).toBe(0);
+
+    const leakedGap = makeWhiteBox(FREEHAND_GAP_CLOSE_ALPHA, 2);
+    expect(fillFreehandRegionWithPatternRgba(leakedGap, w, w, 18, 18, pat, 2, 2)).toBe(true);
+    expect(leakedGap[(2 * w + 2) * 4 + 3]).toBe(255);
+
+    const faint = makeWhiteBox(FREEHAND_GAP_CLOSE_ALPHA - 1, 0);
+    expect(fillFreehandRegionWithPatternRgba(faint, w, w, 18, 18, pat, 2, 2)).toBe(true);
+    expect(faint[(2 * w + 2) * 4 + 3]).toBe(255);
+  });
+
+  it('stamps renderPatternBrushDab sprites and composites world-aligned pattern wet tiles with cleanup', () => {
+    const { state, noop, restore } = installSpyCanvasDoc({ defaultDim: 128 });
+    try {
+      const dabDraws: number[][] = [];
+      const dabCtx = {
+        save: noop,
+        restore: noop,
+        drawImage: (_s: unknown, ...a: number[]) => dabDraws.push(a),
+      } as unknown as CanvasRenderingContext2D;
+      const sampleDab = { x: 50, y: 60, p: 0.5, t: 0, a: 0, arcDist: 0, velocityPxPerMs: 0 };
+      renderPatternBrushDab(dabCtx, sampleDab, 50, 60, '#EE3233', 16, 1, null);
+      expect(dabDraws).toEqual([[34, 44, 32, 32]]);
+
+      let arcCalls = 0;
+      const fallbackCtx = {
+        save: noop,
+        restore: noop,
+        beginPath: noop,
+        arc: () => (arcCalls += 1),
+        fill: noop,
+      } as unknown as CanvasRenderingContext2D;
+      renderPatternBrushDab(fallbackCtx, sampleDab, 50, 60, '#EE3233', 16, 1, null);
+      expect(arcCalls).toBe(1);
+
+      const targetDraws: Array<[number, number, number]> = [];
+      const targetCtx = {
+        save: noop,
+        restore: noop,
+        globalAlpha: 1,
+        globalCompositeOperation: 'source-over',
+        drawImage: function (this: { globalAlpha: number }, _s: unknown, x: number, y: number) {
+          targetDraws.push([x, y, this.globalAlpha]);
+        },
+      } as unknown as CanvasRenderingContext2D;
+      const tileCanvas = { width: WET_TILE_SIZE, height: WET_TILE_SIZE } as HTMLCanvasElement;
+      const patTile = { width: 64, height: 64 } as HTMLCanvasElement;
+
+      compositePatternWetTile({
+        tileCanvas,
+        tx: 2,
+        ty: 3,
+        targetCtx,
+        patternTile: patTile,
+        color: '#000',
+        alpha: 0.8,
+      });
+      compositePatternWetTile({
+        tileCanvas,
+        tx: 1,
+        ty: 0,
+        targetCtx,
+        patternTile: patTile,
+        color: '#000',
+        alpha: 0.6,
+      });
+      expect(state.createPatternCalls).toBe(1);
+      expect(state.ops).toContain('source-in');
+      expect(state.translates).toContainEqual([-2 * WET_TILE_SIZE, -3 * WET_TILE_SIZE]);
+      expect(targetDraws).toEqual([
+        [2 * WET_TILE_SIZE, 3 * WET_TILE_SIZE, 0.8],
+        [WET_TILE_SIZE, 0, 0.6],
+      ]);
+
+      compositePatternWetTile({
+        tileCanvas,
+        tx: 0,
+        ty: 0,
+        targetCtx,
+        patternTile: null,
+        color: '#FF0000',
+        alpha: 1,
+        clipMask: { canvas: patTile, offsetX: 300, offsetY: 300, width: 64, height: 64 },
+      });
+      expect(targetDraws).toHaveLength(2);
+      disposePatternWetCaches();
+      expect(state.created.every((c) => c.width === 0 && c.height === 0)).toBe(true);
+    } finally {
+      disposePatternWetCaches();
+      restore();
     }
   });
 });

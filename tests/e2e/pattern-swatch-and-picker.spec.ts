@@ -111,7 +111,11 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
     const patRailBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
     await patRailBtn.click();
     await patRailBtn.click();
-    await page.locator('#btn-pattern-page-prev').isEnabled();
+    await expect(page.locator('#brush-popover')).toBeVisible();
+    await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('1 / 2');
+    await expect(page.locator('#btn-pattern-page-prev')).toBeDisabled();
+    await expect(page.locator('#btn-pattern-page-next')).toBeEnabled();
+    await expect(page.locator('#btn-brush-pattern-maker')).toBeVisible();
     await page.locator('#btn-brush-pattern-maker').click();
     await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
 
@@ -169,6 +173,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
       await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
       await page.locator(`[data-pattern-bg="${tint}"]`).click();
       await page.locator('#btn-pattern-commit').click();
+      await expect(page.locator('#pattern-studio-dialog')).not.toHaveAttribute('open');
     }
     await patRailBtn.click();
     await expect(page.locator('#brush-pattern-page-indicator')).toHaveText('1 / 2');

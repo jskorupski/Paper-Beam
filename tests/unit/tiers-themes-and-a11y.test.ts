@@ -41,8 +41,19 @@ import { getSafeDowngradedLayerIndex, TIER_HOLD_MS } from '../../src/ui/tier-con
 function createMockCtx(pixelRgba: [number, number, number, number]): {
   ctx: CanvasRenderingContext2D;
   sampledWidths: number[];
+  counts: {
+    save: number;
+    restore: number;
+    fill: number;
+    stroke: number;
+    arc: number;
+    ellipse: number;
+    radialGrad: number;
+    lineTo: number;
+  };
 } {
   const sampledWidths: number[] = [];
+  const counts = { save: 0, restore: 0, fill: 0, stroke: 0, arc: 0, ellipse: 0, radialGrad: 0, lineTo: 0 };
   const gradient = { addColorStop: () => undefined };
   const mockCtx = {
     canvas: { width: 400, height: 400 },
@@ -51,24 +62,43 @@ function createMockCtx(pixelRgba: [number, number, number, number]): {
     fillStyle: '#000000',
     strokeStyle: '#000000',
     lineWidth: 1,
-    save: () => undefined,
-    restore: () => undefined,
+    lineCap: 'butt',
+    lineJoin: 'miter',
+    save: () => {
+      counts.save += 1;
+    },
+    restore: () => {
+      counts.restore += 1;
+    },
     translate: () => undefined,
     rotate: () => undefined,
     beginPath: () => undefined,
-    arc: () => undefined,
-    ellipse: () => undefined,
+    arc: () => {
+      counts.arc += 1;
+    },
+    ellipse: () => {
+      counts.ellipse += 1;
+    },
     moveTo: () => undefined,
-    lineTo: () => undefined,
-    fill: () => undefined,
-    stroke: () => undefined,
+    lineTo: () => {
+      counts.lineTo += 1;
+    },
+    fill: () => {
+      counts.fill += 1;
+    },
+    stroke: () => {
+      counts.stroke += 1;
+    },
     clip: () => undefined,
     fillRect: () => undefined,
     drawImage: (_src: unknown, _sx: number, _sy: number, sw?: number) => {
       if (typeof sw === 'number') sampledWidths.push(sw);
     },
     createPattern: () => null,
-    createRadialGradient: () => gradient,
+    createRadialGradient: () => {
+      counts.radialGrad += 1;
+      return gradient;
+    },
     getImageData: (_x: number, _y: number, w: number, h: number) => {
       sampledWidths.push(w);
       const data = new Uint8ClampedArray(w * h * 4);
@@ -81,7 +111,7 @@ function createMockCtx(pixelRgba: [number, number, number, number]): {
       return { data, width: w, height: h };
     },
   };
-  return { ctx: mockCtx as unknown as CanvasRenderingContext2D, sampledWidths };
+  return { ctx: mockCtx as unknown as CanvasRenderingContext2D, sampledWidths, counts };
 }
 
 describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring', () => {
@@ -136,16 +166,41 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
       velocityPxPerMs: 0.4,
     };
 
-    for (const tool of ['chalk', 'spray', 'fineliner', 'pattern_brush'] as const) {
-      renderAdvancedBrushDab(opaque.ctx, dab, {
+    const runAdv = (
+      tool: 'chalk' | 'spray' | 'fineliner' | 'pattern_brush',
+      extra: { prevX?: number; prevY?: number } = {}
+    ) => {
+      const m = createMockCtx([39, 93, 173, 255]);
+      renderAdvancedBrushDab(m.ctx, dab, {
         tool,
         color: '#275DAD',
         sizePx: 32,
         opacity: 0.85,
         strokeSeed: 1337,
         dabIndex: 2,
+        ...extra,
       });
-    }
+      expect(m.counts.save).toBe(m.counts.restore);
+      return m;
+    };
+    const chalk = runAdv('chalk');
+    expect(chalk.counts.ellipse).toBeGreaterThanOrEqual(1);
+    expect(chalk.counts.arc).toBeGreaterThanOrEqual(8);
+    expect(chalk.counts.fill).toBeGreaterThanOrEqual(2);
+
+    const spray = runAdv('spray');
+    expect(spray.counts).toMatchObject({ radialGrad: 1, arc: 1, fill: 1 });
+
+    const finelinerDot = runAdv('fineliner');
+    expect(finelinerDot.counts).toMatchObject({ arc: 1, fill: 1, stroke: 0 });
+
+    const finelinerSeg = runAdv('fineliner', { prevX: 112, prevY: 116 });
+    expect(finelinerSeg.counts).toMatchObject({ lineTo: 1, stroke: 1 });
+    expect(finelinerSeg.ctx.lineCap).toBe('round');
+    expect(finelinerSeg.ctx.lineWidth).toBeGreaterThan(2);
+
+    const pattern = runAdv('pattern_brush');
+    expect(pattern.counts).toMatchObject({ arc: 1, fill: 1 });
 
     // Even with an oversized 240px brush, smudge patch width never exceeds 2 * MAX_SMUDGE_RADIUS_PX (96px)
     const smudgeMock = createMockCtx([39, 93, 173, 255]);

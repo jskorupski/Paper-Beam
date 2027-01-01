@@ -465,12 +465,24 @@ describe('Wave 5 Performance, 120Hz Rendering & Memory Optimizations', () => {
       expect(s1).not.toBeNull();
       expect(s1).toBe(s2);
 
-      // Verify bounded LRU eviction beyond 16 entries
-      const firstCreated = env.createdCanvases;
+      // Verify bounded 16-entry LRU eviction: 20 unique fineliner tints evict s1 + oldest 4 fineliners (width/height = 0)
+      const fineliners: Array<HTMLCanvasElement | null> = [];
       for (let i = 0; i < 20; i++) {
-        getSoftRadialSprite('fineliner', `#${String(i).padStart(6, '1')}`);
+        fineliners.push(getSoftRadialSprite('fineliner', `#${(0x100000 + i).toString(16)}`));
       }
-      expect(env.createdCanvases).toBeGreaterThan(firstCreated);
+      expect(s1?.width).toBe(0);
+      expect(s1?.height).toBe(0);
+      for (let i = 0; i < 4; i++) expect(fineliners[i]?.width).toBe(0);
+      for (let i = 4; i < 20; i++) expect(fineliners[i]?.width).toBe(128);
+      // Surviving 16 entries hit cache with 0 allocs; touching #100004 promotes it to MRU so #100005 evicts next
+      const beforeHits = env.createdCanvases;
+      expect(getSoftRadialSprite('fineliner', '#100004')).toBe(fineliners[4]);
+      expect(env.createdCanvases).toBe(beforeHits);
+      const s1Rebuilt = getSoftRadialSprite('marker', '#EE3233');
+      expect(s1Rebuilt).not.toBeNull();
+      expect(s1Rebuilt).not.toBe(s1);
+      expect(fineliners[4]?.width).toBe(128);
+      expect(fineliners[5]?.width).toBe(0);
 
       // Soft Marker + Soft Fineliner stamp via drawImage with ZERO per-dab createRadialGradient on targetCtx
       const targetCounters = { getImageDataCalls: 0, drawImageCalls: 0, radialGradientCalls: 0 };

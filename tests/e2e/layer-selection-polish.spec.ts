@@ -48,13 +48,19 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'mint');
     await drawFraction(page, 0.5, 0.5, 0.51, 0.51);
-    await page.waitForTimeout(150);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount() ?? Promise.resolve(0)))
+      .toBeGreaterThanOrEqual(1);
+    await waitForLayoutSettle(page);
 
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(0));
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'cobalt');
     await drawFraction(page, 0.25, 0.25, 0.4, 0.25);
-    await page.waitForTimeout(350);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount() ?? Promise.resolve(0)))
+      .toBeGreaterThanOrEqual(2);
+    await waitForLayoutSettle(page);
 
     const savedId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(0);

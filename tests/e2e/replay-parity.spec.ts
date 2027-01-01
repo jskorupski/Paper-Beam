@@ -236,6 +236,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await waitForStudioReady(page);
     const pSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(pSheet).not.toBeNull();
     if (!pSheet) return;
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'cobalt');
@@ -248,8 +249,16 @@ test.describe('Movie Replay & Persistence Parity', () => {
       8
     );
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return false;
+      const dims = dbg.getDimensions();
+      const sheet = dbg.getSheetClientRect?.();
+      return dims.width > dims.height && Boolean(sheet && sheet.width > sheet.height);
+    });
+    await waitForLayoutSettle(page);
     const lSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(lSheet).not.toBeNull();
     if (!lSheet) return;
     await selectSwatch(page, 'vermilion');
     await dragStroke(

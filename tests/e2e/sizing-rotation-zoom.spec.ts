@@ -1,12 +1,36 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
+import { waitForLayoutSettle } from './helpers/studio-e2e-helpers';
 
-async function waitForReady(page: import('@playwright/test').Page): Promise<void> {
+async function waitForReady(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#app-shell[data-restored="true"]');
   await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
+  await waitForLayoutSettle(page);
+}
+
+async function waitForStoredCommands(page: Page, minCount: number): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount() ?? Promise.resolve(0)))
+    .toBeGreaterThanOrEqual(minCount);
+}
+
+async function waitForAspectSynced(page: Page, orientation?: 'portrait' | 'landscape'): Promise<void> {
+  await page.waitForFunction((orient) => {
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!c || !dbg || c.clientWidth <= 20 || c.clientHeight <= 20 || c.width <= 20 || c.height <= 20) {
+      return false;
+    }
+    const domAr = c.clientWidth / c.clientHeight;
+    const backAr = c.width / c.height;
+    const drift = Math.abs(backAr - domAr) / Math.max(domAr, backAr);
+    if (drift >= 0.02) return false;
+    const dims = dbg.getDimensions();
+    if (orient === 'landscape') return dims.width > dims.height && c.clientWidth > c.clientHeight;
+    if (orient === 'portrait') return dims.height > dims.width && c.clientHeight > c.clientWidth;
+    return true;
+  }, orientation);
+  await waitForLayoutSettle(page);
 }
 
 test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regressions', () => {
@@ -25,7 +49,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.5, { steps: 4 });
     await page.mouse.up();
-    await page.waitForTimeout(80);
+    await waitForStoredCommands(page, 1);
 
     await page.evaluate(() => {
       window.__STUDIO_DEBUG__?.setOrientation('portrait');
@@ -34,32 +58,43 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.54, { steps: 4 });
     await page.mouse.up();
-    await page.waitForTimeout(180);
+    await waitForStoredCommands(page, 2);
+
+    const readRawIdbDims = () =>
+      page.evaluate(async () => {
+        const id = window.__STUDIO_DEBUG__?.getActiveArtworkId?.();
+        if (!id) return null;
+        return new Promise<{ width: number; height: number } | null>((resolve) => {
+          const req = indexedDB.open('DrawingStudioDB');
+          req.onsuccess = () => {
+            const tx = req.result.transaction('artworks', 'readonly');
+            const g = tx.objectStore('artworks').get(id);
+            g.onsuccess = () => resolve(g.result ? { width: g.result.width, height: g.result.height } : null);
+            g.onerror = () => resolve(null);
+          };
+          req.onerror = () => resolve(null);
+        });
+      });
+    await expect.poll(readRawIdbDims).toEqual({ width: 1200, height: 1600 });
 
     // Reload: auto-fills viewport visually without mutating IDB dimensions from 1200x1600
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-    await page.waitForTimeout(200);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const d = window.__STUDIO_DEBUG__?.getDimensions();
+          return d ? d.height / Math.max(1, d.width) : 0;
+        })
+      )
+      .toBeGreaterThan(1.85);
+    await waitForLayoutSettle(page);
 
     const dims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     expect(dims).not.toEqual({ width: 1200, height: 1600 });
     expect((dims?.height ?? 0) / Math.max(1, dims?.width ?? 1)).toBeGreaterThan(1.85);
-    const idbMeta = await page.evaluate(async () => {
-      const id = window.__STUDIO_DEBUG__?.getActiveArtworkId?.();
-      if (!id) return null;
-      return new Promise<{ width: number; height: number } | null>((resolve) => {
-        const req = indexedDB.open('DrawingStudioDB');
-        req.onsuccess = () => {
-          const tx = req.result.transaction('artworks', 'readonly');
-          const g = tx.objectStore('artworks').get(id);
-          g.onsuccess = () => resolve(g.result ? { width: g.result.width, height: g.result.height } : null);
-          g.onerror = () => resolve(null);
-        };
-        req.onerror = () => resolve(null);
-      });
-    });
-    expect(idbMeta).toEqual({ width: 1200, height: 1600 });
+    expect(await readRawIdbDims()).toEqual({ width: 1200, height: 1600 });
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
     await expect(page.locator('#btn-phone-zoom')).toBeHidden();
 
@@ -67,17 +102,21 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-zoom').click();
     await page.locator('#btn-close-desk-menu').click();
-    await page.waitForTimeout(300);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
+      .toBeGreaterThan(1.9);
+    await expect(page.locator('#btn-phone-zoom')).toBeVisible();
+    await expect(page.locator('#zoom-label')).toHaveText('Fit All');
+    await waitForLayoutSettle(page);
 
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1)).toBeGreaterThan(1.9);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual(dims);
-    await expect(page.locator('#btn-phone-zoom')).toBeVisible();
-    await expect(page.locator('#zoom-label')).toHaveText('Fit All');
 
     // Tapping Fit All returns cleanly to 1x and hides #btn-phone-zoom
     await page.locator('#btn-phone-zoom').click();
-    await page.waitForTimeout(120);
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 9))
+      .toBeLessThanOrEqual(1.01);
     await expect(page.locator('#btn-phone-zoom')).toBeHidden();
   });
 
@@ -107,21 +146,29 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.locator('#btn-quick-new-sheet').click();
     await page.locator('.coloring-card-btn[data-page-id="animals-puppy"]').click();
     await expect(page.locator('#btn-stay-inside')).toBeVisible();
-    await page.waitForTimeout(80);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? null))
+      .toBe('animals-puppy');
+    await waitForLayoutSettle(page);
     await page.locator('#btn-quick-new-sheet').click();
     await page.locator('.coloring-card-btn[data-page-id="animals-puppy"]').click();
     await expect(page.locator('#btn-stay-inside')).toBeVisible();
-    await page.waitForTimeout(80);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? null))
+      .toBe('animals-puppy');
+    await waitForLayoutSettle(page);
 
     await assertCanvasNotStretched('portrait-coloring-cached');
     // Draw a stroke first so artwork persists & exports, then check stored coloringLayout aspect
-    const box = await page.locator('#studio-canvas').boundingBox();
-    if (!box) return;
-    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    const sheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(sheet).not.toBeNull();
+    if (!sheet) return;
+    await page.mouse.move(sheet.left + sheet.width * 0.5, sheet.top + sheet.height * 0.5);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.56, box.y + box.height * 0.56, { steps: 4 });
+    await page.mouse.move(sheet.left + sheet.width * 0.56, sheet.top + sheet.height * 0.56, { steps: 4 });
     await page.mouse.up();
-    await page.waitForTimeout(150);
+    await waitForStoredCommands(page, 1);
+    await waitForLayoutSettle(page);
 
     const placementCheck = await page.evaluate(async () => {
       const dims = window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 1, height: 1 };
@@ -147,26 +194,30 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
       };
     });
     // Decision 2: adaptive full-bleed coloring matches active sheet aspect ratio with zero stretch
-    expect(placementCheck?.framing).toBe('adaptive');
-    expect(placementCheck?.sourceMatchesDraw).toBe(true);
-    expect(Math.abs((placementCheck?.placementAr ?? 0) - (placementCheck?.sheetAr ?? 1))).toBeLessThan(0.03);
+    expect(placementCheck).not.toBeNull();
+    if (!placementCheck) return;
+    expect(placementCheck.framing).toBe('adaptive');
+    expect(placementCheck.sourceMatchesDraw).toBe(true);
+    expect(Math.abs(placementCheck.placementAr - placementCheck.sheetAr)).toBeLessThan(0.03);
 
     // Rotate P -> L -> P, then rotate while Gallery dialog is open and close it
 
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(160);
+    await waitForAspectSynced(page, 'landscape');
     await assertCanvasNotStretched('landscape-after-rotate');
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(160);
+    await waitForAspectSynced(page, 'portrait');
     await assertCanvasNotStretched('portrait-after-roundtrip');
 
     await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
     await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(140);
+    await page.waitForFunction(() => window.innerWidth === 844 && window.innerHeight === 390);
+    await waitForLayoutSettle(page);
     await page.locator('#btn-close-gallery').click();
-    await page.waitForTimeout(160);
+    await expect(page.locator('#gallery-dialog[open]')).toBeHidden();
+    await waitForAspectSynced(page, 'landscape');
     await assertCanvasNotStretched('landscape-after-dialog-close');
   });
 
@@ -184,24 +235,25 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.52, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(160);
+    await waitForStoredCommands(page, 1);
+    await waitForLayoutSettle(page);
 
     const originDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     const originHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
     // Rotate to landscape WITHOUT making any new mark
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(200);
+    await waitForAspectSynced(page, 'landscape');
     const expandedDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     expect(expandedDims?.width ?? 0).toBeGreaterThan(expandedDims?.height ?? 9999);
 
     // Reload back in portrait -> original portrait dimensions & pixels remain completely uncorrupted in IDB
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(100);
+    await waitForAspectSynced(page, 'portrait');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-    await page.waitForTimeout(140);
+    await waitForAspectSynced(page, 'portrait');
 
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual(originDims);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(originHash);
@@ -264,9 +316,10 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
       { width: 1280, height: 800 },
     ]) {
       await page.setViewportSize(vp);
-      await page.waitForTimeout(20);
+      await waitForLayoutSettle(page);
     }
-    await page.waitForTimeout(200);
+    await page.waitForFunction(() => window.innerWidth === 1280 && window.innerHeight === 800);
+    await waitForAspectSynced(page, 'landscape');
 
     // Immediately verify zero CSS/backing aspect stretch and that diagonal mark survived unclipped
     const afterMetrics = await page.evaluate(() => {
@@ -298,7 +351,10 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.mouse.down();
     await page.mouse.move(hitX + 10, hitY, { steps: 3 });
     await page.mouse.up();
-    await page.waitForTimeout(40);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0))
+      .toBeGreaterThanOrEqual(2);
+    await waitForLayoutSettle(page);
 
     const paintedPixel = await page.evaluate(() => {
       const dbg = window.__STUDIO_DEBUG__;
@@ -349,7 +405,8 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
       await waitForReady(page);
       await page.locator('#btn-quick-new-sheet').click();
       await page.locator('.sheet-choice-blank').click();
-      await page.waitForTimeout(80);
+      await expect(page.locator('#coloring-picker-dialog[open]')).toBeHidden();
+      await waitForAspectSynced(page, 'portrait');
 
       const box = await page.locator('#studio-canvas').boundingBox();
       expect(box, tr.label).not.toBeNull();
@@ -358,18 +415,24 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 0.65, box.y + box.height * 0.65, { steps: 5 });
       await page.mouse.up();
-      await page.waitForTimeout(180);
+      await waitForStoredCommands(page, 1);
+      await waitForLayoutSettle(page);
 
       const savedDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
       expect(savedDims, tr.label).toBeTruthy();
+      await expect.poll(readIdbDims).toEqual(savedDims);
 
       await page.setViewportSize(tr.loadVp);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#app-shell[data-restored="true"]');
       await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-      await page.evaluate(
-        () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-      );
+      await expect
+        .poll(async () => {
+          const m = await readSheetFillMetrics();
+          return Boolean(m && m.sheetInset === 'false' && m.gapX <= 2 && m.gapY <= 2);
+        })
+        .toBe(true);
+      await waitForLayoutSettle(page);
 
       const loaded = await readSheetFillMetrics();
       expect(loaded?.sheetInset, `${tr.label} sheetInset`).toBe('false');
@@ -386,7 +449,8 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.setViewportSize({ width: 412, height: 915 });
     await waitForReady(page);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
-    await page.waitForTimeout(60);
+    await expect(page.locator('#app-shell')).toHaveAttribute('data-tier', 'studio');
+    await waitForLayoutSettle(page);
 
     // Paint a bold vermilion vertical stroke extending down into the lower portrait sheet (y > 880)
     await page.locator('#btn-color-pot').click();
@@ -398,26 +462,30 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.88, { steps: 10 });
     await page.mouse.up();
-    await page.waitForTimeout(200);
+    await waitForStoredCommands(page, 1);
+    await waitForLayoutSettle(page);
 
     const originDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     expect(originDims).toEqual({ width: 960, height: 2000 });
 
     // Rotate to landscape WITHOUT drawing, switch to Layer 2 (persistSceneMetaOnly), and trigger visibilitychange
     await page.setViewportSize({ width: 915, height: 412 });
-    await page.waitForTimeout(220);
+    await waitForAspectSynced(page, 'landscape');
     const transientDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     expect(transientDims?.width ?? 0).toBeGreaterThan(transientDims?.height ?? 9999);
 
     await page.locator('#btn-layers').click();
     await page.locator('#layers-popover .layer-select-btn[aria-label="Layer 2"]').click();
-    await page.waitForTimeout(160);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex() ?? -1))
+      .toBe(1);
+    await waitForLayoutSettle(page);
 
     await page.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    await page.waitForTimeout(180);
+    await waitForLayoutSettle(page);
 
     const prefsDims = await page.evaluate(() => {
       const raw = window.localStorage.getItem('paperbeam.prefs.v1');
@@ -429,11 +497,11 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
 
     // Rotate back to portrait and reload: portrait dims and lower-sheet pixels (y ~ 1686) must survive intact
     await page.setViewportSize({ width: 412, height: 915 });
-    await page.waitForTimeout(120);
+    await waitForAspectSynced(page, 'portrait');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
     await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-    await page.waitForTimeout(160);
+    await waitForAspectSynced(page, 'portrait');
 
     const restored = await page.evaluate(() => {
       const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
@@ -464,26 +532,30 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
         await page.mouse.down();
         await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, { steps: 4 });
         await page.mouse.up();
-        await page.waitForTimeout(120);
+        await waitForStoredCommands(page, 1);
+        await waitForLayoutSettle(page);
       }
 
       await page.locator('#btn-desk-menu').click();
       await page.locator('#btn-desk-zoom').click();
       await page.locator('#btn-close-desk-menu').click();
-      await page.waitForTimeout(140);
-
-      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1)).toBeGreaterThan(1.9);
+      await expect
+        .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
+        .toBeGreaterThan(1.9);
       await expect(page.locator('#pan-rail-h')).toBeVisible();
       await expect(page.locator('#pan-rail-v')).toBeVisible();
+      await waitForLayoutSettle(page);
 
       await page.locator('#btn-quick-new-sheet').click();
       await page.locator('.sheet-choice-blank').click();
-      await page.waitForTimeout(140);
-
-      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
+      await expect(page.locator('#coloring-picker-dialog[open]')).toBeHidden();
+      await expect
+        .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 9))
+        .toBeLessThanOrEqual(1.01);
       await expect(page.locator('#pan-rail-h')).toBeHidden();
       await expect(page.locator('#pan-rail-v')).toBeHidden();
       await expect(page.locator('#btn-phone-zoom')).toBeHidden();
+      await waitForLayoutSettle(page);
       expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual({
         width: 960,
         height: 2000,
@@ -504,18 +576,22 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     await page.locator('#btn-color-pot').click();
     await page.locator('[data-swatch-id="vermilion"]').first().click();
     const s0 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    expect(s0).not.toBeNull();
     if (!s0) return;
     await page.mouse.move(s0.left + s0.width * 0.3, s0.top + s0.height * 0.5);
     await page.mouse.down();
     await page.mouse.move(s0.left + s0.width * 0.7, s0.top + s0.height * 0.5, { steps: 5 });
     await page.mouse.up();
-    await page.waitForTimeout(80);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0))
+      .toBeGreaterThanOrEqual(1);
+    await waitForLayoutSettle(page);
     // Clear -> Rotate -> Undo restores vermilion mark across landscape sheet
     await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(200);
+    await waitForAspectSynced(page, 'landscape');
     await page.locator('#btn-undo').click();
-    await page.waitForTimeout(140);
+    await waitForLayoutSettle(page);
     const restoredPx = await page.evaluate(() => {
       const dbg = window.__STUDIO_DEBUG__;
       if (!dbg) return [0, 0, 0, 0];
@@ -526,49 +602,58 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
 
     // Phone portrait floating sticker drawer must NOT resize #studio-canvas backing height
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(180);
+    await waitForAspectSynced(page, 'portrait');
     const beforeDrawer = await page.evaluate(() => {
       const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
       return c ? { w: c.width, h: c.height } : null;
     });
+    expect(beforeDrawer).not.toBeNull();
     await page.locator('#btn-dock-addons').click();
     await page.locator('#btn-mode-stickers').click();
     await page.locator('#sticker-studio-drawer').waitFor({ state: 'visible' });
-    await page.waitForTimeout(120);
+    await waitForLayoutSettle(page);
     const duringDrawer = await page.evaluate(() => {
       const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
       return c ? { w: c.width, h: c.height } : null;
     });
     expect(duringDrawer).toEqual(beforeDrawer);
     await page.locator('#btn-close-sticker-studio').click();
+    await expect(page.locator('#sticker-studio-drawer')).toBeHidden();
 
     // 2x Zoom -> Rotate -> Fit All returns to 1x and auto-fills viewport
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-zoom').click();
     await page.locator('#btn-close-desk-menu').click();
-    await page.waitForTimeout(120);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
+      .toBeGreaterThan(1.9);
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(180);
-    if (await page.locator('#btn-phone-zoom').isVisible()) {
-      await page.locator('#btn-phone-zoom').click();
-      await page.waitForTimeout(120);
-    }
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 9)).toBeLessThanOrEqual(1.01);
+    await page.waitForFunction(() => window.innerWidth === 844 && window.innerHeight === 390);
+    await waitForLayoutSettle(page);
+    await expect(page.locator('#btn-phone-zoom')).toBeVisible();
+    await page.locator('#btn-phone-zoom').click();
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 9))
+      .toBeLessThanOrEqual(1.01);
 
     // Compact split tablet (744x820) auto-fills with zero stretch
     await page.setViewportSize({ width: 744, height: 820 });
-    await page.waitForTimeout(180);
-    const splitMetrics = await page.evaluate(() => {
-      const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
-      const sheet = window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null;
-      if (!c || !sheet || c.height <= 0 || c.clientHeight <= 0) return { fill: 0, drift: 1 };
-      const cr = c.getBoundingClientRect();
-      return {
-        fill: Math.min(sheet.width / Math.max(1, cr.width), sheet.height / Math.max(1, cr.height)),
-        drift:
-          Math.abs(c.clientWidth / c.clientHeight - c.width / c.height) / Math.max(0.01, c.width / c.height),
-      };
-    });
+    await waitForAspectSynced(page, 'portrait');
+    const readSplitMetrics = () =>
+      page.evaluate(() => {
+        const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+        const sheet = window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null;
+        if (!c || !sheet || c.height <= 0 || c.clientHeight <= 0) return { fill: 0, drift: 1 };
+        const cr = c.getBoundingClientRect();
+        return {
+          fill: Math.min(sheet.width / Math.max(1, cr.width), sheet.height / Math.max(1, cr.height)),
+          drift:
+            Math.abs(c.clientWidth / c.clientHeight - c.width / c.height) /
+            Math.max(0.01, c.width / c.height),
+        };
+      });
+    await expect.poll(async () => (await readSplitMetrics()).fill).toBeGreaterThanOrEqual(0.94);
+    const splitMetrics = await readSplitMetrics();
     expect(splitMetrics.fill).toBeGreaterThanOrEqual(0.94);
     expect(splitMetrics.drift).toBeLessThanOrEqual(0.025);
   });

@@ -27,9 +27,14 @@ import {
 import { getShapeSymmetryBoundsList, renderShapeCommand } from '../../src/core/shapes';
 import type { SymmetryMode } from '../../src/core/types';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
+import { ColoringLayerController } from '../../src/render/coloring-layer-controller';
+import { compositeDisplayFrame } from '../../src/render/display-compositor';
 import { encodeFoldPaperStyle, parseFoldPaperStyle } from '../../src/render/fold-renderer';
+import { ReplayStrokeAnimator } from '../../src/render/replay-stroke-animator';
+import { promoteConcurrentDryPeersOp } from '../../src/render/stack-command-ops';
 import {
   DirtyRectTracker,
+  expandDirtyBounds,
   trackStrokeBeginDirty,
   trackStrokeExtendDirty,
 } from '../../src/render/stack-dirty-rect';
@@ -38,7 +43,20 @@ import {
   allocateDryStrokeUndoSession,
   snapshotDryStrokeUndoArea,
 } from '../../src/render/stack-tile-ops';
-import { createActiveStrokeState } from '../../src/render/stroke-executor';
+import {
+  markCommandLayerHasPixels,
+  stackBeginStrokeWithUndo,
+  stackCancelStrokeWithUndo,
+  stackEndStrokeWithUndo,
+  stackExtendStrokeWithUndo,
+  stackRunTileUndoOrRedoWithCtx,
+} from '../../src/render/stack-undo-wrappers';
+import {
+  type ActiveStrokeState,
+  buildStrokeCommandFromActive,
+  createActiveStrokeState,
+  replayStrokeCommand,
+} from '../../src/render/stroke-executor';
 import {
   hasActiveSymmetricStroke,
   SYMMETRY_GUIDE_FADE_IN_MS,
@@ -47,6 +65,14 @@ import {
   SymmetryGuideFadeController,
 } from '../../src/render/symmetry-guide-fade';
 import { packTileKey, WetTilePool } from '../../src/render/wet-tile-pool';
+import {
+  createMinimalStackHarness,
+  createPixelMockCanvas,
+  makeEmptyScene,
+  makeMinimalCompositeInput,
+  makeSixWedgeMap,
+  noop,
+} from './canvas-test-helpers';
 
 describe('Symmetry Transforms & Studio Tier Isolation', () => {
   it('enforces exact tier progression for Fold-Cut and Symmetry modes', () => {
@@ -177,23 +203,16 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
 
   it('captures per-arm dry CoW Undo tiles and multi-rect symmetry dirty bounds without full-canvas stalls', () => {
     const mockCtx = {
-      save: () => undefined,
-      restore: () => undefined,
-      setTransform: () => undefined,
-      clearRect: () => undefined,
-      drawImage: () => undefined,
+      save: noop,
+      restore: noop,
+      setTransform: noop,
+      clearRect: noop,
+      drawImage: noop,
       getImageData: () => ({ data: new Uint8ClampedArray(128 * 128 * 4), width: 128, height: 128 }),
     };
     const layer = { width: 1600, height: 1200, getContext: () => mockCtx } as unknown as HTMLCanvasElement;
     const sess: ActiveStrokeUndoSession = {
-      beforeScene: {
-        paperId: 'warm_ivory',
-        coloringPageId: null,
-        lineArtVisible: true,
-        activeLayerIndex: 0,
-        layers: [{ visible: true, opacity: 1, blendMode: 'normal' }],
-        stickers: [],
-      },
+      beforeScene: makeEmptyScene(),
       beforeTilesByKey: new Map(),
       eraseAllLayers: false,
     };
@@ -212,7 +231,6 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
       logicalWidth: 1600,
       logicalHeight: 1200,
     });
-    // Per-arm tile capture touches local tiles around x=200 and x=1400 only (far fewer than full 130-tile union bbox)
     expect(sess.beforeTilesByKey.size).toBeGreaterThanOrEqual(2);
     expect(sess.beforeTilesByKey.size).toBeLessThan(16);
 
@@ -319,14 +337,7 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     const mockLayer = { width: 1200, height: 1200, getContext: () => null } as unknown as HTMLCanvasElement;
     const registry = new CanvasSurfaceRegistry();
     const deferredSess = allocateDryStrokeUndoSession({
-      beforeScene: {
-        paperId: 'warm_ivory',
-        coloringPageId: null,
-        lineArtVisible: true,
-        activeLayerIndex: 0,
-        layers: [{ visible: true, opacity: 1, blendMode: 'normal' }],
-        stickers: [],
-      },
+      beforeScene: makeEmptyScene(),
       eraseAllLayers: false,
       layerHasPixels: [false],
       layers: [mockLayer],
@@ -469,15 +480,15 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     const translates: Array<[number, number]> = [];
     const mockShapeCtx = {
       canvas: { width: 1600, height: 1200 },
-      save: () => {},
-      restore: () => {},
+      save: noop,
+      restore: noop,
       translate: (x: number, y: number) => translates.push([x, y]),
-      rotate: () => {},
-      scale: () => {},
-      beginPath: () => {},
-      ellipse: () => {},
-      fill: () => {},
-      stroke: () => {},
+      rotate: noop,
+      scale: noop,
+      beginPath: noop,
+      ellipse: noop,
+      fill: noop,
+      stroke: noop,
     } as unknown as CanvasRenderingContext2D;
     renderShapeCommand(mockShapeCtx, {
       kind: 'shape',
@@ -499,7 +510,6 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
       [300, 250],
       [1300, 250],
     ]);
-
     expect([...EDGE_SOFTNESS_TOOLS]).toEqual(['marker', 'watercolor', 'spray', 'eraser']);
     expect([...OPACITY_HIDDEN_TOOLS]).toEqual(['bucket', 'eyedropper', 'eraser']);
     expect(BRUSH_SPECS.eraser.isWetComposite).toBe(true);
@@ -534,15 +544,214 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
     tracker.fullFrameDirty = false;
     tracker.onStrokeExtend(stroke, p1, [p2], 1, 'spiral', 0, 1600, 1200, 0, 0);
     const rects = tracker.consumeCompositeRects(true, 1, 'spiral', 0);
-    // Every spiral copy at the midpoint of segment p0->p1 (arcDist=90) must be inside dirty rects (or full-frame)
-    if (rects !== null) {
-      const midCopies = expandSymmetryPoint(1100, 690, 800, 600, 'spiral', 90);
-      for (const cp of midCopies) {
-        const covered = rects.some(
-          (r) => cp.x >= r.minX && cp.x <= r.maxX && cp.y >= r.minY && cp.y <= r.maxY
-        );
-        expect(covered).toBe(true);
+    expect(rects).not.toBeNull();
+    const midCopies = expandSymmetryPoint(1100, 690, 800, 600, 'spiral', 90);
+    for (const cp of midCopies) {
+      const covered = (rects ?? []).some(
+        (r) => cp.x >= r.minX && cp.x <= r.maxX && cp.y >= r.minY && cp.y <= r.maxY
+      );
+      expect(covered).toBe(true);
+    }
+  });
+
+  it('restores dry Spiral multi-segment cancel/undo/redo pixel-exact and keeps blank-layer Eraser layerHasPixels=false', () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = { createElement: () => createPixelMockCanvas() } as unknown as Document;
+    try {
+      const size = 256;
+      const layer = createPixelMockCanvas(size, size);
+      for (let i = 0; i < size * size; i++) layer.buf.set([i & 255, (i >> 3) & 255, 90, 255], i * 4);
+      const baseline = layer.buf.slice();
+      const { ctx, wetPool, layerHasPixels } = createMinimalStackHarness(size, layer, 'spiral');
+      const pts = [
+        { x: 210, y: 128, p: 0.7, t: 0, a: 0, dt: 0 },
+        { x: 200, y: 185, p: 0.7, t: 16, a: 0, dt: 16 },
+        { x: 155, y: 220, p: 0.7, t: 32, a: 0, dt: 16 },
+        { x: 96, y: 220, p: 0.7, t: 48, a: 0, dt: 16 },
+      ];
+      stackBeginStrokeWithUndo(ctx, 1, 0, 'fineliner', 'rainbow', '#EE3233', 12, 1, pts[0]);
+      stackExtendStrokeWithUndo(ctx, 1, [pts[1]]);
+      stackExtendStrokeWithUndo(ctx, 1, [pts[2], pts[3]]);
+      stackCancelStrokeWithUndo(ctx, 1);
+      expect(layer.buf).toEqual(baseline);
+
+      stackBeginStrokeWithUndo(ctx, 2, 0, 'fineliner', 'rainbow', '#EE3233', 12, 1, pts[0]);
+      stackExtendStrokeWithUndo(ctx, 2, [pts[1]]);
+      stackExtendStrokeWithUndo(ctx, 2, [pts[2], pts[3]]);
+      expect(stackEndStrokeWithUndo(ctx, 2, 'studio')).not.toBeNull();
+      expect(layer.buf).not.toEqual(baseline);
+      const painted = layer.buf.slice();
+      expect(stackRunTileUndoOrRedoWithCtx(ctx, 'undo')).toBe(true);
+      expect(layer.buf).toEqual(baseline);
+      expect(stackRunTileUndoOrRedoWithCtx(ctx, 'redo')).toBe(true);
+      expect(layer.buf).toEqual(painted);
+
+      layerHasPixels[0] = false;
+      stackBeginStrokeWithUndo(ctx, 3, 0, 'eraser', 'rainbow', '#000', 24, 1, pts[0]);
+      stackExtendStrokeWithUndo(ctx, 3, [pts[1]]);
+      const eraseCmd = stackEndStrokeWithUndo(ctx, 3, 'studio');
+      expect(eraseCmd).not.toBeNull();
+      expect(layerHasPixels[0]).toBe(false);
+      if (eraseCmd) {
+        const flags = [false];
+        markCommandLayerHasPixels(flags, eraseCmd);
+        expect(flags[0]).toBe(false);
       }
+      wetPool.disposeAll();
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+
+  it('builds No Spill x Symmetry union masks (mirror_x, radial_6) with Replay parity, promotes peers, and filters inverted dirty rects', () => {
+    const prevDoc = globalThis.document;
+    globalThis.document = { createElement: () => createPixelMockCanvas() } as unknown as Document;
+    try {
+      const dim = 120;
+      const map = makeSixWedgeMap(dim);
+      expect(map.regions.length).toBe(6);
+
+      const reg = new CanvasSurfaceRegistry();
+      const coloring = new ColoringLayerController();
+      coloring.setCustomColoringLayer('radial-wedges', {} as HTMLCanvasElement, map, reg);
+      const wetPool = new WetTilePool();
+      const activeStrokes = new Map<number, ActiveStrokeState>();
+      const pt = { x: 86, y: 40, p: 0.7, t: 0, a: 0, dt: 0 };
+      const baseStroke = {
+        slotIndex: 0,
+        layerIndex: 0,
+        tool: 'crayon' as const,
+        subMode: 'rainbow' as const,
+        color: '#EE3233',
+        sizePx: 16,
+        opacity: 1,
+        seed: 1,
+        logicalWidth: dim,
+        logicalHeight: dim,
+        pt,
+        activeStrokes,
+        coloring,
+        registry: reg,
+        wetPool,
+      };
+      const mirrorStroke = createActiveStrokeState({ ...baseStroke, pointerId: 1, symmetry: 'mirror_x' });
+      expect(mirrorStroke.lockedRegionIds).toHaveLength(2);
+      expect(mirrorStroke.clipMask?.surfaceId).toBe('l2-sym-mask');
+
+      const radialStroke = createActiveStrokeState({
+        ...baseStroke,
+        pointerId: 2,
+        slotIndex: 1,
+        seed: 2,
+        symmetry: 'radial_6',
+      });
+      expect(radialStroke.lockedRegionIds).toHaveLength(6);
+      expect(radialStroke.clipMask?.surfaceId).toBe('l2-sym-mask-2');
+
+      const cmd = buildStrokeCommandFromActive(99, radialStroke);
+      expect(cmd.lockedRegionIds).toHaveLength(6);
+      coloring.releaseUnionClipMask(mirrorStroke.clipMask?.surfaceId, reg);
+      coloring.releaseUnionClipMask(radialStroke.clipMask?.surfaceId, reg);
+      activeStrokes.clear();
+      expect(reg.getSurfaceCount()).toBe(0);
+
+      const fakeCtx = createPixelMockCanvas(dim, dim).getContext();
+      replayStrokeCommand({
+        cmd,
+        targetCtx: fakeCtx,
+        wetPool,
+        registry: reg,
+        coloring,
+        logicalWidth: dim,
+        logicalHeight: dim,
+      });
+      expect(reg.getSurfaceCount()).toBe(0);
+
+      const anim = new ReplayStrokeAnimator();
+      const animDeps = {
+        registry: reg,
+        wetPool,
+        coloring,
+        customPatternTiles: new Map(),
+        activeStrokes,
+        layerCtxs: [fakeCtx],
+        logicalWidth: dim,
+        logicalHeight: dim,
+      };
+      anim.begin(cmd, animDeps, 1, 1);
+      expect(reg.getSurfaceCount()).toBe(1);
+      anim.advance(1000);
+      expect(reg.getSurfaceCount()).toBe(0);
+
+      const dryPeer: ActiveStrokeState = {
+        ...mirrorStroke,
+        pointerId: 5,
+        isWet: false,
+        symmetry: 'none',
+        clipMask: null,
+        lockedRegionId: 0,
+        points: [pt, { x: 96, y: 48, p: 0.7, t: 16, a: 0, dt: 16 }],
+      };
+      activeStrokes.set(5, dryPeer);
+      const dryUndo = allocateDryStrokeUndoSession({
+        beforeScene: makeEmptyScene(),
+        eraseAllLayers: false,
+        layerHasPixels: [false],
+        layers: [document.createElement('canvas')],
+        targetLayers: [0],
+        width: dim,
+        height: dim,
+        allowDeferredBackup: true,
+        registry: reg,
+      });
+      const undoMap = new Map<number, ActiveStrokeUndoSession>([[5, dryUndo]]);
+      const hasPix = [true];
+      const promoteBase = {
+        activeStrokes,
+        activeStrokeUndo: undoMap,
+        layerCtxs: [fakeCtx],
+        layerHasPixels: hasPix,
+        registry: reg,
+        wetPool,
+        width: dim,
+        height: dim,
+      };
+      expect(promoteConcurrentDryPeersOp({ ...promoteBase, layerIndex: 1 })).toBe(false);
+      expect(promoteConcurrentDryPeersOp({ ...promoteBase, layerIndex: 0 })).toBe(true);
+      expect([dryPeer.isWet, hasPix[0]]).toEqual([true, false]);
+      expect(wetPool.getStrokeTiles(5).length).toBeGreaterThan(0);
+
+      const fade = new SymmetryGuideFadeController();
+      fade.step('radial_6', true, 100, false);
+      expect(fade.step('radial_6', true, 5100, false).opacity).toBeLessThan(1);
+      fade.step('radial_6', true, 5164, false);
+      fade.step('radial_6', false, 5200, false);
+      const midOut = fade.step('radial_6', false, 5420, false);
+      expect(fade.step('radial_6', true, 5436, false).opacity).toBeGreaterThanOrEqual(midOut.opacity);
+      fade.reset();
+      expect(fade.getOpacity()).toBe(0);
+
+      expect(expandDirtyBounds(null, 200, 100, 100, 200, 800, 600)).toBeNull();
+      const tracker = new DirtyRectTracker();
+      tracker.fullFrameDirty = false;
+      tracker.addDirtyBoxes([{ minX: 200, minY: 100, maxX: 100, maxY: 200 }], 800, 600);
+      expect(tracker.dirtyRects).toHaveLength(0);
+      let compositeFills = 0;
+      const dispCtx = {
+        save: noop,
+        restore: noop,
+        fillRect: () => (compositeFills += 1),
+        createPattern: () => ({}),
+      } as unknown as CanvasRenderingContext2D;
+      const invInput = makeMinimalCompositeInput(dispCtx, dim, wetPool, {
+        dirtyLogicalRects: [{ minX: 90, minY: 20, maxX: 30, maxY: 80 }],
+        allowPartialClip: true,
+      });
+      expect(compositeDisplayFrame(invInput).hasActiveRipples).toBe(false);
+      expect(compositeFills).toBe(0);
+      wetPool.disposeAll();
+    } finally {
+      globalThis.document = prevDoc;
     }
   });
 });
