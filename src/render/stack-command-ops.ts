@@ -24,14 +24,11 @@ import { nextSmudgeRunId } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import {
-  clearActiveLayerOp,
-  clearLayersAndStickersOp,
   getReplayMaxLayer,
   placeStickerOp,
   resolvePatternTileCanvas,
   restoreCommandsWithCheckpoint,
   runReplaySequence,
-  transformStickerOp,
 } from './command-runner';
 import type { RippleEffect } from './display-compositor';
 import {
@@ -397,30 +394,32 @@ export function stackEndStrokeOp(
 
 /** Clears only the currently selected layer without touching stickers. */
 export function stackClearActiveLayerOp(h: StackCommandOpsHost, tier: StudioTier): StudioCommand {
-  return clearActiveLayerOp({
-    layerCtx: h.layerCtxs[h.activeLayerIndex],
+  h.layerCtxs[h.activeLayerIndex]?.clearRect(0, 0, h.logicalWidth, h.logicalHeight);
+  const cmd: StudioCommand = {
+    kind: 'clear_layer',
+    id: h.history.allocateCommandId(),
     layerIndex: h.activeLayerIndex,
-    width: h.logicalWidth,
-    height: h.logicalHeight,
-    stickers: h.stickers,
-    history: h.history,
-    tier,
-    captureCheckpoint: () => null,
-  });
+    clearStickers: false,
+  };
+  h.history.pushCommand(cmd, tier, () => null);
+  return cmd;
 }
 
 /** Clears all paint layers and L3 stickers (used when resetting a blank sheet). */
 export function stackClearAllOp(h: StackCommandOpsHost, tier: StudioTier): StudioCommand[] {
-  return clearLayersAndStickersOp({
-    layerCtxs: h.layerCtxs,
-    layerCount: h.layers.length,
-    width: h.logicalWidth,
-    height: h.logicalHeight,
-    stickers: h.stickers,
-    history: h.history,
-    tier,
-    captureCheckpoint: () => null,
-  });
+  for (let i = 0; i < h.layers.length; i++) {
+    h.layerCtxs[i]?.clearRect(0, 0, h.logicalWidth, h.logicalHeight);
+  }
+  h.stickers.clearInstances();
+  const cmd: StudioCommand = {
+    kind: 'clear_layer',
+    id: h.history.allocateCommandId(),
+    layerIndex: 0,
+    allLayers: true,
+    clearStickers: true,
+  };
+  h.history.pushCommand(cmd, tier, () => null);
+  return [cmd];
 }
 
 /** Falls back to command-history replay undo when tile-level undo stack has no entry. */
@@ -491,14 +490,26 @@ export function stackTransformStickerOp(
   cy: number,
   options?: { scale?: number; rotationRad?: number; tier?: StudioTier; recordCommand?: boolean }
 ): StudioCommand | null {
-  return transformStickerOp({
-    stickers: h.stickers,
-    history: h.history,
-    selectedStickerId,
-    cx,
-    cy,
-    options,
+  const inst = selectedStickerId ? h.stickers.getInstanceById(selectedStickerId) : undefined;
+  if (!inst) return null;
+  const updated = h.stickers.transformInstance(inst.instanceId, {
+    cx: Math.round(cx),
+    cy: Math.round(cy),
+    scale: options?.scale ?? inst.scale,
+    rotationRad: options?.rotationRad ?? inst.rotationRad,
   });
+  if (!updated || options?.recordCommand === false) return null;
+  const cmd: StudioCommand = {
+    kind: 'transform_sticker',
+    id: h.history.allocateCommandId(),
+    instanceId: updated.instanceId,
+    cx: updated.cx,
+    cy: updated.cy,
+    scale: updated.scale,
+    rotationRad: updated.rotationRad,
+  };
+  h.history.pushCommand(cmd, options?.tier ?? 'play');
+  return cmd;
 }
 
 /** Loads a curated or procedural coloring template, syncing orientation expansion and ink mask. */

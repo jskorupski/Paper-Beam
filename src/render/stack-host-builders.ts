@@ -85,6 +85,9 @@ export interface StackInternalState {
   lineArtVisible: boolean;
   logicalWidth: number;
   logicalHeight: number;
+  initialWidth?: number;
+  initialHeight?: number;
+  resetToInitialSize?: (w: number, h: number) => void;
   displayViewport: DisplayViewportSize;
   activeStrokes: Map<number, ActiveStrokeState>;
   previewClipTileCtx: CanvasRenderingContext2D | null;
@@ -162,16 +165,21 @@ export function createStackInternalStateBase(
   };
 }
 
-/** Releases all dry backup surfaces and watercolor caches before clearing active stroke maps. */
+/** Releases all dry backup surfaces, union masks, and watercolor caches before clearing active stroke maps. */
 export function clearActiveStrokeMapsOp(
   activeStrokeUndo: Map<number, ActiveStrokeUndoSession>,
   activeStrokes: Map<number, ActiveStrokeState>,
-  registry: CanvasSurfaceRegistry
+  registry: CanvasSurfaceRegistry,
+  coloring?: ColoringLayerController
 ): void {
   for (const sess of activeStrokeUndo.values()) releaseDryBackupSurfaces(sess, registry);
   activeStrokeUndo.clear();
   let hadWet = false;
   for (const [pointerId, stroke] of activeStrokes.entries()) {
+    if (stroke.clipMask?.surfaceId) {
+      if (coloring) coloring.releaseUnionClipMask(stroke.clipMask.surfaceId, registry);
+      else registry.releaseCanvas(stroke.clipMask.surfaceId);
+    }
     if (stroke.tool === 'watercolor') clearWatercolorStrokeCache(pointerId);
     if (stroke.isWet) hadWet = true;
   }
@@ -301,6 +309,11 @@ export function buildRunnerHostFromState(s: StackInternalState): CommandRunnerHo
     customPatternTiles: s.customPatternTiles,
     customPatternAssets: s.customPatternAssets,
     getLogicalSize: () => ({ width: s.logicalWidth, height: s.logicalHeight }),
+    getInitialSize:
+      s.initialWidth && s.initialHeight
+        ? () => ({ width: s.initialWidth ?? s.logicalWidth, height: s.initialHeight ?? s.logicalHeight })
+        : undefined,
+    resetToInitialSize: s.resetToInitialSize,
     getLayerCtx: (idx) => s.layerCtxs[idx],
     getAllLayerCtxs: () => s.layerCtxs,
     getInitialPaper: () => s.initialPaper,
@@ -360,72 +373,6 @@ export function buildCompositeBaseFromState(s: StackInternalState) {
   });
 }
 
-/** Resizes L1 layers and remaps L2 coloring ink and L3 sticker coordinates coherently. */
-export function performStackResizeArtboard(
-  s: StackInternalState,
-  width: number,
-  height: number,
-  tier: StudioTier,
-  ensureLayers: (
-    count: number,
-    preservePixels?: boolean,
-    remap?: {
-      sx?: number;
-      sy?: number;
-      sw?: number;
-      sh?: number;
-      dx: number;
-      dy: number;
-      drawW: number;
-      drawH: number;
-    }
-  ) => void,
-  preservePixels = true,
-  remap?: {
-    sx?: number;
-    sy?: number;
-    sw?: number;
-    sh?: number;
-    dx: number;
-    dy: number;
-    drawW: number;
-    drawH: number;
-    scale: number;
-  }
-): void {
-  ensureLayers(Math.max(s.layers.length, MAX_PAINT_LAYERS_BY_TIER[tier]), preservePixels, remap);
-  if (remap) {
-    s.coloring.remapToDimensions(width, height, remap, s.registry);
-    s.stickers.remapInstancesForResize(
-      remap.dx,
-      remap.dy,
-      remap.scale,
-      width,
-      height,
-      remap.sx ?? 0,
-      remap.sy ?? 0
-    );
-  } else {
-    const ink = s.coloring.getLineArtCanvas();
-    const reg = s.coloring.getRegionMap();
-    if (
-      (ink && (ink.width !== width || ink.height !== height)) ||
-      (reg && (reg.width !== width || reg.height !== height))
-    ) {
-      const activePageId = s.coloring.getActivePageId();
-      if (!activePageId || !s.coloring.applyCachedPageSync(activePageId, s.registry, width, height)) {
-        s.coloring.clear(s.registry);
-      }
-    }
-    s.stickers.clampInstancesToBounds(width, height);
-  }
-  if (s.displayViewport.width <= 0 || s.displayViewport.height <= 0) {
-    s.displayCanvas.width = width;
-    s.displayCanvas.height = height;
-    s.registry.trackExistingDisplayCanvas('display', s.displayCanvas);
-  }
-}
-
 /** Resets layer styles, pixel flags, wet tiles, coloring ink, and stickers to a blank sheet. */
 export function performStackResetBlank(s: StackInternalState): void {
   disposeStarryInkTintCache(s.registry);
@@ -451,9 +398,14 @@ export function performStackSetLayerStyle(
   recordSceneUndo: (before: UndoSceneSnapshot) => void,
   captureScene: () => UndoSceneSnapshot,
   markAndRender: () => void,
-  setActiveLayerIndex?: (idx: number) => void
+  setActiveLayerIndex?: (idx: number) => void,
+  onBeforeCommit?: (before: UndoSceneSnapshot | null) => void
 ) {
+  if (index < 0 || index >= s.layers.length) return null;
   const beforeScene = recordCommand ? captureScene() : null;
+  const prevVis = s.layerVisible[index];
+  const prevOp = s.layerOpacity[index];
+  const prevBlend = s.layerBlendMode[index];
   const cmd = executeSetLayerStyleOp({
     layerIndex: index,
     style,
@@ -463,30 +415,35 @@ export function performStackSetLayerStyle(
     layerOpacity: s.layerOpacity,
     layerBlendMode: s.layerBlendMode,
     history: s.history,
+    layerCount: s.layers.length,
+    onBeforeCommit: onBeforeCommit ? () => onBeforeCommit(beforeScene) : undefined,
   });
-  if (index >= 0 && index < s.layers.length) {
-    if (style.visible === false && index === s.activeLayerIndex && setActiveLayerIndex) {
-      const effectiveCount = resolveEffectiveLayerCountForTier(
-        s.currentTier,
-        s.layers.length,
-        s.layerHasPixels
-      );
-      let hasOtherVisible = false;
-      for (let i = 0; i < effectiveCount; i++) {
-        if (i !== index && s.layerVisible[i] === true) {
-          hasOtherVisible = true;
-          break;
-        }
-      }
-      if (hasOtherVisible) {
-        const nextIdx = resolveDefaultActiveLayer(s.layerVisible, s.layerHasPixels, effectiveCount);
-        s.activeLayerIndex = nextIdx;
-        setActiveLayerIndex(nextIdx);
+  const changed =
+    s.layerVisible[index] !== prevVis ||
+    s.layerOpacity[index] !== prevOp ||
+    s.layerBlendMode[index] !== prevBlend;
+  if (!changed) return null;
+  if (style.visible === false && index === s.activeLayerIndex && setActiveLayerIndex) {
+    const effectiveCount = resolveEffectiveLayerCountForTier(
+      s.currentTier,
+      s.layers.length,
+      s.layerHasPixels
+    );
+    let hasOtherVisible = false;
+    for (let i = 0; i < effectiveCount; i++) {
+      if (i !== index && s.layerVisible[i] === true) {
+        hasOtherVisible = true;
+        break;
       }
     }
-    if (cmd && beforeScene) recordSceneUndo(beforeScene);
-    markAndRender();
+    if (hasOtherVisible) {
+      const nextIdx = resolveDefaultActiveLayer(s.layerVisible, s.layerHasPixels, effectiveCount);
+      s.activeLayerIndex = nextIdx;
+      setActiveLayerIndex(nextIdx);
+    }
   }
+  if (cmd && beforeScene) recordSceneUndo(beforeScene);
+  markAndRender();
   return cmd;
 }
 
@@ -748,18 +705,6 @@ export function stackSetPaperOp(opts: {
   opts.setInitialPaper(opts.paperId);
   opts.redraw();
   return 'initial';
-}
-
-/** Marks the canvas full-dirty, composites synchronously, and queues deferred checkpointing. */
-export function performCommitPixelOps(
-  layerIndex: number,
-  markFullDirty: () => void,
-  renderNow: () => void,
-  markPixelDirty: (idx: number) => void
-): void {
-  markFullDirty();
-  renderNow();
-  markPixelDirty(layerIndex);
 }
 
 /** Composites the active frame and returns whether transient animations require another rAF tick. */

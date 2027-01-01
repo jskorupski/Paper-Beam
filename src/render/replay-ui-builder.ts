@@ -1,5 +1,5 @@
 import { bindTactileButtonTap } from '../input/pointer-controller';
-import { createReplaySvgIcon } from './replay-stroke-animator';
+import { createReplaySvgIcon } from './replay-seek-ops';
 
 export interface ReplayUiElements {
   canvas: HTMLCanvasElement;
@@ -27,6 +27,53 @@ function makeReplayBtn(
     onTap();
   });
   return btn;
+}
+
+export interface ReplayDialogMount extends ReplayUiElements {
+  shell: HTMLElement;
+  dialog: HTMLDialogElement;
+  card: HTMLElement;
+  ctx: CanvasRenderingContext2D;
+}
+
+/** Resolves `#replay-dialog` DOM nodes, mounts toolbar/scrubber chrome, and binds Escape cancel. */
+export function mountReplayDialogOp<TCallbacks extends { onTapFeedback(): void }>(params: {
+  shellOrCallbacks: HTMLElement | TCallbacks;
+  maybeCallbacks?: TCallbacks;
+  onTogglePlayPause: () => void;
+  onSelectSpeed: (speed: 1 | 2 | 4) => void;
+  onClose: () => void;
+  onScrub: (targetCursor: number) => void;
+}): { callbacks: TCallbacks; mount: ReplayDialogMount } {
+  const shell =
+    params.shellOrCallbacks instanceof HTMLElement
+      ? params.shellOrCallbacks
+      : (document.getElementById('app-shell') ?? document.body);
+  const callbacks =
+    params.shellOrCallbacks instanceof HTMLElement ? params.maybeCallbacks : params.shellOrCallbacks;
+  if (!callbacks) throw new Error('ReplayPlayer callbacks are required');
+  const dialog = document.getElementById('replay-dialog');
+  const card = document.getElementById('replay-dialog-card');
+  if (!(dialog instanceof HTMLDialogElement) || !card) {
+    throw new Error('Missing replay dialog DOM elements');
+  }
+  const ui = buildReplayDialogUi({
+    card,
+    shell,
+    onTapFeedback: () => callbacks.onTapFeedback(),
+    onTogglePlayPause: params.onTogglePlayPause,
+    onSelectSpeed: params.onSelectSpeed,
+    onClose: params.onClose,
+    onScrub: params.onScrub,
+  });
+  const ctx = ui.canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('Failed to acquire 2D context on #replay-canvas');
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    callbacks.onTapFeedback();
+    params.onClose();
+  });
+  return { callbacks, mount: { ...ui, shell, dialog, card, ctx } };
 }
 
 /**

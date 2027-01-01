@@ -4,6 +4,7 @@ import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
 import { decompressRgba32Into } from '../core/rle-codec';
 import { renderShapeCommand } from '../core/shapes';
 import type {
+  BrushToolId,
   LayerBlendMode,
   PaperId,
   PatternAsset,
@@ -16,7 +17,7 @@ import { resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { stampCutoutOntoLayer } from './fold-renderer';
-import { captureLayerCheckpointData } from './layer-ops';
+import type { captureLayerCheckpointData } from './layer-ops';
 import {
   applyPatternBucketFill,
   createPatternFromRgbaBytes,
@@ -34,6 +35,8 @@ export interface CommandRunnerHost {
   readonly customPatternTiles: Map<string, HTMLCanvasElement>;
   readonly customPatternAssets?: Map<string, PatternAsset>;
   getLogicalSize(): { width: number; height: number };
+  getInitialSize?: () => { width: number; height: number };
+  resetToInitialSize?: (width: number, height: number) => void;
   getLayerCtx(index: number): CanvasRenderingContext2D | undefined;
   getAllLayerCtxs(): readonly CanvasRenderingContext2D[];
   getInitialPaper?: () => PaperId;
@@ -95,12 +98,30 @@ export function resolvePatternTileCanvas(
 
   const asset = registeredAssets?.get(patternId);
   if (asset) {
-    const tile = createPatternFromRgbaBytes(asset);
-    setCappedPatternTile(customTiles, patternId, tile);
-    return tile;
+    try {
+      const tile = createPatternFromRgbaBytes(asset);
+      setCappedPatternTile(customTiles, patternId, tile);
+      return tile;
+    } catch {
+      return null;
+    }
   }
 
   return null;
+}
+
+/** Resolves a `pattern_brush` stroke tile with consistent `'pat-polka'` fallback across live, animated, and sync replay. */
+export function resolveStrokePatternTile(
+  tool: BrushToolId,
+  patternId: string | undefined,
+  customTiles: Map<string, HTMLCanvasElement>,
+  registeredAssets?: Map<string, PatternAsset>
+): HTMLCanvasElement | null {
+  if (tool !== 'pattern_brush') return null;
+  return (
+    resolvePatternTileCanvas(patternId ?? 'pat-polka', customTiles, registeredAssets) ??
+    resolvePatternTileCanvas('pat-polka', customTiles)
+  );
 }
 
 /** Updates per-layer non-empty flags centrally when a `StudioCommand` mutates L1 paint layers. */
@@ -243,14 +264,12 @@ function executeStudioCommandInner(host: CommandRunnerHost, cmd: StudioCommand):
   if (cmd.kind === 'stroke') {
     const targetCtx = host.getLayerCtx(cmd.layerIndex);
     if (!targetCtx) return;
-    const patTile =
-      cmd.tool === 'pattern_brush'
-        ? resolvePatternTileCanvas(
-            cmd.patternId ?? 'pat-polka',
-            host.customPatternTiles,
-            host.customPatternAssets
-          )
-        : null;
+    const patTile = resolveStrokePatternTile(
+      cmd.tool,
+      cmd.patternId,
+      host.customPatternTiles,
+      host.customPatternAssets
+    );
     const vis = host.getLayerVisibility?.();
     const eraseCtxs = cmd.eraseAllLayers
       ? host.getAllLayerCtxs().filter((_, idx) => vis?.[idx] !== false)
@@ -288,8 +307,29 @@ export function restoreCommandsWithCheckpoint(
   targetCursor: number,
   checkpoint: RleLayerCheckpoint | null
 ): void {
-  const { width, height } = host.getLogicalSize();
+  let { width, height } = host.getLogicalSize();
   resetSmudgeCache();
+
+  const canUseCheckpoint =
+    checkpoint !== null &&
+    checkpoint.width === width &&
+    checkpoint.height === height &&
+    Boolean(host.getLayerCtx(checkpoint.layerIndex));
+
+  if (!canUseCheckpoint && host.getInitialSize && host.resetToInitialSize) {
+    const initSize = host.getInitialSize();
+    if (
+      initSize.width > 0 &&
+      initSize.height > 0 &&
+      (initSize.width !== width || initSize.height !== height)
+    ) {
+      host.resetToInitialSize(initSize.width, initSize.height);
+      const updated = host.getLogicalSize();
+      width = updated.width;
+      height = updated.height;
+    }
+  }
+
   for (const ctx of host.getAllLayerCtxs()) {
     ctx.clearRect(0, 0, width, height);
   }
@@ -299,22 +339,30 @@ export function restoreCommandsWithCheckpoint(
   host.resetLayerStyles?.();
 
   let replayStart = 0;
-  if (checkpoint && checkpoint.width === width && checkpoint.height === height) {
-    const targetCtx = host.getLayerCtx(checkpoint.layerIndex);
-    if (targetCtx) {
-      writeLayerRleToCtx(targetCtx, checkpoint.rleBytes, checkpoint.width, checkpoint.height);
-      for (const extra of checkpoint.extraLayers ?? []) {
-        writeLayerRleToCtx(
-          host.getLayerCtx(extra.layerIndex),
-          extra.rleBytes,
-          checkpoint.width,
-          checkpoint.height
-        );
-      }
-      replayStart = checkpoint.commandCursor;
+  if (canUseCheckpoint && checkpoint) {
+    writeLayerRleToCtx(
+      host.getLayerCtx(checkpoint.layerIndex),
+      checkpoint.rleBytes,
+      checkpoint.width,
+      checkpoint.height
+    );
+    for (const extra of checkpoint.extraLayers ?? []) {
+      writeLayerRleToCtx(
+        host.getLayerCtx(extra.layerIndex),
+        extra.rleBytes,
+        checkpoint.width,
+        checkpoint.height
+      );
     }
-    // Replay lightweight L3 scene-graph, paper, clear_layer(stickers), and coloring state prior to L1 bitmap checkpoint
+    replayStart = checkpoint.commandCursor;
+    // Replay lightweight L3 scene-graph, paper, clear_layer(stickers), layer styles, and coloring state prior to checkpoint
     let targetColoringPageId: string | null = host.getInitialColoringPageId?.() ?? null;
+    const styleSlots: Array<{ visible: boolean; opacity: number; blendMode: LayerBlendMode }> = [
+      { visible: true, opacity: 1, blendMode: 'normal' },
+      { visible: true, opacity: 1, blendMode: 'normal' },
+      { visible: true, opacity: 1, blendMode: 'normal' },
+    ];
+    let hasStyleMutation = false;
     for (let i = 0; i < replayStart && i < targetCursor; i++) {
       const cmd = commands[i];
       if (cmd.kind === 'place_sticker' || cmd.kind === 'transform_sticker' || cmd.kind === 'remove_sticker') {
@@ -325,13 +373,37 @@ export function restoreCommandsWithCheckpoint(
       } else if (cmd.kind === 'set_paper') {
         host.setActivePaper(cmd.paperId);
       } else if (cmd.kind === 'set_layer_style') {
-        host.setLayerStyle?.(cmd.layerIndex, {
-          opacity: cmd.opacity,
-          blendMode: cmd.blendMode,
-          visible: cmd.visible,
-        });
+        const slot = styleSlots[cmd.layerIndex];
+        if (slot) {
+          if (typeof cmd.visible === 'boolean') slot.visible = cmd.visible;
+          if (typeof cmd.opacity === 'number' && Number.isFinite(cmd.opacity)) {
+            slot.opacity = Math.max(0.1, Math.min(1, cmd.opacity));
+          }
+          if (cmd.blendMode === 'normal' || cmd.blendMode === 'multiply' || cmd.blendMode === 'screen') {
+            slot.blendMode = cmd.blendMode;
+          }
+          hasStyleMutation = true;
+        }
+      } else if (cmd.kind === 'reorder_layer') {
+        if (
+          cmd.fromIndex >= 0 &&
+          cmd.fromIndex < styleSlots.length &&
+          cmd.toIndex >= 0 &&
+          cmd.toIndex < styleSlots.length &&
+          cmd.fromIndex !== cmd.toIndex
+        ) {
+          const tmp = styleSlots[cmd.fromIndex];
+          styleSlots[cmd.fromIndex] = styleSlots[cmd.toIndex];
+          styleSlots[cmd.toIndex] = tmp;
+          hasStyleMutation = true;
+        }
       } else if (cmd.kind === 'set_coloring') {
         targetColoringPageId = cmd.pageId;
+      }
+    }
+    if (hasStyleMutation && host.setLayerStyle) {
+      for (let idx = 0; idx < styleSlots.length; idx++) {
+        host.setLayerStyle(idx, styleSlots[idx]);
       }
     }
     if (host.coloring.getActivePageId() !== targetColoringPageId) {
@@ -504,39 +576,6 @@ export function placeStickerOp(params: {
   return cmd;
 }
 
-/** Updates a selected L3 sticker's position/scale/rotation and optionally records undo history. */
-export function transformStickerOp(params: {
-  stickers: StickerLayerManager;
-  history: CommandHistory;
-  selectedStickerId: string | null;
-  cx: number;
-  cy: number;
-  options?: { scale?: number; rotationRad?: number; tier?: StudioTier; recordCommand?: boolean };
-}): StudioCommand | null {
-  const inst = params.selectedStickerId
-    ? params.stickers.getInstanceById(params.selectedStickerId)
-    : undefined;
-  if (!inst) return null;
-  const updated = params.stickers.transformInstance(inst.instanceId, {
-    cx: Math.round(params.cx),
-    cy: Math.round(params.cy),
-    scale: params.options?.scale ?? inst.scale,
-    rotationRad: params.options?.rotationRad ?? inst.rotationRad,
-  });
-  if (!updated || params.options?.recordCommand === false) return null;
-  const cmd: StudioCommand = {
-    kind: 'transform_sticker',
-    id: params.history.allocateCommandId(),
-    instanceId: updated.instanceId,
-    cx: updated.cx,
-    cy: updated.cy,
-    scale: updated.scale,
-    rotationRad: updated.rotationRad,
-  };
-  params.history.pushCommand(cmd, params.options?.tier ?? 'play');
-  return cmd;
-}
-
 export function deleteStickerOp(
   stickers: StickerLayerManager,
   history: CommandHistory,
@@ -547,64 +586,6 @@ export function deleteStickerOp(
   const cmd: StudioCommand = { kind: 'remove_sticker', id: history.allocateCommandId(), instanceId };
   history.pushCommand(cmd, tier);
   return cmd;
-}
-
-/** Clears L1 paint on the active layer (preserving L3 stickers) and records a clear command. */
-export function clearActiveLayerOp(params: {
-  layerCtx: CanvasRenderingContext2D | undefined;
-  layerIndex: number;
-  width: number;
-  height: number;
-  stickers: StickerLayerManager;
-  history: CommandHistory;
-  tier: StudioTier;
-  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
-}): StudioCommand {
-  params.layerCtx?.clearRect(0, 0, params.width, params.height);
-  const cmd: StudioCommand = {
-    kind: 'clear_layer',
-    id: params.history.allocateCommandId(),
-    layerIndex: params.layerIndex,
-    clearStickers: false,
-  };
-  params.history.pushCommand(
-    cmd,
-    params.tier,
-    params.captureCheckpoint ??
-      (() => captureLayerCheckpointData(params.layerCtx, params.layerIndex, params.width, params.height))
-  );
-  return cmd;
-}
-
-/** Clears every paint layer and removes all L3 stickers atomically. */
-export function clearLayersAndStickersOp(params: {
-  layerCtxs: readonly CanvasRenderingContext2D[];
-  layerCount: number;
-  width: number;
-  height: number;
-  stickers: StickerLayerManager;
-  history: CommandHistory;
-  tier: StudioTier;
-  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
-}): StudioCommand[] {
-  for (let i = 0; i < params.layerCount; i++) {
-    params.layerCtxs[i]?.clearRect(0, 0, params.width, params.height);
-  }
-  params.stickers.clearInstances();
-  const cmd: StudioCommand = {
-    kind: 'clear_layer',
-    id: params.history.allocateCommandId(),
-    layerIndex: 0,
-    allLayers: true,
-    clearStickers: true,
-  };
-  params.history.pushCommand(
-    cmd,
-    params.tier,
-    params.captureCheckpoint ??
-      (() => captureLayerCheckpointData(params.layerCtxs[0], 0, params.width, params.height))
-  );
-  return [cmd];
 }
 
 /**

@@ -1,6 +1,7 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity, SIZE_PEBBLE_PX } from '../core/brush-math';
+import { REPLAY_MAX_OPS } from '../core/constants';
 import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
 import { computeCoverFillZoom, computeScreenMatchedArtboard } from '../core/viewport-canvas-math';
@@ -654,8 +655,14 @@ export function syncStudioColoringHeaderOp(opts: {
   const dims = opts.stack.getDimensions();
   const hasMarks = hasUserSheetMarks(opts.stack);
   const liveCmds = opts.stack.history.getActiveCommands();
+  const opCount = Math.max(
+    opts.storedCommandCount,
+    opts.session.getArtworkCommandCursor(opts.activeArtworkId),
+    liveCmds.length
+  );
   const canReplay =
     opts.session.isArtworkReplaySupported(opts.activeArtworkId) &&
+    opCount <= REPLAY_MAX_OPS &&
     (hasMarks || (liveCmds.length > 0 && hasReplayableCommandsAfterClear(liveCmds)));
   const canClear = opts.prefs.tier === 'play' ? hasMarks : opts.stack.hasActiveLayerPixels();
   const activeLayerIndex = opts.stack.getActiveLayerIndex();

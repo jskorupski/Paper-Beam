@@ -4,18 +4,15 @@ import type * as T from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { deleteStickerOp } from './command-runner';
 import {
+  stackBucketFillOp,
   stackPlaceShapeOp,
   stackPlaceStickerOp,
   stackStampCutoutOp,
   stackTransformStickerOp,
 } from './stack-command-ops';
 import type { StackInternalState } from './stack-host-builders';
-import { commitUndoCoordsDeltaOp, dryBackupSurfaceId } from './stack-tile-ops';
-import {
-  recordSceneOnlyUndoWithCtx,
-  type StackMutationCtx,
-  stackBucketFillWithUndo,
-} from './stack-undo-wrappers';
+import { commitUndoCoordsDeltaOp, dryBackupSurfaceId, getFillTouchedUndoCoords } from './stack-tile-ops';
+import { recordSceneOnlyUndoWithCtx, type StackMutationCtx } from './stack-undo-wrappers';
 import {
   type CompressedUndoTile,
   captureCompressedUndoTiles,
@@ -219,6 +216,23 @@ export function stackEndShapeTrail(
   }
 }
 
+/** Finalizes a shape trail, committing any pending rotation BEFORE trail commands in history. */
+export function stackEndShapeTrailWithRotation(
+  c: StackMutationCtx,
+  session: ShapeTrailUndoSession,
+  tier: T.StudioTier,
+  hasPendingRotation: boolean,
+  commitRotation: (beforeScene: UndoSceneSnapshot) => void
+): T.ShapeCommand[] {
+  if (session.commands.length > 0 && hasPendingRotation) {
+    const history = c.getHistory();
+    history.popRecentCommands(session.commands.length);
+    commitRotation(session.beforeScene);
+    for (const cmd of session.commands) history.pushCommand(cmd, tier);
+  }
+  return stackEndShapeTrail(c, session, tier);
+}
+
 /** Rolls back an aborted shape trail: restores L1 pixels, unwinds history, and releases dry backup. */
 export function stackCancelShapeTrail(c: StackMutationCtx, session: ShapeTrailUndoSession): void {
   try {
@@ -375,6 +389,48 @@ export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArg
   return cmd;
 }
 
+/** Applies a solid, glitter, or pattern bucket fill with tight CoW tile undo capture. */
+export function stackBucketFillWithUndo(
+  c: StackMutationCtx,
+  x: number,
+  y: number,
+  color: string,
+  tier: T.StudioTier,
+  glitter: boolean,
+  forcedPatternId?: string | null,
+  onBeforeCommit?: () => void
+): T.FillCommand | T.PatternFillCommand | null {
+  const { width, height } = c.getLogicalSize();
+  const beforeScene = c.captureSceneSnapshot();
+  const undoCoords = getFillTouchedUndoCoords({
+    x,
+    y,
+    layerIndex: c.getActiveLayerIndex(),
+    coloring: c.coloring,
+    logicalWidth: width,
+    logicalHeight: height,
+  });
+  const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
+  const cmd = stackBucketFillOp(c.getOpsHost(), x, y, color, tier, glitter, forcedPatternId, onBeforeCommit);
+  if (!cmd) return null;
+  c.finishPixelMutation(cmd.layerIndex);
+  c.setDelta(
+    commitUndoCoordsDeltaOp({
+      undoCoords,
+      beforeTiles,
+      beforeScene,
+      afterScene: c.captureSceneSnapshot(),
+      layers: c.layers,
+      logicalWidth: width,
+      logicalHeight: height,
+      tier,
+      tileUndo: c.tileUndo,
+      commandCursorDelta: 1,
+    })
+  );
+  return cmd;
+}
+
 /** Applies a bucket fill, throttling rapid freehand spam while allowing coloring fills freely. */
 export function stackBucketFillWithCooldown(opts: {
   getCtx: () => StackMutationCtx;
@@ -400,4 +456,40 @@ export function stackBucketFillWithCooldown(opts: {
     forcedPatternId,
     opts.commitRotation
   );
+}
+
+export interface ShapeTrailSlot {
+  session: ShapeTrailUndoSession | null;
+}
+
+export function beginShapeTrailSlotOp(slot: ShapeTrailSlot, ctx: StackMutationCtx): void {
+  if (slot.session) releaseShapeTrailBackup(slot.session, ctx.registry);
+  slot.session = stackBeginShapeTrail(ctx);
+}
+
+export function stampShapeTrailSlotOp(
+  slot: ShapeTrailSlot,
+  ctx: StackMutationCtx,
+  args: PlaceShapeArgs
+): T.ShapeCommand | null {
+  if (!slot.session) beginShapeTrailSlotOp(slot, ctx);
+  return slot.session ? stackStampShapeTrailItem(ctx, slot.session, args) : null;
+}
+
+export function endShapeTrailSlotOp(
+  slot: ShapeTrailSlot,
+  ctx: StackMutationCtx,
+  tier: T.StudioTier,
+  hasPendingRotation: boolean,
+  commitRotation: (sceneOverride?: UndoSceneSnapshot) => void
+): T.ShapeCommand[] {
+  const sess = slot.session;
+  slot.session = null;
+  return sess ? stackEndShapeTrailWithRotation(ctx, sess, tier, hasPendingRotation, commitRotation) : [];
+}
+
+export function cancelShapeTrailSlotOp(slot: ShapeTrailSlot, ctx: StackMutationCtx): void {
+  const sess = slot.session;
+  slot.session = null;
+  if (sess) stackCancelShapeTrail(ctx, sess);
 }

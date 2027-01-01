@@ -293,7 +293,8 @@ export interface RotationSyncHost {
     preservePixels: boolean,
     remap?: ExpandedArtboardLayout,
     preserveInitialDims?: boolean,
-    skipRedraw?: boolean
+    skipRedraw?: boolean,
+    preserveUndo?: boolean
   ) => void;
   setZoomOne: () => void;
   markReplaceAllTilesDelta: () => void;
@@ -318,7 +319,7 @@ function restoreHostOrigin(
     stickers: s.stickers,
     registry: s.registry,
     resizeArtboardNoPreserve: (w, h, t) =>
-      host.resizeArtboardWithRemap(w, h, t, false, undefined, true, skipRedraw),
+      host.resizeArtboardWithRemap(w, h, t, false, undefined, true, skipRedraw, true),
   });
   s.logicalWidth = origin.width;
   s.logicalHeight = origin.height;

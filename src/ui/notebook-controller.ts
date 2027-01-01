@@ -3,6 +3,7 @@ import type {
   StickerAsset,
   StoredArtworkMeta,
   StoredArtworkReplay,
+  StoredTileRecord,
   StudioMode,
   StudioPreferences,
 } from '../core/types';
@@ -250,6 +251,35 @@ export class NotebookController {
     return true;
   }
 
+  private async tryRestoreFromTiles(
+    meta: StoredArtworkMeta,
+    tiles: readonly StoredTileRecord[],
+    tier: StudioPreferences['tier'],
+    cmdCount: number,
+    isCancelled: () => boolean
+  ): Promise<boolean> {
+    await this.host.session.hydrateAssetsForIds(
+      meta.coloringSheetId,
+      meta.referencedAssetIds,
+      meta.initialColoringSheetId
+    );
+    if (isCancelled()) return false;
+    this.host.setActiveArtworkId(meta.id);
+    this.host.setStoredCommandCount(cmdCount);
+    this.host.session.setArtworkState(
+      meta.id,
+      meta.revision ?? 0,
+      cmdCount,
+      meta.thumbnailRevision ?? 0,
+      meta.replayVersion ?? 1
+    );
+    try {
+      return await this.host.stack.restoreFromTileBundle(meta, tiles, tier, isCancelled);
+    } catch {
+      return false;
+    }
+  }
+
   private async runRestoreLatestOnBoot(force = false): Promise<boolean> {
     const epoch = ++this.switchEpoch;
     const isCancelled = () => epoch !== this.switchEpoch;
@@ -289,35 +319,24 @@ export class NotebookController {
           return false;
         }
         const useTiles = (bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0;
+        let restoredViaTiles = false;
         if (
           useTiles &&
           ((bundle.meta.revision ?? 0) > 0 ||
             bundle.tiles.length > 0 ||
             (bundle.meta.stickers?.length ?? 0) > 0)
         ) {
-          await this.host.session.hydrateAssetsForIds(
-            bundle.meta.coloringSheetId,
-            bundle.meta.referencedAssetIds,
-            bundle.meta.initialColoringSheetId
-          );
-          if (isCancelled()) return false;
-          this.host.setActiveArtworkId(bundle.meta.id);
-          const cmdCount = bundle.meta.commandCursor ?? 0;
-          this.host.setStoredCommandCount(cmdCount);
-          this.host.session.setArtworkState(
-            bundle.meta.id,
-            bundle.meta.revision ?? 0,
-            cmdCount,
-            bundle.meta.thumbnailRevision ?? 0,
-            bundle.meta.replayVersion ?? 1
-          );
-          const applied = await this.host.stack.restoreFromTileBundle(
+          restoredViaTiles = await this.tryRestoreFromTiles(
             bundle.meta,
             bundle.tiles,
             tier,
+            bundle.meta.commandCursor ?? 0,
             isCancelled
           );
-          if (!applied || isCancelled()) return false;
+          if (isCancelled()) return false;
+        }
+        if (restoredViaTiles) {
+          // Restored cleanly from tile bundle
         } else if ((bundle.meta.commandCursor ?? 0) > 0) {
           const replay = await this.host.db.getReplay(bundle.meta.id);
           if (isCancelled()) return false;
@@ -407,69 +426,46 @@ export class NotebookController {
     const prefs = this.host.getPrefs();
     const tier = prefs.tier;
 
+    const isCancelled = () => epoch !== this.switchEpoch;
+    let restored = false;
+
     // 1. Instant warm-RAM cache hit (< 15 ms, 0 IDB reads)
     const warm = this.host.session.warmCache.get(id);
     if (warm) {
-      await this.host.session.hydrateAssetsForIds(
-        warm.meta.coloringSheetId,
-        warm.meta.referencedAssetIds,
-        warm.meta.initialColoringSheetId
-      );
-      if (epoch !== this.switchEpoch) return false;
-      this.host.setActiveArtworkId(id);
-      this.host.setStoredCommandCount(warm.storedCommandCount);
-      this.host.session.setArtworkState(
-        id,
-        warm.revision,
-        warm.storedCommandCount,
-        warm.meta.thumbnailRevision ?? 0,
-        warm.meta.replayVersion ?? 1
-      );
-      const applied = await this.host.stack.restoreFromTileBundle(
-        warm.meta,
+      restored = await this.tryRestoreFromTiles(
+        { ...warm.meta, revision: warm.revision },
         warm.tiles,
         tier,
-        () => epoch !== this.switchEpoch
+        warm.storedCommandCount,
+        isCancelled
       );
-      if (!applied || epoch !== this.switchEpoch) return false;
-    } else {
+      if (isCancelled()) return false;
+      if (!restored) this.host.session.warmCache.invalidate(id);
+    }
+
+    if (!restored) {
       // 2. O(1) IDB tile bundle load
       const bundle = await this.host.db.getArtworkFastBundle(id);
-      if (epoch !== this.switchEpoch) return false;
-
+      if (isCancelled()) return false;
       const useTiles =
         bundle !== null && ((bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0);
       if (bundle && useTiles) {
-        await this.host.session.hydrateAssetsForIds(
-          bundle.meta.coloringSheetId,
-          bundle.meta.referencedAssetIds,
-          bundle.meta.initialColoringSheetId
-        );
-        if (epoch !== this.switchEpoch) return false;
-        this.host.setActiveArtworkId(id);
-        const cmdCount = bundle.meta.commandCursor ?? 0;
-        this.host.setStoredCommandCount(cmdCount);
-        this.host.session.setArtworkState(
-          id,
-          bundle.meta.revision ?? 0,
-          cmdCount,
-          bundle.meta.thumbnailRevision ?? 0,
-          bundle.meta.replayVersion ?? 1
-        );
-        const applied = await this.host.stack.restoreFromTileBundle(
+        restored = await this.tryRestoreFromTiles(
           bundle.meta,
           bundle.tiles,
           tier,
-          () => epoch !== this.switchEpoch
+          bundle.meta.commandCursor ?? 0,
+          isCancelled
         );
-        if (!applied || epoch !== this.switchEpoch) return false;
-      } else {
-        // 3. Fallback for JSON-backup imported artworks before first tile materialization
+        if (isCancelled()) return false;
+      }
+      if (!restored) {
+        // 3. Fallback for JSON-backup imported artworks or corrupt tile decode recovery
         const [replay, meta] = await Promise.all([
           this.host.db.getReplay(id),
           this.host.db.getArtworkMeta(id),
         ]);
-        if (epoch !== this.switchEpoch) return false;
+        if (isCancelled()) return false;
         if (replay) {
           const ok = await this.restoreFromReplayFallback(id, replay, meta, tier, prefs, epoch);
           if (!ok) return false;

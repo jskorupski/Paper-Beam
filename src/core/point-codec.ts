@@ -4,6 +4,21 @@ const POINT_CODEC_MAGIC = 0x50; // 'P'
 const POINT_CODEC_VERSION = 1;
 const FLAG_PRESSURE = 1;
 const FLAG_TILT_AZIMUTH = 2;
+const MIN_SIGNED_31 = -0x40000000;
+const MAX_SIGNED_31 = 0x3fffffff;
+const MIN_SIGNED_32 = -0x80000000;
+const MAX_SIGNED_32 = 0x7fffffff;
+
+function requireQuantizedInt(raw: number, scale: number, label: string): number {
+  if (!Number.isFinite(raw)) {
+    throw new Error(`Point codec non-finite ${label}`);
+  }
+  const q = Math.round(raw * scale);
+  if (!Number.isFinite(q) || q < MIN_SIGNED_31 || q > MAX_SIGNED_31) {
+    throw new Error(`Point codec out-of-range ${label}`);
+  }
+  return q;
+}
 
 function writeVarUint(buf: number[], value: number): void {
   let v = value >>> 0;
@@ -15,6 +30,9 @@ function writeVarUint(buf: number[], value: number): void {
 }
 
 function writeZigZag(buf: number[], delta: number): void {
+  if (!Number.isFinite(delta) || delta < MIN_SIGNED_32 || delta > MAX_SIGNED_32) {
+    throw new Error('Point codec zig-zag delta out of range');
+  }
   const zz = delta >= 0 ? (delta * 2) >>> 0 : (-delta * 2 - 1) >>> 0;
   writeVarUint(buf, zz);
 }
@@ -24,10 +42,13 @@ function readVarUint(bytes: Uint8Array, state: { offset: number }): number {
   let shift = 0;
   while (state.offset < bytes.length) {
     const b = bytes[state.offset++];
+    if (shift === 28 && (b & 0xf0) !== 0) {
+      throw new Error('Point codec varint overflow');
+    }
     result |= (b & 0x7f) << shift;
     if ((b & 0x80) === 0) return result >>> 0;
     shift += 7;
-    if (shift > 35) throw new Error('Point codec varint overflow');
+    if (shift >= 35) throw new Error('Point codec varint overflow');
   }
   throw new Error('Point codec truncated varint');
 }
@@ -48,9 +69,14 @@ export function encodeQuantizedPoints(points: readonly QuantizedPoint[]): Uint8A
   let hasTiltAzimuth = false;
   for (let i = 0; i < count; i++) {
     const pt = points[i];
-    if (Math.round(pt.p * 1000) !== 500) hasPressure = true;
-    if (Math.round(pt.t * 100) !== 0 || Math.round(pt.a * 100) !== 0) hasTiltAzimuth = true;
-    if (hasPressure && hasTiltAzimuth) break;
+    requireQuantizedInt(pt.x, 4, 'x');
+    requireQuantizedInt(pt.y, 4, 'y');
+    requireQuantizedInt(pt.dt, 1, 'dt');
+    const qp = requireQuantizedInt(pt.p, 1000, 'p');
+    const qt = requireQuantizedInt(pt.t, 100, 't');
+    const qa = requireQuantizedInt(pt.a, 100, 'a');
+    if (qp !== 500) hasPressure = true;
+    if (qt !== 0 || qa !== 0) hasTiltAzimuth = true;
   }
 
   const flags = (hasPressure ? FLAG_PRESSURE : 0) | (hasTiltAzimuth ? FLAG_TILT_AZIMUTH : 0);
@@ -104,6 +130,11 @@ export function decodeQuantizedPoints(bytes: Uint8Array): QuantizedPoint[] {
   const hasTiltAzimuth = (flags & FLAG_TILT_AZIMUTH) !== 0;
   const state = { offset: 3 };
   const count = readVarUint(bytes, state);
+  const minBytesPerPoint = 3 + (hasPressure ? 1 : 0) + (hasTiltAzimuth ? 2 : 0);
+  const maxPossibleCount = Math.floor((bytes.byteLength - state.offset) / minBytesPerPoint);
+  if (count > maxPossibleCount) {
+    throw new Error('Point codec truncated point payload');
+  }
   const result = new Array<QuantizedPoint>(count);
 
   let prevX = 0;

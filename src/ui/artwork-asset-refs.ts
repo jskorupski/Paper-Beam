@@ -161,6 +161,7 @@ export async function loadReplayPayloadOp(params: {
   const [replay, artMeta] = await Promise.all([db.getReplay(artworkId), db.getArtworkMeta(artworkId)]);
   if (!replay) return null;
   if (artMeta && !isReplayVersionSupported(artMeta.replayVersion)) return null;
+  if ((artMeta?.commandCursor ?? 0) > REPLAY_MAX_OPS || replay.commands.length > REPLAY_MAX_OPS) return null;
 
   const trimmed = trimReplayAfterFullClear(replay.commands, {
     width: artMeta?.width,
@@ -225,18 +226,19 @@ export async function buildReplayForOpenOp(params: {
   let cmds: StudioCommand[] | null = null;
   let useLiveMeta = false;
   if (!restoredFromTiles && live.length > 0) {
-    cmds = [...live];
+    cmds = live.length > REPLAY_MAX_OPS ? live.slice(0, REPLAY_MAX_OPS) : [...live];
     useLiveMeta = true;
   } else if (restoredFromTiles && live.length > 0) {
     if (!rawReplay) {
-      cmds = [...live];
+      cmds = live.length > REPLAY_MAX_OPS ? live.slice(0, REPLAY_MAX_OPS) : [...live];
       useLiveMeta = true;
     } else {
       const expected = sessionState?.commandCursor ?? (sessionState?.baseRestoredCursor ?? 0) + live.length;
       const expectedStored = Math.min(expected, REPLAY_MAX_OPS);
       if (rawReplay.commands.length < expectedStored) {
         const prefixLen = Math.max(0, Math.min(rawReplay.commands.length, expected - live.length));
-        cmds = [...rawReplay.commands.slice(0, prefixLen), ...live];
+        const merged = [...rawReplay.commands.slice(0, prefixLen), ...live];
+        cmds = merged.length > REPLAY_MAX_OPS ? merged.slice(0, REPLAY_MAX_OPS) : merged;
         useLiveMeta = true;
       } else {
         cmds = rawReplay.commands;
@@ -246,6 +248,7 @@ export async function buildReplayForOpenOp(params: {
     cmds = rawReplay.commands;
   }
   if (!cmds || cmds.length === 0) return null;
+  if (cmds.length > REPLAY_MAX_OPS) cmds = cmds.slice(0, REPLAY_MAX_OPS);
 
   const originSrc = params.stack.getPersistSnapshotSource?.() ?? null;
   const dims = originSrc ? { width: originSrc.width, height: originSrc.height } : stack.getDimensions();

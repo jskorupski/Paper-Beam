@@ -2,7 +2,7 @@ import type { CommandHistory } from '../core/command-log';
 import { MAX_ACTIVE_RIPPLES } from '../core/constants';
 import { releaseFloodScratch } from '../core/flood-scratch';
 import type { RegionIdMap } from '../core/region-mask';
-import { compressRgba32, disposeRleScratch } from '../core/rle-codec';
+import { compressRgba32, disposeRleScratch, encodeBlankRle } from '../core/rle-codec';
 import type {
   FillCommand,
   FoldCutOp,
@@ -134,11 +134,25 @@ export function executeSetLayerStyleOp(params: {
   layerOpacity: number[];
   layerBlendMode: LayerBlendMode[];
   history: CommandHistory;
+  layerCount?: number;
+  onBeforeCommit?: () => void;
 }) {
   const { layerIndex, style, recordCommand, tier, layerVisible, layerOpacity, layerBlendMode } = params;
-  if (layerIndex < 0 || layerIndex >= layerOpacity.length) return null;
+  const maxLayers = Math.min(layerOpacity.length, params.layerCount ?? layerOpacity.length);
+  if (layerIndex < 0 || layerIndex >= maxLayers) return null;
+  const prevVis = layerVisible[layerIndex];
+  const prevOp = layerOpacity[layerIndex];
+  const prevBlend = layerBlendMode[layerIndex];
   applyLayerStyleToArrays(layerVisible, layerOpacity, layerBlendMode, layerIndex, style);
+  if (
+    layerVisible[layerIndex] === prevVis &&
+    layerOpacity[layerIndex] === prevOp &&
+    layerBlendMode[layerIndex] === prevBlend
+  ) {
+    return null;
+  }
   if (!recordCommand) return null;
+  params.onBeforeCommit?.();
   const cmd = {
     kind: 'set_layer_style' as const,
     id: params.history.allocateCommandId(),
@@ -376,11 +390,11 @@ export function captureDirtyLayersRleCheckpoint(params: {
       const reused = findPrevRle(idx);
       if (reused) return reused;
       if (!paintedLayers.has(idx)) {
-        return compressRgba32(new Uint32Array(width * height));
+        return encodeBlankRle(width * height);
       }
     }
     const ctx = layerCtxs[idx];
-    if (!ctx) return compressRgba32(new Uint32Array(width * height));
+    if (!ctx) return encodeBlankRle(width * height);
     if (!readback) {
       readback = document.createElement('canvas');
       readback.width = width;

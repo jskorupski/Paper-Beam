@@ -655,7 +655,8 @@ export class StudioApp {
       persistCommand: (cmd) => this.persistCommand(cmd),
       persistUndoRedo: () => this.persistUndoRedo(),
       persistSceneMetaOnly: () => this.persistSceneMetaOnly(),
-      hasSheetContent: () => hasUserSheetMarks(this.stack) || this.stack.history.getCursor() > 0,
+      hasSheetContent: () =>
+        hasUserSheetMarks(this.stack) || this.stack.history.getCursor() > 0 || this.storedCommandCount > 0,
     });
     Desk.bindDeskToolbarEvents(
       this.shell,

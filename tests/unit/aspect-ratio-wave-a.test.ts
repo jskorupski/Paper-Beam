@@ -260,6 +260,14 @@ describe('Wave A aspect-ratio integrity & undo-preserving rotations', () => {
       }
     );
     expect(trimmed.hadFullClear).toBe(true);
-    expect(trimmed.meta.initialColoringLayout).toBeUndefined();
+    expect(trimmed.meta.initialWidth).toBe(2176);
+    expect(trimmed.meta.initialHeight).toBe(880);
+    expect(trimmed.meta.initialColoringLayout).toEqual({
+      orientation: 'portrait',
+      dx: 875,
+      dy: 0,
+      drawW: 426,
+      drawH: 880,
+    });
   });
 });

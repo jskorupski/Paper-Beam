@@ -401,6 +401,7 @@ function estimateEntryBytes(entry: Omit<TileUndoEntry, 'bytes'>): number {
       if (rle) total += rle.byteLength + 16;
     }
     if (orig.lineArtAlphaRle) total += orig.lineArtAlphaRle.byteLength + 16;
+    if (orig.regionMap) total += orig.regionMap.ids.byteLength + orig.regionMap.regions.length * 32;
     total += orig.stickers.length * 64;
   }
   return total;
@@ -540,10 +541,21 @@ export class TileUndoManager {
     this.totalBytes += bytes;
 
     const maxDepth = UNDO_DEPTH_BY_TIER[tier];
-    while (this.entries.length > maxDepth || (this.entries.length > 1 && this.totalBytes > UNDO_MAX_BYTES)) {
+    let userEntryCount = 0;
+    for (const e of this.entries) {
+      if (!e.remapTransition) userEntryCount += 1;
+    }
+    while (userEntryCount > maxDepth || (this.entries.length > 1 && this.totalBytes > UNDO_MAX_BYTES)) {
       const dropped = this.entries.shift();
       if (!dropped) break;
+      if (!dropped.remapTransition) userEntryCount -= 1;
       this.totalBytes = Math.max(0, this.totalBytes - dropped.bytes);
+      this.cursor = Math.max(0, this.cursor - 1);
+    }
+    while (this.entries.length > 0 && this.entries[0]?.remapTransition) {
+      const orphan = this.entries.shift();
+      if (!orphan) break;
+      this.totalBytes = Math.max(0, this.totalBytes - orphan.bytes);
       this.cursor = Math.max(0, this.cursor - 1);
     }
   }

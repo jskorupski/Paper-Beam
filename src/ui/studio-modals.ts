@@ -112,6 +112,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
   const replayPlayer = new ReplayPlayer(ctx.shell, {
     onTapFeedback: tap,
     onClose: () => ctx.stack.wakeL1FromReplay?.(),
+    getExternalBackingBytes: () => ctx.stack.getTotalBackingStoreBytes(),
   });
   replayPlayer.setColoringCacheStore(ctx.db);
 

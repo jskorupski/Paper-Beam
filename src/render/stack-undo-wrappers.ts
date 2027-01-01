@@ -2,19 +2,21 @@ import type * as T from '../core/types';
 import { resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
-import { type CommandRunnerHost, markCommandLayerHasPixels } from './command-runner';
+import {
+  type CommandRunnerHost,
+  markCommandLayerHasPixels,
+  restoreCommandsWithCheckpoint,
+} from './command-runner';
 import type { RippleEffect } from './display-compositor';
 import { reorderLayerOp } from './layer-ops';
 import {
   promoteConcurrentDryPeersOp,
   type StackCommandOpsHost,
   stackBeginStrokeOp,
-  stackBucketFillOp,
   stackClearActiveLayerOp,
   stackClearAllOp,
   stackEndStrokeOp,
   stackExtendStrokeOp,
-  stackUndoOp,
 } from './stack-command-ops';
 import type { DirtyRectTracker } from './stack-dirty-rect';
 import {
@@ -29,7 +31,6 @@ import {
   captureSceneSnapshotFromFields,
   commitUndoCoordsDeltaOp,
   finalizeStrokeUndoEntry,
-  getFillTouchedUndoCoords,
   isStrokeLikelyWet,
   performTileUndoOrRedoOnStack,
   prepareWetStrokeBeforeTiles,
@@ -96,47 +97,6 @@ export interface StackMutationCtx {
   finishPixelMutation: (layerIdx: number, markPixels?: boolean) => void;
   markDirty: () => void;
   renderFull: () => void;
-}
-
-export function stackBucketFillWithUndo(
-  c: StackMutationCtx,
-  x: number,
-  y: number,
-  color: string,
-  tier: T.StudioTier,
-  glitter: boolean,
-  forcedPatternId?: string | null,
-  onBeforeCommit?: () => void
-): T.FillCommand | T.PatternFillCommand | null {
-  const { width, height } = c.getLogicalSize();
-  const beforeScene = c.captureSceneSnapshot();
-  const undoCoords = getFillTouchedUndoCoords({
-    x,
-    y,
-    layerIndex: c.getActiveLayerIndex(),
-    coloring: c.coloring,
-    logicalWidth: width,
-    logicalHeight: height,
-  });
-  const beforeTiles = captureCompressedUndoTiles(c.layers, undoCoords, width, height, c.layerHasPixels);
-  const cmd = stackBucketFillOp(c.getOpsHost(), x, y, color, tier, glitter, forcedPatternId, onBeforeCommit);
-  if (!cmd) return null;
-  c.finishPixelMutation(cmd.layerIndex);
-  c.setDelta(
-    commitUndoCoordsDeltaOp({
-      undoCoords,
-      beforeTiles,
-      beforeScene,
-      afterScene: c.captureSceneSnapshot(),
-      layers: c.layers,
-      logicalWidth: width,
-      logicalHeight: height,
-      tier,
-      tileUndo: c.tileUndo,
-      commandCursorDelta: 1,
-    })
-  );
-  return cmd;
 }
 
 export type BeginStrokeArgs = [
@@ -209,7 +169,7 @@ export function stackBeginStrokeWithUndo(c: StackMutationCtx, ...args: BeginStro
     opacity,
     pt,
     brushEdge,
-    hasConcurrentOnLayer
+    likelyWet
   );
   const startedStroke = c.activeStrokes.get(pointerId);
   if (startedStroke && !startedStroke.isWet && startedStroke.tool !== 'eraser') {
@@ -400,7 +360,15 @@ export function stackCancelStrokeWithUndo(c: StackMutationCtx, pointerId: number
   c.markDirty();
 }
 
+function cancelActiveStrokesBeforeClear(c: StackMutationCtx): void {
+  if (c.activeStrokes.size === 0 && c.activeStrokeUndo.size === 0) return;
+  clearActiveStrokeMapsOp(c.activeStrokeUndo, c.activeStrokes, c.registry, c.coloring);
+  c.wetPool.disposeAll();
+  c.coloring.flushPendingCrispRefresh();
+}
+
 export function stackClearActiveWithUndo(c: StackMutationCtx, tier: T.StudioTier): T.StudioCommand {
+  cancelActiveStrokesBeforeClear(c);
   const { width, height } = c.getLogicalSize();
   const beforeScene = c.captureSceneSnapshot();
   const layerIdx = c.getActiveLayerIndex();
@@ -431,6 +399,7 @@ export function stackClearActiveWithUndo(c: StackMutationCtx, tier: T.StudioTier
 }
 
 export function stackClearAllWithUndo(c: StackMutationCtx, tier: T.StudioTier): T.StudioCommand[] {
+  cancelActiveStrokesBeforeClear(c);
   const { width, height } = c.getLogicalSize();
   const beforeScene = c.captureSceneSnapshot();
   const undoCoords = getAllUndoTileCoords(
@@ -700,11 +669,20 @@ export function stackPerformUndoWithFallback(
   if (stackRunTileUndoOrRedoWithCtx(c, 'undo')) return true;
   if (!allowHistoryFallback) return false;
   c.tileUndo.clear();
-  if (!stackUndoOp(runnerHost, history)) return false;
+  let steps = 0;
+  let step = history.stepUndo();
+  while (step) {
+    steps += 1;
+    const undoneCmd = history.getAllCommands()[step.targetCursor];
+    if (undoneCmd?.kind !== 'remap_artboard' || !history.canUndo()) break;
+    step = history.stepUndo();
+  }
+  if (!step) return false;
+  restoreCommandsWithCheckpoint(runnerHost, history.getActiveCommands(), step.targetCursor, step.checkpoint);
   resetSmudgeCache();
   for (let i = 0; i < c.layerHasPixels.length; i++) c.layerHasPixels[i] = false;
   for (const cmd of history.getActiveCommands()) markCommandLayerHasPixels(c.layerHasPixels, cmd);
-  c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: -1 });
+  c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: -steps });
   c.renderFull();
   return true;
 }
@@ -718,11 +696,17 @@ export function stackPerformRedoWithFallback(
 ): boolean {
   if (stackRunTileUndoOrRedoWithCtx(c, 'redo')) return true;
   if (!allowHistoryFallback) return false;
-  const step = history.stepRedo();
+  let steps = 0;
+  let step = history.stepRedo();
   if (!step) return false;
   resetSmudgeCache();
-  executeCommand(step.command);
-  c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: 1 });
+  while (step) {
+    steps += 1;
+    executeCommand(step.command);
+    if (step.command.kind !== 'remap_artboard' || !history.canRedo()) break;
+    step = history.stepRedo();
+  }
+  c.setDelta({ dirtyPersistTiles: [], replaceAllTiles: true, commandCursorDelta: steps });
   c.renderFull();
   return true;
 }

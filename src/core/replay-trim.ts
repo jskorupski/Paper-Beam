@@ -41,7 +41,7 @@ export function trimReplayAfterFullClear(
   const hasSetPaper = commands.some((cmd) => cmd.kind === 'set_paper');
   const hasSetColoring = commands.some((cmd) => cmd.kind === 'set_coloring');
   const hasRemap = commands.some((cmd) => cmd.kind === 'remap_artboard');
-  let coloringDirty = false;
+  let coloringLayoutDerived = false;
 
   let width =
     meta.initialWidth && meta.initialWidth > 0
@@ -75,6 +75,7 @@ export function trimReplayAfterFullClear(
   let cutPaperId = paperId;
   let cutColoringSheetId = coloringSheetId;
   let cutColoringLayout = coloringLayout;
+  let cutColoringLayoutDerived = false;
   let cutLayerStyles = defaultLayerStyles();
 
   for (let i = 0; i < commands.length; i++) {
@@ -84,13 +85,15 @@ export function trimReplayAfterFullClear(
     } else if (cmd.kind === 'set_coloring') {
       coloringSheetId = cmd.pageId;
       coloringLayout = undefined;
-      coloringDirty = false;
+      coloringLayoutDerived = false;
     } else if (cmd.kind === 'remap_artboard') {
+      const prevWidth = width;
+      const prevHeight = height;
       width = cmd.width;
       height = cmd.height;
+      const sx = cmd.sx ?? 0;
+      const sy = cmd.sy ?? 0;
       if (coloringLayout) {
-        const sx = cmd.sx ?? 0;
-        const sy = cmd.sy ?? 0;
         coloringLayout = {
           ...coloringLayout,
           orientation: coloringLayout.orientation,
@@ -100,7 +103,14 @@ export function trimReplayAfterFullClear(
           drawH: Math.round(coloringLayout.drawH * cmd.scale),
         };
       } else if (coloringSheetId) {
-        coloringDirty = true;
+        coloringLayout = {
+          orientation: prevHeight > prevWidth ? 'portrait' : 'landscape',
+          dx: Math.round(cmd.dx - sx * cmd.scale),
+          dy: Math.round(cmd.dy - sy * cmd.scale),
+          drawW: Math.round(prevWidth * cmd.scale),
+          drawH: Math.round(prevHeight * cmd.scale),
+        };
+        coloringLayoutDerived = true;
       }
     } else if (cmd.kind === 'stroke') {
       if (cmd.tool !== 'eraser') dirtyLayers.add(cmd.layerIndex);
@@ -159,6 +169,7 @@ export function trimReplayAfterFullClear(
         cutPaperId = paperId;
         cutColoringSheetId = coloringSheetId;
         cutColoringLayout = coloringLayout ? { ...coloringLayout } : undefined;
+        cutColoringLayoutDerived = coloringLayoutDerived;
         cutLayerStyles = layerStyles.map((l) => ({ ...l }));
       }
     }
@@ -173,14 +184,15 @@ export function trimReplayAfterFullClear(
   }
 
   const tail = commands.slice(cutIndex);
+  const canUseMetaLayout =
+    Boolean(cutColoringSheetId) &&
+    Boolean(meta.coloringLayout) &&
+    (!cutColoringLayout || cutColoringLayoutDerived) &&
+    (!meta.width || meta.width === cutWidth) &&
+    (!meta.height || meta.height === cutHeight) &&
+    !tail.some((c) => c.kind === 'remap_artboard' || c.kind === 'set_coloring');
   const finalLayout =
-    !cutColoringLayout &&
-    !coloringDirty &&
-    cutColoringSheetId &&
-    !tail.some((c) => c.kind === 'remap_artboard' || c.kind === 'set_coloring') &&
-    meta.coloringLayout
-      ? { ...meta.coloringLayout }
-      : cutColoringLayout;
+    canUseMetaLayout && meta.coloringLayout ? { ...meta.coloringLayout } : cutColoringLayout;
 
   const updatedMeta: ReplayTrimMeta = {
     ...meta,
@@ -217,7 +229,18 @@ export function trimReplayAfterFullClear(
   };
 }
 
-/** Returns true when at least one drawing command exists after any trailing full-sheet clear. */
+function isVisualDrawingCommand(cmd: StudioCommand): boolean {
+  return (
+    (cmd.kind === 'stroke' && cmd.tool !== 'eraser') ||
+    cmd.kind === 'fill' ||
+    cmd.kind === 'pattern_fill' ||
+    cmd.kind === 'shape' ||
+    cmd.kind === 'stamp_cutout' ||
+    cmd.kind === 'place_sticker'
+  );
+}
+
+/** Returns true when at least one visual drawing/sticker/cutout command exists after any trailing full-sheet clear. */
 export function hasReplayableCommandsAfterClear(commands: readonly StudioCommand[]): boolean {
-  return trimReplayAfterFullClear(commands, {}).commands.length > 0;
+  return trimReplayAfterFullClear(commands, {}).commands.some(isVisualDrawingCommand);
 }

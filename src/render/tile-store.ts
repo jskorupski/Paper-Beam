@@ -286,6 +286,20 @@ export async function restorePersistTilesToLayers(
   if (tiles.length > 0) {
     decodedBuffers = await Promise.all(
       tiles.map(async (tile) => {
+        if (
+          !Number.isInteger(tile.w) ||
+          !Number.isInteger(tile.h) ||
+          tile.w < 1 ||
+          tile.w > PERSIST_TILE_SIZE ||
+          tile.h < 1 ||
+          tile.h > PERSIST_TILE_SIZE ||
+          !Number.isInteger(tile.tx) ||
+          !Number.isInteger(tile.ty) ||
+          tile.tx < 0 ||
+          tile.ty < 0
+        ) {
+          throw new Error(`Invalid persisted tile dimensions (${tile.w}x${tile.h} at ${tile.tx},${tile.ty})`);
+        }
         const out = new Uint32Array(tile.w * tile.h);
         await decodeTileRgbaInto(tile.codec, tile.bytes, out);
         return out;

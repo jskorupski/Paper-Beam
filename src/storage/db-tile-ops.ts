@@ -217,7 +217,8 @@ function applyDeltaMetaOnStore(
       lineArtVisible: p.lineArtVisible,
       stickers: p.stickers.map((s) => ({ ...s })),
       commandCursor: p.commandCursor,
-      hasReplayableMarks: p.hasReplayableMarks ?? existing?.hasReplayableMarks,
+      hasReplayableMarks:
+        p.commandCursor > REPLAY_MAX_OPS ? false : (p.hasReplayableMarks ?? existing?.hasReplayableMarks),
       replayVersion: p.replayVersion ?? (existing ? existing.replayVersion : CURRENT_REPLAY_VERSION),
       revision: p.revision,
       thumbnailRevision: existing?.thumbnailRevision ?? 0,

@@ -1,5 +1,8 @@
+import { PAPER_STOCKS } from '../core/color-palettes';
 import type { CommandHistory } from '../core/command-log';
-import { compressRgba32, decompressRgba32Into } from '../core/rle-codec';
+import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
+import { encodeColoringInkAlpha, type RegionIdMap } from '../core/region-mask';
+import { compressRgba32, decompressRgba32Into, disposeRleScratch } from '../core/rle-codec';
 import type * as T from '../core/types';
 import type { ExpandedArtboardLayout } from '../core/viewport-canvas-math';
 import type { CommandRunnerHost } from './command-runner';
@@ -26,9 +29,24 @@ export function commitStackRotationOp(params: {
   store: RotationStateStore;
   state: StackInternalState;
   tileUndo: TileUndoManager;
+  restoredFromTileBundle?: boolean;
+  resetInitialSnapshot?: () => void;
   captureScene: () => UndoSceneSnapshot;
   clearBundleUndo: () => void;
 }): void {
+  if (
+    params.store.origin &&
+    !params.restoredFromTileBundle &&
+    params.state.history.getCursor() === 0 &&
+    !params.store.origin.layerHasPixels.some(Boolean) &&
+    params.store.origin.stickers.length === 0 &&
+    params.resetInitialSnapshot
+  ) {
+    params.resetInitialSnapshot();
+    clearRotationStateStore(params.store);
+    params.store.pendingReplaceAllTiles = true;
+    return;
+  }
   commitRotationStateStore({
     store: params.store,
     history: params.state.history,
@@ -144,6 +162,9 @@ export function runStackHistoryWithRotationOp(params: {
         replaceAllTiles: true,
         commandCursorDelta: totalCursorDelta + (changed ? userDelta : 0),
       });
+      if (params.vpW > 20 && params.vpH > 20 && !params.rotHost.getRotationOrigin()) {
+        syncRotatedArtboardOp(params.rotHost, params.vpW, params.vpH, params.tier, true, true, 1.035);
+      }
       ctx.renderFull();
       return true;
     }
@@ -172,7 +193,8 @@ export function runStackHistoryDirOp(params: {
     preservePixels: boolean,
     remap?: ExpandedArtboardLayout,
     preserveInit?: boolean,
-    skipRedraw?: boolean
+    skipRedraw?: boolean,
+    preserveUndo?: boolean
   ) => void;
   reclampZoom: () => void;
 }): boolean {
@@ -192,7 +214,7 @@ export function runStackHistoryDirOp(params: {
     executeCommand: params.executeCommand,
     onStepRemapUndo: (orig) =>
       applyStackRemapUndoOriginOp(state, orig, (w, h, t) =>
-        params.resizeArtboard(w, h, t, false, undefined, true, true)
+        params.resizeArtboard(w, h, t, false, undefined, true, true, true)
       ),
     onStepRemapRedo: (lay) =>
       params.resizeArtboard(lay.width, lay.height, state.currentTier, true, lay, true),
@@ -211,24 +233,12 @@ export function syncInternalStateFieldsOp(
   return Object.assign(s, fields);
 }
 
-/** Helper to perform full stack artboard resize with pixel-flag clearing and redraw. */
-export function performCanvasResizeOp(params: {
-  width: number;
-  height: number;
-  tier: T.StudioTier;
-  preservePixels: boolean;
-  remap?: {
-    sx?: number;
-    sy?: number;
-    sw?: number;
-    sh?: number;
-    dx: number;
-    dy: number;
-    drawW: number;
-    drawH: number;
-    scale?: number;
-  };
-  state: StackInternalState;
+/** Resizes L1 layers and remaps L2 coloring ink and L3 sticker coordinates coherently. */
+export function performStackResizeArtboard(
+  s: StackInternalState,
+  width: number,
+  height: number,
+  tier: T.StudioTier,
   ensureLayers: (
     count: number,
     preservePixels?: boolean,
@@ -242,54 +252,67 @@ export function performCanvasResizeOp(params: {
       drawW: number;
       drawH: number;
     }
-  ) => void;
-  performResize: (
-    s: StackInternalState,
-    w: number,
-    h: number,
-    t: T.StudioTier,
-    el: (
-      count: number,
-      preservePixels?: boolean,
-      remap?: {
-        sx?: number;
-        sy?: number;
-        sw?: number;
-        sh?: number;
-        dx: number;
-        dy: number;
-        drawW: number;
-        drawH: number;
+  ) => void,
+  preservePixels = true,
+  remap?: {
+    sx?: number;
+    sy?: number;
+    sw?: number;
+    sh?: number;
+    dx: number;
+    dy: number;
+    drawW: number;
+    drawH: number;
+    scale: number;
+  }
+): void {
+  ensureLayers(Math.max(s.layers.length, MAX_PAINT_LAYERS_BY_TIER[tier]), preservePixels, remap);
+  if (remap) {
+    s.coloring.remapToDimensions(width, height, remap, s.registry);
+    s.stickers.remapInstancesForResize(
+      remap.dx,
+      remap.dy,
+      remap.scale,
+      width,
+      height,
+      remap.sx ?? 0,
+      remap.sy ?? 0
+    );
+  } else {
+    const ink = s.coloring.getLineArtCanvas();
+    const reg = s.coloring.getRegionMap();
+    if (
+      (ink && (ink.width !== width || ink.height !== height)) ||
+      (reg && (reg.width !== width || reg.height !== height))
+    ) {
+      const activePageId = s.coloring.getActivePageId();
+      if (!activePageId || !s.coloring.applyCachedPageSync(activePageId, s.registry, width, height)) {
+        s.coloring.clear(s.registry);
       }
-    ) => void,
-    keep: boolean,
-    remap?: {
-      sx?: number;
-      sy?: number;
-      sw?: number;
-      sh?: number;
-      dx: number;
-      dy: number;
-      drawW: number;
-      drawH: number;
-      scale: number;
     }
-  ) => void;
-  layerHasPixels: boolean[];
-  skipRedraw: boolean;
-  redraw: () => void;
-}): void {
-  params.performResize(
-    params.state,
-    params.width,
-    params.height,
-    params.tier,
-    params.ensureLayers,
-    params.preservePixels,
-    params.remap ? { ...params.remap, scale: params.remap.scale ?? 1 } : undefined
-  );
-  if (!params.preservePixels) params.layerHasPixels.fill(false);
-  if (!params.skipRedraw) params.redraw();
+    s.stickers.clampInstancesToBounds(width, height);
+  }
+  if (s.displayViewport.width <= 0 || s.displayViewport.height <= 0) {
+    s.displayCanvas.width = width;
+    s.displayCanvas.height = height;
+    s.registry.trackExistingDisplayCanvas('display', s.displayCanvas);
+  }
+}
+
+/** Fills the display canvas with active paper color when resized while L1 is hibernated for Replay. */
+export function fillHibernatedDisplayOp(
+  displayCanvas: HTMLCanvasElement,
+  displayCtx: CanvasRenderingContext2D,
+  activePaper: T.PaperId
+): void {
+  const w = displayCanvas.width;
+  const h = displayCanvas.height;
+  if (w <= 0 || h <= 0 || typeof displayCtx.fillRect !== 'function') return;
+  displayCtx.save();
+  if (typeof displayCtx.setTransform === 'function') displayCtx.setTransform(1, 0, 0, 1, 0, 0);
+  displayCtx.fillStyle = PAPER_STOCKS[activePaper].baseHex;
+  displayCtx.fillRect(0, 0, w, h);
+  displayCtx.restore();
 }
 
 /** Runs `CanvasStack.applyRestoredMeta` dim-check to prevent poisoned post-rotation `initialColoringLayout`. */
@@ -302,6 +325,20 @@ export function resolveRestoredInitialColoringLayout(
   return meta.initialColoringLayout ?? (dimsUnchanged ? meta.coloringLayout : null) ?? null;
 }
 
+export function resolveRestoredBundleFieldsOp(meta: T.StoredArtworkMeta): {
+  initialWidth: number;
+  initialHeight: number;
+  initialColoringLayout: T.ColoringPlacementLayout | null;
+  restoredFromTileBundle: true;
+} {
+  return {
+    initialWidth: meta.initialWidth ?? meta.width,
+    initialHeight: meta.initialHeight ?? meta.height,
+    initialColoringLayout: resolveRestoredInitialColoringLayout(meta),
+    restoredFromTileBundle: true,
+  };
+}
+
 /** Builds `StackInternalState` field updates and clears `rotationOrigin` safely. */
 export { clearRotationStateStore };
 
@@ -310,9 +347,13 @@ export interface HibernatedL1State {
   height: number;
   layerCount: number;
   layersRle: Array<Uint8Array | null>;
+  lineArtAlphaRle?: Uint8Array | null;
+  regionMap?: RegionIdMap | null;
+  coloringPageId?: string | null;
+  coloringLayout?: T.ColoringPlacementLayout | null;
 }
 
-/** RLE-compresses L1 paint layers and releases their IOSurface backing stores during Movie Replay (`CANVAS-MEM-01 <= 96 MB`). */
+/** RLE-compresses L1 paint layers (and L2 coloring lines) and releases their IOSurface backing stores during Movie Replay (`CANVAS-MEM-01 <= 96 MB`). */
 export function hibernateStackL1Op(
   s: StackInternalState,
   releaseTransientCaches: () => void
@@ -321,14 +362,20 @@ export function hibernateStackL1Op(
   releaseTransientCaches();
   const w = s.logicalWidth;
   const h = s.logicalHeight;
+  const layerCount = s.layers.length;
   const layersRle: Array<Uint8Array | null> = [];
+  const lineArt = s.coloring?.getLineArtCanvas?.() ?? null;
+  const coloringPageId = s.coloring?.getActivePageId?.() ?? null;
+  const regionMap = s.coloring?.getRegionMap?.() ?? null;
+  const coloringLayout = s.coloring?.getPlacementLayout?.() ?? null;
+  let lineArtAlphaRle: Uint8Array | null = null;
   const staging = document.createElement('canvas');
   staging.width = w;
   staging.height = h;
   try {
     const sCtx = staging.getContext('2d', { willReadFrequently: true });
     if (!sCtx) return null;
-    for (let i = 0; i < s.layers.length; i++) {
+    for (let i = 0; i < layerCount; i++) {
       if (!s.layerHasPixels[i] || !s.layers[i] || s.layers[i].width <= 0) {
         layersRle.push(null);
         continue;
@@ -338,17 +385,37 @@ export function hibernateStackL1Op(
       const raw = sCtx.getImageData(0, 0, w, h).data;
       layersRle.push(compressRgba32(new Uint32Array(raw.buffer, raw.byteOffset, w * h)));
     }
+    if (lineArt && coloringPageId && regionMap && lineArt.width === w && lineArt.height === h) {
+      sCtx.clearRect(0, 0, w, h);
+      sCtx.drawImage(lineArt, 0, 0, w, h);
+      lineArtAlphaRle = encodeColoringInkAlpha(sCtx.getImageData(0, 0, w, h).data);
+    }
   } finally {
     staging.width = 0;
     staging.height = 0;
+    disposeRleScratch();
   }
-  for (let i = 0; i < s.layers.length; i++) {
-    s.registry.releaseCanvas(`layer-${i}`);
+  for (let i = 0; i < layerCount; i++) {
+    s.registry.releaseCanvas(`l1-layer-${i}`);
   }
-  return { width: w, height: h, layerCount: s.layers.length, layersRle };
+  if (lineArtAlphaRle) {
+    s.registry.releaseCanvas('l2-coloring-lines');
+  }
+  s.layers.length = 0;
+  s.layerCtxs.length = 0;
+  return {
+    width: w,
+    height: h,
+    layerCount,
+    layersRle,
+    lineArtAlphaRle,
+    regionMap,
+    coloringPageId,
+    coloringLayout: coloringLayout ? { ...coloringLayout } : null,
+  };
 }
 
-/** Restores hibernated L1 paint layers back into `CanvasSurfaceRegistry` after Movie Replay closes. */
+/** Restores hibernated L1 paint layers (and L2 coloring lines) back into `CanvasSurfaceRegistry` after Movie Replay closes. */
 export function wakeStackL1Op(
   hibernated: HibernatedL1State | null,
   s: StackInternalState,
@@ -378,6 +445,23 @@ export function wakeStackL1Op(
     staging.width = 0;
     staging.height = 0;
   }
+  if (
+    hibernated.coloringPageId &&
+    hibernated.lineArtAlphaRle &&
+    hibernated.regionMap &&
+    s.coloring &&
+    typeof s.coloring.restoreOriginLineArt === 'function'
+  ) {
+    s.coloring.restoreOriginLineArt(
+      width,
+      height,
+      hibernated.lineArtAlphaRle,
+      hibernated.regionMap,
+      hibernated.coloringPageId,
+      hibernated.coloringLayout ?? null,
+      s.registry
+    );
+  }
 }
 
 export interface L1HibernationSlot {
@@ -405,6 +489,23 @@ export function performStackWakeSlotOp(
   redraw();
 }
 
+export function captureInitialSnapshotFieldsOp(s: StackInternalState): {
+  initialWidth: number;
+  initialHeight: number;
+  initialPaper: T.PaperId;
+  initialColoringPageId: string | null;
+  initialColoringLayout: T.ColoringPlacementLayout | null;
+} {
+  const pl = s.coloring.getPlacementLayout();
+  return {
+    initialWidth: s.logicalWidth,
+    initialHeight: s.logicalHeight,
+    initialPaper: s.activePaper,
+    initialColoringPageId: s.coloring.getActivePageId(),
+    initialColoringLayout: pl ? { ...pl } : null,
+  };
+}
+
 export function performStackResetAndMetaOp(
   s: StackInternalState,
   meta: {
@@ -418,6 +519,10 @@ export function performStackResetAndMetaOp(
   initialHeight: number;
   initialPaper: T.PaperId;
   initialColoringLayout: T.ColoringPlacementLayout | null;
+  symmetryMode: T.SymmetryMode;
+  transientShapePreview: null;
+  activePatternId: null;
+  restoredFromTileBundle: false;
 } {
   s.symmetryMode = 'none';
   s.transientShapePreview = null;
@@ -428,6 +533,10 @@ export function performStackResetAndMetaOp(
     initialHeight: meta.height,
     initialPaper: meta.paperId,
     initialColoringLayout: meta.coloringLayout,
+    symmetryMode: 'none',
+    transientShapePreview: null,
+    activePatternId: null,
+    restoredFromTileBundle: false,
   };
 }
 
@@ -473,9 +582,13 @@ export function resolveStackInternalStateOp(
     initialPaper: src.initialPaper,
     activePaper: src.activePaper,
     initialColoringPageId: src.initialColoringPageId,
+    initialWidth: src.initialWidth,
+    initialHeight: src.initialHeight,
     lineArtVisible: src.lineArtVisible,
     logicalWidth: src.logicalWidth,
     logicalHeight: src.logicalHeight,
+    displayCtx: src.displayCtx,
+    ripples: src.ripples,
     baseSeed: src.baseSeed,
     zoom: src.zoom,
     panX: src.panX,

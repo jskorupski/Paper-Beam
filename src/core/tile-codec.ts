@@ -71,8 +71,25 @@ export async function decodeTileRgbaInto(codec: number, bytes: ArrayBuffer, out:
   if (codec === 2) {
     const rawBytes = await decompressDeflateRaw(bytes);
     const outBytes = new Uint8Array(out.buffer, out.byteOffset, out.byteLength);
-    outBytes.set(rawBytes.subarray(0, Math.min(rawBytes.byteLength, outBytes.byteLength)));
+    if (rawBytes.byteLength !== outBytes.byteLength) {
+      throw new Error(
+        `Invalid deflate-raw tile byte length: got ${rawBytes.byteLength}, expected ${outBytes.byteLength}`
+      );
+    }
+    outBytes.set(rawBytes);
     return;
   }
-  decompressRgba32Into(new Uint8Array(bytes), out);
+  if (codec === 1) {
+    const encoded = new Uint8Array(bytes);
+    if (encoded.byteLength >= 8) {
+      const dv = new DataView(encoded.buffer, encoded.byteOffset, encoded.byteLength);
+      const pixelCount = dv.getUint32(4, true);
+      if (pixelCount !== out.length) {
+        throw new Error(`Invalid PBR tile pixel count: got ${pixelCount}, expected ${out.length}`);
+      }
+    }
+    decompressRgba32Into(encoded, out);
+    return;
+  }
+  throw new Error(`Unsupported tile codec: ${codec}`);
 }

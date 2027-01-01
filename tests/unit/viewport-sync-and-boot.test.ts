@@ -199,7 +199,9 @@ describe('Wave E — Viewport Sync, Boot, Memory Hibernation & Adaptive Coloring
         transientReleased = true;
       });
       expect(transientReleased).toBe(true);
-      expect(released).toEqual(['layer-0']);
+      expect(released).toEqual(['l1-layer-0']);
+      expect(fakeState.layers).toHaveLength(0);
+      expect(fakeState.layerCtxs).toHaveLength(0);
       expect(hib?.layersRle[0]).not.toBeNull();
 
       wakeStackL1Op(hib, fakeState as never, () => {

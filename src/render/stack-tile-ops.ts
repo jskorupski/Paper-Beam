@@ -701,7 +701,7 @@ export function performTileUndoOrRedoOnStack(params: {
     logicalWidth: params.logicalWidth,
     logicalHeight: params.logicalHeight,
     setActivePaper: params.setActivePaper,
-    setLineArtVisible: params.setLineArtVisible,
+    setLineArtVisible: (v) => params.setLineArtVisible(params.tier !== 'studio' ? true : v),
     setActiveLayerIndex: params.setActiveLayerIndex,
   });
 

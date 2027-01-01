@@ -520,9 +520,18 @@ export function renderTiledPatternPreview(
  */
 export function createPatternFromRgbaBytes(asset: PatternAsset): HTMLCanvasElement {
   const { canvas, ctx } = createTileCanvas(asset.width, asset.height);
-  canvas.dataset.patternTiling = asset.tiling;
-  const imgData = ctx.createImageData(asset.width, asset.height);
-  decodeAssetRgbaToBytes(asset.rgbaBytes, imgData.data, asset.width * asset.height);
-  ctx.putImageData(imgData, 0, 0);
-  return canvas;
+  let ok = false;
+  try {
+    canvas.dataset.patternTiling = asset.tiling;
+    const imgData = ctx.createImageData(asset.width, asset.height);
+    decodeAssetRgbaToBytes(asset.rgbaBytes, imgData.data, asset.width * asset.height);
+    ctx.putImageData(imgData, 0, 0);
+    ok = true;
+    return canvas;
+  } finally {
+    if (!ok) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+  }
 }

@@ -328,6 +328,10 @@ export function decodeAssetRgbaToBytes(
 ): void {
   const raw = new Uint8Array(rgbaBytes);
   if (isCompressedRgbaBuffer(raw)) {
+    const { pixelCount } = readCompressedPixelCount(raw);
+    if (pixelCount !== expectedPixels) {
+      throw new Error(`Invalid compressed asset pixel count: got ${pixelCount}, expected ${expectedPixels}`);
+    }
     decompressRgba32Into(raw, new Uint32Array(outRgba.buffer, outRgba.byteOffset, expectedPixels));
     return;
   }
@@ -385,17 +389,22 @@ export function decompressBytesRleInto(encoded: Uint8Array, out: Uint8Array): Ui
   while (r < encoded.byteLength && c < expected) {
     const hdr = encoded[r++];
     if ((hdr & 0x80) !== 0) {
+      if (r >= encoded.byteLength) throw new Error('Invalid PBB1 buffer: truncated repeat packet');
       const run = hdr & 0x7f;
       const val = encoded[r++];
       const end = Math.min(expected, c + run);
       out.fill(val, c, end);
       c = end;
     } else {
+      if (r + hdr > encoded.byteLength) throw new Error('Invalid PBB1 buffer: truncated literal packet');
       const count = Math.min(hdr, expected - c);
       out.set(encoded.subarray(r, r + count), c);
       r += hdr;
       c += count;
     }
+  }
+  if (c !== expected) {
+    throw new Error(`Invalid PBB1 buffer: decoded ${c} bytes, expected ${expected}`);
   }
   return out;
 }
@@ -449,9 +458,11 @@ export function decompressU16RleInto(encoded: Uint8Array, out: Uint16Array): Uin
   let r = 8;
   let c = 0;
   while (r < encoded.byteLength && c < expected) {
+    if (r + 2 > encoded.byteLength) throw new Error('Invalid PBU1 buffer: truncated packet header');
     const hdr = dv.getUint16(r, true);
     r += 2;
     if ((hdr & 0x8000) !== 0) {
+      if (r + 2 > encoded.byteLength) throw new Error('Invalid PBU1 buffer: truncated repeat packet');
       const run = hdr & 0x7fff;
       const val = dv.getUint16(r, true);
       r += 2;
@@ -459,12 +470,16 @@ export function decompressU16RleInto(encoded: Uint8Array, out: Uint16Array): Uin
       out.fill(val, c, end);
       c = end;
     } else {
+      if (r + hdr * 2 > encoded.byteLength) throw new Error('Invalid PBU1 buffer: truncated literal packet');
       const count = Math.min(hdr, expected - c);
       for (let k = 0; k < count; k++) {
         out[c++] = dv.getUint16(r + k * 2, true);
       }
       r += hdr * 2;
     }
+  }
+  if (c !== expected) {
+    throw new Error(`Invalid PBU1 buffer: decoded ${c} values, expected ${expected}`);
   }
   return out;
 }
