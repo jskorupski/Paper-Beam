@@ -1,4 +1,3 @@
-import { expect, type Page, test } from '@playwright/test';
 import {
   applySimulatedSafeArea,
   auditThemeContrast,
@@ -6,11 +5,22 @@ import {
   VIEWPORT_PRESETS,
 } from '../../scripts/lib/agent-harness';
 import {
+  dragStroke,
+  requireBox,
+  requireSheetRect,
   selectSwatch,
   selectToolIfInactive,
   waitForLayoutSettle,
+  waitForRestoredAfterReload,
   waitForStoredCommands,
+  waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
+import { expect, type Page, test } from './helpers/studio-fixture';
+
+async function bootWithFonts(page: Page): Promise<void> {
+  await waitForStudioReady(page);
+  await page.evaluate(() => document.fonts.ready);
+}
 
 async function waitForViewportSettle(page: Page, width: number, height: number): Promise<void> {
   await page.waitForFunction(
@@ -49,54 +59,40 @@ async function assertPhoneZoomToggle(page: Page, isPhone: boolean): Promise<void
   }
 }
 
+function assertCleanGeometry(report: Awaited<ReturnType<typeof auditViewportGeometry>>, label: string): void {
+  expect(report.docOverflowPx, `${label} docOverflowPx`).toBe(0);
+  expect(report.smallHitboxes, `${label} smallHitboxes`).toEqual([]);
+  expect(report.bezelViolations, `${label} bezelViolations`).toEqual([]);
+  expect(report.outOfBoundsControls, `${label} outOfBoundsControls`).toEqual([]);
+  expect(report.canvasOcclusions, `${label} canvasOcclusions`).toEqual([]);
+  expect(report.railClips, `${label} railClips`).toEqual([]);
+  expect(report.gapViolations, `${label} gapViolations`).toEqual([]);
+  expect(report.reachabilityViolations, `${label} reachabilityViolations`).toEqual([]);
+}
+
 test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
   test('zero overflow, zero rail clip, zero canvas occlusion, touch ergonomics, bezel guard, and phone 2x magnifier', async ({
     page,
   }) => {
-    const externalRequests: string[] = [];
-    page.on('request', (req) => {
-      const urlStr = req.url();
-      if (
-        (urlStr.startsWith('http://') || urlStr.startsWith('https://')) &&
-        !urlStr.startsWith('http://127.0.0.1')
-      ) {
-        externalRequests.push(urlStr);
-      }
-    });
-
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.evaluate(() => document.fonts.ready);
+    await bootWithFonts(page);
 
     const report = await auditViewportGeometry(page, 'project-default', {
       state: 'play-default',
       stateKind: 'clean',
       checkReachability: true,
     });
-
-    expect(report.docOverflowPx).toBe(0);
-    expect(report.smallHitboxes).toEqual([]);
-    expect(report.bezelViolations).toEqual([]);
-    expect(report.outOfBoundsControls).toEqual([]);
-    expect(report.canvasOcclusions).toEqual([]);
-    expect(report.railClips).toEqual([]);
-    expect(report.gapViolations).toEqual([]);
-    expect(report.reachabilityViolations).toEqual([]);
+    assertCleanGeometry(report, 'project-default');
     expect(report.canvasAreaRatio).toBeGreaterThanOrEqual(report.canvasAreaFloor);
 
     const isPhone = report.width <= 699 || (report.appHeight <= 450 && report.width > report.appHeight);
     await assertPhoneZoomToggle(page, isPhone);
-    expect(externalRequests).toEqual([]);
   });
 
   test('covers S24 Ultra, iPhone 13 Pro, iPad mini portrait/landscape, and iPad Pro without rail-scroll skips', async ({
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop-chrome', 'Runs matrix sweep once on desktop-chrome');
-
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.evaluate(() => document.fonts.ready);
+    await bootWithFonts(page);
 
     const keys = [
       's24-ultra-portrait',
@@ -121,23 +117,14 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
         stateKind: 'clean',
         checkReachability: true,
       });
-      expect(report.docOverflowPx, `${preset.name} docOverflowPx`).toBe(0);
-      expect(report.smallHitboxes, `${preset.name} smallHitboxes`).toEqual([]);
-      expect(report.bezelViolations, `${preset.name} bezelViolations`).toEqual([]);
-      expect(report.outOfBoundsControls, `${preset.name} outOfBoundsControls`).toEqual([]);
-      expect(report.canvasOcclusions, `${preset.name} canvasOcclusions`).toEqual([]);
-      expect(report.railClips, `${preset.name} railClips`).toEqual([]);
-      expect(report.gapViolations, `${preset.name} gapViolations`).toEqual([]);
-      expect(report.reachabilityViolations, `${preset.name} reachabilityViolations`).toEqual([]);
+      assertCleanGeometry(report, preset.name);
     }
   });
 
   test('supports system dark mode, persists Parent Settings override across reload, and preserves canvas true colors', async ({
     page,
   }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.evaluate(() => document.fonts.ready);
+    await bootWithFonts(page);
 
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -153,7 +140,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
     await page.locator('.parent-theme-btn[data-theme-pref="light"]').click();
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await waitForRestoredAfterReload(page);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getThemePreference())).toBe('light');
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getResolvedTheme())).toBe('light');
 
@@ -173,10 +160,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'desktop-chrome', 'Runs panel/drawer matrix once on desktop-chrome');
-
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.evaluate(() => document.fonts.ready);
+    await bootWithFonts(page);
 
     for (const key of [
       'iphone-se',
@@ -192,64 +176,48 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       await applySimulatedSafeArea(page, preset.safeArea);
       await waitForViewportSettle(page, preset.width, preset.height);
 
+      const checkPanel = async (
+        tag: string,
+        state: string,
+        stateKind: 'popover' | 'modal',
+        extra?: 'oob' | 'gaps'
+      ) => {
+        const rep = await auditViewportGeometry(page, `${preset.name}-${tag}`, { state, stateKind });
+        expect(rep.railClips, `${preset.name} ${state} clips`).toEqual([]);
+        if (extra === 'oob') expect(rep.outOfBoundsControls, `${preset.name} ${state} oob`).toEqual([]);
+        if (extra === 'gaps') expect(rep.gapViolations, `${preset.name} ${state} gaps`).toEqual([]);
+      };
+
       if (isPhone) {
         await page.locator('#btn-desk-menu').click();
-        const deskRep = await auditViewportGeometry(page, `${preset.name}-desk`, {
-          state: 'desk-menu',
-          stateKind: 'popover',
-        });
-        expect(deskRep.railClips, `${preset.name} desk-menu clips`).toEqual([]);
-        expect(deskRep.outOfBoundsControls, `${preset.name} desk-menu oob`).toEqual([]);
+        await checkPanel('desk', 'desk-menu', 'popover', 'oob');
         await page.locator('#btn-close-desk-menu').click();
       }
 
       await page.locator('#btn-paper-sheet').click();
-      const craftRep = await auditViewportGeometry(page, `${preset.name}-paper`, {
-        state: 'paper-popover',
-        stateKind: 'popover',
-      });
-      expect(craftRep.railClips, `${preset.name} paper clips`).toEqual([]);
+      await checkPanel('paper', 'paper-popover', 'popover');
       await page.locator('#btn-close-paper-popover').click();
 
       if (await page.locator('#btn-dock-addons').isVisible()) {
         await page.locator('#btn-dock-addons').click();
-        const addonsRep = await auditViewportGeometry(page, `${preset.name}-addons`, {
-          state: 'addons-popover',
-          stateKind: 'popover',
-        });
-        expect(addonsRep.railClips, `${preset.name} addons clips`).toEqual([]);
+        await checkPanel('addons', 'addons-popover', 'popover');
         await page.locator('#btn-mode-stickers').click();
       } else if (await page.locator('#btn-compact-stickers').isVisible()) {
         await page.locator('#btn-compact-stickers').click();
       } else {
         await page.locator('#btn-tablet-stickers').click();
       }
-      const stickerRep = await auditViewportGeometry(page, `${preset.name}-stickers`, {
-        state: 'stickers-drawer',
-        stateKind: 'popover',
-      });
-      expect(stickerRep.railClips, `${preset.name} stickers clips`).toEqual([]);
-      expect(stickerRep.gapViolations, `${preset.name} stickers gaps`).toEqual([]);
+      await checkPanel('stickers', 'stickers-drawer', 'popover', 'gaps');
       await page.locator('#btn-close-sticker-studio').click();
 
       await page.evaluate(() => window.__STUDIO_DEBUG__?.openGallery());
       await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
-      const galleryRep = await auditViewportGeometry(page, `${preset.name}-gallery`, {
-        state: 'gallery',
-        stateKind: 'modal',
-      });
-      expect(galleryRep.railClips, `${preset.name} gallery clips`).toEqual([]);
-      expect(galleryRep.outOfBoundsControls, `${preset.name} gallery oob`).toEqual([]);
+      await checkPanel('gallery', 'gallery', 'modal', 'oob');
       await page.locator('#btn-close-gallery').click();
 
       await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
       await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
-      const parentRep = await auditViewportGeometry(page, `${preset.name}-parent`, {
-        state: 'parent-gate',
-        stateKind: 'modal',
-      });
-      expect(parentRep.railClips, `${preset.name} parent clips`).toEqual([]);
-      expect(parentRep.outOfBoundsControls, `${preset.name} parent oob`).toEqual([]);
+      await checkPanel('parent', 'parent-gate', 'modal', 'oob');
       await page.locator('#btn-close-parent-gate').click();
     }
   });
@@ -261,10 +229,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       testInfo.project.name !== 'desktop-chrome',
       'Runs Wave 3 layout/a11y regressions once on desktop-chrome'
     );
-
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.evaluate(() => document.fonts.ready);
+    await bootWithFonts(page);
 
     // 1. Wide-rail #rail-size-dot renders non-transparent background when #brush-popover is closed across themes/tiers,
     //    and #tool-rail carries no stray inset tier stripe in Create/Studio
@@ -309,7 +274,18 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       window.__STUDIO_DEBUG__?.setHighContrast(false);
     });
 
-    // 2. Light+HC and Dark+HC Gallery active filter button passes real WCAG >= 4.5:1 contrast
+    // 2. Light+HC and Dark+HC populated Gallery passes real WCAG >= 4.5:1 contrast across badges, chips & filters
+    const hcBox = await requireBox(page);
+    await dragStroke(
+      page,
+      hcBox.x + hcBox.width * 0.3,
+      hcBox.y + hcBox.height * 0.4,
+      hcBox.x + hcBox.width * 0.65,
+      hcBox.y + hcBox.height * 0.55,
+      4
+    );
+    await waitForStoredCommands(page, 1);
+
     for (const theme of ['light', 'dark'] as const) {
       await page.evaluate((t) => {
         window.__STUDIO_DEBUG__?.setThemePreference(t);
@@ -317,6 +293,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
         window.__STUDIO_DEBUG__?.openGallery();
       }, theme);
       await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
+      await expect(page.locator('#gallery-dialog .gallery-card')).toHaveCount(1);
       await waitForLayoutSettle(page);
       const hcContrast = await auditThemeContrast(page, theme);
       expect(hcContrast.violations, `${theme}+HC gallery WCAG contrast`).toEqual([]);
@@ -378,14 +355,15 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       const installBtn = document.getElementById('btn-desk-install');
       if (installBtn) installBtn.hidden = false;
     });
-    const cbox = await page.locator('#studio-canvas').boundingBox();
-    expect(cbox).not.toBeNull();
-    if (cbox) {
-      await page.mouse.move(cbox.x + cbox.width * 0.4, cbox.y + cbox.height * 0.4);
-      await page.mouse.down();
-      await page.mouse.move(cbox.x + cbox.width * 0.6, cbox.y + cbox.height * 0.55, { steps: 4 });
-      await page.mouse.up();
-    }
+    const cbox = await requireBox(page);
+    await dragStroke(
+      page,
+      cbox.x + cbox.width * 0.4,
+      cbox.y + cbox.height * 0.4,
+      cbox.x + cbox.width * 0.6,
+      cbox.y + cbox.height * 0.55,
+      4
+    );
     for (const [w, h] of [
       [1133, 630],
       [744, 1010],
@@ -477,8 +455,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
 
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.setViewportSize({ width: 412, height: 915 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await waitForStudioReady(page);
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
     await waitForLayoutSettle(page);
 
@@ -500,9 +477,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
 
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'mint');
-    const canvasBox915 = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox915).not.toBeNull();
-    if (!canvasBox915) return;
+    const canvasBox915 = await requireBox(page);
     const cmdsBeforeMint = (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0;
     await page.mouse.click(
       canvasBox915.x + canvasBox915.width * 0.5,
@@ -536,9 +511,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
 
     await selectToolIfInactive(page, 'crayon');
     await selectSwatch(page, 'cobalt');
-    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheetRect).not.toBeNull();
-    if (!sheetRect) return;
+    const sheetRect = await requireSheetRect(page);
 
     const edgePaths: Array<{ name: string; pts: Array<[number, number]> }> = [
       {
@@ -679,9 +652,7 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
       await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
       await selectToolIfInactive(page, 'bucket');
       await selectSwatch(page, 'cobalt');
-      const box = await page.locator('#studio-canvas').boundingBox();
-      expect(box).not.toBeNull();
-      if (!box) return;
+      const box = await requireBox(page);
       const cmdsBeforeSliverFill =
         (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0;
       await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);

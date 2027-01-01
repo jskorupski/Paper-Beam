@@ -1,6 +1,13 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, openModeTab, selectSwatch, selectTool } from './types';
+import {
+  dragStroke,
+  type FlowResult,
+  openModeTab,
+  selectSwatch,
+  selectTool,
+  waitForLayoutSettle,
+} from './types';
 
 function logicalToClient(
   box: { x: number; y: number; width: number; height: number },
@@ -59,7 +66,8 @@ export async function runEraserCrossRegionAndPlayLayers(ctx: {
     blankBox.y + blankBox.height * 0.5,
     12
   );
-  await page.waitForTimeout(50);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1) === 0);
+  await waitForLayoutSettle(page);
   const hashAfterPlayL1Erase = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const playErasePng = await page.screenshot({ type: 'png' });
 
@@ -69,7 +77,8 @@ export async function runEraserCrossRegionAndPlayLayers(ctx: {
     window.__STUDIO_DEBUG__?.setStayInsideLines(true);
     window.__STUDIO_DEBUG__?.closeModals();
   });
-  await page.waitForTimeout(80);
+  await page.waitForFunction(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() === 'animals-puppy');
+  await waitForLayoutSettle(page);
   const zoomBtn = page.locator('#btn-phone-zoom');
   for (let i = 0; i < 3; i++) {
     if ((await zoomBtn.isVisible()) && (await zoomBtn.getAttribute('aria-pressed')) === 'true') {
@@ -103,7 +112,8 @@ export async function runEraserCrossRegionAndPlayLayers(ctx: {
     colorBox.top + colorBox.height * 0.45,
     14
   );
-  await page.waitForTimeout(60);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1) === 0);
+  await waitForLayoutSettle(page);
   const afterSweepPng = await page.screenshot({ type: 'png' });
 
   const lineartIntactAndClean = await page.evaluate(() => {
@@ -176,7 +186,10 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     drawBox.y + drawBox.height * 0.6,
     8
   );
-  await page.waitForTimeout(60);
+  await page.waitForFunction(
+    async () => ((await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0) >= 1
+  );
+  await waitForLayoutSettle(page);
   const drawState = await page.evaluate(() => ({
     artId: window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '',
     hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
@@ -209,10 +222,12 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
   let panRailOk = true;
   let panDiag = 'skipped';
   if (await page.locator('#btn-desk-menu').isVisible()) {
+    panRailOk = false;
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-zoom').click();
     await page.locator('#desk-menu-popover').waitFor({ state: 'hidden' });
-    await page.waitForTimeout(120);
+    await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
+    await waitForLayoutSettle(page);
     const zoomedAfterOpen = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) > 1.05);
     const zoomBtnVisible = await page.locator('#btn-phone-zoom').isVisible();
     const fitLabel = await page.locator('#zoom-label').textContent();
@@ -248,7 +263,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
         }
         await page.mouse.up();
       }
-      await page.waitForTimeout(40);
+      await waitForLayoutSettle(page);
       const { vStillVisibleOrConsistent, vToggles, folioZeroOverlap, sheetFillOk, backingArOk } =
         await page.evaluate(() => {
           const w = window as unknown as { __panVFlickerCount?: number; __panVObs?: MutationObserver };
@@ -305,7 +320,9 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
       panDiag = `move=${midRect !== beforeRect}(${beforeRect.toFixed(1)}->${midRect.toFixed(1)}),vTog=${vToggles},vOk=${vStillVisibleOrConsistent},folio=${folioZeroOverlap},fill=${sheetFillOk},ar=${backingArOk}`;
     }
     await page.locator('#btn-phone-zoom').click();
-    await page.waitForTimeout(80);
+    await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 9) <= 1.05);
+    await page.locator('#btn-phone-zoom').waitFor({ state: 'hidden' });
+    await waitForLayoutSettle(page);
     const unzoomedAfterFit = await page.evaluate(() => (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) <= 1.05);
     const hiddenAfterFit = await page.locator('#btn-phone-zoom').isHidden();
     zoomToggleOk =
@@ -322,7 +339,7 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
     drawState.artId
   );
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
   const drawAfterRoundtrip = await page.evaluate(() => ({
     artId: window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '',
     hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
@@ -344,7 +361,11 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     () => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? ''
   );
   await page.locator('#btn-surprise-reroll').click();
-  await page.waitForTimeout(50);
+  await page.waitForFunction(
+    (prev) => (window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? '') !== prev,
+    surpriseFantasyId
+  );
+  await waitForLayoutSettle(page);
   const surpriseZoomReroll = await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1);
   const surpriseRerollId = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? ''
@@ -360,7 +381,8 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
       6
     );
   }
-  await page.waitForTimeout(40);
+  await page.locator('#btn-surprise-reroll').waitFor({ state: 'hidden' });
+  await waitForLayoutSettle(page);
   const afterStrokeRect = await page.locator('#studio-canvas').boundingBox();
   const rollerHiddenAfterPaint = !(await page.locator('#btn-surprise-reroll').isVisible());
   const zeroResizeOnRollerHide = Boolean(
@@ -379,7 +401,8 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
 
   // 4. Phone zero-quick-strip + Layer Thumbnails + Ink Lines eye toggle + 1-Tap Replay
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
-  await page.waitForTimeout(40);
+  await page.locator('#app-shell[data-tier="studio"]').waitFor({ state: 'attached' });
+  await waitForLayoutSettle(page);
   const quickStripMatchesViewport = await page.evaluate(
     () => document.getElementById('studio-quick-strip') === null
   );
@@ -408,22 +431,29 @@ export async function runTwoNotebooksAndCameraViewport(ctx: {
     (expectedId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() === expectedId,
     drawState.artId
   );
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
   const backDrawPng = await page.screenshot({ type: 'png' });
-  let directReplayOk = true;
+  let directReplayOk = false;
+  const verifyOpenReplayScrubber = async (): Promise<boolean> => {
+    await page.locator('#replay-dialog[open]').waitFor({ state: 'visible' });
+    await page.waitForFunction(
+      () => Number((document.getElementById('replay-scrubber') as HTMLInputElement | null)?.max ?? '0') >= 1
+    );
+    const maxOps = await page.evaluate(() =>
+      Number((document.getElementById('replay-scrubber') as HTMLInputElement | null)?.max ?? '0')
+    );
+    await page.locator('#btn-close-replay').click();
+    return maxOps >= 1;
+  };
   if (await page.locator('#btn-top-replay').isVisible()) {
     await page.locator('#btn-top-replay').click();
-    await page.locator('#replay-dialog[open]').waitFor({ state: 'visible' });
-    directReplayOk = await page.locator('#replay-dialog[open]').isVisible();
-    await page.locator('#btn-close-replay').click();
+    directReplayOk = await verifyOpenReplayScrubber();
   } else if (await page.locator('#btn-desk-menu').isVisible()) {
     await page.locator('#btn-desk-menu').click();
     const deskReplay = page.locator('#btn-desk-replay');
     if (await deskReplay.isVisible()) {
       await deskReplay.click();
-      await page.locator('#replay-dialog[open]').waitFor({ state: 'visible' });
-      directReplayOk = await page.locator('#replay-dialog[open]').isVisible();
-      await page.locator('#btn-close-replay').click();
+      directReplayOk = await verifyOpenReplayScrubber();
     }
   }
 
@@ -477,12 +507,11 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
   const stageBox = await page.locator('#studio-canvas').boundingBox();
   await page.locator('.sticker-card-btn').first().click();
-  await page.waitForTimeout(60);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getStickerCount() ?? 0) === 1);
+  await waitForLayoutSettle(page);
   const drawerAndPlacedPng = await page.screenshot({ type: 'png' });
   await page.locator('#btn-close-sticker-studio').click();
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
+  await waitForLayoutSettle(page);
 
   const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
   if (!sheetRect) throw new Error('Missing getSheetClientRect');
@@ -495,7 +524,7 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   // 2. Tap outside selected sticker -> must deselect WITHOUT painting a brush stroke
   const cornerPt = logicalToClient(canvasBox, dims, 80, 80);
   await page.mouse.click(cornerPt.x, cornerPt.y);
-  await page.waitForTimeout(50);
+  await waitForLayoutSettle(page);
   const deleteVisibleAfterDeselect = await page.locator('#btn-sticker-delete').isVisible();
   const undoAfterDeselect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
 
@@ -506,7 +535,8 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   await page.mouse.down();
   await page.mouse.move(centerPt.x + 24, centerPt.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(40);
+  await page.waitForFunction((prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev, undoBeforeDrag);
+  await waitForLayoutSettle(page);
   const undoAfterDrag = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   const noDragHijack =
     !(await page.locator('#btn-sticker-delete').isVisible()) && undoAfterDrag > undoBeforeDrag;
@@ -514,7 +544,7 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   // Quick stationary tap in Draw mode selects sticker cleanly without stray paint stroke
   const undoBeforeTapDraw = undoAfterDrag;
   await page.mouse.click(centerPt.x, centerPt.y);
-  await page.waitForTimeout(50);
+  await waitForLayoutSettle(page);
   const drawTapSelected = await page.locator('#btn-sticker-delete').isVisible();
   const undoAfterTapDraw = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   const drawTapNoStrayPaint = undoAfterTapDraw === undoBeforeTapDraw;
@@ -522,21 +552,23 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   // Deselect sheet sticker, open a new coloring sheet via + New, place a sticker, and verify tap selects cleanly
   const firstSheetId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   await page.mouse.click(cornerPt.x, cornerPt.y);
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   await page.locator('#btn-quick-new-sheet').click();
   await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('#coloring-picker-dialog .coloring-card-btn[data-page-id]').first().click();
   await page.locator('#btn-stay-inside').waitFor({ state: 'visible' });
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
   await page.locator('.sticker-card-btn').first().click();
-  await page.waitForTimeout(60);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getStickerCount() ?? 0) === 1);
+  await waitForLayoutSettle(page);
   await page.locator('#btn-close-sticker-studio').click();
-  await page.waitForTimeout(50);
+  await page.locator('#sticker-studio-drawer').waitFor({ state: 'hidden' });
+  await waitForLayoutSettle(page);
 
   const colorCanvasBox = (await page.locator('#studio-canvas').boundingBox()) ?? canvasBox;
   const colorSheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
   await page.mouse.click(colorCanvasBox.x + 24, colorCanvasBox.y + 24);
-  await page.waitForTimeout(50);
+  await waitForLayoutSettle(page);
 
   const centerPtColor = colorSheetRect
     ? {
@@ -546,7 +578,7 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
     : logicalToClient(colorCanvasBox, dims, dims.width * 0.5, dims.height * 0.5);
   const undoBeforeTapColor = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await page.mouse.click(centerPtColor.x, centerPtColor.y);
-  await page.waitForTimeout(50);
+  await waitForLayoutSettle(page);
   const colorTapSelected = await page.locator('#btn-sticker-delete').isVisible();
   const undoAfterTapColor = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   const colorTapNoStrayPaint = undoAfterTapColor === undoBeforeTapColor;
@@ -562,9 +594,7 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
     noDragHijack && drawTapSelected && drawTapNoStrayPaint && colorTapSelected && colorTapNoStrayPaint;
 
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
+  await waitForLayoutSettle(page);
   const drawerSheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
   if (!drawerSheetRect) throw new Error('Missing drawerSheetRect');
   const canvasBoxWithDrawer = {
@@ -575,12 +605,10 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   };
   const centerWithDrawer = logicalToClient(canvasBoxWithDrawer, dims, dims.width * 0.5, dims.height * 0.5);
   await page.mouse.click(centerWithDrawer.x, centerWithDrawer.y);
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
   const deleteVisibleOnSelect = await page.locator('#btn-sticker-delete').isVisible();
 
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
+  await waitForLayoutSettle(page);
   const postSelectRect =
     (await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null)) ?? drawerSheetRect;
   const dragStart = logicalToClient(
@@ -605,7 +633,9 @@ export async function runStickerLivePlacementAndHandoff(ctx: {
   await page.mouse.click(foldBox.x + foldBox.width * 0.56, foldBox.y + foldBox.height * 0.34);
   const liveCutoutValid = await page.locator('#fold-live-unfolded-canvas').isVisible();
   await page.locator('#btn-fold-commit').click();
-  await page.waitForTimeout(70);
+  await page.locator('#fold-studio-dialog').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getStickerCount() ?? 0) === 2);
+  await waitForLayoutSettle(page);
   const stickerCountWithCutout = await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0);
   const cutoutDropPng = await page.screenshot({ type: 'png' });
 
@@ -670,7 +700,7 @@ export async function runIaModePurityAndSinglePopover(ctx: {
   });
   const cleanPng = await page.screenshot({ type: 'png' });
 
-  // Place a sticker, verify Draw <-> Color mode switch preserves sticker, and check single-popover exclusivity
+  // Place a sticker, check single-popover exclusivity, and verify opening & dismissing + New preserves the sticker
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
   await page.locator('.sticker-card-btn').first().click();
   await page.locator('#btn-close-sticker-studio').click();
@@ -679,7 +709,8 @@ export async function runIaModePurityAndSinglePopover(ctx: {
     await page.locator('#btn-color-pot').click();
   }
   await page.locator('#btn-paper-sheet').click();
-  await page.waitForTimeout(40);
+  await page.locator('#paper-popover').waitFor({ state: 'visible' });
+  await waitForLayoutSettle(page);
   const popoverCountWithCraft = await page.evaluate(
     () =>
       Array.from(document.querySelectorAll<HTMLElement>('.desk-popover')).filter((el) => {
@@ -696,8 +727,9 @@ export async function runIaModePurityAndSinglePopover(ctx: {
   await page.locator('#btn-quick-new-sheet').click();
   await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('#btn-close-coloring-picker').click();
-  await page.waitForTimeout(60);
-  const stickersAfterModeRoundtrip = await page.evaluate(
+  await page.locator('#coloring-picker-dialog[open]').waitFor({ state: 'hidden' });
+  await waitForLayoutSettle(page);
+  const stickersAfterPickerDismiss = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0
   );
   const afterModePng = await page.screenshot({ type: 'png' });
@@ -720,13 +752,13 @@ export async function runIaModePurityAndSinglePopover(ctx: {
     !iaCheck.hasLegacyTabs &&
     phoneBudgetOk &&
     popoverCountWithCraft <= 1 &&
-    stickersAfterModeRoundtrip === 1;
+    stickersAfterPickerDismiss === 1;
 
   return {
     flow: 'ia-mode-purity-and-single-popover',
     viewport: preset.name,
     passed,
-    details: `sheets=${iaCheck.sheetsBtns}, modeSwitch=${iaCheck.modeBtns}, topPx=${iaCheck.canvasTopOffset}, phoneBudget=${phoneBudgetOk}, openPopovers=${popoverCountWithCraft}, stickers=${stickersAfterModeRoundtrip}`,
+    details: `sheets=${iaCheck.sheetsBtns}, modeSwitch=${iaCheck.modeBtns}, topPx=${iaCheck.canvasTopOffset}, phoneBudget=${phoneBudgetOk}, openPopovers=${popoverCountWithCraft}, stickers=${stickersAfterPickerDismiss}`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };

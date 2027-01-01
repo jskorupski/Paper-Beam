@@ -186,11 +186,51 @@ export async function openModeTab(page: Page, tabBtnSelector: string, dialogSele
   await page.locator(dialogSelector).waitFor({ state: 'visible' });
 }
 
-export async function openTierSwitcherUi(
+export async function holdUntilVisible(
   page: Page,
-  holdFn: (sel: string, ms: number) => Promise<void>
+  triggerSelector: string,
+  targetSelector: string,
+  timeoutMs = 4000
 ): Promise<void> {
+  const trigger = page.locator(triggerSelector).first();
+  await trigger.scrollIntoViewIfNeeded();
+  const box = await trigger.boundingBox();
+  if (!box) throw new Error(`Missing boundingBox for holdUntilVisible(${triggerSelector})`);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  try {
+    await page.locator(targetSelector).first().waitFor({ state: 'visible', timeout: timeoutMs });
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+export async function holdShortAndRelease(page: Page, triggerSelector: string): Promise<void> {
+  const loc = page.locator(triggerSelector).first();
+  await loc.scrollIntoViewIfNeeded();
+  const box = await loc.boundingBox();
+  if (!box) throw new Error(`Missing boundingBox for holdShortAndRelease(${triggerSelector})`);
+  const handle = await loc.elementHandle();
+  if (!handle) throw new Error(`Missing elementHandle for holdShortAndRelease(${triggerSelector})`);
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  try {
+    await page.waitForFunction(
+      (el) => {
+        if (!el.classList.contains('is-holding')) return false;
+        const deg = Number.parseFloat(el.style.getPropertyValue('--hold-deg') || '0');
+        return deg >= 15;
+      },
+      handle,
+      { timeout: 2000 }
+    );
+  } finally {
+    await page.mouse.up();
+    await handle.dispose();
+  }
+}
+
+export async function openTierSwitcherUi(page: Page): Promise<void> {
   const target = await openDeskMenuForControl(page, '#btn-tier');
-  await holdFn(target, 920);
-  await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
+  await holdUntilVisible(page, target, '#tier-dialog[open]');
 }

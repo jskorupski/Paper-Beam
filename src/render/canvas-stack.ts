@@ -147,6 +147,7 @@ export class CanvasStack {
   getLayerCanvases = (): readonly HTMLCanvasElement[] => this.layers;
   isLineArtVisible = () => this.lineArtVisible;
   getActiveStrokeCount = () => this.activeStrokes.size;
+  getActiveRippleCount = () => this.ripples.length;
   hasPendingRotationOrigin = () => this.rotState.origin !== null;
   getPersistSnapshotSource = () => RotExp.buildOriginPersistSourceOp(this.rotState.origin);
   clearCustomAssets = () =>

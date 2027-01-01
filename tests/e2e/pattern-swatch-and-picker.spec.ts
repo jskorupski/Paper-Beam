@@ -1,11 +1,13 @@
-import { expect, test } from '@playwright/test';
 import {
   dragStroke,
+  requireBox,
+  requireSheetRect,
   selectSwatch,
   selectToolIfInactive,
   waitForLayoutSettle,
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
+import { expect, test } from './helpers/studio-fixture';
 
 test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Maker', () => {
   test('keeps Color Tray pure, removes legacy triggers, and gates fixed 2-row paged picker by tier & tool', async ({
@@ -125,9 +127,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
     await expect(page.locator('#btn-pattern-undo')).toBeDisabled();
 
     // Draw stroke -> Undo returns to blank disabled state; pick Sky tint + draw -> commit enabled!
-    const drawBox = await page.locator('#pattern-draw-canvas').boundingBox();
-    expect(drawBox).not.toBeNull();
-    if (!drawBox) return;
+    const drawBox = await requireBox(page, '#pattern-draw-canvas');
     await dragStroke(
       page,
       drawBox.x + 24,
@@ -318,7 +318,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
 
         await page.locator('#btn-close-brush-popover').click();
         await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
-        if (vp.phone) {
+        if (vp.phone || vp.compact) {
           await expect(page.locator('#btn-active-brush')).not.toHaveAttribute('data-pattern-armed', 'true');
         }
         await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
@@ -430,8 +430,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
       await page.locator('#pattern-studio-dialog[open]').waitFor({ state: 'visible' });
       await page.locator(`[data-pattern-tiling="${tiling}"]`).click();
       await page.locator(`[data-pattern-bg="${tint}"]`).click();
-      const box = await page.locator('#pattern-draw-canvas').boundingBox();
-      if (!box) throw new Error('Missing #pattern-draw-canvas');
+      const box = await requireBox(page, '#pattern-draw-canvas');
       await dragStroke(
         page,
         box.x + 20 + strokeOffset,
@@ -451,9 +450,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
     };
 
     // 1. Paint with custom brick & half_drop Pattern Brush strokes and verify exact Undo parity
-    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheetRect).not.toBeNull();
-    if (!sheetRect) return;
+    const sheetRect = await requireSheetRect(page);
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
     for (const [tiling, tint, offset] of [

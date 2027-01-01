@@ -1,12 +1,14 @@
-import { expect, test } from '@playwright/test';
 import { FOLD_WEDGE_SIZE, wedgeToCanvasPoint } from '../../src/core/fold-math';
 import {
   dragStroke,
   openBoxControl,
   openCreativeMode,
+  requireBox,
+  requireSheetRect,
   waitForLayoutSettle,
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
+import { expect, test } from './helpers/studio-fixture';
 
 test.describe('Craft Studios Edge Cases (Shapes, Stickers & Fold Cutouts)', () => {
   test('Shapes: Trail pointercancel rollback, Spiral Trail twist, sticker deselect & pattern restore, Studio->Play downgrade', async ({
@@ -66,9 +68,7 @@ test.describe('Craft Studios Edge Cases (Shapes, Stickers & Fold Cutouts)', () =
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('spiral'));
     await waitForLayoutSettle(page);
     const beforeSpiralHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheetRect).not.toBeNull();
-    if (!sheetRect) return;
+    const sheetRect = await requireSheetRect(page);
     await dragStroke(
       page,
       sheetRect.left + sheetRect.width * 0.58,
@@ -166,8 +166,7 @@ test.describe('Craft Studios Edge Cases (Shapes, Stickers & Fold Cutouts)', () =
           hash: dbg?.getCanvasPixelHash() ?? '',
         };
       });
-      expect(geom).not.toBeNull();
-      if (!geom) return;
+      if (!geom) throw new Error('Missing sticker geometry');
       const toClient = (lx: number, ly: number) => ({
         x: geom.rect.left + lx * geom.scaleX,
         y: geom.rect.top + ly * geom.scaleY,
@@ -227,9 +226,7 @@ test.describe('Craft Studios Edge Cases (Shapes, Stickers & Fold Cutouts)', () =
     });
     expect(foldMetrics).toEqual({ scrollTop: 0, clearInView: true, commitInView: true });
 
-    const drawBox = await page.locator('#sticker-draw-canvas').boundingBox();
-    expect(drawBox).not.toBeNull();
-    if (!drawBox) return;
+    const drawBox = await requireBox(page, '#sticker-draw-canvas');
     await page.mouse.click(drawBox.x + drawBox.width * 0.5, drawBox.y + drawBox.height * 0.5);
     await page.evaluate(() => {
       const cv = document.getElementById('sticker-draw-canvas') as HTMLCanvasElement | null;
@@ -275,8 +272,7 @@ test.describe('Craft Studios Edge Cases (Shapes, Stickers & Fold Cutouts)', () =
     await waitForLayoutSettle(page);
 
     const clickWedgePoint = async (wx: number, wy: number, mode: 'fold_4' | 'fold_6' | 'fold_8') => {
-      const box = await page.locator('#fold-preview-canvas').boundingBox();
-      if (!box) throw new Error('Missing #fold-preview-canvas');
+      const box = await requireBox(page, '#fold-preview-canvas');
       const cp = wedgeToCanvasPoint(wx, wy, 420, mode);
       await page.mouse.click(box.x + (cp.x / 420) * box.width, box.y + (cp.y / 420) * box.height);
     };

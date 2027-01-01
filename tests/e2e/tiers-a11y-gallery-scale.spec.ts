@@ -1,13 +1,14 @@
-import { expect, type Locator, type Page, test } from '@playwright/test';
 import { auditThemeContrast, auditViewportGeometry } from '../../scripts/lib/agent-harness';
 import {
-  holdLocator,
+  holdUntilVisible,
   openDeskMenuTrigger,
   selectSwatch,
   selectToolIfInactive,
   waitForLayoutSettle,
+  waitForRestoredAfterReload,
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
+import { expect, type Page, test } from './helpers/studio-fixture';
 
 async function waitForViewport(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
@@ -18,30 +19,11 @@ async function waitForViewport(page: Page, width: number, height: number): Promi
   await waitForLayoutSettle(page);
 }
 
-async function holdUntilVisible(page: Page, trigger: Locator, target: Locator): Promise<void> {
-  await trigger.scrollIntoViewIfNeeded();
-  const box = await trigger.boundingBox();
-  if (!box) throw new Error('Missing boundingBox for hold trigger');
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
-  await page.mouse.down();
-  try {
-    await expect(target).toBeVisible({ timeout: 4000 });
-  } finally {
-    await page.mouse.up();
-  }
-}
-
 test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Gallery & Cross-State Sync', () => {
   test('(a) keyboard/ARIA Escape & Close focus-return (desktop + phone) and modal/popover mutual exclusion', async ({
     page,
   }, testInfo) => {
     test.skip(testInfo.project.name !== 'ipad-landscape', 'Runs desktop + phone walkthrough once');
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
-    page.on('console', (m) => {
-      if (m.type() === 'error') errors.push(m.text());
-    });
-
     await waitForStudioReady(page);
     await waitForViewport(page, 1024, 768);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
@@ -162,7 +144,6 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
     await page.keyboard.press('Escape');
     await expect(page.locator('#gallery-dialog[open]')).toBeHidden();
     expect(await page.evaluate(() => document.activeElement?.id ?? '')).toBe('btn-sheets-ribbon');
-    expect(errors).toEqual([]);
   });
 
   test('(b) Dark-HC x Left-Handed x Reduced-Motion x Color-Shape across 3 Tiers and 3 viewports incl. Coloring Picker & #icon-surprise-question', async ({
@@ -234,7 +215,7 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
     expect(a11yChecks.railRightOfStage).toBe(true);
     expect(a11yChecks.animDuration).toBe('0s');
     expect(a11yChecks.transDuration).toBe('0s');
-    expect(a11yChecks.shapeAfterContent).not.toBe('none');
+    expect(a11yChecks.shapeAfterContent).toMatch(/^"[^"]+"$/);
 
     await page.locator('#btn-quick-new-sheet').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
@@ -277,10 +258,9 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
     await expect(page.locator(tierTrigger)).toHaveAttribute('data-locked', 'true');
     await expect(page.locator(tierTrigger)).toHaveClass(/is-locked/);
 
-    // Pointer hold blocked -> hint shows "Locked" & dialog stays closed
-    await holdLocator(page, tierTrigger, 900);
+    // Pointer hold blocked -> hint shows "Locked" synchronously on pointerdown & dialog stays closed
+    await holdUntilVisible(page, tierTrigger, '#tier-hold-hint');
     await expect(page.locator('#tier-dialog[open]')).toBeHidden();
-    await expect(page.locator('#tier-hold-hint')).toBeVisible();
     await expect(page.locator('#tier-hold-hint')).toHaveText('Locked');
     await expect(page.locator('#tier-hold-hint')).toHaveAttribute('data-locked', 'true');
 
@@ -292,8 +272,7 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
 
     // Reload -> Tier Lock persists and still blocks tier dialog
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForRestoredAfterReload(page);
     await waitForLayoutSettle(page);
 
     const tierAfterReload = await openDeskMenuTrigger(page, '#btn-tier');
@@ -462,8 +441,6 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
   test('(e) cross-state highlight/badge spam and #btn-mute sync with Parent Settings Sound Effects', async ({
     page,
   }) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(e.message));
     await waitForStudioReady(page);
     await waitForLayoutSettle(page);
 
@@ -507,15 +484,25 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
     await selectToolIfInactive(page, 'bucket');
     await waitForLayoutSettle(page);
 
-    // Hide ink lines in Studio -> #btn-stay-inside becomes paused/disabled
-    if (await page.locator('#btn-tablet-ink-lines').isVisible()) {
-      await page.locator('#btn-tablet-ink-lines').click();
-      await expect(page.locator('#btn-stay-inside')).toBeDisabled();
-      await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'false');
-      await page.locator('#btn-tablet-ink-lines').click();
-      await expect(page.locator('#btn-stay-inside')).toBeEnabled();
-      await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
-    }
+    // Hide ink lines in Studio (tablet rail or phone #paper-popover) -> #btn-stay-inside becomes paused/disabled
+    const toggleInkLines = async () => {
+      if (await page.locator('#btn-tablet-ink-lines').isVisible()) {
+        await page.locator('#btn-tablet-ink-lines').click();
+        return;
+      }
+      await page.locator('#btn-paper-sheet').click();
+      await expect(page.locator('#btn-paper-ink-lines')).toBeVisible();
+      await page.locator('#btn-paper-ink-lines').click();
+      if (await page.locator('#btn-close-paper-popover').isVisible()) {
+        await page.locator('#btn-close-paper-popover').click();
+      }
+    };
+    await toggleInkLines();
+    await expect(page.locator('#btn-stay-inside')).toBeDisabled();
+    await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'false');
+    await toggleInkLines();
+    await expect(page.locator('#btn-stay-inside')).toBeEnabled();
+    await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
 
     // Switch through Magic (Rainbow Swirl), Crayon, Eraser, and downgrade Studio -> Create -> Play
     await selectToolIfInactive(page, 'rainbow_glitter');
@@ -543,6 +530,5 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
     expect(postSpam.sym).toBe('none');
     expect(postSpam.pat).toBeNull();
     expect(postSpam.disabledActiveIds).toEqual([]);
-    expect(errors).toEqual([]);
   });
 });

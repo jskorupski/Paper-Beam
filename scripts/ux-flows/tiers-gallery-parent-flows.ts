@@ -6,20 +6,16 @@ import {
   saveActionFilmstrip,
   type ViewportPreset,
 } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, openDeskMenuForControl, selectSwatch, selectTool } from './types';
-
-async function holdLocator(page: Page, selector: string, durationMs: number): Promise<void> {
-  const loc = page.locator(selector).first();
-  await loc.scrollIntoViewIfNeeded();
-  const box = await loc.boundingBox();
-  if (!box) throw new Error(`Missing boundingBox for holdLocator(${selector})`);
-  const cx = box.x + box.width * 0.5;
-  const cy = box.y + box.height * 0.5;
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  await page.waitForTimeout(durationMs);
-  await page.mouse.up();
-}
+import {
+  dragStroke,
+  type FlowResult,
+  holdShortAndRelease,
+  holdUntilVisible,
+  openDeskMenuForControl,
+  selectSwatch,
+  selectTool,
+  waitForLayoutSettle,
+} from './types';
 
 async function openBrushPopoverForTool(page: Page, toolId: string): Promise<void> {
   const railTool = page.locator(`#tool-rail .tool-btn[data-tool="${toolId}"]`).first();
@@ -56,14 +52,14 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
 
   const tierTarget = await openDeskMenuForControl(page, '#btn-tier');
   // 1. Short tap on #btn-tier must NOT open tier dialog (0.8s hold safety)
-  await holdLocator(page, tierTarget, 180);
+  await holdShortAndRelease(page, tierTarget);
   const openedEarly = await page.locator('#tier-dialog[open]').isVisible();
 
   // 2. Full >= 800ms hold opens Tier Switcher modal; verify Create Light/Bold & Studio sliders/Edge before drawing
-  await holdLocator(page, tierTarget, 920);
-  await page.locator('#tier-dialog[open]').waitFor({ state: 'visible' });
+  await holdUntilVisible(page, tierTarget, '#tier-dialog[open]');
   await page.locator('[data-tier-option="create"]').click();
-  await page.waitForTimeout(60);
+  await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
+  await waitForLayoutSettle(page);
   await openBrushPopoverForTool(page, 'crayon');
   const createLightBoldVisible =
     (await page.locator('[data-size-preset="s"]').isVisible()) &&
@@ -78,7 +74,8 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   await page.locator('#btn-close-brush-popover').click();
 
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
-  await page.waitForTimeout(60);
+  await page.locator('#app-shell[data-tier="studio"]').waitFor({ state: 'attached' });
+  await waitForLayoutSettle(page);
   const tierStudio = await page.evaluate(() => window.__STUDIO_DEBUG__?.getTier());
   const layerCountStudio = await page.evaluate(() => window.__STUDIO_DEBUG__?.getLayerCount() ?? 0);
 
@@ -149,7 +146,7 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   await selectTool(page, 'chalk');
   await selectSwatch(page, 'tangerine');
   await dragStroke(page, cx - rx * 0.4, cy, cx + rx * 0.4, cy, 8);
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
   const studioLayersPng = await page.screenshot({ type: 'png' });
 
   // 4. Turn My Drawing into a Coloring Page + verify clean fork into new artwork ID & fillable regions
@@ -157,13 +154,17 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
   const regionCount = await page.evaluate(() => window.__STUDIO_DEBUG__?.convertDrawingToColoringPage() ?? 0);
   const forkedArtworkId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   const forkClean = Boolean(drawArtworkId && forkedArtworkId && forkedArtworkId !== drawArtworkId);
+  await waitForLayoutSettle(page);
+  const hashBeforeDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const stayInsidePng = await page.screenshot({ type: 'png' });
 
-  // 5. Downgrade non-destructively back to Play tier
+  // 5. Downgrade non-destructively back to Play tier (preserves >= 2 layers and pixel-identical artwork)
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('play'));
-  await page.waitForTimeout(60);
+  await page.locator('#app-shell[data-tier="play"]').waitFor({ state: 'attached' });
+  await waitForLayoutSettle(page);
   const tierAfterDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getTier());
-  const activeLayerAfter = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex() ?? -1);
+  const layerCountAfterDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getLayerCount() ?? 0);
+  const hashAfterDowngrade = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const downgradePng = await page.screenshot({ type: 'png' });
 
   const film = await saveActionFilmstrip(
@@ -176,6 +177,10 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
     join(outDir, `filmstrip-tiers-${preset.name}.jpg`)
   );
 
+  const downgradePreserved =
+    tierAfterDowngrade === 'play' &&
+    layerCountAfterDowngrade >= 2 &&
+    hashAfterDowngrade === hashBeforeDowngrade;
   const passed =
     !openedEarly &&
     tierPopoverControlsOk &&
@@ -183,14 +188,13 @@ export async function runTiersLayersAndDrawingToColoring(ctx: {
     layerCountStudio === 3 &&
     regionCount >= 2 &&
     forkClean &&
-    tierAfterDowngrade === 'play' &&
-    activeLayerAfter >= 0;
+    downgradePreserved;
 
   return {
     flow: 'tiers-layers-and-drawing-to-coloring',
     viewport: preset.name,
     passed,
-    details: `early=${openedEarly}, brushPopOk=${tierPopoverControlsOk}(${createLightBoldVisible}/${createEraserHidesOpacity}/${studioBrushOk}/${softPressed}/${studioEraserOk}), layers=${layerCountStudio}, regions=${regionCount}, forkClean=${forkClean}, downgrade=${tierAfterDowngrade}(L${activeLayerAfter})`,
+    details: `early=${openedEarly}, brushPopOk=${tierPopoverControlsOk}(${createLightBoldVisible}/${createEraserHidesOpacity}/${studioBrushOk}/${softPressed}/${studioEraserOk}), layers=${layerCountStudio}->${layerCountAfterDowngrade}, regions=${regionCount}, forkClean=${forkClean}, downgrade=${tierAfterDowngrade}(hashSame=${hashAfterDowngrade === hashBeforeDowngrade})`,
     filmstripPath: film.path,
     filmstripBytes: film.bytes,
   };
@@ -226,10 +230,15 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   );
 
   // Create a 2nd sheet via 1-tap + New -> Blank Paper -> draw mark so 2 sheets exist
+  const firstSheetId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
   await page.locator('#btn-quick-new-sheet').click();
   await page.locator('[data-sheet-choice="blank"]').waitFor({ state: 'visible' });
   await page.locator('[data-sheet-choice="blank"]').click();
-  await page.waitForTimeout(180);
+  await page.waitForFunction(
+    (prevId) => (window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '') !== prevId,
+    firstSheetId
+  );
+  await waitForLayoutSettle(page);
   await dragStroke(
     page,
     box.x + box.width * 0.35,
@@ -268,7 +277,7 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
     () => Number((document.getElementById('replay-scrubber') as HTMLInputElement | null)?.value ?? '0') >= 1,
     { timeout: 3000 }
   );
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
   const replayNonBlank = await page.evaluate(() => {
     const c = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
     if (!c) return false;
@@ -286,18 +295,21 @@ export async function runGalleryMovieReplayAndSafeDelete(ctx: {
   const replayPng = await page.screenshot({ type: 'png' });
   await page.locator('#btn-close-replay').click();
 
-  // Reopen My Art and test early release (<1.5s) then full 1.65s hold-to-delete + 5s Undo restore
+  // Reopen My Art and test early release (<1.5s) then full 1.5s hold-to-delete + 5s Undo restore
   await page.locator('#btn-sheets-ribbon').click();
   await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
-  await holdLocator(page, '.gallery-delete-btn', 420);
+  await holdShortAndRelease(page, '.gallery-delete-btn');
   const cardsAfterEarlyRelease = await page.locator('.gallery-card').count();
 
-  await holdLocator(page, '.gallery-delete-btn', 1650);
-  await page.locator('#studio-undo-toast').waitFor({ state: 'visible' });
+  await holdUntilVisible(page, '.gallery-delete-btn', '#studio-undo-toast');
   const cardsAfterDelete = await page.locator('.gallery-card').count();
 
-  await page.locator('.undo-toast-btn').click();
-  await page.waitForTimeout(180);
+  await page.locator('#btn-undo-delete').click();
+  await page.waitForFunction(
+    (expected) => document.querySelectorAll('.gallery-card').length === expected,
+    initialCards
+  );
+  await waitForLayoutSettle(page);
   const cardsAfterUndo = await page.locator('.gallery-card').count();
   const restoredPng = await page.screenshot({ type: 'png' });
   await page.locator('#btn-close-gallery').click();
@@ -362,24 +374,30 @@ export async function runParentGateA11yAndBackup(ctx: {
     6
   );
 
-  // 1. Short 450ms hold must NOT open 2000ms Parent Gate
+  // 1. Short hold must NOT open 2000ms Parent Gate
   const parentTrigger = await openDeskMenuForControl(page, '#btn-parent-gate');
-  await holdLocator(page, parentTrigger, 450);
+  await holdShortAndRelease(page, parentTrigger);
   const openedEarly = await page.locator('#parent-gate-dialog[open]').isVisible();
 
   // 2. Full >= 2000ms hold opens Parent Gate
-  await holdLocator(page, parentTrigger, 2150);
-  await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
+  await holdUntilVisible(page, parentTrigger, '#parent-gate-dialog[open]');
 
   // 3. Toggle High Contrast + Left-Handed + Color-Shape Helpers
   await page.locator('.parent-switch-input[data-pref-key="highContrast"]').click();
   await page.locator('.parent-switch-input[data-pref-key="leftHanded"]').click();
   await page.locator('.parent-switch-input[data-pref-key="colorShapeHelpers"]').click();
-  await page.waitForTimeout(80);
+  await page.waitForFunction(
+    () =>
+      document.body.classList.contains('high-contrast') &&
+      document.body.classList.contains('left-handed') &&
+      document.body.classList.contains('color-shape-helpers')
+  );
+  await waitForLayoutSettle(page);
   const parentOpenPng = await page.screenshot({ type: 'png' });
 
   await page.locator('#btn-close-parent-gate').click();
-  await page.waitForTimeout(80);
+  await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'hidden' });
+  await waitForLayoutSettle(page);
   const a11yDeskPng = await page.screenshot({ type: 'png' });
 
   const bodyFlags = await page.evaluate(() => ({
@@ -394,10 +412,17 @@ export async function runParentGateA11yAndBackup(ctx: {
     window.__STUDIO_DEBUG__?.setLeftHanded(false);
     window.__STUDIO_DEBUG__?.setColorShapeHelpers(false);
   });
-  await page.waitForTimeout(60);
+  await page.waitForFunction(
+    () =>
+      !document.body.classList.contains('high-contrast') &&
+      !document.body.classList.contains('left-handed') &&
+      !document.body.classList.contains('color-shape-helpers')
+  );
+  await waitForLayoutSettle(page);
   const canvasHashBeforeDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.waitForTimeout(60);
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await waitForLayoutSettle(page);
   const resolvedDarkAuto = await page.evaluate(() => window.__STUDIO_DEBUG__?.getResolvedTheme() ?? 'light');
   const canvasHashInDark = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const darkContrast = await auditThemeContrast(page, 'dark');
@@ -405,7 +430,8 @@ export async function runParentGateA11yAndBackup(ctx: {
   await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
   await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('.parent-theme-btn[data-theme-pref="light"]').click();
-  await page.waitForTimeout(40);
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await waitForLayoutSettle(page);
   const resolvedLightOverride = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getResolvedTheme() ?? 'dark'
   );
@@ -424,7 +450,8 @@ export async function runParentGateA11yAndBackup(ctx: {
   await page.locator('#parent-gate-dialog[open]').waitFor({ state: 'visible' });
   await page.locator('.parent-theme-btn[data-theme-pref="dark"]').click();
   await page.locator('#btn-close-parent-gate').click();
-  await page.waitForTimeout(80);
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await waitForLayoutSettle(page);
   const darkDeskPng = await page.screenshot({ type: 'png' });
   const darkOverrideContrast = await auditThemeContrast(page, 'dark');
 
@@ -437,7 +464,7 @@ export async function runParentGateA11yAndBackup(ctx: {
     dbg.clearCanvasConfirmed();
     return dbg.importBackupJson(json);
   });
-  await page.waitForTimeout(50);
+  await waitForLayoutSettle(page);
   const backupPng = await page.screenshot({ type: 'png' });
 
   const film = await saveActionFilmstrip(

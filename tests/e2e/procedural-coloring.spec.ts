@@ -1,37 +1,47 @@
-import { expect, type Page, test } from '@playwright/test';
+import {
+  dragStroke,
+  requireBox,
+  requireSheetRect,
+  selectSwatch,
+  selectToolIfInactive,
+  waitForAspectSynced,
+  waitForLayoutSettle,
+  waitForRestoredAfterReload,
+  waitForStoredCommands,
+  waitForStudioReady,
+} from './helpers/studio-e2e-helpers';
+import { expect, type Page, test } from './helpers/studio-fixture';
 
-async function waitForReady(page: Page): Promise<void> {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#app-shell[data-restored="true"]');
-  await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-}
-
-async function selectColorQuick(page: Page, swatchId: string): Promise<void> {
-  const sw = page.locator(`#color-tray-popover .swatch-btn[data-swatch-id="${swatchId}"]`).first();
-  if (!(await sw.isVisible())) {
-    await page.locator('#btn-color-pot').click();
-  }
-  await sw.waitFor({ state: 'visible' });
-  await sw.click();
-}
-
-async function selectToolQuick(page: Page, toolId: string): Promise<void> {
-  const visibleBtn = page.locator(`[data-tool="${toolId}"]:visible`).first();
-  if ((await visibleBtn.count()) > 0 && (await visibleBtn.isVisible())) {
-    await visibleBtn.click();
-    return;
-  }
-  await page.locator('#btn-active-brush').click();
-  const popBtn = page.locator(`#brush-popover [data-tool="${toolId}"]`).first();
-  await popBtn.waitFor({ state: 'visible' });
-  await popBtn.click();
+async function readActiveIdbDims(page: Page): Promise<{ width: number; height: number } | null> {
+  return page.evaluate(async () => {
+    const id = window.__STUDIO_DEBUG__?.getActiveArtworkId?.();
+    if (!id) return null;
+    return new Promise<{ width: number; height: number } | null>((resolve) => {
+      const req = indexedDB.open('DrawingStudioDB');
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction('artworks', 'readonly');
+        const g = tx.objectStore('artworks').get(id);
+        g.onsuccess = () => {
+          const r = g.result as { width: number; height: number } | undefined;
+          db.close();
+          resolve(r ? { width: r.width, height: r.height } : null);
+        };
+        g.onerror = () => {
+          db.close();
+          resolve(null);
+        };
+      };
+      req.onerror = () => resolve(null);
+    });
+  });
 }
 
 test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
   test('groups Blank, themed Magic cards, and Presets cleanly, re-rolls via zero-shift floating button, hides on paint, and survives reload + backup', async ({
     page,
   }) => {
-    await waitForReady(page);
+    await waitForStudioReady(page);
 
     // 1. Open + New -> verify distinct Blank, 5 Magic Generator cards (Surprise + 4 themes), and 36 presets
     await page.locator('#btn-quick-new-sheet').click();
@@ -55,8 +65,10 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
       await deskMenuBtn.click();
       await page.locator('#btn-desk-zoom').click();
       await page.locator('#btn-close-desk-menu').click();
-      await page.waitForTimeout(80);
-      expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1)).toBeGreaterThan(1.05);
+      await expect
+        .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
+        .toBeGreaterThan(1.05);
+      await waitForLayoutSettle(page);
       await expect(page.locator('#btn-phone-zoom')).toBeVisible();
       await expect(page.locator('#btn-phone-zoom')).toHaveAttribute('aria-pressed', 'true');
     }
@@ -67,7 +79,10 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
 
     // 3. Re-roll via floating corner button -> stays inside Fantasy theme, resets zoom to 1x Fit-All, and updates canvas without shifting dimensions
     await page.locator('#btn-surprise-reroll').click();
-    await page.waitForTimeout(80);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? null))
+      .not.toBe(fantasyId);
+    await waitForLayoutSettle(page);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
     await expect(page.locator('#pan-rail-h')).toBeHidden();
     const rerolledId = await page.evaluate(
@@ -77,33 +92,22 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     expect(rerolledId).not.toBe(fantasyId);
     const rerolledHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(rerolledHash).not.toBe(fantasyHash);
-    const beforeBox = await page.locator('#studio-canvas').boundingBox();
-    expect(beforeBox).not.toBeNull();
+    const beforeBox = await requireBox(page);
 
     // 4. First stroke locks sheet, hides floating #btn-surprise-reroll, and leaves canvas size unchanged (0px shift)
-    await selectColorQuick(page, 'cobalt');
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox || !beforeBox) return;
+    await selectSwatch(page, 'cobalt');
+    const canvasBox = await requireBox(page);
 
     const cx = canvasBox.x + canvasBox.width * 0.5;
     const cy = canvasBox.y + canvasBox.height * 0.54;
-    await page.mouse.move(cx - 24, cy);
-    await page.mouse.down();
-    await page.mouse.move(cx + 24, cy + 12, { steps: 6 });
-    await page.mouse.up();
-    await page.waitForTimeout(100);
-
+    await dragStroke(page, cx - 24, cy, cx + 24, cy + 12, 6);
+    await waitForStoredCommands(page, 1);
     await expect(page.locator('#btn-surprise-reroll')).toBeHidden();
-    const afterBox = await page.locator('#studio-canvas').boundingBox();
-    expect(afterBox).not.toBeNull();
-    if (afterBox) {
-      expect(Math.abs(afterBox.height - beforeBox.height)).toBeLessThanOrEqual(1);
-    }
+    await waitForLayoutSettle(page);
 
-    await page.evaluate(
-      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-    );
+    const afterBox = await requireBox(page);
+    expect(Math.abs(afterBox.height - beforeBox.height)).toBeLessThanOrEqual(1);
+
     const paintedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(1);
 
@@ -112,49 +116,61 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     expect(backupJson).toContain(rerolledId ?? 'proc:v1:');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-    await page.waitForTimeout(80);
+    await waitForRestoredAfterReload(page);
+    await waitForLayoutSettle(page);
 
     const restoredId = await page.evaluate(
       () => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? null
     );
     expect(restoredId).toBe(rerolledId);
     await expect(page.locator('#btn-surprise-reroll')).toBeHidden();
-    await page.evaluate(
-      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-    );
     const restoredHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(restoredHash).toBe(paintedHash);
 
-    // 6. Backup import round-trip restores procedural coloring ID
+    // 6. Clear workspace, then verify backup import round-trip restores procedural coloring ID & exact pixels
+    await page.evaluate(async () => {
+      window.__STUDIO_DEBUG__?.clearCanvasConfirmed();
+      await window.__STUDIO_DEBUG__?.loadColoringPage(null);
+    });
+    await waitForLayoutSettle(page);
+    expect(
+      await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? null)
+    ).toBeNull();
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
+      paintedHash
+    );
+
     const imported = await page.evaluate(
       (json) => window.__STUDIO_DEBUG__?.importBackupJson(json),
       backupJson
     );
     expect(imported?.ok).toBe(true);
+    await waitForLayoutSettle(page);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? null)).toBe(
+      rerolledId
+    );
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(paintedHash);
   });
 
   test('reverts eraser to the previous painting brush when opening a fresh blank or coloring sheet', async ({
     page,
   }) => {
-    await waitForReady(page);
-    await selectToolQuick(page, 'marker');
-    await selectColorQuick(page, 'vermilion');
+    await waitForStudioReady(page);
+    await selectToolIfInactive(page, 'marker');
+    await selectSwatch(page, 'vermilion');
 
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox) return;
-
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.4, canvasBox.y + canvasBox.height * 0.4);
-    await page.mouse.down();
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.55, canvasBox.y + canvasBox.height * 0.45, {
-      steps: 4,
-    });
-    await page.mouse.up();
+    const canvasBox = await requireBox(page);
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.4,
+      canvasBox.y + canvasBox.height * 0.4,
+      canvasBox.x + canvasBox.width * 0.55,
+      canvasBox.y + canvasBox.height * 0.45,
+      4
+    );
 
     // Switch to Eraser, then open a Blank sheet -> reverts back to Marker
-    await selectToolQuick(page, 'eraser');
+    await selectToolIfInactive(page, 'eraser');
     await page.locator('#btn-quick-new-sheet').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await page.locator('[data-sheet-choice="blank"]').click();
@@ -171,18 +187,20 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
       .toBe(true);
 
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.45, canvasBox.y + canvasBox.height * 0.5);
-    await page.mouse.down();
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.6, canvasBox.y + canvasBox.height * 0.55, {
-      steps: 4,
-    });
-    await page.mouse.up();
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.45,
+      canvasBox.y + canvasBox.height * 0.5,
+      canvasBox.x + canvasBox.width * 0.6,
+      canvasBox.y + canvasBox.height * 0.55,
+      4
+    );
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
       blankHash
     );
 
     // Switch to Eraser again and pick a Coloring Page -> reverts back to Marker
-    await selectToolQuick(page, 'eraser');
+    await selectToolIfInactive(page, 'eraser');
     await page.locator('#btn-quick-new-sheet').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await page.locator('.coloring-card-btn[data-page-id]').first().click();
@@ -204,7 +222,7 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await waitForReady(page);
+    await waitForStudioReady(page);
 
     // 1. Curated preset opens natively portrait (height > width) unzoomed without pan bars
     await page.locator('#btn-quick-new-sheet').click();
@@ -228,19 +246,18 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
 
     // 3. On the unrotated adaptive portrait page, verify Magic Bucket stays bounded inside sky without leaking into bottom ground
-    const pSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(pSheet).not.toBeNull();
-    if (!pSheet) return;
+    const pSheet = await requireSheetRect(page);
     const beforeFillBot = await page.evaluate(() => {
       const dbg = window.__STUDIO_DEBUG__;
       if (!dbg) return [255, 255, 255, 255];
       const { width, height } = dbg.getDimensions();
       return dbg.readCanvasPixel(Math.round(width * 0.92), Math.round(height * 0.95));
     });
-    await selectToolQuick(page, 'bucket');
-    await selectColorQuick(page, 'cobalt');
+    await selectToolIfInactive(page, 'bucket');
+    await selectSwatch(page, 'cobalt');
     await page.mouse.click(pSheet.left + pSheet.width * 0.08, pSheet.top + pSheet.height * 0.06);
-    await page.waitForTimeout(120);
+    await waitForStoredCommands(page, 1);
+    await waitForLayoutSettle(page);
     const afterFill = await page.evaluate(() => {
       const dbg = window.__STUDIO_DEBUG__;
       if (!dbg) return { top: [0, 0, 0, 0], bot: [0, 0, 0, 0] };
@@ -252,49 +269,55 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     });
     expect(afterFill.top[2], 'sky bucket fill blue').toBeGreaterThan(afterFill.top[0] + 30);
     expect(Math.abs(afterFill.bot[2] - beforeFillBot[2]), 'ground unaffected by sky fill').toBeLessThan(25);
-    await selectToolQuick(page, 'crayon');
-    await selectColorQuick(page, 'vermilion');
+    await selectToolIfInactive(page, 'crayon');
+    await selectSwatch(page, 'vermilion');
 
     // 4. Draw on the portrait coloring page, then rotate mid-drawing to landscape -> non-destructive expansion
-    const portraitBox = await page.locator('#studio-canvas').boundingBox();
-    expect(portraitBox).not.toBeNull();
-    if (!portraitBox) return;
-    await page.mouse.move(pSheet.left + pSheet.width * 0.5, pSheet.top + pSheet.height * 0.52);
-    await page.mouse.down();
-    await page.mouse.move(pSheet.left + pSheet.width * 0.56, pSheet.top + pSheet.height * 0.56, { steps: 5 });
-    await page.mouse.up();
-    await page.waitForTimeout(80);
+    await requireBox(page);
+    await dragStroke(
+      page,
+      pSheet.left + pSheet.width * 0.5,
+      pSheet.top + pSheet.height * 0.52,
+      pSheet.left + pSheet.width * 0.56,
+      pSheet.top + pSheet.height * 0.56,
+      5
+    );
+    await waitForStoredCommands(page, 2);
+    await waitForLayoutSettle(page);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(1);
 
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(160);
+    await waitForAspectSynced(page, 'landscape');
 
     const rotatedDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     expect(rotatedDims?.width ?? 0).toBeGreaterThan(rotatedDims?.height ?? 9999);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
     await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
 
-    const lSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(lSheet).not.toBeNull();
-    if (!lSheet) return;
+    const lSheet = await requireSheetRect(page);
 
     // 5. Newly expanded outer whitespace margin on the left is freely paintable even with No Spill ON
     const expandedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    await page.mouse.move(lSheet.left + lSheet.width * 0.08, lSheet.top + lSheet.height * 0.45);
-    await page.mouse.down();
-    await page.mouse.move(lSheet.left + lSheet.width * 0.14, lSheet.top + lSheet.height * 0.58, { steps: 5 });
-    await page.mouse.up();
-    await page.waitForTimeout(80);
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
-      expandedHash
+    await dragStroke(
+      page,
+      lSheet.left + lSheet.width * 0.08,
+      lSheet.top + lSheet.height * 0.45,
+      lSheet.left + lSheet.width * 0.14,
+      lSheet.top + lSheet.height * 0.58,
+      5
     );
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''))
+      .not.toBe(expandedHash);
+    await waitForLayoutSettle(page);
+
     // 6. Post-rotation reload parity keeps adaptive landscape page dimensions intact
     const hashBeforeReload = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    await page.waitForTimeout(200);
+    await waitForStoredCommands(page, 3);
+    await expect.poll(() => readActiveIdbDims(page)).toEqual(rotatedDims);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-    await page.waitForTimeout(140);
+    await waitForRestoredAfterReload(page);
+    await waitForAspectSynced(page, 'landscape');
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual(rotatedDims);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(
       hashBeforeReload
@@ -305,23 +328,25 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await waitForReady(page);
+    await waitForStudioReady(page);
 
     await page.locator('#btn-quick-new-sheet').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await page.locator('.coloring-card-btn[data-page-id="animals-puppy"]').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
 
-    await selectColorQuick(page, 'vermilion');
-    const pBox = await page.locator('#studio-canvas').boundingBox();
-    expect(pBox).not.toBeNull();
-    if (!pBox) return;
-
-    await page.mouse.move(pBox.x + pBox.width * 0.48, pBox.y + pBox.height * 0.52);
-    await page.mouse.down();
-    await page.mouse.move(pBox.x + pBox.width * 0.56, pBox.y + pBox.height * 0.56, { steps: 5 });
-    await page.mouse.up();
-    await page.waitForTimeout(80);
+    await selectSwatch(page, 'vermilion');
+    const pBox = await requireBox(page);
+    await dragStroke(
+      page,
+      pBox.x + pBox.width * 0.48,
+      pBox.y + pBox.height * 0.52,
+      pBox.x + pBox.width * 0.56,
+      pBox.y + pBox.height * 0.56,
+      5
+    );
+    await waitForStoredCommands(page, 1);
+    await waitForLayoutSettle(page);
 
     const originDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     const originHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -336,7 +361,7 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
       { width: 390, height: 844 },
     ]) {
       await page.setViewportSize(vp);
-      await page.waitForTimeout(140);
+      await waitForAspectSynced(page, vp.width > vp.height ? 'landscape' : 'portrait');
     }
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions())).toEqual(originDims);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(originHash);
@@ -344,16 +369,19 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
 
     // 2. Active-drawing rotation loop (L -> draw -> P -> L -> P -> L -> P -> L) must NOT ratchet smaller
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(160);
-    const lBox = await page.locator('#studio-canvas').boundingBox();
-    expect(lBox).not.toBeNull();
-    if (!lBox) return;
+    await waitForAspectSynced(page, 'landscape');
+    const lBox = await requireBox(page);
 
-    await page.mouse.move(lBox.x + lBox.width * 0.14, lBox.y + lBox.height * 0.45);
-    await page.mouse.down();
-    await page.mouse.move(lBox.x + lBox.width * 0.19, lBox.y + lBox.height * 0.55, { steps: 5 });
-    await page.mouse.up();
-    await page.waitForTimeout(100);
+    await dragStroke(
+      page,
+      lBox.x + lBox.width * 0.14,
+      lBox.y + lBox.height * 0.45,
+      lBox.x + lBox.width * 0.19,
+      lBox.y + lBox.height * 0.55,
+      5
+    );
+    await waitForStoredCommands(page, 2);
+    await waitForLayoutSettle(page);
 
     const measureContentExtent = async () =>
       page.evaluate(() => {
@@ -417,19 +445,9 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
       { width: 844, height: 390 },
     ]) {
       await page.setViewportSize(vp);
-      await page.waitForTimeout(140);
+      await waitForAspectSynced(page, vp.width > vp.height ? 'landscape' : 'portrait');
     }
 
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const d = window.__STUDIO_DEBUG__?.getDimensions();
-            return (d?.width ?? 0) > (d?.height ?? 9999);
-          }),
-        { timeout: 2500 }
-      )
-      .toBe(true);
     const afterLoopDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     const afterLoopExtent = await measureContentExtent();
     expect(afterLoopDims?.width ?? 0).toBeGreaterThan(afterLoopDims?.height ?? 9999);
@@ -437,11 +455,16 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     expect(afterLoopExtent.h).toBeGreaterThanOrEqual(baselineExtent.h * 0.92);
 
     // 3. Reload after rotation expansion restores aligned dimensions & No Spill cleanly
-    await page.waitForTimeout(220);
+    await waitForStoredCommands(page, 2);
+    await expect
+      .poll(async () => {
+        const d = await readActiveIdbDims(page);
+        return Boolean(d && d.width > d.height);
+      })
+      .toBe(true);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-    await page.waitForTimeout(100);
+    await waitForRestoredAfterReload(page);
+    await waitForAspectSynced(page, 'landscape');
     const restoredDims = await page.evaluate(() => window.__STUDIO_DEBUG__?.getDimensions());
     expect(restoredDims?.width ?? 0).toBeGreaterThan(restoredDims?.height ?? 9999);
     await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');

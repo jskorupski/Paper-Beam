@@ -1,27 +1,63 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
-export async function waitForStudioReady(page: Page): Promise<string[]> {
-  const externalRequests: string[] = [];
-  page.on('request', (req) => {
-    const urlStr = req.url();
-    if (
-      (urlStr.startsWith('http://') || urlStr.startsWith('https://')) &&
-      !urlStr.startsWith('http://127.0.0.1')
-    ) {
-      externalRequests.push(urlStr);
-    }
-  });
-
+export async function waitForStudioReady(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#app-shell[data-restored="true"]');
   await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-  return externalRequests;
+}
+
+export async function waitForRestoredAfterReload(page: Page): Promise<void> {
+  await page.waitForSelector('#app-shell[data-restored="true"]');
+  await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
 }
 
 export async function waitForLayoutSettle(page: Page): Promise<void> {
   await page.evaluate(
     () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
   );
+}
+
+export async function requireBox(
+  page: Page,
+  selector = '#studio-canvas'
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const loc = page.locator(selector).first();
+  await loc.waitFor({ state: 'visible' });
+  const box = await loc.boundingBox();
+  if (!box) throw new Error(`Missing boundingBox for ${selector}`);
+  return box;
+}
+
+export async function requireSheetRect(
+  page: Page
+): Promise<{ left: number; top: number; width: number; height: number }> {
+  const rect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+  if (!rect) throw new Error('Missing getSheetClientRect()');
+  return rect;
+}
+
+export async function waitForAspectSynced(page: Page, orientation?: 'portrait' | 'landscape'): Promise<void> {
+  await page.waitForFunction((orient) => {
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!c || !dbg || c.clientWidth <= 20 || c.clientHeight <= 20 || c.width <= 20 || c.height <= 20) {
+      return false;
+    }
+    const domAr = c.clientWidth / c.clientHeight;
+    const backAr = c.width / c.height;
+    const drift = Math.abs(backAr - domAr) / Math.max(domAr, backAr);
+    if (drift >= 0.02) return false;
+    const dims = dbg.getDimensions();
+    if (orient === 'landscape') return dims.width > dims.height && c.clientWidth > c.clientHeight;
+    if (orient === 'portrait') return dims.height > dims.width && c.clientHeight > c.clientWidth;
+    return true;
+  }, orientation);
+  await waitForLayoutSettle(page);
+}
+
+export async function waitForRipplesSettled(page: Page): Promise<void> {
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveRippleCount?.() ?? 0) === 0);
+  await waitForLayoutSettle(page);
 }
 
 export async function dragStroke(
@@ -38,15 +74,49 @@ export async function dragStroke(
   await page.mouse.up();
 }
 
-export async function holdLocator(page: Page, selector: string, durationMs: number): Promise<void> {
-  const loc = page.locator(selector).first();
-  await loc.scrollIntoViewIfNeeded();
-  const box = await loc.boundingBox();
-  if (!box) throw new Error(`Missing boundingBox for ${selector}`);
+export async function holdUntilVisible(
+  page: Page,
+  trigger: string | Locator,
+  target: string | Locator,
+  timeoutMs = 4000
+): Promise<void> {
+  const triggerLoc = typeof trigger === 'string' ? page.locator(trigger).first() : trigger.first();
+  const targetLoc = typeof target === 'string' ? page.locator(target).first() : target.first();
+  await triggerLoc.scrollIntoViewIfNeeded();
+  const box = await triggerLoc.boundingBox();
+  if (!box) throw new Error('Missing boundingBox for hold trigger');
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
   await page.mouse.down();
-  await page.waitForTimeout(durationMs);
-  await page.mouse.up();
+  try {
+    await expect(targetLoc).toBeVisible({ timeout: timeoutMs });
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+export async function holdShortAndRelease(page: Page, trigger: string | Locator): Promise<void> {
+  const loc = typeof trigger === 'string' ? page.locator(trigger).first() : trigger.first();
+  await loc.scrollIntoViewIfNeeded();
+  const box = await loc.boundingBox();
+  if (!box) throw new Error('Missing boundingBox for short hold trigger');
+  const handle = await loc.elementHandle();
+  if (!handle) throw new Error('Missing elementHandle for short hold trigger');
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  try {
+    await page.waitForFunction(
+      (el) => {
+        if (!el.classList.contains('is-holding')) return false;
+        const deg = Number.parseFloat(el.style.getPropertyValue('--hold-deg') || '0');
+        return deg >= 15;
+      },
+      handle,
+      { timeout: 2000 }
+    );
+  } finally {
+    await page.mouse.up();
+    await handle.dispose();
+  }
 }
 
 export async function selectToolIfInactive(page: Page, toolId: string): Promise<void> {
@@ -194,12 +264,15 @@ export async function drawOnCanvasFrac(
   x1f: number,
   y1f: number
 ): Promise<void> {
-  const box = await page.locator('#studio-canvas').boundingBox();
-  if (!box) throw new Error('Missing #studio-canvas boundingBox');
-  await page.mouse.move(box.x + box.width * x0f, box.y + box.height * y0f);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * x1f, box.y + box.height * y1f, { steps: 6 });
-  await page.mouse.up();
+  const box = await requireBox(page);
+  await dragStroke(
+    page,
+    box.x + box.width * x0f,
+    box.y + box.height * y0f,
+    box.x + box.width * x1f,
+    box.y + box.height * y1f,
+    6
+  );
 }
 
 export async function countNonPaperPixels(page: Page): Promise<number> {

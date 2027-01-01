@@ -78,6 +78,10 @@ export function allocateDryStrokeUndoSession(params: {
         const bCtx = backup.getContext('2d');
         if (!bCtx) {
           params.registry.releaseCanvas(dryBackupSurfaceId(layerIdx));
+          for (const allocatedLayer of dryBackupLayers.keys()) {
+            params.registry.releaseCanvas(dryBackupSurfaceId(allocatedLayer));
+          }
+          dryBackupLayers.clear();
           deferredEnabled = false;
           break;
         }

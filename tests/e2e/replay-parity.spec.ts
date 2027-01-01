@@ -1,75 +1,18 @@
-import { expect, type Page, test } from '@playwright/test';
-import { openCreativeMode } from './helpers/studio-e2e-helpers';
-
-async function waitForStudioReady(page: Page): Promise<void> {
-  await page.goto('/', { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#app-shell[data-restored="true"]');
-  await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-}
-
-async function waitForLayoutSettle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
-}
-
-async function selectToolIfInactive(page: Page, toolId: string): Promise<void> {
-  const railBtn = page.locator(`#tool-rail .tool-btn[data-tool="${toolId}"]`).first();
-  if ((await railBtn.isVisible()) && (await railBtn.getAttribute('aria-pressed')) === 'true') return;
-  if (await railBtn.isVisible()) {
-    await railBtn.click();
-    return;
-  }
-  const brushBtn = page.locator(`#brush-picker-grid .tool-btn[data-tool="${toolId}"]`).first();
-  if (!(await brushBtn.isVisible())) {
-    await page.locator('#btn-active-brush').click();
-  }
-  await brushBtn.waitFor({ state: 'visible' });
-  await brushBtn.click();
-  if (await page.locator('#brush-popover').isVisible()) {
-    await page.locator('#btn-close-brush-popover').click();
-  }
-}
-
-async function selectSwatch(page: Page, swatchId: string): Promise<void> {
-  const swatch = page.locator(`[data-swatch-id="${swatchId}"]`).first();
-  if (!(await swatch.isVisible())) {
-    const pot = page.locator('#btn-color-pot');
-    if (await pot.isVisible()) await pot.click();
-  }
-  await swatch.waitFor({ state: 'visible' });
-  await swatch.click();
-  const closeTray = page.locator('#btn-close-color-tray');
-  if (await closeTray.isVisible()) await closeTray.click();
-}
-
-async function dragStroke(
-  page: Page,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  steps = 8
-): Promise<void> {
-  await page.mouse.move(x0, y0);
-  await page.mouse.down();
-  await page.mouse.move(x1, y1, { steps });
-  await page.mouse.up();
-}
-
-async function openNewSheetChooser(page: Page): Promise<void> {
-  await page.locator('#btn-quick-new-sheet').click();
-}
-
-async function openCurrentReplay(page: Page): Promise<void> {
-  const topBtn = page.locator('#btn-top-replay');
-  if (await topBtn.isVisible()) {
-    await topBtn.click();
-    return;
-  }
-  await page.locator('#btn-desk-menu').click();
-  await page.locator('#btn-desk-replay').click();
-}
+import {
+  dragStroke,
+  openCreativeMode,
+  openReplayModal,
+  requireBox,
+  requireSheetRect,
+  selectSwatch,
+  selectToolIfInactive,
+  waitForAspectSynced,
+  waitForLayoutSettle,
+  waitForRestoredAfterReload,
+  waitForStoredCommands,
+  waitForStudioReady,
+} from './helpers/studio-e2e-helpers';
+import { expect, test } from './helpers/studio-fixture';
 
 test.describe('Movie Replay & Persistence Parity', () => {
   test('preserves interior No Spill coloring strokes, undo+redraw, and sheet reload in Movie Replay', async ({
@@ -78,7 +21,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     await waitForStudioReady(page);
 
     // 1. Open Surprise procedural coloring page with No Spill: ON
-    await openNewSheetChooser(page);
+    await page.locator('#btn-quick-new-sheet').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
     await page.locator('[data-sheet-choice="random"]').click();
     await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
@@ -90,9 +33,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     }
     await waitForLayoutSettle(page);
 
-    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheetRect).not.toBeNull();
-    if (!sheetRect) return;
+    const sheetRect = await requireSheetRect(page);
 
     // Locate two distinct clear interior points in different regions of the coloring sheet
     const pts = await page.evaluate(() => {
@@ -115,8 +56,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
       }
       return null;
     });
-    expect(pts).not.toBeNull();
-    if (!pts) return;
+    if (!pts) throw new Error('Failed locating two coloring regions');
 
     const toClient = (lx: number, ly: number) => ({
       x: sheetRect.left + (lx / pts.cw) * sheetRect.width,
@@ -125,7 +65,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     const c1 = toClient(pts.first.x, pts.first.y);
     const c2 = toClient(pts.second.x, pts.second.y);
 
-    // 2. Stroke region 1 in marker (vermilion), undo it, redraw in cobalt, then stroke region 2 in violet
+    // 2. Stroke region 1 in marker (vermilion), undo it, redraw in cobalt, then stroke region 2 in vermilion
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'vermilion');
     await dragStroke(page, c1.x - 4, c1.y - 4, c1.x + 8, c1.y + 4, 6);
@@ -141,7 +81,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     const artId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
 
     // 3. Switch to a blank sheet and switch back via Unified Sheets Browser (restoredFromTiles = true path), then draw again
-    await openNewSheetChooser(page);
+    await page.locator('#btn-quick-new-sheet').click();
     await page.locator('[data-sheet-choice="blank"]').click();
     await page.waitForFunction(
       (prevId) => (window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '') !== prevId,
@@ -176,8 +116,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     expect(Math.max(liveSamples.live2[0], liveSamples.live2[1])).toBeGreaterThan(liveSamples.live2[2] + 10);
 
     // 4. Open Movie Replay, play at 4x until completion, and compare pixels against live canvas
-    await openCurrentReplay(page);
-    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    await openReplayModal(page);
     await page.locator('[data-replay-speed="4"]').click();
     await page.waitForFunction(() => {
       const scrub = document.getElementById('replay-scrubber') as HTMLInputElement | null;
@@ -206,8 +145,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
       },
       { cw: pts.cw, ch: pts.ch, p1: pts.first, p2: pts.second }
     );
-    expect(replaySamples).not.toBeNull();
-    if (!replaySamples) return;
+    if (!replaySamples) throw new Error('Missing replay canvas samples');
 
     expect(Math.abs(replaySamples.r1[0] - liveSamples.live1[0])).toBeLessThanOrEqual(24);
     expect(Math.abs(replaySamples.r1[1] - liveSamples.live1[1])).toBeLessThanOrEqual(24);
@@ -236,9 +174,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await waitForStudioReady(page);
-    const pSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(pSheet).not.toBeNull();
-    if (!pSheet) return;
+    const pSheet = await requireSheetRect(page);
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'cobalt');
     await dragStroke(
@@ -250,17 +186,8 @@ test.describe('Movie Replay & Persistence Parity', () => {
       8
     );
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForFunction(() => {
-      const dbg = window.__STUDIO_DEBUG__;
-      if (!dbg) return false;
-      const dims = dbg.getDimensions();
-      const sheet = dbg.getSheetClientRect?.();
-      return dims.width > dims.height && Boolean(sheet && sheet.width > sheet.height);
-    });
-    await waitForLayoutSettle(page);
-    const lSheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(lSheet).not.toBeNull();
-    if (!lSheet) return;
+    await waitForAspectSynced(page, 'landscape');
+    const lSheet = await requireSheetRect(page);
     await selectSwatch(page, 'vermilion');
     await dragStroke(
       page,
@@ -271,8 +198,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
       8
     );
     await waitForLayoutSettle(page);
-    await openCurrentReplay(page);
-    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    await openReplayModal(page);
     await page.locator('[data-replay-speed="4"]').click();
     await page.waitForFunction(() => {
       const scrub = document.getElementById('replay-scrubber') as HTMLInputElement | null;
@@ -358,10 +284,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await waitForLayoutSettle(page);
 
-    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheetRect).not.toBeNull();
-    if (!sheetRect) return;
-
+    const sheetRect = await requireSheetRect(page);
     const cx = sheetRect.left + sheetRect.width * 0.5;
     const cy = sheetRect.top + sheetRect.height * 0.5;
 
@@ -393,12 +316,10 @@ test.describe('Movie Replay & Persistence Parity', () => {
     await waitForStudioReady(page);
     await waitForLayoutSettle(page);
 
-    const sheetRect = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
+    const sheetRect = await requireSheetRect(page);
     const dims = await page.evaluate(
       () => window.__STUDIO_DEBUG__?.getDimensions() ?? { width: 1600, height: 1200 }
     );
-    expect(sheetRect).not.toBeNull();
-    if (!sheetRect) return;
 
     const cx = sheetRect.left + sheetRect.width * 0.5;
     const cy = sheetRect.top + sheetRect.height * 0.5;
@@ -462,14 +383,11 @@ test.describe('Movie Replay & Persistence Parity', () => {
       x: leftX,
       y: midY,
     });
-    await page.waitForFunction(async () => {
-      const count = (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0;
-      return count >= 1;
-    });
+    await waitForStoredCommands(page, 1);
 
     // 2. Reload page so Sticker 1 restores via setInstances()
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await waitForRestoredAfterReload(page);
     await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getStickerCount() ?? 0) === 1);
     await waitForLayoutSettle(page);
 
@@ -515,18 +433,15 @@ test.describe('Movie Replay & Persistence Parity', () => {
     await openCreativeMode(page, '#btn-mode-stickers');
     await expect(page.locator('#sticker-studio-drawer')).toBeVisible();
     await page.locator('#btn-sticker-tab-own').click();
-    const stkBox = await page.locator('#sticker-draw-canvas').boundingBox();
-    expect(stkBox).not.toBeNull();
-    if (stkBox) {
-      await dragStroke(
-        page,
-        stkBox.x + stkBox.width * 0.25,
-        stkBox.y + stkBox.height * 0.25,
-        stkBox.x + stkBox.width * 0.75,
-        stkBox.y + stkBox.height * 0.75,
-        6
-      );
-    }
+    const stkBox = await requireBox(page, '#sticker-draw-canvas');
+    await dragStroke(
+      page,
+      stkBox.x + stkBox.width * 0.25,
+      stkBox.y + stkBox.height * 0.25,
+      stkBox.x + stkBox.width * 0.75,
+      stkBox.y + stkBox.height * 0.75,
+      6
+    );
     await page.locator('#btn-sticker-commit').click();
     await page.locator('#btn-close-sticker-studio').click();
 
@@ -545,11 +460,9 @@ test.describe('Movie Replay & Persistence Parity', () => {
         );
       }
     });
-    await expect
-      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
-      .toBeGreaterThanOrEqual(23);
+    await waitForStoredCommands(page, 23);
 
-    // 3. Soft-delete custom sticker (`trayVisible = false`) in IDB and reload so RAM tray cache omits it
+    // 3. Soft-delete custom sticker (`trayVisible = false`) in IDB (fail fast if store empty) and reload
     await page.evaluate(async () => {
       await new Promise<void>((resolve, reject) => {
         const req = indexedDB.open('DrawingStudioDB');
@@ -560,6 +473,12 @@ test.describe('Movie Replay & Persistence Parity', () => {
           const store = tx.objectStore('stickers');
           store.getAll().onsuccess = (ev) => {
             const rows = ((ev.target as IDBRequest).result as Array<Record<string, unknown>>) ?? [];
+            if (rows.length === 0) {
+              tx.abort();
+              db.close();
+              reject(new Error('Expected at least 1 custom sticker in IDB stickers store'));
+              return;
+            }
             for (const row of rows) {
               row.trayVisible = false;
               store.put(row);
@@ -569,13 +488,15 @@ test.describe('Movie Replay & Persistence Parity', () => {
             db.close();
             resolve();
           };
-          tx.onerror = () => reject(tx.error);
+          tx.onerror = () => {
+            db.close();
+            reject(tx.error);
+          };
         };
       });
     });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForRestoredAfterReload(page);
     await waitForLayoutSettle(page);
 
     const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
@@ -584,8 +505,7 @@ test.describe('Movie Replay & Persistence Parity', () => {
     );
 
     // 4. Open Movie Replay -> verify >= 15 MB L1 hibernation drop
-    await openCurrentReplay(page);
-    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    await openReplayModal(page);
     const bytesDuringReplay = await page.evaluate(
       () => window.__STUDIO_DEBUG__?.getBackingStoreBytes?.() ?? 0
     );

@@ -1,24 +1,13 @@
-import { expect, type Page, test } from '@playwright/test';
 import {
-  dragStroke,
+  drawOnCanvasFrac,
   selectSwatch,
   selectToolIfInactive,
   waitForLayoutSettle,
+  waitForRestoredAfterReload,
+  waitForStoredCommands,
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
-
-async function drawFraction(page: Page, x0f: number, y0f: number, x1f: number, y1f: number): Promise<void> {
-  const box = await page.locator('#studio-canvas').boundingBox();
-  if (!box) throw new Error('Missing #studio-canvas boundingBox');
-  await dragStroke(
-    page,
-    box.x + box.width * x0f,
-    box.y + box.height * y0f,
-    box.x + box.width * x1f,
-    box.y + box.height * y1f,
-    6
-  );
-}
+import { expect, type Page, test } from './helpers/studio-fixture';
 
 async function readCenterPixel(page: Page, xf = 0.5, yf = 0.5): Promise<[number, number, number, number]> {
   return page.evaluate(
@@ -47,19 +36,15 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
     });
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'mint');
-    await drawFraction(page, 0.5, 0.5, 0.51, 0.51);
-    await expect
-      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount() ?? Promise.resolve(0)))
-      .toBeGreaterThanOrEqual(1);
+    await drawOnCanvasFrac(page, 0.5, 0.5, 0.51, 0.51);
+    await waitForStoredCommands(page, 1);
     await waitForLayoutSettle(page);
 
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(0));
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'cobalt');
-    await drawFraction(page, 0.25, 0.25, 0.4, 0.25);
-    await expect
-      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount() ?? Promise.resolve(0)))
-      .toBeGreaterThanOrEqual(2);
+    await drawOnCanvasFrac(page, 0.25, 0.25, 0.4, 0.25);
+    await waitForStoredCommands(page, 2);
     await waitForLayoutSettle(page);
 
     const savedId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
@@ -81,14 +66,13 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
 
     // Cold reload must also land on L2 (1) so new Vermilion stroke paints ON TOP of Mint L2
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForRestoredAfterReload(page);
     await waitForLayoutSettle(page);
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(1);
 
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'vermilion');
-    await drawFraction(page, 0.3, 0.5, 0.7, 0.5);
+    await drawOnCanvasFrac(page, 0.3, 0.5, 0.7, 0.5);
     await waitForLayoutSettle(page);
 
     const centerPx = await readCenterPixel(page, 0.5, 0.5);
@@ -109,7 +93,7 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
     });
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'mint');
-    await drawFraction(page, 0.5, 0.5, 0.51, 0.51);
+    await drawOnCanvasFrac(page, 0.5, 0.5, 0.51, 0.51);
     await waitForLayoutSettle(page);
 
     const mintPx = await readCenterPixel(page, 0.5, 0.5);
@@ -129,7 +113,7 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
     // Draw on L1 afterwards -> L2 must stay hidden (no unexpected un-hide)
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'vermilion');
-    await drawFraction(page, 0.25, 0.25, 0.75, 0.25);
+    await drawOnCanvasFrac(page, 0.25, 0.25, 0.75, 0.25);
     await waitForLayoutSettle(page);
 
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveLayerIndex())).toBe(0);
@@ -156,10 +140,10 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
     // Draw a closed Charcoal Ink box on L1 only (L2 stays completely empty)
     await selectToolIfInactive(page, 'marker');
     await selectSwatch(page, 'ink');
-    await drawFraction(page, 0.28, 0.28, 0.72, 0.28);
-    await drawFraction(page, 0.72, 0.28, 0.72, 0.72);
-    await drawFraction(page, 0.72, 0.72, 0.28, 0.72);
-    await drawFraction(page, 0.28, 0.72, 0.28, 0.28);
+    await drawOnCanvasFrac(page, 0.28, 0.28, 0.72, 0.28);
+    await drawOnCanvasFrac(page, 0.72, 0.28, 0.72, 0.72);
+    await drawOnCanvasFrac(page, 0.72, 0.72, 0.28, 0.72);
+    await drawOnCanvasFrac(page, 0.28, 0.72, 0.28, 0.28);
     await waitForLayoutSettle(page);
 
     // Switch to Play -> active layer must stay on L1 (0) rather than jumping to empty L2 (1)
@@ -170,7 +154,7 @@ test.describe('Wave 6b: Natural Layer Selection & Cross-State Hardening', () => 
     // Bucket Fill inside the L1 ink box must stop at the L1 box boundary
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'vermilion');
-    await drawFraction(page, 0.5, 0.5, 0.51, 0.51);
+    await drawOnCanvasFrac(page, 0.5, 0.5, 0.51, 0.51);
     await waitForLayoutSettle(page);
 
     const insidePx = await readCenterPixel(page, 0.5, 0.5);

@@ -275,7 +275,10 @@ export class RegionMaskCache {
       }
     }
     const ctx = maskCanvas.getContext('2d');
-    if (!ctx) return null;
+    if (!ctx) {
+      registry.releaseCanvas(`l2-mask-${regionId}`);
+      return null;
+    }
 
     const imgData = ctx.createImageData(width, height);
     populateTightRegionClipAlpha(imgData.data, regionMap, regionId, offsetX, offsetY, width, height);

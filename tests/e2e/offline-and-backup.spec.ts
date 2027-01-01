@@ -1,117 +1,101 @@
 import { Buffer } from 'node:buffer';
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import {
+  dragStroke,
+  requireBox,
+  selectSwatch,
+  waitForExactStoredCommands,
+  waitForRestoredAfterReload,
+  waitForStoredCommands,
+  waitForStudioReady,
+} from './helpers/studio-e2e-helpers';
+import { expect, test } from './helpers/studio-fixture';
 
 test.describe('Offline Service Worker & Backup Roundtrip', () => {
-  test('registers /sw.js, persists stroke offline across reload, and roundtrips JSON backup', async ({
-    context,
-    page,
-  }) => {
-    const externalRequests: string[] = [];
-    page.on('request', (req) => {
-      const urlStr = req.url();
-      if (
-        (urlStr.startsWith('http://') || urlStr.startsWith('https://')) &&
-        !urlStr.startsWith('http://127.0.0.1')
-      ) {
-        externalRequests.push(urlStr);
+  test.describe('offline reload lifecycle', () => {
+    test.use({ allowOffline: true });
+
+    test('registers /sw.js, persists stroke offline across reload, and roundtrips JSON backup', async ({
+      context,
+      page,
+    }) => {
+      await waitForStudioReady(page);
+      const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+      // Wait deterministically for active SW registration, then warmup reload if controller isn't attached yet
+      await expect
+        .poll(
+          () =>
+            page.evaluate(async () => {
+              if (!('serviceWorker' in navigator)) return false;
+              const reg = await navigator.serviceWorker.getRegistration();
+              return Boolean(reg?.active);
+            }),
+          { timeout: 10_000 }
+        )
+        .toBe(true);
+
+      let hasController = await page.evaluate(() => Boolean(navigator.serviceWorker?.controller));
+      if (!hasController) {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await waitForRestoredAfterReload(page);
+        hasController = await page.evaluate(() => Boolean(navigator.serviceWorker?.controller));
       }
-    });
+      expect(hasController).toBe(true);
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+      const canvasBox = await requireBox(page);
+      await selectSwatch(page, 'vermilion');
+      await dragStroke(
+        page,
+        canvasBox.x + canvasBox.width * 0.25,
+        canvasBox.y + canvasBox.height * 0.4,
+        canvasBox.x + canvasBox.width * 0.72,
+        canvasBox.y + canvasBox.height * 0.55,
+        10
+      );
+      await waitForStoredCommands(page, 1);
 
-    const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+      const hashAfterStroke = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+      expect(hashAfterStroke).not.toBe(blankHash);
 
-    // Wait for SW registration & ready, then do 1 warmup reload if controller isn't attached yet
-    const swActive = await page.evaluate(async () => {
-      if (!('serviceWorker' in navigator)) return false;
-      try {
-        const reg = await Promise.race([
-          navigator.serviceWorker.ready,
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
-        ]);
-        return Boolean(reg?.active);
-      } catch {
-        return false;
-      }
-    });
-
-    let hasController = await page.evaluate(() => Boolean(navigator.serviceWorker?.controller));
-    if (swActive && !hasController) {
+      await context.setOffline(true);
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('#app-shell[data-restored="true"]');
-      await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-      hasController = await page.evaluate(() => Boolean(navigator.serviceWorker?.controller));
-    }
+      await waitForRestoredAfterReload(page);
 
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox) return;
+      const offlineCommandCount = await page.evaluate(
+        async () => (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0
+      );
+      const offlineHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+      expect(offlineCommandCount).toBeGreaterThanOrEqual(1);
+      expect(offlineHash).toBe(hashAfterStroke);
 
-    const vermilion = page.locator('[data-swatch-id="vermilion"]');
-    if (!(await vermilion.isVisible())) {
-      const pot = page.locator('#btn-color-pot');
-      if (await pot.isVisible()) await pot.click();
-    }
-    await vermilion.click();
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.25, canvasBox.y + canvasBox.height * 0.4);
-    await page.mouse.down();
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.72, canvasBox.y + canvasBox.height * 0.55, {
-      steps: 10,
+      await context.setOffline(false);
+
+      // Full JSON backup export -> clear -> import restore
+      const backupJson = await page.evaluate(
+        async () => (await window.__STUDIO_DEBUG__?.exportBackupJson()) ?? ''
+      );
+      expect(backupJson.length).toBeGreaterThan(20);
+
+      await page.evaluate(() => {
+        window.__STUDIO_DEBUG__?.clearCanvasConfirmed();
+      });
+      const clearedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+      expect(clearedHash).toBe(blankHash);
+
+      const restoreResult = await page.evaluate(async (json) => {
+        return (await window.__STUDIO_DEBUG__?.importBackupJson(json)) ?? { ok: false, artworks: 0 };
+      }, backupJson);
+      expect(restoreResult.ok).toBe(true);
+      expect(restoreResult.artworks).toBeGreaterThanOrEqual(1);
+
+      const restoredHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+      const restoredCommands = await page.evaluate(
+        async () => (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0
+      );
+      expect(restoredHash).toBe(hashAfterStroke);
+      expect(restoredCommands).toBeGreaterThanOrEqual(1);
     });
-    await page.mouse.up();
-
-    await expect
-      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
-      .toBeGreaterThanOrEqual(1);
-
-    const hashAfterStroke = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    expect(hashAfterStroke).not.toBe(blankHash);
-
-    expect(swActive).toBe(true);
-    expect(hasController).toBe(true);
-
-    await context.setOffline(true);
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-
-    const offlineCommandCount = await page.evaluate(
-      async () => (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0
-    );
-    const offlineHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    expect(offlineCommandCount).toBeGreaterThanOrEqual(1);
-    expect(offlineHash).toBe(hashAfterStroke);
-
-    await context.setOffline(false);
-
-    // Full JSON backup export -> clear -> import restore
-    const backupJson = await page.evaluate(
-      async () => (await window.__STUDIO_DEBUG__?.exportBackupJson()) ?? ''
-    );
-    expect(backupJson.length).toBeGreaterThan(20);
-
-    await page.evaluate(() => {
-      window.__STUDIO_DEBUG__?.clearCanvasConfirmed();
-    });
-    const clearedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    expect(clearedHash).toBe(blankHash);
-
-    const restoreResult = await page.evaluate(async (json) => {
-      return (await window.__STUDIO_DEBUG__?.importBackupJson(json)) ?? { ok: false, artworks: 0 };
-    }, backupJson);
-    expect(restoreResult.ok).toBe(true);
-    expect(restoreResult.artworks).toBeGreaterThanOrEqual(1);
-
-    const restoredHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    const restoredCommands = await page.evaluate(
-      async () => (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0
-    );
-    expect(restoredHash).toBe(hashAfterStroke);
-    expect(restoredCommands).toBeGreaterThanOrEqual(1);
-    expect(externalRequests).toEqual([]);
   });
 
   test('serves SEO, manifest, social share, and icon assets cleanly and drives zero-clutter install prompt lifecycle', async ({
@@ -131,8 +115,7 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     }
 
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/');
-    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await waitForStudioReady(page);
 
     // Desktop non-installed browser without native install prompt keeps install button hidden
     await expect(page.locator('#btn-desk-install')).toBeHidden();
@@ -162,8 +145,9 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     await updateBtn.click();
     const statusBanner = page.locator('.parent-status-banner');
     await expect(statusBanner).toBeVisible();
+    await expect(statusBanner).not.toHaveText(/Checking/i);
     await expect(statusBanner).toHaveText(
-      /PaperBeam is up to date\.|New version ready|Downloading|Offline|unavailable|Checking/i
+      /PaperBeam is up to date\.|New version ready|Downloading|Offline|unavailable/i
     );
     await page.locator('#btn-close-parent-gate').click();
 
@@ -186,28 +170,26 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
 
   test('Undo -> Shape -> Undo -> Reload never resurrects undone shape', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox) return;
+    await waitForStudioReady(page);
+    const canvasBox = await requireBox(page);
 
     // Draw two strokes to ensure active IDB persistence and busy persistTail
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.2, canvasBox.y + canvasBox.height * 0.3);
-    await page.mouse.down();
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.3, {
-      steps: 6,
-    });
-    await page.mouse.up();
-
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.2, canvasBox.y + canvasBox.height * 0.55);
-    await page.mouse.down();
-    await page.mouse.move(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.55, {
-      steps: 6,
-    });
-    await page.mouse.up();
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.2,
+      canvasBox.y + canvasBox.height * 0.3,
+      canvasBox.x + canvasBox.width * 0.5,
+      canvasBox.y + canvasBox.height * 0.3,
+      6
+    );
+    await dragStroke(
+      page,
+      canvasBox.x + canvasBox.width * 0.2,
+      canvasBox.y + canvasBox.height * 0.55,
+      canvasBox.x + canvasBox.width * 0.5,
+      canvasBox.y + canvasBox.height * 0.55,
+      6
+    );
 
     // Immediately execute synchronous Undo -> placeShape('star') -> Undo while persistTail is busy
     const liveHash = await page.evaluate(() => {
@@ -219,13 +201,10 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
       return dbg.getCanvasPixelHash();
     });
 
-    await expect
-      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? -1)
-      .toBe(1);
+    await waitForExactStoredCommands(page, 1);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForRestoredAfterReload(page);
 
     const reloadedHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     const reloadedCmds = await page.evaluate(
@@ -239,45 +218,36 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForStudioReady(page);
+    const canvasBox = await requireBox(page);
 
-    const canvasBox = await page.locator('#studio-canvas').boundingBox();
-    expect(canvasBox).not.toBeNull();
-    if (!canvasBox) return;
-
-    const drag = async (x0: number, y0: number, x1: number, y1: number) => {
-      await page.mouse.move(canvasBox.x + canvasBox.width * x0, canvasBox.y + canvasBox.height * y0);
-      await page.mouse.down();
-      await page.mouse.move(canvasBox.x + canvasBox.width * x1, canvasBox.y + canvasBox.height * y1, {
-        steps: 6,
-      });
-      await page.mouse.up();
-    };
+    const drag = (x0: number, y0: number, x1: number, y1: number) =>
+      dragStroke(
+        page,
+        canvasBox.x + canvasBox.width * x0,
+        canvasBox.y + canvasBox.height * y0,
+        canvasBox.x + canvasBox.width * x1,
+        canvasBox.y + canvasBox.height * y1,
+        6
+      );
 
     // Draw S1 -> Clear All -> Draw S2 -> Reload -> Draw S3
     await drag(0.2, 0.25, 0.7, 0.25);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
     await drag(0.2, 0.55, 0.7, 0.55);
-    await expect
-      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
-      .toBe(3);
+    await waitForExactStoredCommands(page, 3);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForRestoredAfterReload(page);
 
     await drag(0.2, 0.75, 0.7, 0.75);
-    await expect
-      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
-      .toBe(4);
+    await waitForExactStoredCommands(page, 4);
 
     // Open Movie Replay: post-Clear trimmed timeline must have exact 2 steps ([S2, S3]), NOT 3
     await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
     await expect(page.locator('#replay-dialog[open]')).toBeVisible();
     const maxSteps = await page.evaluate(() => {
-      const slider = document.querySelector('#replay-dialog input[type="range"]') as HTMLInputElement | null;
+      const slider = document.getElementById('replay-scrubber') as HTMLInputElement | null;
       return slider ? Number(slider.max) : -1;
     });
     expect(maxSteps).toBe(2);
@@ -288,9 +258,7 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForStudioReady(page);
 
     const beforeCount = await page.evaluate(
       async () => (await window.__STUDIO_DEBUG__?.getGalleryCount()) ?? -1
@@ -313,20 +281,18 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForStudioReady(page);
 
-    const box = await page.locator('#studio-canvas').boundingBox();
-    expect(box).not.toBeNull();
-    if (!box) return;
-    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.35);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.65, { steps: 8 });
-    await page.mouse.up();
-    await expect
-      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
-      .toBeGreaterThanOrEqual(1);
+    const box = await requireBox(page);
+    await dragStroke(
+      page,
+      box.x + box.width * 0.25,
+      box.y + box.height * 0.35,
+      box.x + box.width * 0.7,
+      box.y + box.height * 0.65,
+      8
+    );
+    await waitForStoredCommands(page, 1);
     const drawnHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
     // Open Parent Settings and download backup via real UI button
@@ -335,6 +301,7 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     const downloadPromise = page.waitForEvent('download');
     await page.locator('#btn-parent-backup-download').click();
     const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/paperbeam-backup.*\.json$/);
     const dlPath = await download.path();
     expect(dlPath).toBeTruthy();
     const validBackupBuf = dlPath ? readFileSync(dlPath) : Buffer.alloc(0);
@@ -395,9 +362,6 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
   test('boots cleanly with blocked IndexedDB (private mode) and runs RAM-backed Movie Replay with 0 pageerrors', async ({
     page,
   }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
-
     await page.addInitScript(() => {
       Object.defineProperty(window, 'indexedDB', {
         configurable: true,
@@ -410,23 +374,27 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     });
 
     await page.setViewportSize({ width: 1024, height: 768 });
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('#app-shell[data-restored="true"]');
-    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForStudioReady(page);
 
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    const box = await page.locator('#studio-canvas').boundingBox();
-    expect(box).not.toBeNull();
-    if (!box) return;
+    const box = await requireBox(page);
 
-    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.4);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.4, { steps: 6 });
-    await page.mouse.up();
-    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.65);
-    await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.65, { steps: 6 });
-    await page.mouse.up();
+    await dragStroke(
+      page,
+      box.x + box.width * 0.25,
+      box.y + box.height * 0.4,
+      box.x + box.width * 0.75,
+      box.y + box.height * 0.4,
+      6
+    );
+    await dragStroke(
+      page,
+      box.x + box.width * 0.25,
+      box.y + box.height * 0.65,
+      box.x + box.width * 0.75,
+      box.y + box.height * 0.65,
+      6
+    );
 
     const drawnHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     expect(drawnHash).not.toBe(blankHash);
@@ -454,6 +422,5 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     });
     expect(replayInk).toBeGreaterThan(20);
     await page.locator('#btn-close-replay').click();
-    expect(pageErrors).toEqual([]);
   });
 });

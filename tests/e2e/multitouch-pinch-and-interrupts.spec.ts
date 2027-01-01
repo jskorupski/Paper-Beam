@@ -1,13 +1,16 @@
-import { type CDPSession, expect, type Page, test } from '@playwright/test';
 import {
   dragStroke,
   openBoxControl,
   openDeskMenuTrigger,
+  requireBox,
+  requireSheetRect,
   selectSwatch,
   selectToolIfInactive,
   waitForLayoutSettle,
+  waitForStoredCommands,
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
+import { type CDPSession, expect, type Page, test } from './helpers/studio-fixture';
 
 async function dispatchCdpPinch(
   client: CDPSession,
@@ -60,15 +63,13 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
   test('Play 5-finger CDP co-draw enforces 6th-finger cap and unlocks data-stroke-active cleanly', async ({
     page,
   }) => {
-    const externalRequests = await waitForStudioReady(page);
+    await waitForStudioReady(page);
     await selectToolIfInactive(page, 'crayon');
     await selectSwatch(page, 'vermilion');
     await waitForLayoutSettle(page);
 
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    const sheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheet).not.toBeNull();
-    if (!sheet) return;
+    const sheet = await requireSheetRect(page);
 
     const client = await page.context().newCDPSession(page);
     try {
@@ -123,7 +124,6 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
       expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBeGreaterThanOrEqual(
         5
       );
-      expect(externalRequests).toEqual([]);
     } finally {
       await client.detach();
     }
@@ -132,14 +132,12 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
   test('Create 2-finger CDP pinch, <1.04x snap-back, armed Shapes takeover, and open popover 2-finger dismiss leave zero stray marks', async ({
     page,
   }) => {
-    const externalRequests = await waitForStudioReady(page);
+    await waitForStudioReady(page);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await waitForLayoutSettle(page);
 
     const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
-    const sheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheet).not.toBeNull();
-    if (!sheet) return;
+    const sheet = await requireSheetRect(page);
     const cx = sheet.left + sheet.width * 0.5;
     const cy = sheet.top + sheet.height * 0.5;
 
@@ -221,7 +219,6 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
       expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0)).toBe(0);
       expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 9)).toBeLessThanOrEqual(1.01);
       expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(blankHash);
-      expect(externalRequests).toEqual([]);
     } finally {
       await client.detach();
     }
@@ -238,9 +235,7 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
     await waitForLayoutSettle(page);
     await expect(page.locator('body')).toHaveClass(/left-handed/);
 
-    const sheet0 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheet0).not.toBeNull();
-    if (!sheet0) return;
+    const sheet0 = await requireSheetRect(page);
     const cx = sheet0.left + sheet0.width * 0.5;
     const cy = sheet0.top + sheet0.height * 0.5;
 
@@ -262,9 +257,7 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
       await expect(page.locator('#btn-phone-zoom')).toBeVisible();
 
       const beforeLeft = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.().left ?? 0);
-      const railBox = await page.locator('#pan-rail-h').boundingBox();
-      expect(railBox).not.toBeNull();
-      if (!railBox) return;
+      const railBox = await requireBox(page, '#pan-rail-h');
 
       await page.mouse.move(railBox.x + railBox.width * 0.5, railBox.y + railBox.height * 0.5);
       await page.mouse.down();
@@ -317,9 +310,7 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
     await selectSwatch(page, 'vermilion');
     await waitForLayoutSettle(page);
 
-    const sheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheet).not.toBeNull();
-    if (!sheet) return;
+    const sheet = await requireSheetRect(page);
     const cx = sheet.left + sheet.width * 0.5;
     const cy = sheet.top + sheet.height * 0.5;
 
@@ -510,9 +501,7 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
     page,
   }) => {
     await waitForStudioReady(page);
-    const sheet = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
-    expect(sheet).not.toBeNull();
-    if (!sheet) return;
+    const sheet = await requireSheetRect(page);
 
     await dragStroke(
       page,
@@ -521,16 +510,12 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
       sheet.left + sheet.width * 0.65,
       sheet.top + sheet.height * 0.45
     );
-    await expect
-      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
-      .toBeGreaterThanOrEqual(1);
+    await waitForStoredCommands(page, 1);
 
     // 1. 0.8s Tier hold: drag-off > 28px and blur both cancel without opening #tier-dialog
     const tierSel = await openDeskMenuTrigger(page, '#btn-tier');
     const tierBtn = page.locator(tierSel).first();
-    const tierBox = await tierBtn.boundingBox();
-    expect(tierBox).not.toBeNull();
-    if (!tierBox) return;
+    const tierBox = await requireBox(page, tierSel);
     const tcx = tierBox.x + tierBox.width * 0.5;
     const tcy = tierBox.y + tierBox.height * 0.5;
     const driftTargetX = tcx > 180 ? tcx - 46 : tcx + 46;
@@ -554,9 +539,7 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
     // 2. 2.0s Parent Gate hold: blur cancels cleanly without opening #parent-gate-dialog
     const parentSel = await openDeskMenuTrigger(page, '#btn-parent-gate');
     const parentBtn = page.locator(parentSel).first();
-    const parentBox = await parentBtn.boundingBox();
-    expect(parentBox).not.toBeNull();
-    if (!parentBox) return;
+    const parentBox = await requireBox(page, parentSel);
 
     await page.mouse.move(parentBox.x + parentBox.width * 0.5, parentBox.y + parentBox.height * 0.5);
     await page.mouse.down();
@@ -574,10 +557,7 @@ test.describe('Multi-Touch Co-Draw, Pinch Takeover, Pan Rails & Interruption Rec
     await page.locator('#btn-sheets-ribbon').click();
     await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
     const delBtn = page.locator('.gallery-delete-btn').first();
-    await expect(delBtn).toBeVisible();
-    const delBox = await delBtn.boundingBox();
-    expect(delBox).not.toBeNull();
-    if (!delBox) return;
+    const delBox = await requireBox(page, '.gallery-delete-btn');
 
     const cardsBefore = await page.locator('.gallery-card').count();
     await page.mouse.move(delBox.x + delBox.width * 0.5, delBox.y + delBox.height * 0.5);

@@ -82,6 +82,7 @@ export function installStudioDebugApi(adapter: DebugApiAdapter): void {
     getBackingStoreBytes: () => adapter.stack.getTotalBackingStoreBytes(),
     getWetTileCount: () => adapter.stack.wetPool.getAllocatedTileCount(),
     getActiveStrokeCount: () => adapter.stack.getActiveStrokeCount(),
+    getActiveRippleCount: () => adapter.stack.getActiveRippleCount(),
     getStoredCommandCount: adapter.getStoredCommandCount,
     triggerUndo: () => {
       if (adapter.stack.undo()) {

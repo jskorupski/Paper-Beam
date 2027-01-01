@@ -1,12 +1,14 @@
-import { expect, type Page, test } from '@playwright/test';
 import { MAX_BACKING_STORE_BYTES } from '../../src/core/constants';
 import {
   dragStroke,
+  requireBox,
   selectSwatch,
   selectToolIfInactive,
   waitForLayoutSettle,
+  waitForRipplesSettled,
   waitForStudioReady,
 } from './helpers/studio-e2e-helpers';
+import { expect, type Page, test } from './helpers/studio-fixture';
 
 type Snap = { width: number; height: number; data: Uint8ClampedArray };
 type SnapHost = Window & { __PB_MATRIX_SNAPS__?: Record<string, Snap> };
@@ -111,10 +113,8 @@ async function waitForGuideHidden(page: Page): Promise<void> {
 }
 
 async function getDrawBox(page: Page): Promise<Rect> {
-  const box = await page.locator('#studio-canvas').boundingBox();
+  const box = await requireBox(page);
   const { sheet } = await getSheetAndDims(page);
-  expect(box).not.toBeNull();
-  if (!box) throw new Error('Missing canvas box');
   const [left, top] = [Math.max(box.x + 8, sheet.left + 8), Math.max(box.y + 8, sheet.top + 8)];
   const right = Math.min(box.x + box.width - 8, sheet.left + sheet.width - 8);
   const bottom = Math.min(box.y + box.height - 8, sheet.top + sheet.height - 8);
@@ -414,15 +414,12 @@ test.describe('Brush Compositing, Live Parity & Coloring Matrix', () => {
     const d1 = await dbgUndo(page);
     await page.mouse.click(lPt.x, lPt.y);
     await expect.poll(() => dbgUndo(page)).toBeGreaterThan(d1);
+    await waitForRipplesSettled(page);
 
     await selectSwatch(page, 'cyan');
     const d2 = await dbgUndo(page);
-    await expect
-      .poll(async () => {
-        await page.mouse.click(rPt.x, rPt.y);
-        return dbgUndo(page);
-      })
-      .toBeGreaterThan(d2);
+    await page.mouse.click(rPt.x, rPt.y);
+    await expect.poll(() => dbgUndo(page)).toBeGreaterThan(d2);
     await waitForLayoutSettle(page);
 
     const [outX, gapY] = [Math.round(dims.width * 0.06), Math.max(16, by - 140)];
@@ -519,8 +516,7 @@ test.describe('Brush Compositing, Live Parity & Coloring Matrix', () => {
       [lx, mx, sx, cy] as const
     );
     await clearSnaps(page);
-    expect(ex).not.toBeNull();
-    if (!ex) return;
+    if (!ex) throw new Error('Missing outline extraction probe');
     expect(ex.counts[0], 'L1 Multiply 70% outline').toBeGreaterThan(80);
     expect(ex.counts[1], 'L2 Screen 70% over cobalt outline').toBeGreaterThan(40);
     expect(ex.counts[2], 'L2 Screen 70% over Warm Ivory leaves zero ghost outline').toBe(0);

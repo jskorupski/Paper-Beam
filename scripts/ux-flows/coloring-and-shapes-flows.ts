@@ -1,6 +1,14 @@
 import { join } from 'node:path';
 import { type Browser, type Page, saveActionFilmstrip, type ViewportPreset } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, openBoxControl, openModeTab, selectSwatch, selectTool } from './types';
+import {
+  dragStroke,
+  type FlowResult,
+  openBoxControl,
+  openModeTab,
+  selectSwatch,
+  selectTool,
+  waitForLayoutSettle,
+} from './types';
 
 export async function runSmartColoringStayInsideAndBucket(ctx: {
   browser: Browser;
@@ -39,7 +47,12 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
       break;
     }
   }
-  await page.waitForTimeout(80);
+  await page.waitForFunction(
+    () =>
+      window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() === 'animals-puppy' &&
+      (window.__STUDIO_DEBUG__?.getZoom?.() ?? 1) <= 1.01
+  );
+  await waitForLayoutSettle(page);
 
   const box = await page.evaluate(() => window.__STUDIO_DEBUG__?.getSheetClientRect?.() ?? null);
   if (!box) throw new Error('Missing getSheetClientRect for coloring canvas');
@@ -130,7 +143,8 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     await gridMagic.waitFor({ state: 'visible' });
     await tapControl(gridMagic);
   }
-  await page.waitForTimeout(50);
+  await page.locator('#rainbow-sub-toggle').waitFor({ state: 'visible' });
+  await waitForLayoutSettle(page);
   const magicUiOk = await page.evaluate(() => {
     const activeTool =
       document.querySelector('#tool-rail .tool-btn.active')?.getAttribute('data-tool') ??
@@ -155,11 +169,13 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   let dismissClean = true;
   if (!isPointOnCanvas) {
     await tapControl(page.locator('[data-rainbow-sub="glitter"]'));
-    await page.waitForTimeout(30);
+    await page.locator('[data-rainbow-sub="glitter"][aria-pressed="true"]').waitFor({ state: 'visible' });
+    await waitForLayoutSettle(page);
   } else {
     // Tapping canvas while #brush-popover is open must dismiss cleanly without painting a stray mark
     await page.mouse.click(axClient, ayClient);
-    await page.waitForTimeout(30);
+    await page.locator('#brush-popover').waitFor({ state: 'hidden' });
+    await waitForLayoutSettle(page);
     const afterDismiss = await page.evaluate(() => ({
       hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
       popHidden: document.getElementById('brush-popover')?.hidden ?? true,
@@ -167,7 +183,8 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
     dismissClean = afterDismiss.popHidden && afterDismiss.hash === beforeMagicHash;
   }
   await dragStroke(page, axClient, ayClient, bxClient, byClient, 8);
-  await page.waitForTimeout(40);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1) === 0);
+  await waitForLayoutSettle(page);
   const afterMagic = await page.evaluate(
     ({ x, y }) => ({
       hash: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
@@ -195,14 +212,19 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   }
   await swirlLoc.waitFor({ state: 'visible' });
   await tapControl(swirlLoc);
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const swirlActive =
     (await page.locator('[data-swatch-id="rainbow-swirl"]').first().getAttribute('aria-pressed')) === 'true';
 
   await selectTool(page, 'bucket');
   await selectSwatch(page, 'cobalt');
+  const undoBeforeBucket1 = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await page.mouse.click(bxClient, byClient);
-  await page.waitForTimeout(40);
+  await page.waitForFunction(
+    (prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev,
+    undoBeforeBucket1
+  );
+  await waitForLayoutSettle(page);
 
   const afterBucketB = await page.evaluate(
     ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
@@ -213,14 +235,19 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   // Verify identical repeat tap does not push duplicate undo entry (ZORDER-BLEND-01)
   const undoBeforeRepeat = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await page.mouse.click(bxClient, byClient);
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const undoAfterRepeat = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   const noOpRepeatClean = undoAfterRepeat === undoBeforeRepeat;
 
   // Verify re-filling existing Cobalt region with Vermilion replaces top fill cleanly beneath L2 ink
   await selectSwatch(page, 'vermilion');
+  const undoBeforeRefill = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await page.mouse.click(bxClient, byClient);
-  await page.waitForTimeout(40);
+  await page.waitForFunction(
+    (prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev,
+    undoBeforeRefill
+  );
+  await waitForLayoutSettle(page);
   const afterRefillB = await page.evaluate(
     ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
     { x: regions.bx, y: regions.by }
@@ -238,8 +265,13 @@ export async function runSmartColoringStayInsideAndBucket(ctx: {
   );
   await selectTool(page, 'bucket');
   await selectSwatch(page, 'cyan');
+  const undoBeforeOffBucket = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await page.mouse.click(axClient, ayClient);
-  await page.waitForTimeout(80);
+  await page.waitForFunction(
+    (prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev,
+    undoBeforeOffBucket
+  );
+  await waitForLayoutSettle(page);
   const aAfterOffBucket = await page.evaluate(
     ({ x, y }) => window.__STUDIO_DEBUG__?.readCanvasPixel(x, y) ?? [0, 0, 0, 0],
     { x: regions.ax, y: regions.ay }
@@ -321,7 +353,7 @@ export async function runShapesAndSceneStamps(ctx: {
     window.__STUDIO_DEBUG__?.setTier('create');
   });
   await page.locator('#app-shell[data-tier="create"]').waitFor({ state: 'attached' });
-  await page.waitForTimeout(80);
+  await waitForLayoutSettle(page);
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
@@ -337,8 +369,10 @@ export async function runShapesAndSceneStamps(ctx: {
 
   const canvasBox = await page.locator('#studio-canvas').boundingBox();
   if (!canvasBox) throw new Error('Missing #studio-canvas boundingBox');
+  const undoBeforeTap = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await page.mouse.click(canvasBox.x + canvasBox.width * 0.35, canvasBox.y + canvasBox.height * 0.45);
-  await page.waitForTimeout(50);
+  await page.waitForFunction((prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev, undoBeforeTap);
+  await waitForLayoutSettle(page);
   const afterTapHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const tapPng = await page.screenshot({ type: 'png' });
 
@@ -346,6 +380,7 @@ export async function runShapesAndSceneStamps(ctx: {
   await openBoxControl(page, '#btn-shapes');
   await page.locator('[data-shape-style="outline"]').click();
   await page.locator('[data-shape-stamp="circle"]').click();
+  const undoBeforeDrag = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await dragStroke(
     page,
     canvasBox.x + canvasBox.width * 0.52,
@@ -354,7 +389,8 @@ export async function runShapesAndSceneStamps(ctx: {
     canvasBox.y + canvasBox.height * 0.58,
     8
   );
-  await page.waitForTimeout(50);
+  await page.waitForFunction((prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev, undoBeforeDrag);
+  await waitForLayoutSettle(page);
   const afterDragHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   // Switch to Trail mode + Heart trail + single-step Undo restore
@@ -362,6 +398,7 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.locator('[data-shape-style="fill"]').click();
   await page.locator('[data-shape-mode="trail"]').click();
   await page.locator('[data-shape-stamp="heart"]').click();
+  const undoBeforeTrail = await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0);
   await dragStroke(
     page,
     canvasBox.x + canvasBox.width * 0.25,
@@ -370,7 +407,11 @@ export async function runShapesAndSceneStamps(ctx: {
     canvasBox.y + canvasBox.height * 0.72,
     12
   );
-  await page.waitForTimeout(50);
+  await page.waitForFunction(
+    (prev) => (window.__STUDIO_DEBUG__?.getUndoDepth() ?? 0) > prev,
+    undoBeforeTrail
+  );
+  await waitForLayoutSettle(page);
   const afterTrailHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const midPng = await page.screenshot({ type: 'png' });
 
@@ -378,18 +419,19 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.locator('#btn-shape-pill-disarm').click();
   const pillDisarmedOk = !(await page.locator('#shape-active-pill').isVisible());
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const afterTrailUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   await page.locator('#btn-undo').click();
   await page.locator('#btn-undo').click();
-  await page.waitForTimeout(40);
+  await waitForLayoutSettle(page);
   const afterUndoHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
   // Regression guard: active Shape Trail dragged right over a placed sticker must not hijack sticker
   await openModeTab(page, '#btn-mode-stickers', '#sticker-studio-drawer');
   await page.locator('.sticker-card-btn').first().click();
   await page.locator('#btn-close-sticker-studio').click();
-  await page.waitForTimeout(60);
+  await page.locator('#sticker-studio-drawer').waitFor({ state: 'hidden' });
+  await waitForLayoutSettle(page);
   const beforeOverStickerHash = await page.evaluate(
     () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''
   );
@@ -404,7 +446,7 @@ export async function runShapesAndSceneStamps(ctx: {
     canvasBox.y + canvasBox.height * 0.52,
     10
   );
-  await page.waitForTimeout(60);
+  await waitForLayoutSettle(page);
   const overStickerTrailOk = await page.evaluate((prev) => {
     const curHash = window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '';
     const deleteHidden = document.getElementById('btn-sticker-delete')?.hidden !== false;
@@ -441,9 +483,7 @@ export async function runShapesAndSceneStamps(ctx: {
     canvasBox.y + canvasBox.height * 0.45,
     6
   );
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
+  await waitForLayoutSettle(page);
   const symShapeMirroredOk = await page.evaluate((baseRoi) => {
     const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
     const ctx = c?.getContext('2d');
@@ -467,9 +507,7 @@ export async function runShapesAndSceneStamps(ctx: {
   await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getSymmetryGuideOpacity?.() ?? 0) < 0.01, {
     timeout: 1500,
   });
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
+  await waitForLayoutSettle(page);
   const symShapeUndoClean =
     (await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')) === symBefore.hash;
   await page.evaluate(() => window.__STUDIO_DEBUG__?.setSymmetryMode('none'));

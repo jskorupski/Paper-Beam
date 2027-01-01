@@ -7,7 +7,14 @@ import {
   saveActionFilmstrip,
   type ViewportPreset,
 } from '../lib/agent-harness';
-import { dragStroke, type FlowResult, selectRainbowSub, selectSwatch, selectTool } from './types';
+import {
+  dragStroke,
+  type FlowResult,
+  selectRainbowSub,
+  selectSwatch,
+  selectTool,
+  waitForLayoutSettle,
+} from './types';
 
 async function checkMarkerAntiFlicker(
   page: Page,
@@ -64,18 +71,16 @@ async function checkMarkerAntiFlicker(
   );
 
   await page.mouse.up();
-  await page.waitForTimeout(30);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1) === 0);
+  await waitForLayoutSettle(page);
   const committedRgb = await page.evaluate(
-    ({ cx, cy }) =>
-      new Promise<number[]>((resolve) => {
-        requestAnimationFrame(() => {
-          const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
-          const ctx = c?.getContext('2d');
-          if (!ctx) return resolve([0, 0, 0]);
-          const p = ctx.getImageData(cx, cy, 1, 1).data;
-          resolve([p[0], p[1], p[2]]);
-        });
-      }),
+    ({ cx, cy }) => {
+      const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      const ctx = c?.getContext('2d');
+      if (!ctx) return [0, 0, 0];
+      const p = ctx.getImageData(cx, cy, 1, 1).data;
+      return [p[0], p[1], p[2]];
+    },
     { cx: sampleInfo.cx, cy: sampleInfo.cy }
   );
 
@@ -147,26 +152,21 @@ async function checkMarkerZOrderNonCommutative(page: Page): Promise<{
     8
   );
 
-  await page.waitForTimeout(30);
-  const { redOverBlue, blueOverRed } = await page.evaluate(
-    () =>
-      new Promise<{ redOverBlue: number[]; blueOverRed: number[] }>((resolve) => {
-        requestAnimationFrame(() => {
-          const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
-          const ctx = c?.getContext('2d');
-          if (!c || !ctx) {
-            return resolve({ redOverBlue: [0, 0, 0], blueOverRed: [0, 0, 0] });
-          }
-          const ly = Math.round(c.height * 0.5);
-          const pLeft = ctx.getImageData(Math.round(c.width * 0.35), ly, 1, 1).data;
-          const pRight = ctx.getImageData(Math.round(c.width * 0.65), ly, 1, 1).data;
-          resolve({
-            redOverBlue: [pLeft[0], pLeft[1], pLeft[2]],
-            blueOverRed: [pRight[0], pRight[1], pRight[2]],
-          });
-        });
-      })
-  );
+  await waitForLayoutSettle(page);
+  const { redOverBlue, blueOverRed } = await page.evaluate(() => {
+    const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+    const ctx = c?.getContext('2d');
+    if (!c || !ctx) {
+      return { redOverBlue: [0, 0, 0], blueOverRed: [0, 0, 0] };
+    }
+    const ly = Math.round(c.height * 0.5);
+    const pLeft = ctx.getImageData(Math.round(c.width * 0.35), ly, 1, 1).data;
+    const pRight = ctx.getImageData(Math.round(c.width * 0.65), ly, 1, 1).data;
+    return {
+      redOverBlue: [pLeft[0], pLeft[1], pLeft[2]],
+      blueOverRed: [pRight[0], pRight[1], pRight[2]],
+    };
+  });
 
   const channelDiff = Math.max(
     Math.abs(redOverBlue[0] - blueOverRed[0]),
@@ -314,61 +314,55 @@ export async function runMultitouchCodrawAndPalm(ctx: {
 
   const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
-  // iOS finger contact (64x60 CSS px via UITouch.majorRadius) MUST draw cleanly
-  await page.evaluate(
-    ({ x, y }) => {
-      const c = document.getElementById('studio-canvas');
-      if (!c) return;
-      c.dispatchEvent(
-        new PointerEvent('pointerdown', {
-          bubbles: true,
-          pointerId: 90,
-          pointerType: 'touch',
-          clientX: x,
-          clientY: y,
-          width: 64,
-          height: 60,
-        })
-      );
-    },
-    { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 }
-  );
-  await page.waitForTimeout(45);
-  await page.evaluate(
-    ({ x, y }) => {
-      const c = document.getElementById('studio-canvas');
-      if (!c) return;
-      c.dispatchEvent(
-        new PointerEvent('pointermove', {
-          bubbles: true,
-          pointerId: 90,
-          pointerType: 'touch',
-          clientX: x + 44,
-          clientY: y + 24,
-          width: 64,
-          height: 60,
-        })
-      );
-      window.dispatchEvent(
-        new PointerEvent('pointerup', {
-          bubbles: true,
-          pointerId: 90,
-          pointerType: 'touch',
-          clientX: x + 44,
-          clientY: y + 24,
-          width: 64,
-          height: 60,
-        })
-      );
-    },
-    { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 }
-  );
-  await page.waitForTimeout(40);
+  // iOS finger contact (64x60 CSS px via UITouch.majorRadius) MUST draw cleanly (50px move >> 6px threshold)
+  const fingerPt = { x: box.x + box.width * 0.45, y: box.y + box.height * 0.45 };
+  await page.evaluate(({ x, y }) => {
+    const c = document.getElementById('studio-canvas');
+    if (!c) return;
+    c.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        pointerId: 90,
+        pointerType: 'touch',
+        clientX: x,
+        clientY: y,
+        width: 64,
+        height: 60,
+      })
+    );
+    c.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        pointerId: 90,
+        pointerType: 'touch',
+        clientX: x + 44,
+        clientY: y + 24,
+        width: 64,
+        height: 60,
+      })
+    );
+  }, fingerPt);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? 0) === 1);
+  await page.evaluate(({ x, y }) => {
+    window.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        pointerId: 90,
+        pointerType: 'touch',
+        clientX: x + 44,
+        clientY: y + 24,
+        width: 64,
+        height: 60,
+      })
+    );
+  }, fingerPt);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1) === 0);
+  await waitForLayoutSettle(page);
   const afterIosFingerHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const iosFingerDrew = afterIosFingerHash !== beforeHash;
   if (iosFingerDrew) {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.triggerUndo());
-    await page.waitForTimeout(30);
+    await waitForLayoutSettle(page);
   }
   const cleanBeforePalmHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
@@ -426,7 +420,6 @@ export async function runMultitouchCodrawAndPalm(ctx: {
       { id: 2, x: f2x, y: fy0, radiusX: 8, radiusY: 8 },
     ],
   });
-  await page.waitForTimeout(45);
   await client.send('Input.dispatchTouchEvent', {
     type: 'touchMove',
     touchPoints: [
@@ -434,6 +427,7 @@ export async function runMultitouchCodrawAndPalm(ctx: {
       { id: 2, x: f2x - 15, y: fy0 + 90, radiusX: 8, radiusY: 8 },
     ],
   });
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? 0) === 2);
   const duringPng = await page.screenshot({ type: 'png' });
   const activeMidStroke = await page.evaluate(() => ({
     count: window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? 0,
@@ -441,7 +435,8 @@ export async function runMultitouchCodrawAndPalm(ctx: {
   }));
 
   await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitForTimeout(40);
+  await page.waitForFunction(() => (window.__STUDIO_DEBUG__?.getActiveStrokeCount() ?? -1) === 0);
+  await waitForLayoutSettle(page);
   const afterHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
   const afterPng = await page.screenshot({ type: 'png' });
 
@@ -571,23 +566,35 @@ export async function runAudioHapticsAndCoppaNetwork(ctx: {
 }): Promise<FlowResult> {
   const { browser, page, preset, outDir } = ctx;
   await page.addInitScript(() => {
-    (window as unknown as { __AUDIO_RESUME_COUNT__?: number }).__AUDIO_RESUME_COUNT__ = 0;
+    type AudioProbeWindow = {
+      __AUDIO_RESUME_COUNT__?: number;
+      __AUDIO_CTX_COUNT__?: number;
+      __AUDIO_STARTED_RUNNING__?: boolean;
+      __VIBRATE_LOG__?: number[];
+    };
+    const pw = window as unknown as AudioProbeWindow;
+    pw.__AUDIO_RESUME_COUNT__ = 0;
+    pw.__AUDIO_CTX_COUNT__ = 0;
+    pw.__AUDIO_STARTED_RUNNING__ = false;
     const OrigAudio = window.AudioContext;
     if (OrigAudio) {
       window.AudioContext = class extends OrigAudio {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          pw.__AUDIO_CTX_COUNT__ = (pw.__AUDIO_CTX_COUNT__ ?? 0) + 1;
+          if (this.state === 'running') pw.__AUDIO_STARTED_RUNNING__ = true;
+        }
         override resume(): Promise<void> {
-          const w = window as unknown as { __AUDIO_RESUME_COUNT__: number };
-          w.__AUDIO_RESUME_COUNT__ += 1;
+          pw.__AUDIO_RESUME_COUNT__ = (pw.__AUDIO_RESUME_COUNT__ ?? 0) + 1;
           return super.resume();
         }
       };
     }
-    (window as unknown as { __VIBRATE_LOG__?: number[] }).__VIBRATE_LOG__ = [];
+    pw.__VIBRATE_LOG__ = [];
     Object.defineProperty(navigator, 'vibrate', {
       configurable: true,
       value: (pattern: number | number[]) => {
-        const w = window as unknown as { __VIBRATE_LOG__: number[] };
-        w.__VIBRATE_LOG__.push(typeof pattern === 'number' ? pattern : (pattern[0] ?? 0));
+        pw.__VIBRATE_LOG__?.push(typeof pattern === 'number' ? pattern : (pattern[0] ?? 0));
         return true;
       },
     });
@@ -611,13 +618,29 @@ export async function runAudioHapticsAndCoppaNetwork(ctx: {
     box.y + box.height * 0.55
   );
   await selectSwatch(page, 'sunshine');
-  await page.waitForTimeout(150);
+  await page.waitForFunction(async () => {
+    const cmds = (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0;
+    const vibs = ((window as unknown as { __VIBRATE_LOG__?: number[] }).__VIBRATE_LOG__ ?? []).length;
+    return cmds >= 1 && vibs >= 1;
+  });
+  await waitForLayoutSettle(page);
 
-  const telemetry = await page.evaluate(async () => ({
-    vibrateCount: ((window as unknown as { __VIBRATE_LOG__?: number[] }).__VIBRATE_LOG__ ?? []).length,
-    storedCommands: (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0,
-    hashBeforeReload: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
-  }));
+  const telemetry = await page.evaluate(async () => {
+    const pw = window as unknown as {
+      __AUDIO_RESUME_COUNT__?: number;
+      __AUDIO_CTX_COUNT__?: number;
+      __AUDIO_STARTED_RUNNING__?: boolean;
+      __VIBRATE_LOG__?: number[];
+    };
+    return {
+      audioResumeCount: pw.__AUDIO_RESUME_COUNT__ ?? 0,
+      audioCtxCount: pw.__AUDIO_CTX_COUNT__ ?? 0,
+      audioStartedRunning: Boolean(pw.__AUDIO_STARTED_RUNNING__),
+      vibrateCount: (pw.__VIBRATE_LOG__ ?? []).length,
+      storedCommands: (await window.__STUDIO_DEBUG__?.getStoredCommandCount()) ?? 0,
+      hashBeforeReload: window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '',
+    };
+  });
   const midPng = await page.screenshot({ type: 'png' });
 
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -638,7 +661,10 @@ export async function runAudioHapticsAndCoppaNetwork(ctx: {
     join(outDir, `filmstrip-audio-idb-${preset.name}.jpg`)
   );
 
+  const audioUnlocked =
+    telemetry.audioResumeCount >= 1 || (telemetry.audioCtxCount >= 1 && telemetry.audioStartedRunning);
   const passed =
+    audioUnlocked &&
     telemetry.vibrateCount >= 1 &&
     telemetry.storedCommands >= 1 &&
     hashAfterReload === telemetry.hashBeforeReload;
@@ -647,7 +673,7 @@ export async function runAudioHapticsAndCoppaNetwork(ctx: {
     flow: 'audio-haptics-and-coppa-network',
     viewport: preset.name,
     passed,
-    details: `vibrates=${telemetry.vibrateCount}, idbCmds=${telemetry.storedCommands}, reloadExact=${hashAfterReload === telemetry.hashBeforeReload}`,
+    details: `audioResume=${telemetry.audioResumeCount}(ctx=${telemetry.audioCtxCount},run=${telemetry.audioStartedRunning}), vibrates=${telemetry.vibrateCount}, idbCmds=${telemetry.storedCommands}, reloadExact=${hashAfterReload === telemetry.hashBeforeReload}`,
     filmstripPath: filmstrip.path,
     filmstripBytes: filmstrip.bytes,
   };

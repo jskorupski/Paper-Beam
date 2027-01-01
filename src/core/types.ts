@@ -529,6 +529,7 @@ export interface StudioDebugApi {
   getBackingStoreBytes: () => number;
   getWetTileCount: () => number;
   getActiveStrokeCount: () => number;
+  getActiveRippleCount: () => number;
   getStoredCommandCount: () => Promise<number>;
   triggerUndo: () => void;
   triggerRedo: () => void;
