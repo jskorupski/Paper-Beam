@@ -2,6 +2,14 @@ import { MAX_CHECKPOINTS, UNDO_CHECKPOINT_STRIDE, UNDO_DEPTH_BY_TIER } from './c
 import { compressRgba32 } from './rle-codec';
 import type { PaperId, RleLayerCheckpoint, StudioCommand, StudioTier } from './types';
 
+export interface LayerCheckpointRgba {
+  layerIndex: number;
+  width: number;
+  height: number;
+  rgba: Uint32Array;
+  extraLayers?: Array<{ layerIndex: number; rgba: Uint32Array }>;
+}
+
 /**
  * Manages the active `StudioCommand` timeline, pruned Redo stack, and memory-bounded
  * synchronous RLE layer checkpoints (`REPLAY-DET-01`, `CANVAS-MEM-01`).
@@ -48,13 +56,7 @@ export class CommandHistory {
   pushCommand(
     cmd: StudioCommand,
     tier: StudioTier,
-    captureLayerRgba?: () => {
-      layerIndex: number;
-      width: number;
-      height: number;
-      rgba: Uint32Array;
-      extraLayers?: Array<{ layerIndex: number; rgba: Uint32Array }>;
-    } | null
+    captureLayerRgba?: () => LayerCheckpointRgba | null
   ): void {
     if (this.cursor < this.commands.length) {
       this.commands = this.commands.slice(0, this.cursor);
@@ -120,24 +122,6 @@ export class CommandHistory {
 
   getCheckpointCount(): number {
     return this.checkpoints.length;
-  }
-
-  needsCheckpointAtCursor(): boolean {
-    return this.cursor > 0 && this.cursor % UNDO_CHECKPOINT_STRIDE === 0;
-  }
-
-  getLatestCheckpoint(): RleLayerCheckpoint | null {
-    return this.checkpoints.length > 0 ? this.checkpoints[this.checkpoints.length - 1] : null;
-  }
-
-  recordDeferredCheckpoint(expectedCursor: number, cp: RleLayerCheckpoint): boolean {
-    if (this.cursor !== expectedCursor) return false;
-    if (this.checkpoints.some((existing) => existing.commandCursor === expectedCursor)) return false;
-    this.checkpoints.push(cp);
-    while (this.checkpoints.length > MAX_CHECKPOINTS) {
-      this.checkpoints.shift();
-    }
-    return true;
   }
 
   /** Coalesces consecutive paper stock switches at the cursor tip to avoid Undo stack spam. */

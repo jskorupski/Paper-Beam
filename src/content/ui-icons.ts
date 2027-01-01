@@ -400,10 +400,6 @@ const UI_SHARED_GRADIENTS = `
 
 const UI_ICON_SYMBOLS = `<defs>${UI_SHARED_GRADIENTS}${UI_TOOL_ICON_SYMBOLS}${UI_MODAL_AND_CRAFT_SYMBOLS}</defs>`;
 
-export function getUiIconSpriteMarkup(): string {
-  return UI_ICON_SYMBOLS;
-}
-
 export function mountUiIconSprite(): void {
   const sprite = document.getElementById('ui-icon-defs');
   if (sprite) {

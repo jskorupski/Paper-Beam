@@ -5,27 +5,16 @@ import { computeSheetCameraTransform } from '../core/viewport-canvas-math';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { getPaperEmbossPattern, getPaperTileCanvas } from './paper-textures';
 import { mergeDisjointDirtyRects } from './stack-dirty-rect';
+import type { LogicalDirtyBounds, RippleEffect } from './stack-types';
 import type { StickerLayerManager } from './sticker-layer';
-import { type ActiveStrokeState, getWetCompositeOp, renderLiveStrokePreview } from './stroke-executor';
+import type { ActiveStrokeState } from './stroke-dab-stepper';
+import { getWetCompositeOp, renderLiveStrokePreview } from './stroke-executor';
 import type { WetTilePool } from './wet-tile-pool';
+
+export type { LogicalDirtyBounds, RippleEffect };
 
 export const MAT_BG_LIGHT = '#F5F0E7';
 export const MAT_BG_DARK = '#3B342E';
-
-export interface RippleEffect {
-  x: number;
-  y: number;
-  color: string;
-  startedAt: number;
-  durationMs: number;
-}
-
-export interface LogicalDirtyBounds {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
-}
 
 export interface DisplayCompositeInput {
   ctx: CanvasRenderingContext2D;
@@ -684,20 +673,4 @@ export function computeCanvasFnvHash(ctx: CanvasRenderingContext2D, width: numbe
     hash = Math.imul(hash, 16777619);
   }
   return (hash >>> 0).toString(16);
-}
-
-/**
- * Reads a clamped `[r, g, b, a]` pixel tuple at logical coordinates `(x, y)`.
- */
-export function readCanvasRgbaPixel(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  x: number,
-  y: number
-): [number, number, number, number] {
-  const ix = Math.max(0, Math.min(width - 1, Math.round(x)));
-  const iy = Math.max(0, Math.min(height - 1, Math.round(y)));
-  const d = ctx.getImageData(ix, iy, 1, 1).data;
-  return [d[0], d[1], d[2], d[3]];
 }

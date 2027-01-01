@@ -39,7 +39,7 @@ function mixRgbCss(r: number, g: number, b: number, target: number, amt: number)
 /**
  * Fills the active canvas region with Solid, Glitter, or Metallic Foil craft paper texture.
  */
-export function fillCraftPaperSurface(
+function fillCraftPaperSurface(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,

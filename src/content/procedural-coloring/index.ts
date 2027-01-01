@@ -27,7 +27,6 @@ export {
   PROCEDURAL_CATALOG,
   PROCEDURAL_THEMES,
   type ProceduralBackdropId,
-  type ProceduralRecipeV1,
   type ProceduralTheme,
   parseProceduralRecipe,
   rollProceduralRecipe,

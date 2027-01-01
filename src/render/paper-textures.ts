@@ -180,13 +180,6 @@ function getTintedMaskPattern(
 }
 
 /**
- * Tileable world-space crayon wax-tooth alpha mask (`destination-in`).
- */
-export function getCrayonToothPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
-  return getOrCreateCachedPattern(ctx, getCrayonMaskCanvas());
-}
-
-/**
  * Pre-tinted world-space crayon wax-tooth pattern (0 FBO switches per dab).
  */
 export function getTintedCrayonToothPattern(
@@ -196,13 +189,6 @@ export function getTintedCrayonToothPattern(
   b: number
 ): CanvasPattern | null {
   return getTintedMaskPattern(ctx, 'crayon', r, g, b);
-}
-
-/**
- * High-contrast porous chalk mask leaving deep valleys visibly open.
- */
-export function getChalkToothPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
-  return getOrCreateCachedPattern(ctx, getChalkMaskCanvas());
 }
 
 /**

@@ -2,55 +2,26 @@ import { createPrng } from '../../core/prng';
 import type { ColoringComplexity } from '../../core/types';
 import type { ProceduralBackdropId, ProceduralRecipeV1 } from './recipe';
 import {
+  svgHorizonBand as horizonBand,
   round1,
   svgCircle,
   svgCloud,
   svgCrescent,
   svgEllipse,
   svgFlower,
+  svgKelpFrond,
   svgPath,
   svgSparkle,
   svgStar,
+  svgSunWithRays,
   svgToadstool,
 } from './svg-primitives';
 
-function sunWithRays(cx: number, cy: number, r: number, rayCount = 8): string {
-  const parts: string[] = [svgCircle(cx, cy, r)];
-  for (let i = 0; i < rayCount; i++) {
-    const a = (i * Math.PI * 2) / rayCount;
-    const x1 = cx + Math.cos(a) * (r + 12);
-    const y1 = cy + Math.sin(a) * (r + 12);
-    const x2 = cx + Math.cos(a) * (r + 32);
-    const y2 = cy + Math.sin(a) * (r + 32);
-    parts.push(svgPath(`M${round1(x1)} ${round1(y1)} L${round1(x2)} ${round1(y2)}`, 'none'));
-  }
-  return parts.join('');
-}
+const sunWithRays = (cx: number, cy: number, r: number, rayCount = 8): string =>
+  svgSunWithRays(cx, cy, r, rayCount, 12, 32);
 
-function kelpFrond(baseX: number, baseY: number, height: number, lean: number): string {
-  const topY = baseY - height;
-  const midY = baseY - height * 0.52;
-  return svgPath(
-    `M${round1(baseX - 16)} ${round1(baseY)} ` +
-      `C${round1(baseX - 34 + lean * 0.4)} ${round1(midY)} ${round1(baseX - 10 + lean)} ${round1(topY + 38)} ${round1(baseX + lean)} ${round1(topY)} ` +
-      `C${round1(baseX + 30 + lean)} ${round1(topY + 30)} ${round1(baseX + 28 + lean * 0.5)} ${round1(midY + 12)} ${round1(baseX + 16)} ${round1(baseY)} Z`
-  );
-}
-
-function horizonBand(w: number, h: number, baseY: number, amp: number, peaks = 2): string {
-  const x0 = -24;
-  const x1 = w + 24;
-  const segW = (x1 - x0) / peaks;
-  let d = `M${x0} ${round1(baseY)}`;
-  for (let i = 0; i < peaks; i++) {
-    const cx = x0 + segW * (i + 0.5);
-    const ex = x0 + segW * (i + 1);
-    const dir = i % 2 === 0 ? -1 : 1;
-    d += ` Q${round1(cx)} ${round1(baseY + dir * amp)} ${round1(ex)} ${round1(baseY)}`;
-  }
-  d += ` V${h + 24} H${x0} Z`;
-  return svgPath(d);
-}
+const kelpFrond = (baseX: number, baseY: number, height: number, lean: number): string =>
+  svgKelpFrond(baseX, baseY, height, lean, 'adaptive');
 
 function waveBand(w: number, h: number, baseY: number, amp: number): string {
   const x0 = -24;

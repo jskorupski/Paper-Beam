@@ -3,7 +3,8 @@ import type { LayerBlendMode, PaperId, StudioPreferences } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { resolveEffectiveLayerCountForTier } from '../render/command-runner';
 import { captureFocusWithin, findActiveDeskPopoverTrigger, focusNoScroll } from './a11y-focus-helpers';
-import { setElementHidden, svgNode } from './desk-toolbar';
+import { setElementHidden } from './desk-toolbar';
+import { createSvgEl, createSvgUse } from './dom-svg-helpers';
 
 export interface LayersPopoverViewCallbacks {
   getPrefs(): StudioPreferences;
@@ -28,14 +29,6 @@ export interface LayersPopoverViewCallbacks {
   onLayersChanged?: () => void;
   onTapFeedback(): void;
   onRerender(): void;
-}
-
-function createSvgUse(iconId: string, className = 'btn-svg'): SVGSVGElement {
-  const sym = document.querySelector(iconId);
-  const viewBox = sym?.getAttribute('viewBox') ?? '0 0 24 24';
-  const svg = svgNode('svg', { viewBox, 'aria-hidden': 'true', class: className });
-  svg.appendChild(svgNode('use', { href: iconId }));
-  return svg;
 }
 
 function createLayerMiniThumb(
@@ -247,12 +240,12 @@ export function renderLayersPopoverView(
       btn.dataset.layerOpacity = String(preset.value);
       btn.setAttribute('aria-label', `Layer Opacity ${preset.label}`);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-      const iconSvg = svgNode('svg', {
+      const iconSvg = createSvgEl('svg', {
         class: 'btn-svg layer-chip-svg',
         viewBox: '0 0 24 24',
         'aria-hidden': 'true',
       });
-      iconSvg.appendChild(svgNode('use', { href: preset.icon }));
+      iconSvg.appendChild(createSvgEl('use', { href: preset.icon }));
       const lbl = document.createElement('span');
       lbl.className = 'cta-label';
       lbl.textContent = preset.label;
@@ -288,12 +281,12 @@ export function renderLayersPopoverView(
         btn.dataset.layerBlend = spec.mode;
         btn.setAttribute('aria-label', spec.aria);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-        const iconSvg = svgNode('svg', {
+        const iconSvg = createSvgEl('svg', {
           class: 'btn-svg layer-chip-svg',
           viewBox: '0 0 24 24',
           'aria-hidden': 'true',
         });
-        iconSvg.appendChild(svgNode('use', { href: spec.icon }));
+        iconSvg.appendChild(createSvgEl('use', { href: spec.icon }));
         const lbl = document.createElement('span');
         lbl.className = 'cta-label';
         lbl.textContent = spec.label;

@@ -1,24 +1,20 @@
 import { OUTLINE_EXTRACT_COOLDOWN_MS } from '../core/constants';
-import type {
-  StickerAsset,
-  StoredArtworkMeta,
-  StoredArtworkReplay,
-  StoredTileRecord,
-  StudioMode,
-  StudioPreferences,
-} from '../core/types';
+import type { StickerAsset, StudioMode, StudioPreferences } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import { savePreferences } from '../storage/prefs-store';
 import type { StudioDatabase } from '../storage/studio-db';
 import type { ArtworkSessionManager } from './artwork-session';
 import {
   clearDeletedArtworkPrefsOp,
-  clearStaleActivePrefs,
   preSyncPhoneFolioHeaderForMeasurement,
   rememberActiveNotebookPointerOp,
   resolveScreenMatchedSheetDims,
-  runRestoreFromReplayFallbackOp,
 } from './notebook-helpers';
+import {
+  type NotebookRestoreHost,
+  runOpenArtworkByIdOp,
+  runRestoreLatestOnBootOp,
+} from './notebook-restore-ops';
 
 export { resolveScreenMatchedSheetDims };
 
@@ -153,219 +149,44 @@ export class NotebookController {
     await this.host.session.flushSnapshotNow(activeId, this.host.getPrefs());
   }
 
+  private buildRestoreHost(): NotebookRestoreHost {
+    return {
+      db: this.host.db,
+      stack: this.host.stack,
+      session: this.host.session,
+      shell: this.host.shell,
+      getPrefs: this.host.getPrefs,
+      getMode: this.host.getMode,
+      setMode: this.host.setMode,
+      getActiveArtworkId: this.host.getActiveArtworkId,
+      setActiveArtworkId: this.host.setActiveArtworkId,
+      setStoredCommandCount: this.host.setStoredCommandCount,
+      setActiveSheetLoaded: (loaded) => {
+        this.activeSheetLoaded = loaded;
+      },
+      nextSwitchEpoch: () => ++this.switchEpoch,
+      getSwitchEpoch: () => this.switchEpoch,
+      allocateArtworkId: (prefix) => this.allocateArtworkId(prefix),
+      closeStickerDrawer: this.host.closeStickerDrawer,
+      stashActiveForSwitch: (epoch) => this.stashActiveForSwitch(epoch),
+      prepareToolForFreshSheet: this.host.prepareToolForFreshSheet,
+      applySmartInitialCamera: this.host.applySmartInitialCamera,
+      rememberActivePointer: () => this.rememberActivePointer(),
+      markActiveNotebookPersisted: () => this.markActiveNotebookPersisted(),
+      syncPointersFromPrefs: () => this.syncPointersFromPrefs(),
+      syncAllUi: this.host.syncAllUi,
+    };
+  }
+
   async restoreLatestOnBoot(force = false): Promise<void> {
     this.loadingSheetCount += 1;
     let loaded = false;
     try {
-      loaded = await this.runRestoreLatestOnBoot(force);
+      loaded = await runRestoreLatestOnBootOp(this.buildRestoreHost(), force);
     } finally {
       this.loadingSheetCount = Math.max(0, this.loadingSheetCount - 1);
     }
     if (loaded && this.loadingSheetCount === 0) this.host.onSheetLoaded?.();
-  }
-
-  private restoreFromReplayFallback(
-    id: string,
-    replay: StoredArtworkReplay,
-    meta: StoredArtworkMeta | null,
-    tier: StudioPreferences['tier'],
-    prefs: StudioPreferences,
-    epoch: number
-  ): Promise<boolean> {
-    return runRestoreFromReplayFallbackOp({
-      id,
-      replay,
-      meta,
-      tier,
-      prefs,
-      isCancelled: () => epoch !== this.switchEpoch,
-      setActiveSheetLoaded: (loaded) => (this.activeSheetLoaded = loaded),
-      setActiveArtworkId: (artId) => this.host.setActiveArtworkId(artId),
-      setStoredCommandCount: (n) => this.host.setStoredCommandCount(n),
-      stack: this.host.stack,
-      session: this.host.session,
-    });
-  }
-
-  private async restoreBlankOrColoringMeta(
-    id: string,
-    meta: StoredArtworkMeta | null,
-    tier: StudioPreferences['tier'],
-    epoch: number
-  ): Promise<boolean> {
-    const fallbackColoring = meta?.coloringSheetId ?? null;
-    if (fallbackColoring) {
-      await this.host.session.hydrateAssetsForIds(fallbackColoring, meta?.referencedAssetIds);
-      if (epoch !== this.switchEpoch) return false;
-    }
-    this.activeSheetLoaded = false;
-    this.host.setActiveArtworkId(id);
-    this.host.setStoredCommandCount(0);
-    this.host.session.setArtworkState(id, 0, 0, 0, meta ? (meta.replayVersion ?? 1) : undefined);
-    const fallbackDims =
-      meta && meta.width > 0 && meta.height > 0
-        ? { width: meta.width, height: meta.height }
-        : resolveScreenMatchedSheetDims();
-    this.host.stack.resizeArtboard(fallbackDims.width, fallbackDims.height, tier, false);
-    if (meta?.paperId) this.host.stack.setPaper(meta.paperId, false);
-    this.host.stack.resetBlankArtboard(tier);
-    if (fallbackColoring) {
-      await this.host.stack.setInitialColoringPage(fallbackColoring, tier, meta?.coloringLayout);
-      if (epoch !== this.switchEpoch) return false;
-    }
-    if (tier === 'studio' && meta?.lineArtVisible === false) this.host.stack.setLineArtVisible(false);
-    this.activeSheetLoaded = true;
-    return true;
-  }
-
-  private async tryRestoreFromTiles(
-    meta: StoredArtworkMeta,
-    tiles: readonly StoredTileRecord[],
-    tier: StudioPreferences['tier'],
-    cmdCount: number,
-    isCancelled: () => boolean
-  ): Promise<boolean> {
-    await this.host.session.hydrateAssetsForIds(
-      meta.coloringSheetId,
-      meta.referencedAssetIds,
-      meta.initialColoringSheetId
-    );
-    if (isCancelled()) return false;
-    this.activeSheetLoaded = false;
-    this.host.setActiveArtworkId(meta.id);
-    this.host.setStoredCommandCount(cmdCount);
-    this.host.session.setArtworkState(
-      meta.id,
-      meta.revision ?? 0,
-      cmdCount,
-      meta.thumbnailRevision ?? 0,
-      meta.replayVersion ?? 1
-    );
-    try {
-      const ok = await this.host.stack.restoreFromTileBundle(meta, tiles, tier, isCancelled);
-      if (ok && !isCancelled()) this.activeSheetLoaded = true;
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-
-  private async runRestoreLatestOnBoot(force = false): Promise<boolean> {
-    const epoch = ++this.switchEpoch;
-    const isCancelled = () => epoch !== this.switchEpoch;
-    const prefs = this.host.getPrefs();
-    const tier = prefs.tier;
-    let candidateId = prefs.lastActiveArtworkId ?? (await this.host.db.getLatestArtworkId());
-    if (isCancelled()) return false;
-    if (!candidateId) {
-      if (!force) return false;
-      if (!(await this.restoreBlankOrColoringMeta(this.allocateArtworkId('art'), null, tier, epoch))) {
-        return false;
-      }
-    } else {
-      let bundle = await this.host.db.getArtworkFastBundle(candidateId);
-      if (isCancelled()) return false;
-      if (!bundle && candidateId === prefs.lastActiveArtworkId) {
-        const latestId = await this.host.db.getLatestArtworkId();
-        if (isCancelled()) return false;
-        if (!latestId) {
-          clearStaleActivePrefs(prefs);
-          if (
-            !force ||
-            !(await this.restoreBlankOrColoringMeta(this.allocateArtworkId('art'), null, tier, epoch))
-          ) {
-            return false;
-          }
-          candidateId = this.host.getActiveArtworkId();
-        } else {
-          candidateId = latestId;
-          bundle = await this.host.db.getArtworkFastBundle(latestId);
-          if (isCancelled()) return false;
-        }
-      }
-
-      if (bundle) {
-        if (!force && (this.host.stack.getActiveStrokeCount() > 0 || hasUserSheetMarks(this.host.stack))) {
-          return false;
-        }
-        const useTiles = (bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0;
-        let restoredViaTiles = false;
-        if (
-          useTiles &&
-          ((bundle.meta.revision ?? 0) > 0 ||
-            bundle.tiles.length > 0 ||
-            (bundle.meta.stickers?.length ?? 0) > 0)
-        ) {
-          restoredViaTiles = await this.tryRestoreFromTiles(
-            bundle.meta,
-            bundle.tiles,
-            tier,
-            bundle.meta.commandCursor ?? 0,
-            isCancelled
-          );
-          if (isCancelled()) return false;
-        }
-        if (restoredViaTiles) {
-          // Restored cleanly from tile bundle
-        } else if ((bundle.meta.commandCursor ?? 0) > 0) {
-          const replay = await this.host.db.getReplay(bundle.meta.id);
-          if (isCancelled()) return false;
-          if (replay && replay.commands.length > 0) {
-            const ok = await this.restoreFromReplayFallback(
-              bundle.meta.id,
-              replay,
-              bundle.meta,
-              tier,
-              prefs,
-              epoch
-            );
-            if (!ok) return false;
-          } else if (force) {
-            if (!(await this.restoreBlankOrColoringMeta(bundle.meta.id, bundle.meta, tier, epoch))) {
-              return false;
-            }
-          } else {
-            return false;
-          }
-        } else if (
-          force ||
-          (bundle.meta.coloringSheetId &&
-            (bundle.meta.revision ?? 0) === 0 &&
-            (bundle.meta.commandCursor ?? 0) === 0)
-        ) {
-          if (!(await this.restoreBlankOrColoringMeta(bundle.meta.id, bundle.meta, tier, epoch))) {
-            return false;
-          }
-        } else return false;
-      } else if (candidateId !== this.host.getActiveArtworkId() || !force) {
-        const [replay, meta] = await Promise.all([
-          this.host.db.getReplay(candidateId),
-          this.host.db.getArtworkMeta(candidateId),
-        ]);
-        if (isCancelled()) return false;
-        if (!force && (this.host.stack.getActiveStrokeCount() > 0 || hasUserSheetMarks(this.host.stack))) {
-          return false;
-        }
-        if (replay && replay.commands.length > 0) {
-          const ok = await this.restoreFromReplayFallback(candidateId, replay, meta, tier, prefs, epoch);
-          if (!ok) return false;
-        } else if (force) {
-          if (!(await this.restoreBlankOrColoringMeta(candidateId, meta, tier, epoch))) return false;
-        } else {
-          return false;
-        }
-      }
-    }
-
-    prefs.activePaper = this.host.stack.getActivePaper();
-    const mode = this.host.stack.getActiveColoringPageId() ? 'color' : 'draw';
-    this.host.setMode(mode);
-    this.host.shell.dataset.mode = mode;
-    this.markActiveNotebookPersisted();
-    this.syncPointersFromPrefs();
-    this.host.applySmartInitialCamera();
-    this.host.syncAllUi();
-    return true;
   }
 
   async openArtworkById(
@@ -375,92 +196,11 @@ export class NotebookController {
     this.loadingSheetCount += 1;
     let loaded = false;
     try {
-      loaded = await this.runOpenArtworkById(id, opts);
+      loaded = await runOpenArtworkByIdOp(this.buildRestoreHost(), id, opts);
     } finally {
       this.loadingSheetCount = Math.max(0, this.loadingSheetCount - 1);
     }
     if (loaded && this.loadingSheetCount === 0) this.host.onSheetLoaded?.();
-  }
-
-  private async runOpenArtworkById(
-    id: string,
-    opts?: { keepStickerDrawer?: boolean; epoch?: number; skipStash?: boolean }
-  ): Promise<boolean> {
-    const epoch = opts?.epoch ?? ++this.switchEpoch;
-    if (!opts?.keepStickerDrawer) this.host.closeStickerDrawer();
-    if (!opts?.skipStash) {
-      await this.stashActiveForSwitch(epoch);
-      if (epoch !== this.switchEpoch) return false;
-    }
-    this.host.session.cancelPendingSnapshot();
-    const prefs = this.host.getPrefs();
-    const tier = prefs.tier;
-
-    const isCancelled = () => epoch !== this.switchEpoch;
-    let restored = false;
-
-    // 1. Instant warm-RAM cache hit (< 15 ms, 0 IDB reads)
-    const warm = this.host.session.warmCache.get(id);
-    if (warm) {
-      restored = await this.tryRestoreFromTiles(
-        { ...warm.meta, revision: warm.revision },
-        warm.tiles,
-        tier,
-        warm.storedCommandCount,
-        isCancelled
-      );
-      if (isCancelled()) return false;
-      if (!restored) this.host.session.warmCache.invalidate(id);
-    }
-
-    if (!restored) {
-      // 2. O(1) IDB tile bundle load
-      let bundle: Awaited<ReturnType<StudioDatabase['getArtworkFastBundle']>> = null;
-      try {
-        bundle = await this.host.db.getArtworkFastBundle(id);
-      } catch {
-        bundle = null;
-      }
-      if (isCancelled()) return false;
-      const useTiles =
-        bundle !== null && ((bundle.meta.revision ?? 0) > 0 || (bundle.meta.commandCursor ?? 0) === 0);
-      if (bundle && useTiles) {
-        restored = await this.tryRestoreFromTiles(
-          bundle.meta,
-          bundle.tiles,
-          tier,
-          bundle.meta.commandCursor ?? 0,
-          isCancelled
-        );
-        if (isCancelled()) return false;
-      }
-      if (!restored) {
-        // 3. Fallback for JSON-backup imported artworks or corrupt tile decode recovery
-        const [replay, meta] = await Promise.all([
-          this.host.db.getReplay(id).catch(() => null),
-          this.host.db.getArtworkMeta(id).catch(() => null),
-        ]);
-        if (isCancelled()) return false;
-        if (replay) {
-          const ok = await this.restoreFromReplayFallback(id, replay, meta, tier, prefs, epoch);
-          if (!ok) return false;
-        } else if (!(await this.restoreBlankOrColoringMeta(id, meta, tier, epoch))) {
-          return false;
-        }
-      }
-    }
-    if (epoch !== this.switchEpoch) return false;
-    this.activeSheetLoaded = true;
-
-    prefs.activePaper = this.host.stack.getActivePaper();
-    const isColor = this.host.stack.getActiveColoringPageId() !== null;
-    this.host.setMode(isColor ? 'color' : 'draw');
-    this.host.shell.dataset.mode = this.host.getMode();
-    this.host.prepareToolForFreshSheet();
-    this.host.applySmartInitialCamera();
-    this.rememberActivePointer();
-    this.host.syncAllUi();
-    return true;
   }
 
   private measureCleanSheetDims(
@@ -529,7 +269,7 @@ export class NotebookController {
           if (epoch !== this.switchEpoch) return;
           if (existing) {
             if (existing.id !== this.host.getActiveArtworkId()) {
-              await this.runOpenArtworkById(existing.id, {
+              await runOpenArtworkByIdOp(this.buildRestoreHost(), existing.id, {
                 keepStickerDrawer: true,
                 epoch,
                 skipStash: true,

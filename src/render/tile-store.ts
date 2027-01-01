@@ -1,11 +1,7 @@
 import { decodeTileRgbaInto, encodeTileRgbaAsync, PERSIST_TILE_SIZE } from '../core/tile-codec';
-import type { StoredArtworkMeta, StoredTileRecord } from '../core/types';
+import type { StoredArtworkMeta, StoredTileRecord, TileCoord } from '../core/types';
 
-export interface TileCoord {
-  layer: number;
-  tx: number;
-  ty: number;
-}
+export type { TileCoord };
 
 export interface TileBounds {
   minX: number;

@@ -60,7 +60,6 @@
   <svg id="ui-icon-defs" class="sr-svg-sprite" aria-hidden="true" width="0" height="0"></svg>
   <div id="app-shell" class="birch-desk" data-tier="play" data-mode="draw" data-stroke-active="false">
 
-  <!-- Top Utility Bar -->
   <header id="top-calm-bar" class="top-calm-bar">
   <div class="top-group-left">
   <div id="sheets-nav-pill" class="sheets-nav-pill" role="group" aria-label="My Art and New Sheet">
@@ -237,7 +236,6 @@
   </button>
   </aside>
 
-  <!-- Folio Artboard Stage (Zero Canvas Occlusion; Docked Context Strip) -->
   <div class="folio-stage">
   <section id="canvas-stage" class="canvas-stage folio-card paper-sheet" aria-label="Art Paper">
   <header id="folio-header" class="folio-header">
@@ -310,7 +308,6 @@
   </section>
   </div>
 
-  <!-- Live Stickers Drawer -->
   <section id="sticker-studio-drawer" class="sticker-drawer" aria-label="Stickers Studio" hidden>
   <div class="sticker-drawer-head">
   <div id="sticker-mode-switch" class="palette-tabs create-only-tool" role="tablist" aria-label="Sticker Source">
@@ -357,7 +354,6 @@
   </section>
   </section>
 
-  <!-- Color Tray -->
   <section id="color-tray-popover" class="desk-popover color-tray-popover" aria-label="Color Palette" hidden>
   <div class="color-tray-head">
   <span class="popover-title color-tray-play-title">Colors</span>
@@ -405,7 +401,6 @@
   <div id="shapes-popover-grid" class="popover-row shapes-popover-grid explicit-scroll" data-allow-scroll="y"></div>
   </div>
 
-  <!-- Anchored Live Symmetry Mode Popover -->
   <div id="symmetry-popover" class="desk-popover symmetry-popover" hidden>
   <div class="tray-head">
   <span class="tray-title">Mirror</span>
@@ -447,7 +442,6 @@
   </div>
   </div>
 
-  <!-- Focused Paper Background Popover -->
   <div id="paper-popover" class="desk-popover paper-popover" hidden>
   <div class="tray-head">
   <span class="tray-title">Paper</span>
@@ -467,14 +461,11 @@
   </div>
   </div>
 
-  <!-- Anchored Paint Layers Popover (Create/Studio) -->
   <div id="layers-popover" class="desk-popover layers-popover" hidden></div>
 
-  <!-- Non-destructive 5s Undo Toast -->
   <div id="studio-undo-toast" class="undo-toast" role="status" aria-live="polite" hidden></div>
   </main>
 
-  <!-- Unified New Sheet Chooser (Blank + Random Surprise + Coloring Templates) -->
   <dialog id="coloring-picker-dialog" class="visual-dialog" aria-label="New Sheet">
   <div class="dialog-card coloring-picker-card">
   <div class="picker-header">
@@ -487,109 +478,10 @@
   </div>
   </dialog>
 
-  <!-- Guided Paper Cutout Studio Dialog -->
-  <dialog id="fold-studio-dialog" class="visual-dialog" aria-label="Paper Cutout Studio">
-  <div class="dialog-card fold-studio-card">
-  <div class="picker-header">
-  <span class="tray-title">Paper Cutout</span>
-  <div class="top-group-right">
-  <button type="button" id="btn-fold-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo Last Cut"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-undo"/></svg><span class="cta-label">Undo</span></button>
-  <button type="button" id="btn-close-fold-studio" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Paper Cutout"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg></button>
-  </div>
-  </div>
-  <div class="fold-studio-body explicit-scroll" data-allow-scroll="y">
-  <div class="fold-previews-row">
-  <div class="fold-canvas-mat fold-preview-col">
-  <span id="fold-wedge-badge" class="fold-step-badge">Tap paper to punch!</span>
-  <canvas id="fold-preview-canvas" width="0" height="0" aria-label="Folded Paper Sheet"></canvas>
-  </div>
-  <div id="fold-live-col" class="fold-canvas-mat fold-live-col" aria-expanded="false">
-  <span class="fold-step-badge">Your Cutout</span>
-  <canvas id="fold-live-unfolded-canvas" width="0" height="0" aria-label="Live Unfolded Cutout Preview"></canvas>
-  </div>
-  </div>
-  <div class="fold-controls-col">
-  <div id="fold-mode-tabs" class="coloring-theme-tabs" role="tablist" aria-label="Paper Fold Styles"></div>
-  <div id="fold-tool-mode-bar" class="fold-tool-mode-bar create-only-tool">
-  <div class="fold-segmented-group" role="group" aria-label="Cut Tool">
-  <button type="button" id="btn-fold-punch-mode" class="clay-btn active" data-touch-role="primary" aria-label="Shape Punch Tool" aria-pressed="true"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-shape-heart"/></svg><span class="cta-label">Punch</span></button>
-  <button type="button" id="btn-fold-scissors" class="clay-btn" data-touch-role="primary" aria-label="Safety Scissors" aria-pressed="false"><svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-scissors"/></svg><span class="cta-label">Snip</span></button>
-  </div>
-  <div id="fold-punch-size-group" class="fold-segmented-group" role="group" aria-label="Punch Hole Size">
-  <button type="button" class="clay-btn fold-punch-size-btn" data-fold-size="small" data-touch-role="primary" aria-label="Small Punch" aria-pressed="false"><span class="cta-label">S</span></button>
-  <button type="button" class="clay-btn fold-punch-size-btn active" data-fold-size="large" data-touch-role="primary" aria-label="Large Punch" aria-pressed="true"><span class="cta-label">L</span></button>
-  </div>
-  </div>
-  <div class="fold-tools-strip">
-  <div id="fold-punch-row" class="fold-punch-row" role="group" aria-label="Shape Punches"></div>
-  </div>
-  <div class="fold-paper-bar">
-  <div id="fold-paper-row" class="fold-paper-row" role="group" aria-label="Paper Colors"></div>
-  <div id="fold-finish-row" class="fold-finish-row studio-only-tool" role="group" aria-label="Paper Finish">
-  <button type="button" class="clay-btn fold-finish-btn active" data-fold-finish="solid" data-touch-role="primary" aria-label="Solid Craft Paper" aria-pressed="true">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-paper-ivory"/></svg>
-  <span class="cta-label">Paper</span>
-  </button>
-  <button type="button" class="clay-btn fold-finish-btn" data-fold-finish="glitter" data-touch-role="primary" aria-label="Glitter Craft Paper" aria-pressed="false">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-sparkle"/></svg>
-  <span class="cta-label">Glitter</span>
-  </button>
-  <button type="button" class="clay-btn fold-finish-btn" data-fold-finish="foil" data-touch-role="primary" aria-label="Metallic Foil Paper" aria-pressed="false">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-sticker-holo"/></svg>
-  <span class="cta-label">Foil</span>
-  </button>
-  </div>
-  </div>
-  </div>
-  </div>
-  <div class="fold-bottom-actions">
-  <p id="fold-status-hint" class="fold-status-hint" role="status" aria-live="polite"></p>
-  <button type="button" id="btn-fold-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Unfold and Add Cutout to Page">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-unfold"/></svg>
-  <span class="cta-label">Unfold &amp; Add!</span>
-  </button>
-  </div>
-  </div>
-  </dialog>
+  <dialog id="fold-studio-dialog" class="visual-dialog" aria-label="Paper Cutout Studio"></dialog>
 
-  <!-- Seamless Pattern Maker Studio Dialog (Create / Studio) -->
-  <dialog id="pattern-studio-dialog" class="visual-dialog" aria-label="Pattern Maker Studio">
-  <div class="dialog-card pattern-studio-card">
-  <div class="picker-header">
-  <span class="tray-title">New Pattern</span>
-  <div class="top-group-right">
-  <button type="button" id="btn-pattern-undo" class="clay-btn" data-touch-role="primary" aria-label="Undo Stroke">
-  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-undo"/></svg>
-  <span class="cta-label">Undo</span>
-  </button>
-  <button type="button" id="btn-pattern-clear" class="clay-btn danger-chip" data-touch-role="primary" aria-label="Clear Pattern Tile">
-  <svg class="btn-svg" viewBox="0 0 48 48" aria-hidden="true"><use href="#icon-clear-sheet"/></svg>
-  <span class="cta-label">Clear</span>
-  </button>
-  <button type="button" id="btn-close-pattern-studio" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Pattern Maker">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
-  </button>
-  </div>
-  </div>
-  <div class="pattern-studio-body explicit-scroll" data-allow-scroll="y">
-  <div class="pattern-canvases-row">
-  <canvas id="pattern-draw-canvas" width="0" height="0" aria-label="Pattern Tile Canvas"></canvas>
-  <canvas id="pattern-tiled-preview" width="0" height="0" aria-label="Tiled Pattern Preview"></canvas>
-  </div>
-  <div id="pattern-tiling-row" class="fold-punch-row" role="group" aria-label="Pattern Repeat Style"></div>
-  <div id="pattern-bg-row" class="pattern-bg-row" role="group" aria-label="Tile Background Color"></div>
-  <div id="pattern-color-row" class="fold-paper-row" role="group" aria-label="Pattern Colors"></div>
-  </div>
-  <div class="fold-bottom-actions">
-  <button type="button" id="btn-pattern-commit" class="clay-btn confirm-yes" data-touch-role="primary" aria-label="Use Pattern Fill">
-  <svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-check"/></svg>
-  <span class="cta-label">Use Pattern!</span>
-  </button>
-  </div>
-  </div>
-  </dialog>
+  <dialog id="pattern-studio-dialog" class="visual-dialog" aria-label="Pattern Maker Studio"></dialog>
 
-  <!-- Zero-Text Visual Confirmation Card for Clear Canvas -->
   <dialog id="confirm-clear-dialog" class="visual-dialog" aria-label="Confirm Clear Sheet">
   <div class="dialog-card visual-confirm-card">
   <div class="confirm-sheet-preview" aria-hidden="true">
@@ -606,45 +498,23 @@
   </div>
   </dialog>
 
-  <!-- Studio Tier Switcher Modal -->
   <dialog id="tier-dialog" class="visual-dialog" aria-label="Choose Studio Level">
   <div id="tier-dialog-card" class="dialog-card tier-dialog-card"></div>
   </dialog>
 
-  <!-- Visual Gallery Modal -->
   <dialog id="gallery-dialog" class="visual-dialog" aria-label="Saved Artwork Gallery">
   <div id="gallery-dialog-card" class="dialog-card gallery-dialog-card"></div>
   </dialog>
 
-  <!-- Movie Replay Modal -->
   <dialog id="replay-dialog" class="visual-dialog" aria-label="Artwork Movie Replay">
   <div id="replay-dialog-card" class="dialog-card replay-dialog-card"></div>
   </dialog>
 
-  <!-- Parent Settings Modal (Unlocked by 2s Continuous Hold) -->
   <dialog id="parent-gate-dialog" class="visual-dialog" aria-label="Parent Area Settings">
   <div id="parent-gate-card" class="dialog-card parent-gate-card"></div>
   </dialog>
 
-<dialog id="install-help-dialog" class="visual-dialog" aria-label="Install PaperBeam on Your Device">
-<div class="dialog-card install-help-card" data-allow-scroll="y">
-<div class="picker-header">
-<div class="parent-gate-heading-wrap">
-<h2 class="parent-gate-title">Add PaperBeam to Home Screen</h2>
-<p class="parent-gate-subtitle">Runs full-screen offline with on-device saves.</p>
-</div>
-<button type="button" id="btn-close-install-help" class="clay-btn modal-close-btn" data-touch-role="primary" aria-label="Close Install Guide">
-<svg class="btn-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-close"/></svg>
-</button>
-</div>
-<ol id="install-help-steps" class="install-help-steps">
-<li class="install-help-step"><span class="install-step-badge" aria-hidden="true">1</span><div class="install-step-copy"><strong>Tap the Share button</strong><span>Look for the square with an up arrow (<svg class="inline-share-svg" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-ios-share"/></svg>) in Safari&apos;s toolbar.</span></div></li>
-<li class="install-help-step"><span class="install-step-badge" aria-hidden="true">2</span><div class="install-step-copy"><strong>Choose &ldquo;Add to Home Screen&rdquo;</strong><span>Scroll down in the share sheet and tap <em>Add to Home Screen</em>.</span></div></li>
-<li class="install-help-step"><span class="install-step-badge" aria-hidden="true">3</span><div class="install-step-copy"><strong>Open from your Home Screen</strong><span>Launches without browser bars and keeps saved artwork safe beyond 7-day tab cleanup.</span></div></li>
-</ol>
-<p id="install-help-alt-browser" class="install-help-alt-note" hidden>Using another browser on iPhone or iPad? Copy this page&apos;s link and open it in <strong>Safari</strong> first to install PaperBeam onto your Home Screen.</p>
-</div>
-</dialog>
+  <dialog id="install-help-dialog" class="visual-dialog" aria-label="Install PaperBeam on Your Device"></dialog>
   </div>
   <script type="module" src="/src/main.ts"></script>
   </body>

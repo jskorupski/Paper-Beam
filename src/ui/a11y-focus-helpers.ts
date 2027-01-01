@@ -34,7 +34,7 @@ export function isPortraitPhoneViewport(): boolean {
 }
 
 /** Returns true if an element is connected, visible, enabled, and safe to focus. */
-export function isElementFocusableVisible(el: HTMLElement | null | undefined): el is HTMLElement {
+function isElementFocusableVisible(el: HTMLElement | null | undefined): el is HTMLElement {
   if (!el?.isConnected || el.hidden) return false;
   if ('disabled' in el && (el as HTMLButtonElement).disabled) return false;
   if (el.getAttribute?.('aria-disabled') === 'true') return false;
@@ -81,7 +81,7 @@ export function hasOtherOpenDialog(excludeDialog?: HTMLDialogElement | null): bo
 }
 
 /** Resolves the visible trigger button for `#brush-popover` without returning disabled triggers. */
-export function findBrushPopoverTrigger(
+function findBrushPopoverTrigger(
   phone = isPhoneViewport(),
   compact = isCompactTabletViewport()
 ): HTMLElement | null {

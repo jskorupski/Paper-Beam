@@ -1,9 +1,81 @@
+import type { HapticsController } from '../audio/haptics';
+import type { SoundEngine } from '../audio/sound-engine';
 import { isProceduralTheme } from '../content/procedural-coloring';
 import { OPACITY_HIDDEN_TOOLS, resolveEffectiveToolOpacity } from '../core/brush-math';
-import type { StudioMode, StudioPreferences } from '../core/types';
+import type { StudioCommand, StudioMode, StudioPreferences, StudioTier, SymmetryMode } from '../core/types';
+import type { CanvasStack } from '../render/canvas-stack';
+import type { ReplayPlayer } from '../render/replay-player';
 import { savePreferences } from '../storage/prefs-store';
+import type { StudioDatabase } from '../storage/studio-db';
+import type { ArtworkSessionManager } from './artwork-session';
+import type { ColoringPickerModal } from './coloring-picker';
+import type { PaletteTabId } from './desk-toolbar';
+import type { FoldStudioModal } from './fold-studio-ui';
+import type { GalleryView } from './gallery-view';
+import type { ParentGateModal } from './parent-gate-modal';
+import type { PatternStudioModal } from './pattern-maker-ui';
+import type { PatternPickerPopover } from './pattern-picker-popover';
+import type { StickerStudioModal } from './sticker-maker-ui';
 import { installStudioDebugApi } from './studio-debug-api';
-import type { StudioModalsBundle, StudioModalsContext } from './studio-modals';
+import type { SurpriseRollerBar } from './surprise-roller-bar';
+import type { SymmetryPopover } from './symmetry-popover';
+import type { TierController } from './tier-controller';
+
+export interface StudioModalsBundle {
+  coloringPicker: ColoringPickerModal;
+  foldStudio: FoldStudioModal;
+  stickerStudio: StickerStudioModal;
+  patternStudio: PatternStudioModal;
+  patternPicker: PatternPickerPopover;
+  symmetryPopover: SymmetryPopover;
+  tierController: TierController;
+  galleryView: GalleryView;
+  replayPlayer: ReplayPlayer;
+  parentGate: ParentGateModal;
+  surpriseRoller: SurpriseRollerBar;
+}
+
+export interface StudioModalsContext {
+  shell: HTMLElement;
+  canvas: HTMLCanvasElement;
+  db: StudioDatabase;
+  sound: SoundEngine;
+  haptics: HapticsController;
+  stack: CanvasStack;
+  session: ArtworkSessionManager;
+  getPrefs: () => StudioPreferences;
+  setPrefs: (next: StudioPreferences) => void;
+  getPaletteTab: () => PaletteTabId;
+  selectActiveColor: (hex: string, continuous?: boolean) => void;
+  setTier: (tier: StudioTier) => void;
+  setSymmetryMode: (mode: SymmetryMode) => void;
+  handleSelectColoringPage: (pageId: string | null) => Promise<void>;
+  persistCommand: (cmd: StudioCommand | readonly StudioCommand[]) => Promise<void>;
+  persistUndoRedo: () => Promise<void>;
+  syncUndoRedoUi: () => void;
+  syncToolUi: () => void;
+  syncMuteUi: () => void;
+  syncPopoverUi: () => void;
+  syncFolioHeader: () => void;
+  renderSwatches: () => void;
+  applyBodyPrefs: () => void;
+  closePopovers: () => void;
+  openArtworkById: (id: string) => Promise<void>;
+  getActiveArtworkId: () => string;
+  flushIfDirty: () => Promise<void>;
+  openGalleryModal: () => Promise<void>;
+  launchReplayForArtwork: (id: string, speed?: 1 | 2 | 4) => Promise<void>;
+  startFreshSheet: () => void;
+  restoreLatestArtwork: (force?: boolean) => Promise<void>;
+  setOrientation: (orientation: 'portrait' | 'landscape') => void;
+  onArtworkDeleted?: (id: string) => void;
+  onArtworkRestored?: (id: string) => void | Promise<void>;
+  onChromePrefsChanged?: () => void;
+  persistSceneMetaOnly?: () => Promise<void>;
+  openBlankDrawSheet?: () => Promise<void>;
+  convertDrawingToColoringPage?: () => Promise<number>;
+  rerollProceduralPage?: (pageId: string) => Promise<void>;
+}
 
 /** Applies restored preferences, tier UI sync, and reloads/resets active canvas after backup import. */
 export async function applyRestoredBackupState(

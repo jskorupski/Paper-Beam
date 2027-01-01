@@ -20,6 +20,17 @@ export interface RegionIdMap {
   regions: RegionBounds[];
 }
 
+export interface RegionClipMask {
+  canvas: HTMLCanvasElement;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+  bytes?: number;
+  /** Present on transient multi-arm symmetry union masks (`'l2-sym-mask'*`) so strokes release them on end/cancel. */
+  surfaceId?: string;
+}
+
 /**
  * Labels every closed non-ink component in a rasterized coloring sheet (`alpha >= 96` is barrier `0`).
  * Runs in ~6–11ms on 1600x1200 using a zero-GC shared Int32Array scanline stack, downsampling to

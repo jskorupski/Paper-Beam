@@ -17,6 +17,29 @@ export const CREATE_SHAPES: readonly ShapeKind[] = [...PLAY_SHAPES, 'diamond', '
 
 export const STUDIO_SHAPES: readonly ShapeKind[] = [...CREATE_SHAPES, 'polygon'];
 
+export type ShapeDragMode = 'stamp' | 'grow' | 'box' | 'trail';
+export type ShapeSizePreset = 's' | 'm' | 'l';
+
+export interface ArmedShapeSpec {
+  kind: ShapeKind;
+  stampPath?: string;
+  label: string;
+}
+
+export function getAllowedShapeModesForTier(tier: StudioTier): readonly ShapeDragMode[] {
+  if (tier === 'play') return ['trail', 'stamp'];
+  if (tier === 'create') return ['grow', 'trail'];
+  return ['grow', 'box', 'trail'];
+}
+
+export function getDefaultShapeModeForTier(tier: StudioTier): ShapeDragMode {
+  return tier === 'play' ? 'trail' : 'grow';
+}
+
+export function shouldShowShapeSizePresets(tier: StudioTier): boolean {
+  return tier === 'play';
+}
+
 export function getShapesForTier(tier: StudioTier): readonly ShapeKind[] {
   if (tier === 'play') return PLAY_SHAPES;
   if (tier === 'create') return CREATE_SHAPES;

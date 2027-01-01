@@ -1,5 +1,5 @@
 import { MAX_BACKING_STORE_BYTES, WET_TILE_POOL_CAP, WET_TILE_SIZE } from '../core/constants';
-import type { RegionClipMask } from './coloring-layer-controller';
+import type { RegionClipMask } from '../core/region-mask';
 
 interface PoolTile {
   canvas: HTMLCanvasElement;

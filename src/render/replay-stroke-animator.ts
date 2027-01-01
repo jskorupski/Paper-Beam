@@ -11,29 +11,12 @@ import { nextSmudgeRunId } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { resolveStrokePatternTile } from './command-runner';
-import type { LogicalDirtyBounds } from './display-compositor';
 import { computeReplayDurationMs } from './replay-seek-ops';
-import { type ActiveStrokeState, commitActiveStrokeWetTiles, stampDabBatch } from './stroke-executor';
+import type { LogicalDirtyBounds } from './stack-types';
+import { type ActiveStrokeState, stampDabBatch } from './stroke-dab-stepper';
+import { commitActiveStrokeWetTiles } from './stroke-executor';
 import { clearWatercolorStrokeCache, trimWatercolorTailTilePool } from './watercolor-compositor';
 import type { WetTilePool } from './wet-tile-pool';
-
-export {
-  applyReplayResizeOp,
-  buildReplayRunnerHostOp,
-  captureReplayCheckpointData,
-  computeReplayDurationMs,
-  createReplaySvgIcon,
-  getReplayMaxLayerIndex,
-  MAX_RLE_CHECKPOINTS,
-  REPLAY_BASE_STEP_MS,
-  REPLAY_MAX_DURATION_MS,
-  REPLAY_MIN_DURATION_MS,
-  type ReplayCheckpointData,
-  renderReplayDisplayFrameOp,
-  restoreReplayStateForSeekOp,
-  teardownReplaySurfacesOp,
-  updateReplayDialogCanvasSizeOp,
-} from './replay-seek-ops';
 
 const REPLAY_ANIM_POINTER_ID = -9001;
 const replaySymScratch: SymmetryCopy[] = [];

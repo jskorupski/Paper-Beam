@@ -2,10 +2,18 @@ import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { SCENE_STAMPS } from '../content/scene-stamps';
 import { computeShapeTrailStep, type ShapeTrailStepResult } from '../core/shape-trail-math';
-import { getShapesForTier, PLAY_SHAPES } from '../core/shapes';
+import {
+  type ArmedShapeSpec,
+  getAllowedShapeModesForTier,
+  getDefaultShapeModeForTier,
+  getShapesForTier,
+  PLAY_SHAPES,
+  type ShapeDragMode,
+  type ShapeSizePreset,
+  shouldShowShapeSizePresets,
+} from '../core/shapes';
 import type {
   ShapeCommand,
-  ShapeKind,
   ShapeStyleMode,
   StudioCommand,
   StudioPreferences,
@@ -16,14 +24,14 @@ import type { CanvasStack } from '../render/canvas-stack';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
 import { renderShapesPopover, SHAPE_META } from './shapes-popover';
 
-export type ShapeDragMode = 'stamp' | 'grow' | 'box' | 'trail';
-export type ShapeSizePreset = 's' | 'm' | 'l';
-
-export interface ArmedShapeSpec {
-  kind: ShapeKind;
-  stampPath?: string;
-  label: string;
-}
+export {
+  type ArmedShapeSpec,
+  getAllowedShapeModesForTier,
+  getDefaultShapeModeForTier,
+  type ShapeDragMode,
+  type ShapeSizePreset,
+  shouldShowShapeSizePresets,
+};
 
 const TAP_THRESHOLD_PX = 14;
 const MAX_TRAIL_STEPS_PER_MOVE = 6;
@@ -34,26 +42,12 @@ const MODE_SHORT_LABEL: Record<ShapeDragMode, string> = {
   box: 'Box',
 };
 
-export function getAllowedShapeModesForTier(tier: StudioTier): readonly ShapeDragMode[] {
-  if (tier === 'play') return ['trail', 'stamp'];
-  if (tier === 'create') return ['grow', 'trail'];
-  return ['grow', 'box', 'trail'];
-}
-
-export function getDefaultShapeModeForTier(tier: StudioTier): ShapeDragMode {
-  return tier === 'play' ? 'trail' : 'grow';
-}
-
 export function isShapeAllowedForTier(spec: ArmedShapeSpec, tier: StudioTier): boolean {
   if (spec.stampPath) {
     const stampLimit = tier === 'play' ? 0 : tier === 'studio' ? 12 : 6;
     return SCENE_STAMPS.slice(0, stampLimit).some((st) => st.pathData === spec.stampPath);
   }
   return getShapesForTier(tier).includes(spec.kind);
-}
-
-export function shouldShowShapeSizePresets(tier: StudioTier): boolean {
-  return tier === 'play';
 }
 
 export function resolveShapeStampRadius(

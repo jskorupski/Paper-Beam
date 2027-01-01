@@ -428,6 +428,12 @@ export interface LayerMetaSnapshot {
   blendMode: LayerBlendMode;
 }
 
+export interface TileCoord {
+  layer: number;
+  tx: number;
+  ty: number;
+}
+
 export interface StoredTileRecord {
   artworkId: string;
   layer: number;

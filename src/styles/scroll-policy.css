@@ -101,7 +101,6 @@ body.high-contrast {
 }
 
 /* Scrollability edge shadows on block/flex-column vertical scrollers */
-.box-scroll-body,
 .brush-scroll-body,
 .sticker-maker-panel,
 .fold-studio-body,
@@ -111,8 +110,6 @@ body.high-contrast {
   container-type: scroll-state;
 }
 
-.box-scroll-body::before,
-.box-scroll-body::after,
 .brush-scroll-body::before,
 .brush-scroll-body::after,
 .sticker-maker-panel::before,
@@ -134,7 +131,6 @@ body.high-contrast {
   transition: opacity 0.2s ease;
 }
 
-.box-scroll-body::before,
 .brush-scroll-body::before,
 .sticker-maker-panel::before,
 .fold-studio-body::before,
@@ -149,7 +145,6 @@ body.high-contrast {
   );
 }
 
-.box-scroll-body::after,
 .brush-scroll-body::after,
 .sticker-maker-panel::after,
 .fold-studio-body::after,
@@ -165,7 +160,6 @@ body.high-contrast {
 }
 
 @container scroll-state(scrollable: block-start) {
-  .box-scroll-body::before,
   .brush-scroll-body::before,
   .sticker-maker-panel::before,
   .fold-studio-body::before,
@@ -176,7 +170,6 @@ body.high-contrast {
 }
 
 @container scroll-state(scrollable: block-end) {
-  .box-scroll-body::after,
   .brush-scroll-body::after,
   .sticker-maker-panel::after,
   .fold-studio-body::after,
@@ -187,8 +180,6 @@ body.high-contrast {
 }
 
 @supports not (container-type: scroll-state) {
-  .box-scroll-body::before,
-  .box-scroll-body::after,
   .brush-scroll-body::before,
   .brush-scroll-body::after,
   .sticker-maker-panel::before,
@@ -203,7 +194,6 @@ body.high-contrast {
     animation-timeline: scroll();
   }
 
-  .box-scroll-body::before,
   .brush-scroll-body::before,
   .sticker-maker-panel::before,
   .fold-studio-body::before,
@@ -212,7 +202,6 @@ body.high-contrast {
     animation-range: 0 2rem;
   }
 
-  .box-scroll-body::after,
   .brush-scroll-body::after,
   .sticker-maker-panel::after,
   .fold-studio-body::after,

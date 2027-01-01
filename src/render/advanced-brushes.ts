@@ -1,12 +1,10 @@
 import { BRUSH_SPECS, computeDabGeometry } from '../core/brush-math';
 import { createPrng, deriveSeed, hexToRgba } from '../core/prng';
+import type { RegionClipMask } from '../core/region-mask';
 import type { SampledDab } from '../core/spline';
 import type { BrushEdgeMode, BrushToolId } from '../core/types';
-import type { RegionClipMask } from './coloring-layer-controller';
 import { getTintedChalkToothPattern } from './paper-textures';
 import {
-  compositePatternWetTile,
-  compositePatternWetTiles,
   disposePatternWetCaches,
   getSoftRadialSprite,
   renderPatternBrushDab,
@@ -59,7 +57,7 @@ let advScratchCtx: CanvasRenderingContext2D | null = null;
 const sprayVariants: HTMLCanvasElement[] = [];
 const tintedSprayVariants = new Map<string, HTMLCanvasElement[]>();
 
-export { compositePatternWetTile, compositePatternWetTiles, getSoftRadialSprite };
+export { getSoftRadialSprite };
 
 export function disposeAdvancedBrushCaches(): void {
   for (const c of [advScratchCanvas, ...sprayVariants]) {

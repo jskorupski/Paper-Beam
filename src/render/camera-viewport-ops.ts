@@ -16,28 +16,17 @@ import {
   computeCanvasFnvHash,
   type DisplayCompositeInput,
   disposeStarryInkTintCache,
-  type LogicalDirtyBounds,
   MAT_BG_DARK,
   MAT_BG_LIGHT,
-  type RippleEffect,
 } from './display-compositor';
 import type { DirtyRectTracker } from './stack-dirty-rect';
+import type { CachedCanvasRect, DisplayViewportSize, LogicalDirtyBounds, RippleEffect } from './stack-types';
 import type { StickerLayerManager } from './sticker-layer';
-import type { ActiveStrokeState } from './stroke-executor';
+import type { ActiveStrokeState } from './stroke-dab-stepper';
 import { hasActiveSymmetricStroke, type SymmetryGuideFadeController } from './symmetry-guide-fade';
 import type { WetTilePool } from './wet-tile-pool';
 
-export interface DisplayViewportSize {
-  width: number;
-  height: number;
-}
-
-export interface CachedCanvasRect {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
+export type { CachedCanvasRect, DisplayViewportSize };
 
 export interface ViewportCameraHost {
   displayCanvas: HTMLCanvasElement;

@@ -5,12 +5,12 @@
  * plus reload-loop circuit breaking and triple-guarded manual update apply.
  */
 
-export const RELOAD_LOOP_GUARD_KEY = 'paperbeam.pwa.lastReloadAt';
+const RELOAD_LOOP_GUARD_KEY = 'paperbeam.pwa.lastReloadAt';
 export const RELOAD_COOLDOWN_MS = 10_000;
 export const IDLE_RESUME_THRESHOLD_MS = 5 * 60_000;
 export const IDLE_RESUME_WINDOW_MS = 15_000;
-export const UPDATE_CHECK_THROTTLE_MS = 60_000;
-export const PERIODIC_UPDATE_CHECK_MS = 30 * 60_000;
+const UPDATE_CHECK_THROTTLE_MS = 60_000;
+const PERIODIC_UPDATE_CHECK_MS = 30 * 60_000;
 
 export type PwaUpdateCheckStatus = 'update-ready' | 'downloading' | 'up-to-date' | 'offline' | 'unsupported';
 

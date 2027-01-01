@@ -16,7 +16,8 @@ import {
   restoreRotationOriginSnapshot,
   syncRotatedArtboardOp,
 } from './rotation-expansion';
-import { createStackInternalStateBase, type StackInternalState } from './stack-host-builders';
+import { createStackInternalStateBase } from './stack-host-builders';
+import type { StackInternalState } from './stack-types';
 import {
   type StackMutationCtx,
   stackPerformRedoWithFallback,
@@ -71,7 +72,7 @@ export function commitStackRotationOp(params: {
 }
 
 /** Restores a pre-rotation `RotationOriginSnapshot` onto stack layers without clearing undo. */
-export function applyStackRemapUndoOriginOp(
+function applyStackRemapUndoOriginOp(
   s: StackInternalState,
   orig: RotationOriginSnapshot,
   resizeNoPreserve: (w: number, h: number, t: T.StudioTier) => void
@@ -226,7 +227,7 @@ export function runStackHistoryDirOp(params: {
 }
 
 /** Applies live `CanvasStack` field values onto a cached `StackInternalState` object. */
-export function syncInternalStateFieldsOp(
+function syncInternalStateFieldsOp(
   s: StackInternalState,
   fields: Partial<StackInternalState>
 ): StackInternalState {

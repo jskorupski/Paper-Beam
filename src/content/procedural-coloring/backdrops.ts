@@ -2,7 +2,9 @@ import type { Prng } from '../../core/prng';
 import type { ColoringComplexity } from '../../core/types';
 import type { ProceduralBackdropId } from './recipe';
 import {
+  svgKelpFrond as kelpFrond,
   round1,
+  svgSunWithRays as sunWithRays,
   svgCircle,
   svgCloud,
   svgCrescent,
@@ -13,29 +15,6 @@ import {
   svgStar,
   svgToadstool,
 } from './svg-primitives';
-
-function sunWithRays(cx: number, cy: number, r: number, rayCount = 8): string {
-  const parts: string[] = [svgCircle(cx, cy, r)];
-  for (let i = 0; i < rayCount; i++) {
-    const a = (i * Math.PI * 2) / rayCount;
-    const x1 = cx + Math.cos(a) * (r + 14);
-    const y1 = cy + Math.sin(a) * (r + 14);
-    const x2 = cx + Math.cos(a) * (r + 38);
-    const y2 = cy + Math.sin(a) * (r + 38);
-    parts.push(svgPath(`M${round1(x1)} ${round1(y1)} L${round1(x2)} ${round1(y2)}`, 'none'));
-  }
-  return parts.join('');
-}
-
-function kelpFrond(baseX: number, baseY: number, height: number, lean: number): string {
-  const topY = baseY - height;
-  const midY = baseY - height * 0.52;
-  return svgPath(
-    `M${round1(baseX - 18)} ${round1(baseY)} ` +
-      `C${round1(baseX - 38 + lean * 0.4)} ${round1(midY)} ${round1(baseX - 12 + lean)} ${round1(topY + 45)} ${round1(baseX + lean)} ${round1(topY)} ` +
-      `C${round1(baseX + 34 + lean)} ${round1(topY + 35)} ${round1(baseX + 32 + lean * 0.5)} ${round1(midY + 15)} ${round1(baseX + 18)} ${round1(baseY)} Z`
-  );
-}
 
 function coralBranch(baseX: number, baseY: number, dir: 1 | -1): string {
   const d = dir;

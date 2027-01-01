@@ -5,13 +5,13 @@ import {
   buildRegionIdMap,
   fillRegionWithWallDilation,
   keyOutWhiteOcclusionFills,
+  type RegionClipMask,
   type RegionIdMap,
   snapToNearestRegion,
 } from '../core/region-mask';
 import { decompressRgba32Into } from '../core/rle-codec';
 import type { ColoringPageDef, ColoringPlacementLayout, FillCommand, StickerAsset } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
-import type { RegionClipMask } from './coloring-layer-controller';
 
 export interface RasterizedColoringSheet {
   pageId: string;
@@ -154,7 +154,7 @@ export function coloringPlacementsEqual(
 }
 
 /** Computes aspect-fitted centered placement for a custom raster outline inside `(targetWidth, targetHeight)`. */
-export function computeDefaultCustomColoringPlacement(
+function computeDefaultCustomColoringPlacement(
   assetWidth: number,
   assetHeight: number,
   targetWidth: number,
@@ -451,7 +451,7 @@ export function populateTightRegionClipAlpha(
 }
 
 /** Populates a tight 1-bit union alpha clip mask (with 2px wall-only dilation) across `regionSet`. */
-export function populateUnionRegionClipAlpha(
+function populateUnionRegionClipAlpha(
   out: Uint8ClampedArray,
   map: RegionIdMap,
   regionSet: ReadonlySet<number>,

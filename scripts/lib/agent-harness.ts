@@ -472,7 +472,7 @@ export async function auditViewportGeometry(
           const inModalScroll = Boolean(
             openDialog &&
               ctrl.closest(
-                '.coloring-pages-grid, .sticker-gallery-grid, .sticker-studio-body, .gallery-grid, .parent-gate-body, .tier-dialog-card, .fold-studio-body, .pattern-studio-body'
+                '.coloring-pages-grid, .sticker-gallery-grid, .gallery-grid, .parent-gate-body, .tier-dialog-card, .fold-studio-body, .pattern-studio-body'
               )
           );
           if (inModalScroll && dialogCardRect) {

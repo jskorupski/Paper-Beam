@@ -1,18 +1,8 @@
-import {
-  GALLERY_DELETE_HOLD_MS as CONST_GALLERY_DELETE_HOLD_MS,
-  GALLERY_DELETE_UNDO_MS,
-  isReplayVersionSupported,
-} from '../core/constants';
+import { GALLERY_DELETE_HOLD_MS, isReplayVersionSupported } from '../core/constants';
 import type { StoredArtworkMeta } from '../core/types';
-import { bindTactileButtonTap } from '../input/pointer-controller';
+import { bindTactileButtonTap } from '../input/tactile-tap';
 import type { StudioDatabase } from '../storage/studio-db';
-import {
-  bindRovingTablist,
-  focusNoScroll,
-  hasOtherOpenDialog,
-  prepDialogReturn,
-  syncRovingTablist,
-} from './a11y-focus-helpers';
+import { focusNoScroll, hasOtherOpenDialog, prepDialogReturn, syncRovingTablist } from './a11y-focus-helpers';
 import {
   bindGalleryHoldToDeleteButton,
   computeSheetFilterCounts,
@@ -24,23 +14,15 @@ import {
   formatSheetRecency,
   type GallerySheetFilter,
   getArtworkThumbSig,
-  isNonStandaloneIos,
-  renderGalleryUndoToastDom,
   syncTopBarSheetsCountBadge,
 } from './gallery-sheet-helpers';
+import {
+  buildGalleryShellUi,
+  GalleryUndoToastController,
+  renderGalleryA2hsNudge,
+} from './gallery-shell-and-toast';
 
-export {
-  filterAndOrderSheets,
-  formatSheetRecency,
-  type GallerySheetFilter,
-  isNonStandaloneIos,
-  syncTopBarSheetsCountBadge,
-};
-
-export const GALLERY_DELETE_HOLD_MS = CONST_GALLERY_DELETE_HOLD_MS;
-export const GALLERY_UNDO_TOAST_MS = GALLERY_DELETE_UNDO_MS;
-
-const A2HS_MIN_ARTWORKS = 3;
+export { GALLERY_DELETE_HOLD_MS, syncTopBarSheetsCountBadge };
 
 export interface GalleryViewCallbacks {
   db: StudioDatabase;
@@ -56,12 +38,6 @@ export interface GalleryViewCallbacks {
   onRestoredArtwork(id: string): void | Promise<void>;
 }
 
-interface PendingUndoEntry {
-  artworkId: string;
-  deletedIndex: number;
-  expiresAt: number;
-}
-
 /**
  * Saved Artwork Gallery (`#gallery-dialog` / `#gallery-dialog-card`).
  * Visual masonry grid with diff-cached Object URL lifecycle hygiene, Duplicate, Movie Replay launch,
@@ -74,22 +50,19 @@ export class GalleryView {
   private card: HTMLElement;
   private gridEl: HTMLElement;
   private nudgeSlotEl: HTMLElement;
-  private totalCountEl!: HTMLElement;
-  private filterButtons = new Map<GallerySheetFilter, HTMLButtonElement>();
+  private totalCountEl: HTMLElement;
+  private filterButtons: Map<GallerySheetFilter, HTMLButtonElement>;
   private activeFilter: GallerySheetFilter = 'all';
   private allArtworks: StoredArtworkMeta[] = [];
 
   private thumbUrlCache = new Map<string, { sig: string; url: string }>();
   private pendingCardIds = new Set<string>();
-  private undoStack: PendingUndoEntry[] = [];
-  private lastDeletedIndex = 0;
   private renderSeq = 0;
   private nudgeDismissed = false;
   private renderedCount = 0;
 
   private activeHoldCancel: (() => void) | null = null;
-  private toastTimerId: number | null = null;
-  private toastHomeParent: HTMLElement | null = null;
+  private undoToast: GalleryUndoToastController;
 
   constructor(shell: HTMLElement, callbacks: GalleryViewCallbacks);
   constructor(callbacks: GalleryViewCallbacks);
@@ -113,9 +86,43 @@ export class GalleryView {
     this.dialog = dlg;
     this.card = card;
 
-    const ui = this.buildShellUi();
+    const ui = buildGalleryShellUi({
+      card: this.card,
+      shell: this.shell,
+      initialFilter: this.activeFilter,
+      onSelectFilter: (next) => {
+        if (!next || next === this.activeFilter) return;
+        this.callbacks.onTapFeedback();
+        this.renderSeq += 1;
+        this.activeFilter = next;
+        this.syncFilterButtonsUi();
+        this.renderArtworks(this.allArtworks, false);
+      },
+      onNewSheet: () => {
+        this.callbacks.onTapFeedback();
+        this.close();
+        void this.callbacks.onNewSheet();
+      },
+      onClose: () => {
+        this.callbacks.onTapFeedback();
+        this.close();
+      },
+    });
+    this.totalCountEl = ui.totalCountEl;
+    this.filterButtons = ui.filterButtons;
     this.nudgeSlotEl = ui.nudgeSlotEl;
     this.gridEl = ui.gridEl;
+    this.undoToast = new GalleryUndoToastController(this.dialog, this.shell, {
+      restoreArtwork: (id) =>
+        this.callbacks.onRestoreArtwork
+          ? this.callbacks.onRestoreArtwork(id)
+          : this.callbacks.db.restoreArtwork(id),
+      onRestoredArtwork: (id) => this.callbacks.onRestoredArtwork(id),
+      refreshGallery: () => this.refresh(),
+      findCardThumbBtn: (id) =>
+        this.findCardById(id)?.querySelector<HTMLButtonElement>('.gallery-thumb-btn') ?? null,
+      focusCardFallback: (idx) => this.focusCardFallback(idx),
+    });
 
     this.dialog.addEventListener('cancel', (e) => {
       e.preventDefault();
@@ -125,117 +132,6 @@ export class GalleryView {
     this.dialog.addEventListener('close', () => {
       this.cleanupAfterClose();
     });
-  }
-
-  private buildShellUi(): { nudgeSlotEl: HTMLElement; gridEl: HTMLElement } {
-    this.card.innerHTML = '';
-
-    const header = document.createElement('div');
-    header.className = 'picker-header gallery-header';
-
-    const titleGroup = document.createElement('div');
-    titleGroup.className = 'gallery-title-group';
-    titleGroup.appendChild(createSvgIcon('#icon-sketchbook', 'btn-svg gallery-title-icon'));
-    const titleEl = document.createElement('h2');
-    titleEl.className = 'picker-title gallery-title';
-    titleEl.textContent = 'My Art';
-    titleGroup.appendChild(titleEl);
-    this.totalCountEl = document.createElement('span');
-    this.totalCountEl.id = 'gallery-total-count';
-    this.totalCountEl.className = 'gallery-total-pill';
-    this.totalCountEl.textContent = '0';
-    titleGroup.appendChild(this.totalCountEl);
-    header.appendChild(titleGroup);
-
-    const filterBar = document.createElement('div');
-    filterBar.className = 'gallery-filter-bar';
-    filterBar.setAttribute('role', 'tablist');
-    filterBar.setAttribute('aria-label', 'Filter Sheets');
-    const filterDefs: ReadonlyArray<readonly [GallerySheetFilter, string]> = [
-      ['all', 'All'],
-      ['drawings', 'Drawings'],
-      ['coloring', 'Coloring'],
-    ];
-    const applyFilter = (next: GallerySheetFilter | undefined) => {
-      if (!next || next === this.activeFilter) return;
-      this.callbacks.onTapFeedback();
-      this.renderSeq += 1;
-      this.activeFilter = next;
-      this.syncFilterButtonsUi();
-      this.renderArtworks(this.allArtworks, false);
-    };
-    for (const [filterKey, label] of filterDefs) {
-      const fBtn = document.createElement('button');
-      fBtn.type = 'button';
-      fBtn.className =
-        filterKey === this.activeFilter
-          ? 'clay-btn gallery-filter-btn active'
-          : 'clay-btn gallery-filter-btn';
-      fBtn.dataset.galleryFilter = filterKey;
-      fBtn.dataset.touchRole = 'primary';
-      fBtn.setAttribute('role', 'tab');
-      fBtn.setAttribute('aria-selected', filterKey === this.activeFilter ? 'true' : 'false');
-      fBtn.setAttribute('aria-controls', 'gallery-artworks-panel');
-      fBtn.textContent = label;
-      bindTactileButtonTap(fBtn, this.shell, () => applyFilter(filterKey));
-      this.filterButtons.set(filterKey, fBtn);
-      filterBar.appendChild(fBtn);
-    }
-    bindRovingTablist(filterBar, (tabBtn) =>
-      applyFilter(tabBtn.dataset.galleryFilter as GallerySheetFilter | undefined)
-    );
-    header.appendChild(filterBar);
-
-    const headerActions = document.createElement('div');
-    headerActions.className = 'gallery-header-actions';
-
-    const newSheetBtn = document.createElement('button');
-    newSheetBtn.type = 'button';
-    newSheetBtn.id = 'btn-gallery-new-sheet';
-    newSheetBtn.className = 'clay-btn sheets-new-btn gallery-new-btn';
-    newSheetBtn.dataset.touchRole = 'primary';
-    newSheetBtn.setAttribute('aria-label', 'New Sheet');
-    newSheetBtn.appendChild(createSvgIcon('#icon-plus-new'));
-    const newLabel = document.createElement('span');
-    newLabel.className = 'gallery-new-label';
-    newLabel.textContent = 'New';
-    newSheetBtn.appendChild(newLabel);
-    bindTactileButtonTap(newSheetBtn, this.shell, () => {
-      this.callbacks.onTapFeedback();
-      this.close();
-      void this.callbacks.onNewSheet();
-    });
-    headerActions.appendChild(newSheetBtn);
-
-    const closeBtn = document.createElement('button');
-    closeBtn.type = 'button';
-    closeBtn.id = 'btn-close-gallery';
-    closeBtn.className = 'clay-btn modal-close-btn';
-    closeBtn.dataset.touchRole = 'primary';
-    closeBtn.setAttribute('aria-label', 'Close Gallery');
-    closeBtn.appendChild(createSvgIcon('#icon-close'));
-    bindTactileButtonTap(closeBtn, this.shell, () => {
-      this.callbacks.onTapFeedback();
-      this.close();
-    });
-    headerActions.appendChild(closeBtn);
-    header.appendChild(headerActions);
-    this.card.appendChild(header);
-
-    const nudgeSlotEl = document.createElement('div');
-    nudgeSlotEl.className = 'gallery-nudge-slot';
-    nudgeSlotEl.hidden = true;
-    this.card.appendChild(nudgeSlotEl);
-
-    const gridEl = document.createElement('div');
-    gridEl.id = 'gallery-artworks-panel';
-    gridEl.className = 'gallery-grid explicit-scroll';
-    gridEl.dataset.allowScroll = 'y';
-    gridEl.setAttribute('role', 'tabpanel');
-    gridEl.setAttribute('aria-label', 'Saved Artworks');
-    this.card.appendChild(gridEl);
-
-    return { nudgeSlotEl, gridEl };
   }
 
   private syncFilterButtonsUi(): void {
@@ -263,7 +159,7 @@ export class GalleryView {
       prepDialogReturn(this.dialog, ['btn-sheets-ribbon', 'btn-desk-menu']);
       this.dialog.showModal();
     }
-    this.reparentVisibleToastToDialog();
+    this.undoToast.reparentVisibleToastToDialog();
     await this.refresh();
   }
 
@@ -277,7 +173,7 @@ export class GalleryView {
   private cleanupAfterClose(): void {
     this.renderSeq += 1;
     this.cancelActiveHold();
-    this.restoreToastHomeParent();
+    this.undoToast.restoreToastHomeParent();
     this.revokeObjectUrls();
     this.allArtworks = [];
     this.gridEl.innerHTML = '';
@@ -318,36 +214,18 @@ export class GalleryView {
   }
 
   private renderA2hsNudge(artworkCount: number): void {
-    this.nudgeSlotEl.innerHTML = '';
-    const showNudge = !this.nudgeDismissed && artworkCount >= A2HS_MIN_ARTWORKS && isNonStandaloneIos();
-    this.nudgeSlotEl.hidden = !showNudge;
-    if (!showNudge) return;
-
-    const banner = document.createElement('aside');
-    banner.className = 'gallery-nudge-banner';
-    banner.setAttribute('role', 'note');
-
-    const text = document.createElement('p');
-    text.className = 'gallery-nudge-text';
-    text.textContent =
-      'Safari tip: Tap Share → Add to Home Screen so your child’s drawings stay safe offline.';
-    banner.appendChild(text);
-
-    const dismissBtn = document.createElement('button');
-    dismissBtn.type = 'button';
-    dismissBtn.className = 'clay-btn gallery-nudge-close';
-    dismissBtn.dataset.touchRole = 'primary';
-    dismissBtn.setAttribute('aria-label', 'Dismiss Safari Tip');
-    dismissBtn.appendChild(createSvgIcon('#icon-close'));
-    bindTactileButtonTap(dismissBtn, this.shell, () => {
-      this.callbacks.onTapFeedback();
-      this.nudgeDismissed = true;
-      this.nudgeSlotEl.hidden = true;
-      this.nudgeSlotEl.innerHTML = '';
+    renderGalleryA2hsNudge({
+      nudgeSlotEl: this.nudgeSlotEl,
+      shell: this.shell,
+      nudgeDismissed: this.nudgeDismissed,
+      artworkCount,
+      onDismiss: () => {
+        this.callbacks.onTapFeedback();
+        this.nudgeDismissed = true;
+        this.nudgeSlotEl.hidden = true;
+        this.nudgeSlotEl.innerHTML = '';
+      },
     });
-    banner.appendChild(dismissBtn);
-
-    this.nudgeSlotEl.appendChild(banner);
   }
 
   private renderArtworks(artworks: readonly StoredArtworkMeta[], preserveScroll = false): void {
@@ -633,140 +511,12 @@ export class GalleryView {
     if (this.dialog.open) {
       await this.refresh();
     }
-    this.pushUndoEntry(artworkId, Math.max(0, deletedIndex));
+    this.undoToast.pushUndoEntry(artworkId, Math.max(0, deletedIndex));
     const undoBtn = document.getElementById('btn-undo-delete');
     if (undoBtn instanceof HTMLButtonElement) {
       if (!focusNoScroll(undoBtn)) undoBtn.focus?.();
     } else {
       this.focusCardFallback(deletedIndex);
-    }
-  }
-
-  private reparentVisibleToastToDialog(): void {
-    const toast = document.getElementById('studio-undo-toast');
-    if (!toast || toast.hidden || !this.dialog.open) return;
-    if (!this.toastHomeParent && toast.parentElement) {
-      this.toastHomeParent = toast.parentElement;
-    }
-    if (toast.parentElement !== this.dialog) {
-      this.dialog.appendChild(toast);
-    }
-  }
-
-  private pushUndoEntry(artworkId: string, deletedIndex: number): void {
-    const now = Date.now();
-    this.undoStack = this.undoStack.filter((e) => e.artworkId !== artworkId && e.expiresAt > now);
-    this.undoStack.push({ artworkId, deletedIndex, expiresAt: now + GALLERY_UNDO_TOAST_MS });
-    this.lastDeletedIndex = deletedIndex;
-    this.renderTopUndoToast();
-  }
-
-  private renderTopUndoToast(minWindowMs = 0, cutoffMs = Date.now()): void {
-    this.undoStack = this.undoStack.filter((e) => e.expiresAt > cutoffMs);
-    const top = this.undoStack[this.undoStack.length - 1];
-    if (!top) {
-      this.hideUndoToast();
-      return;
-    }
-    const toast = document.getElementById('studio-undo-toast');
-    if (!toast) return;
-
-    this.clearToastTimer();
-    if (!this.toastHomeParent && toast.parentElement) {
-      this.toastHomeParent = toast.parentElement;
-    }
-    if (this.dialog.open && toast.parentElement !== this.dialog) {
-      this.dialog.appendChild(toast);
-    }
-
-    renderGalleryUndoToastDom(
-      toast,
-      this.undoStack.length,
-      () => {
-        void this.handleUndoDelete(top.artworkId);
-      },
-      (btn, fn) => bindTactileButtonTap(btn, this.shell, fn)
-    );
-
-    const now = Date.now();
-    const remainingMs = Math.max(minWindowMs, top.expiresAt - now);
-    top.expiresAt = now + remainingMs;
-    this.toastTimerId = window.setTimeout(() => {
-      this.toastTimerId = null;
-      this.renderTopUndoToast(0, Date.now() + 25);
-    }, remainingMs);
-  }
-
-  private async handleUndoDelete(artworkId: string): Promise<void> {
-    this.undoStack = this.undoStack.filter((e) => e.artworkId !== artworkId);
-    let restored = false;
-    try {
-      restored = this.callbacks.onRestoreArtwork
-        ? await this.callbacks.onRestoreArtwork(artworkId)
-        : await this.callbacks.db.restoreArtwork(artworkId);
-    } catch {
-      this.renderTopUndoToast();
-      return;
-    }
-    if (!restored) {
-      this.renderTopUndoToast();
-      return;
-    }
-    await this.callbacks.onRestoredArtwork(artworkId);
-    if (this.dialog.open) {
-      await this.refresh();
-    }
-    const hasMore = this.undoStack.some((e) => e.expiresAt > Date.now());
-    if (hasMore) {
-      this.renderTopUndoToast(2500);
-      const nextUndo = document.getElementById('btn-undo-delete');
-      if (nextUndo instanceof HTMLButtonElement) {
-        if (!focusNoScroll(nextUndo)) nextUndo.focus?.();
-      }
-    } else {
-      this.hideUndoToast(false);
-      if (this.dialog.open) {
-        const restoredBtn =
-          this.findCardById(artworkId)?.querySelector<HTMLButtonElement>('.gallery-thumb-btn') ??
-          document.getElementById('btn-gallery-new-sheet');
-        if (!focusNoScroll(restoredBtn)) restoredBtn?.focus?.();
-      }
-    }
-  }
-
-  private hideUndoToast(restoreFocus = true): void {
-    this.clearToastTimer();
-    this.undoStack = [];
-    const toast = document.getElementById('studio-undo-toast');
-    const active = typeof document !== 'undefined' ? document.activeElement : null;
-    const hadFocus = Boolean(
-      restoreFocus &&
-        toast &&
-        active &&
-        typeof toast.contains === 'function' &&
-        toast.contains(active as Node)
-    );
-    if (toast) {
-      toast.hidden = true;
-      toast.innerHTML = '';
-    }
-    this.restoreToastHomeParent();
-    if (hadFocus && this.dialog.open) {
-      this.focusCardFallback(this.lastDeletedIndex);
-    }
-  }
-
-  private clearToastTimer(): void {
-    if (this.toastTimerId !== null) {
-      window.clearTimeout(this.toastTimerId);
-      this.toastTimerId = null;
-    }
-  }
-
-  private restoreToastHomeParent(): void {
-    const toast = document.getElementById('studio-undo-toast');
-    if (toast && this.toastHomeParent && toast.parentElement !== this.toastHomeParent) {
-      this.toastHomeParent.appendChild(toast);
     }
   }
 

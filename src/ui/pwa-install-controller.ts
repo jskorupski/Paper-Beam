@@ -1,4 +1,5 @@
 import { hasOtherOpenDialog, prepDialogReturn } from './a11y-focus-helpers';
+import { ensureInstallHelpDialogShell } from './studio-dialog-shells';
 
 /**
  * Zero-clutter Cross-Platform PWA Install Coordinator.
@@ -161,6 +162,7 @@ export function initPwaInstallController(): PwaInstallController {
   };
 
   const openInstallHelpDialog = (returnTrigger?: HTMLElement | null) => {
+    ensureInstallHelpDialogShell();
     const dlg = typeof document !== 'undefined' ? document.getElementById('install-help-dialog') : null;
     if (!(dlg instanceof HTMLDialogElement) || hasOtherOpenDialog(dlg)) return;
     const isAltIos = computePlatform() === 'ios-other';
@@ -221,6 +223,7 @@ export function initPwaInstallController(): PwaInstallController {
  * inside the studio shell. Returns an unsubscribe callback.
  */
 export function bindDeskInstallUi(): () => void {
+  ensureInstallHelpDialogShell();
   const ctrl = activeInstallCtrl ?? initPwaInstallController();
   const installBtn = document.getElementById('btn-desk-install');
   const installDlg = document.getElementById('install-help-dialog');

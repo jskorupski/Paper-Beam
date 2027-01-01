@@ -1,5 +1,5 @@
 import { WET_TILE_SIZE } from '../core/constants';
-import type { RegionClipMask } from './coloring-layer-controller';
+import type { RegionClipMask } from '../core/region-mask';
 import { getWatercolorGranulationPattern } from './paper-textures';
 import { maskTileCtxWithClip, packTileKey, type StrokeTileEntry } from './wet-tile-pool';
 

@@ -8,11 +8,7 @@ import { createPrng, deriveSeed } from '../core/prng';
 import { decodeAssetRgbaToBytes } from '../core/rle-codec';
 import type { PatternAsset, PatternTilingMode, StarterPatternDef } from '../core/types';
 
-export {
-  applyPatternBucketFill,
-  fillColoringRegionWithPatternRgba,
-  fillFreehandRegionWithPatternRgba,
-} from './pattern-bucket-fill';
+export { applyPatternBucketFill } from './pattern-bucket-fill';
 
 function createTileCanvas(
   width: number,

@@ -1,28 +1,18 @@
 import { FOLD_MIN_AREA_RATIO, MAX_FOLD_CUT_OPS } from '../core/constants';
-import {
-  canvasToWedgePoint,
-  getFoldModesForTier,
-  normalizeScissorSnip,
-  type Point2D,
-  resolveFoldTapPoint,
-  wedgeToCanvasPoint,
-} from '../core/fold-math';
+import { getFoldModesForTier, type Point2D } from '../core/fold-math';
 import type { FoldCutOp, FoldMode, FoldPunchKind, StudioTier } from '../core/types';
-import { bindTactileButtonTap } from '../input/pointer-controller';
-import {
-  buildUnfoldedCutoutCanvas,
-  encodeFoldPaperStyle,
-  type FoldPaperFinish,
-  renderFoldedWedgePreview,
-} from '../render/fold-renderer';
+import { bindTactileButtonTap } from '../input/tactile-tap';
+import { encodeFoldPaperStyle, type FoldPaperFinish } from '../render/fold-renderer';
 import {
   bindRovingTablist,
   captureFocusWithin,
   hasOtherOpenDialog,
+  isPhoneViewport,
   prepDialogReturn,
   syncRovingTablist,
 } from './a11y-focus-helpers';
-import { isPhoneViewport } from './desk-toolbar';
+import { FoldStudioCanvasDriver } from './fold-studio-canvas';
+import { ensureFoldStudioDialogShell } from './studio-dialog-shells';
 
 const FOLD_PAPER_SWATCHES: ReadonlyArray<{
   id: string;
@@ -88,13 +78,7 @@ export class FoldStudioModal {
   private lastKeptRatio = 1;
   private paperColor = '#00AEEF';
   private ops: FoldCutOp[] = [];
-  private activeSnip: Point2D[] = [];
-  private activePointerId: number | null = null;
-  private touchScissorReticlePt: Point2D | null = null;
-  private cachedPreviewRect: { left: number; top: number; width: number; height: number } | null = null;
-  private previewRafId = 0;
-  private cachedLiveCanvas: HTMLCanvasElement | null = null;
-  private cachedLiveKey = '';
+  private canvasDriver: FoldStudioCanvasDriver;
   private committing = false;
 
   private onCommit: (foldMode: FoldMode, paperColor: string, ops: readonly FoldCutOp[]) => boolean;
@@ -114,6 +98,7 @@ export class FoldStudioModal {
     this.onTapFeedback = callbacks.onTapFeedback;
     this.onCutFeedback = callbacks.onCutFeedback;
 
+    ensureFoldStudioDialogShell();
     const dlg = document.getElementById('fold-studio-dialog');
     const canvas = document.getElementById('fold-preview-canvas');
     const liveCanvas = document.getElementById('fold-live-unfolded-canvas');
@@ -160,6 +145,22 @@ export class FoldStudioModal {
     this.statusHintEl = statusHint;
     this.undoBtn = undo;
     this.commitBtn = commit;
+    this.canvasDriver = new FoldStudioCanvasDriver({
+      previewCanvas: this.previewCanvas,
+      liveUnfoldedCanvas: this.liveUnfoldedCanvas,
+      getFoldMode: () => this.foldMode,
+      getActivePunch: () => this.activePunch,
+      getPunchRadius: () => this.getPunchRadius(),
+      getUseScissors: () => this.useScissors,
+      getEffectivePaperStyle: () => this.getEffectivePaperStyle(),
+      getOps: () => this.ops,
+      setLastKeptRatio: (ratio) => {
+        this.lastKeptRatio = ratio;
+      },
+      onTapFeedback: () => this.onTapFeedback(),
+      onCutFeedback: () => this.onCutFeedback(),
+      syncControls: () => this.syncControls(),
+    });
 
     const previewPanel = this.dialog.querySelector?.<HTMLElement>('.fold-previews-row') ?? null;
     if (previewPanel) {
@@ -177,7 +178,7 @@ export class FoldStudioModal {
         if (isPhoneViewport()) {
           const expanded = this.liveColEl?.classList.toggle('is-expanded') ?? false;
           this.liveColEl?.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-          this.cachedPreviewRect = null;
+          this.canvasDriver.resetTransientState(false);
           this.onTapFeedback();
         }
       };
@@ -199,7 +200,7 @@ export class FoldStudioModal {
     if (this.punchModeBtn) {
       bindTactileButtonTap(this.punchModeBtn, this.shell, () => {
         this.useScissors = false;
-        this.touchScissorReticlePt = null;
+        this.canvasDriver.resetTransientState(false);
         this.onTapFeedback();
         this.syncControls();
         this.redrawPreview();
@@ -234,7 +235,7 @@ export class FoldStudioModal {
     bindTactileButtonTap(this.scissorsBtn, this.shell, () => {
       if (this.activeTier === 'play') return;
       this.useScissors = true;
-      this.touchScissorReticlePt = null;
+      this.canvasDriver.resetTransientState(false);
       this.onTapFeedback();
       this.syncControls();
       this.redrawPreview();
@@ -274,11 +275,11 @@ export class FoldStudioModal {
       }
     });
 
-    this.bindCanvasPointers();
+    this.canvasDriver.bindCanvasPointers();
     window.addEventListener(
       'resize',
       () => {
-        this.cachedPreviewRect = null;
+        this.canvasDriver.resetTransientState(false);
         this.syncLiveColInteractivity();
       },
       { passive: true }
@@ -312,7 +313,7 @@ export class FoldStudioModal {
     if (this.foldMode !== mode) {
       this.foldMode = mode;
       this.ops = [];
-      this.activeSnip = [];
+      this.canvasDriver.resetTransientState(false);
     }
     this.onTapFeedback();
     this.renderModeTabs();
@@ -354,11 +355,9 @@ export class FoldStudioModal {
     this.liveColEl?.classList.remove('is-expanded');
     this.syncLiveColInteractivity();
     this.ops = [];
-    this.activeSnip = [];
     this.committing = false;
     this.lastKeptRatio = 1;
-    this.cachedPreviewRect = null;
-    this.cancelScheduledPreview();
+    this.canvasDriver.resetTransientState(false);
     this.previewCanvas.width = 420;
     this.previewCanvas.height = 420;
     if (this.liveUnfoldedCanvas) {
@@ -377,21 +376,15 @@ export class FoldStudioModal {
   }
 
   close(): void {
-    this.activePointerId = null;
     this.ops = [];
-    this.activeSnip = [];
     this.committing = false;
-    this.touchScissorReticlePt = null;
-    this.cachedPreviewRect = null;
-    this.cancelScheduledPreview();
-    for (const el of [this.previewCanvas, this.liveUnfoldedCanvas, this.cachedLiveCanvas]) {
+    this.canvasDriver.resetTransientState(true);
+    for (const el of [this.previewCanvas, this.liveUnfoldedCanvas]) {
       if (el) {
         el.width = 0;
         el.height = 0;
       }
     }
-    this.cachedLiveCanvas = null;
-    this.cachedLiveKey = '';
     this.liveColEl?.classList.remove('is-expanded');
     this.liveColEl?.setAttribute('aria-expanded', 'false');
     if (this.dialog.open) {
@@ -564,217 +557,15 @@ export class FoldStudioModal {
     this.renderPunchButtons();
   }
 
-  private cancelScheduledPreview(): void {
-    if (this.previewRafId !== 0) {
-      if (typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(this.previewRafId);
-      }
-      this.previewRafId = 0;
-    }
+  get activePointerId(): number | null {
+    return this.canvasDriver.getActivePointerId();
   }
 
-  private scheduleRedrawPreview(): void {
-    if (typeof requestAnimationFrame !== 'function') {
-      this.redrawPreview();
-      return;
-    }
-    if (this.previewRafId !== 0) return;
-    this.previewRafId = requestAnimationFrame(() => {
-      this.previewRafId = 0;
-      this.redrawPreview();
-    });
-  }
-
-  private clientToWedge(clientX: number, clientY: number, isTouch: boolean): Point2D {
-    let rect = this.cachedPreviewRect;
-    if (!rect) {
-      const measured = this.previewCanvas.getBoundingClientRect();
-      rect = { left: measured.left, top: measured.top, width: measured.width, height: measured.height };
-      if (rect.width > 0 && rect.height > 0) this.cachedPreviewRect = rect;
-    }
-    // Safety Scissors lift tip `36px` above finger on touch, tapering smoothly near bottom so bottom crease & apex stay reachable (`CHILD-ERGONOMICS-01`)
-    const rawRelY = (clientY - rect.top) / Math.max(1, rect.height);
-    const liftTaper = Math.max(0, Math.min(1, (0.96 - rawRelY) / 0.24));
-    const adjustedY = isTouch && this.useScissors ? clientY - 36 * liftTaper : clientY;
-    const nx = (clientX - rect.left) / Math.max(1, rect.width);
-    const ny = (adjustedY - rect.top) / Math.max(1, rect.height);
-    const w = Math.max(1, this.previewCanvas.width);
-    return canvasToWedgePoint(nx * w, ny * w, w, this.foldMode);
-  }
-
-  private bindCanvasPointers(): void {
-    this.previewCanvas.addEventListener('pointerdown', (e) => {
-      this.cachedPreviewRect = null;
-      const rawPt = this.clientToWedge(e.clientX, e.clientY, e.pointerType === 'touch');
-      if (!this.useScissors) {
-        if (this.ops.length >= MAX_FOLD_CUT_OPS) {
-          this.onTapFeedback();
-          this.syncControls();
-          return;
-        }
-        const pt = resolveFoldTapPoint(rawPt, this.foldMode, 48);
-        if (!pt) {
-          this.onTapFeedback();
-          return;
-        }
-        const punchR = this.getPunchRadius();
-        const prevOp = this.ops[this.ops.length - 1];
-        if (
-          prevOp?.kind === 'punch' &&
-          prevOp.punch === this.activePunch &&
-          prevOp.radius === punchR &&
-          Math.hypot(pt.x - prevOp.x, pt.y - prevOp.y) < 6
-        ) {
-          return;
-        }
-        this.ops.push({
-          kind: 'punch',
-          punch: this.activePunch,
-          x: pt.x,
-          y: pt.y,
-          radius: punchR,
-        });
-        this.onCutFeedback();
-        this.redrawPreview();
-        this.syncControls();
-        return;
-      }
-      if (this.ops.length >= MAX_FOLD_CUT_OPS) {
-        this.onTapFeedback();
-        this.syncControls();
-        return;
-      }
-      if (this.activePointerId !== null) return;
-      this.activePointerId = e.pointerId;
-      try {
-        this.previewCanvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore synthetic test pointers
-      }
-      this.activeSnip = [rawPt];
-      this.touchScissorReticlePt = e.pointerType === 'touch' ? rawPt : null;
-      this.redrawPreview();
-    });
-
-    this.previewCanvas.addEventListener('pointermove', (e) => {
-      if (this.activePointerId !== e.pointerId || !this.useScissors) return;
-      const isTouch = e.pointerType === 'touch';
-      const pt = this.clientToWedge(e.clientX, e.clientY, isTouch);
-      this.touchScissorReticlePt = isTouch ? pt : null;
-      const last = this.activeSnip[this.activeSnip.length - 1];
-      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 8) {
-        this.activeSnip.push(pt);
-        this.scheduleRedrawPreview();
-      } else if (isTouch) {
-        this.scheduleRedrawPreview();
-      }
-    });
-
-    const finishSnip = (e: PointerEvent) => {
-      if (this.activePointerId !== e.pointerId) return;
-      this.activePointerId = null;
-      this.cachedPreviewRect = null;
-      this.touchScissorReticlePt = null;
-      const normalized =
-        this.ops.length >= MAX_FOLD_CUT_OPS ? null : normalizeScissorSnip(this.activeSnip, this.foldMode);
-      this.activeSnip = [];
-      if (normalized) {
-        this.ops.push(normalized);
-        this.onCutFeedback();
-        this.redrawPreview();
-        this.syncControls();
-        return;
-      }
-      this.redrawPreview();
-    };
-
-    const cancelSnip = (e: PointerEvent) => {
-      if (this.activePointerId !== e.pointerId) return;
-      this.activePointerId = null;
-      this.cachedPreviewRect = null;
-      this.activeSnip = [];
-      this.touchScissorReticlePt = null;
-      this.redrawPreview();
-    };
-
-    this.previewCanvas.addEventListener('pointerup', finishSnip);
-    this.previewCanvas.addEventListener('pointercancel', cancelSnip);
-    this.previewCanvas.addEventListener('lostpointercapture', cancelSnip);
+  clientToWedge(clientX: number, clientY: number, isTouch: boolean): Point2D {
+    return this.canvasDriver.clientToWedge(clientX, clientY, isTouch);
   }
 
   private redrawPreview(): void {
-    this.cancelScheduledPreview();
-    if (this.previewCanvas.width <= 0) return;
-    const ctx = this.previewCanvas.getContext('2d');
-    if (!ctx) return;
-
-    const effStyle = this.getEffectivePaperStyle();
-    const cacheKey = `${this.foldMode}|${effStyle}|${this.ops.length}`;
-    if (!this.cachedLiveCanvas || this.cachedLiveKey !== cacheKey) {
-      if (this.cachedLiveCanvas) {
-        this.cachedLiveCanvas.width = 0;
-        this.cachedLiveCanvas.height = 0;
-      }
-      const liveBuilt = buildUnfoldedCutoutCanvas(this.foldMode, effStyle, this.ops, 260);
-      this.lastKeptRatio = liveBuilt.keptPixels / Math.max(1, 260 * 260 * 0.45);
-      this.cachedLiveCanvas = liveBuilt.canvas;
-      this.cachedLiveKey = cacheKey;
-    }
-    if (this.liveUnfoldedCanvas && this.liveUnfoldedCanvas.width > 0 && this.cachedLiveCanvas) {
-      const lctx = this.liveUnfoldedCanvas.getContext('2d');
-      if (lctx) {
-        lctx.clearRect(0, 0, this.liveUnfoldedCanvas.width, this.liveUnfoldedCanvas.height);
-        lctx.drawImage(
-          this.cachedLiveCanvas,
-          0,
-          0,
-          this.liveUnfoldedCanvas.width,
-          this.liveUnfoldedCanvas.height
-        );
-      }
-    }
-
-    let previewSnipPolygon: readonly Point2D[] | null = null;
-    if (this.useScissors && this.activeSnip.length >= 2) {
-      const candidate = normalizeScissorSnip(this.activeSnip, this.foldMode);
-      if (candidate?.kind === 'snip' && !candidate.safetySlit && candidate.points.length >= 3) {
-        previewSnipPolygon = candidate.points;
-      }
-    }
-
-    renderFoldedWedgePreview(
-      ctx,
-      this.previewCanvas.width,
-      this.foldMode,
-      effStyle,
-      this.ops,
-      this.activeSnip,
-      {
-        showEdgeHints: !this.useScissors && this.ops.length === 0,
-        previewSnipPolygon,
-      }
-    );
-
-    if (this.useScissors && this.touchScissorReticlePt) {
-      const mapped = wedgeToCanvasPoint(
-        this.touchScissorReticlePt.x,
-        this.touchScissorReticlePt.y,
-        this.previewCanvas.width,
-        this.foldMode
-      );
-      ctx.save();
-      ctx.strokeStyle = '#D95D39';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 3]);
-      ctx.beginPath();
-      ctx.arc(mapped.x, mapped.y, 10, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#D95D39';
-      ctx.beginPath();
-      ctx.arc(mapped.x, mapped.y, 2.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    this.canvasDriver.redrawPreview();
   }
 }

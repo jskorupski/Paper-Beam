@@ -91,7 +91,6 @@ export async function auditThemeContrast(
       '.gallery-date-chip',
       '.folio-status-label',
       '.tray-title',
-      '.box-kicker',
       '.picker-title',
       '.parent-gate-title',
       '.parent-gate-subtitle',

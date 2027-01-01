@@ -1,15 +1,16 @@
 import { SCENE_STAMPS } from '../content/scene-stamps';
-import { getShapesForTier } from '../core/shapes';
-import type { ShapeKind, ShapeStyleMode, StudioTier } from '../core/types';
-import { bindTactileButtonTap } from '../input/pointer-controller';
-import { captureFocusWithin } from './a11y-focus-helpers';
 import {
   type ArmedShapeSpec,
   getAllowedShapeModesForTier,
+  getShapesForTier,
   type ShapeDragMode,
   type ShapeSizePreset,
   shouldShowShapeSizePresets,
-} from './shape-interaction';
+} from '../core/shapes';
+import type { ShapeKind, ShapeStyleMode, StudioTier } from '../core/types';
+import { bindTactileButtonTap } from '../input/tactile-tap';
+import { captureFocusWithin } from './a11y-focus-helpers';
+import { createSvgEl } from './dom-svg-helpers';
 
 export const SHAPE_META: Record<ShapeKind, { icon: string; label: string }> = {
   circle: { icon: '#icon-shape-circle', label: 'Circle' },
@@ -34,15 +35,6 @@ const DRAW_MODE_META: Record<ShapeDragMode, { label: string; icon: string; aria:
   box: { label: 'Box', icon: '#icon-shape-square', aria: 'Stretch Freeform Shape Box' },
 };
 
-function svgEl<K extends keyof SVGElementTagNameMap>(
-  tag: K,
-  attrs: Record<string, string>
-): SVGElementTagNameMap[K] {
-  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  return node;
-}
-
 function makeToggleBtn(
   shell: HTMLElement,
   label: string,
@@ -58,8 +50,8 @@ function makeToggleBtn(
   for (const [k, v] of Object.entries(dataset)) btn.dataset[k] = v;
   btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   btn.setAttribute('aria-label', label);
-  const svg = svgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
-  svg.appendChild(svgEl('use', { href: iconHref }));
+  const svg = createSvgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+  svg.appendChild(createSvgEl('use', { href: iconHref }));
   const span = document.createElement('span');
   span.className = 'cta-label';
   span.textContent = label;
@@ -184,8 +176,8 @@ export function renderShapesPopover(params: {
     btn.dataset.touchRole = 'primary';
     btn.setAttribute('aria-label', `${meta.label} Shape Tool`);
     btn.setAttribute('aria-pressed', isArmed ? 'true' : 'false');
-    const svg = svgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
-    svg.appendChild(svgEl('use', { href: meta.icon }));
+    const svg = createSvgEl('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    svg.appendChild(createSvgEl('use', { href: meta.icon }));
     btn.appendChild(svg);
     bindTactileButtonTap(btn, params.shell, () => params.onSelectShape({ kind, label: meta.label }));
     itemsRow.appendChild(btn);
@@ -201,8 +193,8 @@ export function renderShapesPopover(params: {
     btn.dataset.touchRole = 'primary';
     btn.setAttribute('aria-label', `${st.label} Stamp Tool`);
     btn.setAttribute('aria-pressed', isArmed ? 'true' : 'false');
-    const svg = svgEl('svg', { class: 'btn-svg', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
-    svg.appendChild(svgEl('path', { d: st.pathData, fill: 'currentColor' }));
+    const svg = createSvgEl('svg', { class: 'btn-svg', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+    svg.appendChild(createSvgEl('path', { d: st.pathData, fill: 'currentColor' }));
     btn.appendChild(svg);
     bindTactileButtonTap(btn, params.shell, () =>
       params.onSelectShape({ kind: 'circle', stampPath: st.pathData, label: st.label })

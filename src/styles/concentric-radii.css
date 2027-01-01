@@ -67,7 +67,6 @@
 .desk-popover .palette-tab,
 .sticker-drawer .palette-tab,
 .desk-popover .craft-tile-btn,
-.desk-popover .orient-chip,
 .desk-popover .paper-chip,
 .desk-popover .size-pebble,
 .desk-popover .danger-chip,
@@ -170,8 +169,7 @@
     border-radius: 20px;
   }
 
-  .color-tray-popover .palette-tab,
-  .color-tray-popover .dish-action-btn {
+  .color-tray-popover .palette-tab {
     border-radius: 12px;
   }
 

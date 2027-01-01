@@ -1,14 +1,15 @@
 import { CURRENT_REPLAY_VERSION, MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
-import { hasReplayableCommandsAfterClear } from '../core/replay-trim';
+import { hasReplayableCommandsAfterClear, isVisualDrawingCommand } from '../core/replay-trim';
 import type {
   ColoringPlacementLayout,
   PaperId,
   StoredArtworkMeta,
   StudioCommand,
   StudioPreferences,
+  TileCoord,
 } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
-import { capturePersistTiles, type TileCoord, type WarmNotebookCache } from '../render/tile-store';
+import { capturePersistTiles, type WarmNotebookCache } from '../render/tile-store';
 import type { StudioDatabase } from '../storage/studio-db';
 import {
   buildLegacyClearResetOverrideOp,
@@ -25,7 +26,7 @@ export interface ArtworkSessionState {
   pendingLegacyClearUpgrade?: boolean;
 }
 
-export function isQuotaExceededError(err: unknown): boolean {
+function isQuotaExceededError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const e = err as { name?: unknown; code?: unknown };
   return (
@@ -33,17 +34,6 @@ export function isQuotaExceededError(err: unknown): boolean {
     e.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
     e.code === 22 ||
     e.code === 1014
-  );
-}
-
-export function isVisualDrawingPersistCommand(cmd: StudioCommand): boolean {
-  return (
-    (cmd.kind === 'stroke' && cmd.tool !== 'eraser') ||
-    cmd.kind === 'fill' ||
-    cmd.kind === 'pattern_fill' ||
-    cmd.kind === 'shape' ||
-    cmd.kind === 'stamp_cutout' ||
-    cmd.kind === 'place_sticker'
   );
 }
 
@@ -293,7 +283,7 @@ export async function runPersistCommandTaskOp(params: {
     Boolean(st.pendingLegacyClearUpgrade) &&
     st.replayVersion < CURRENT_REPLAY_VERSION &&
     !canvasEmptyAtClear &&
-    allCmds.some(isVisualDrawingPersistCommand);
+    allCmds.some(isVisualDrawingCommand);
   if (isLegacyDeferredUpgrade) params.stack.resetInitialSnapshotToCurrent?.();
   const seq = isLegacyDeferredUpgrade
     ? 0

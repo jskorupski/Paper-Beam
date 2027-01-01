@@ -1,6 +1,7 @@
 import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../../core/constants';
 import type { ColoringPageDef } from '../../core/types';
 import {
+  svgHorizonBand as horizonBand,
   round1,
   svgCircle,
   svgCloud,
@@ -14,19 +15,6 @@ import {
   svgToadstool,
 } from '../procedural-coloring/svg-primitives';
 import { type GroundStyle, getCuratedLayoutSpec, type SkyStyle } from './portrait-layouts';
-
-function horizonBand(w: number, h: number, baseY: number, amp: number, peaks = 2): string {
-  const x0 = -24;
-  const x1 = w + 24;
-  const step = (x1 - x0) / peaks;
-  let d = `M${x0} ${round1(baseY)}`;
-  for (let i = 0; i < peaks; i++) {
-    const cx = x0 + step * (i + 0.5);
-    const ex = x0 + step * (i + 1);
-    d += ` Q${round1(cx)} ${round1(baseY + (i % 2 === 0 ? -amp : amp))} ${round1(ex)} ${round1(baseY)}`;
-  }
-  return svgPath(`${d} V${h + 24} H${x0} Z`);
-}
 
 function renderAdaptiveSky(
   sky: SkyStyle,

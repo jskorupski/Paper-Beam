@@ -22,26 +22,22 @@ import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import type { ColoringLayerController } from './coloring-layer-controller';
 import { coloringPlacementsEqual } from './coloring-rasterizer';
 import { type CommandRunnerHost, ensureResizedPaintLayers, executeStudioCommand } from './command-runner';
-import {
-  compositeDisplayFrame,
-  disposeStarryInkTintCache,
-  type LogicalDirtyBounds,
-  type RippleEffect,
-} from './display-compositor';
+import { compositeDisplayFrame, disposeStarryInkTintCache } from './display-compositor';
 import {
   applyLayerStyleToArrays,
   ensureScratchSurface,
   reorderLayerOp,
   resetLayerStylesOp,
 } from './layer-ops';
+import type { LogicalDirtyBounds, RippleEffect } from './stack-types';
 import type { StickerLayerManager } from './sticker-layer';
-import type { ActiveStrokeState } from './stroke-executor';
+import type { ActiveStrokeState } from './stroke-dab-stepper';
 import type { WetTilePool } from './wet-tile-pool';
 
 export const MAX_RLE_CHECKPOINTS = MAX_CHECKPOINTS;
-export const REPLAY_MIN_DURATION_MS = 4000;
-export const REPLAY_MAX_DURATION_MS = 18000;
-export const REPLAY_BASE_STEP_MS = 450;
+const REPLAY_MIN_DURATION_MS = 4000;
+const REPLAY_MAX_DURATION_MS = 18000;
+const REPLAY_BASE_STEP_MS = 450;
 
 export interface ReplayCheckpointData {
   commandCursor: number;
@@ -77,7 +73,7 @@ export function createReplaySvgIcon(href: string): SVGSVGElement {
   return svg;
 }
 
-export function getReplayMaxLayerIndex(commands: readonly StudioCommand[]): number {
+function getReplayMaxLayerIndex(commands: readonly StudioCommand[]): number {
   let maxLayer = 0;
   for (const cmd of commands) {
     if ('layerIndex' in cmd && typeof cmd.layerIndex === 'number' && cmd.layerIndex > maxLayer) {
@@ -479,7 +475,7 @@ export function findNearestReplayCheckpointOp(
   );
 }
 
-export function pushReplayFillRippleOp(ripples: RippleEffect[], cmd: StudioCommand): void {
+function pushReplayFillRippleOp(ripples: RippleEffect[], cmd: StudioCommand): void {
   if (cmd.kind !== 'fill' && cmd.kind !== 'pattern_fill') return;
   while (ripples.length >= MAX_ACTIVE_RIPPLES) ripples.shift();
   ripples.push({
@@ -613,7 +609,7 @@ export function executeReplaySyncCommandOp(params: {
 }
 
 /** Builds a `CommandRunnerHost` bound to `ReplayPlayer` surfaces and layer style arrays. */
-export function buildReplayRunnerHostOp(params: {
+function buildReplayRunnerHostOp(params: {
   registry: CanvasSurfaceRegistry;
   wetPool: WetTilePool;
   coloring: ColoringLayerController;

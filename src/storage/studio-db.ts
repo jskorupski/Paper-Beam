@@ -20,6 +20,7 @@ import {
   artworkCommandRange,
   type CommitArtworkDeltaParams,
   type CommitUndoDeltaParams,
+  emptyArrayBuffer,
   runCommitArtworkDeltaOp,
   runCommitUndoDeltaOp,
   runFindArtworkByColoringSheetIdOp,
@@ -27,15 +28,9 @@ import {
   runIdbTx,
 } from './db-tile-ops';
 
-export type { ArtworkFastBundle, CommitArtworkDeltaParams, CommitUndoDeltaParams };
-
 interface ArtworkThumbnailRow {
   artworkId: string;
   thumbnailBytes: ArrayBuffer;
-}
-
-function emptyArrayBuffer(): ArrayBuffer {
-  return new ArrayBuffer(0);
 }
 
 /**

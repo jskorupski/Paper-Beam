@@ -1,4 +1,4 @@
-import { bindTactileButtonTap } from '../input/pointer-controller';
+import { bindTactileButtonTap } from '../input/tactile-tap';
 import { createReplaySvgIcon } from './replay-seek-ops';
 
 export interface ReplayUiElements {
@@ -79,7 +79,7 @@ export function mountReplayDialogOp<TCallbacks extends { onTapFeedback(): void }
 /**
  * Builds Movie Replay dialog chrome with a lazy `0x0` `#replay-canvas` until `open()`.
  */
-export function buildReplayDialogUi(params: {
+function buildReplayDialogUi(params: {
   card: HTMLElement;
   shell: HTMLElement;
   onTapFeedback: () => void;

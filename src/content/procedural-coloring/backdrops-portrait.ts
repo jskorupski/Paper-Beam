@@ -8,36 +8,19 @@ import {
   svgCrescent,
   svgEllipse,
   svgFlower,
+  svgKelpFrond,
   svgPath,
   svgSparkle,
   svgStar,
+  svgSunWithRays,
   svgToadstool,
 } from './svg-primitives';
 
-function sunWithRays(cx: number, cy: number, r: number, rayCount = 8): string {
-  const parts: string[] = [svgCircle(cx, cy, r)];
-  for (let i = 0; i < rayCount; i++) {
-    const a = (i * Math.PI * 2) / rayCount;
-    parts.push(
-      svgPath(
-        `M${round1(cx + Math.cos(a) * (r + 14))} ${round1(cy + Math.sin(a) * (r + 14))} ` +
-          `L${round1(cx + Math.cos(a) * (r + 36))} ${round1(cy + Math.sin(a) * (r + 36))}`,
-        'none'
-      )
-    );
-  }
-  return parts.join('');
-}
+const sunWithRays = (cx: number, cy: number, r: number, rayCount = 8): string =>
+  svgSunWithRays(cx, cy, r, rayCount, 14, 36);
 
-function kelpFrond(baseX: number, baseY: number, height: number, lean: number): string {
-  const topY = baseY - height;
-  const midY = baseY - height * 0.52;
-  return svgPath(
-    `M${round1(baseX - 16)} ${round1(baseY)} ` +
-      `C${round1(baseX - 34 + lean * 0.4)} ${round1(midY)} ${round1(baseX - 10 + lean)} ${round1(topY + 42)} ${round1(baseX + lean)} ${round1(topY)} ` +
-      `C${round1(baseX + 30 + lean)} ${round1(topY + 34)} ${round1(baseX + 28 + lean * 0.5)} ${round1(midY + 14)} ${round1(baseX + 16)} ${round1(baseY)} Z`
-  );
-}
+const kelpFrond = (baseX: number, baseY: number, height: number, lean: number): string =>
+  svgKelpFrond(baseX, baseY, height, lean, 'portrait');
 
 /**
  * Generates native portrait `viewBox="0 0 1200 1600"` background scenery across all 12 habitats,

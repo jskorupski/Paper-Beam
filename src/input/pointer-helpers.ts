@@ -128,7 +128,7 @@ export function updateTakeoverMetaTravel(
   meta.lastClientY = clientY;
 }
 
-export function canTakeoverFreshTouch(
+function canTakeoverFreshTouch(
   meta: ActiveTouchTakeoverMeta | null,
   activePointerId: number,
   incomingPointerId: number,
@@ -438,7 +438,7 @@ export function resolvePointerType(rawType: string | undefined): SmootherPointer
   return rawType === 'pen' || rawType === 'mouse' ? rawType : 'touch';
 }
 
-export function pointerSampleMeta(e: PointerEvent | undefined): PointerSampleMeta {
+function pointerSampleMeta(e: PointerEvent | undefined): PointerSampleMeta {
   return {
     pressure: e && Number.isFinite(e.pressure) && e.pressure > 0 ? e.pressure : 0.5,
     tiltX: e && Number.isFinite(e.tiltX) ? e.tiltX : 0,
@@ -468,7 +468,7 @@ export function buildPointerSampleInput(
   };
 }
 
-export function filterStrokeSamples(
+function filterStrokeSamples(
   stack: CanvasStack,
   strokeSession: StrokeInputSession,
   pointerId: number,

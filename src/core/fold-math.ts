@@ -1,6 +1,7 @@
+import { FOLD_WEDGE_SIZE } from './constants';
 import type { FoldCutOp, FoldMode, StudioTier, SymmetryMode } from './types';
 
-export const FOLD_WEDGE_SIZE = 768;
+export { FOLD_WEDGE_SIZE };
 
 export const FOLD_MODES_BY_TIER: Record<StudioTier, readonly FoldMode[]> = {
   play: ['fold_2', 'fold_4', 'fold_6'],

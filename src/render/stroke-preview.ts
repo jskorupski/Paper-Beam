@@ -12,7 +12,7 @@ import { sampleSegmentDabs } from '../core/spline';
 import { cloneSmudgeSlotToPreview } from './advanced-brushes';
 import { renderBrushDab } from './brush-renderer';
 import { compositePatternWetTile } from './pattern-wet-compositor';
-import type { ActiveStrokeState, DabSample } from './stroke-executor';
+import type { ActiveStrokeState, DabSample } from './stroke-dab-stepper';
 import {
   acquireWatercolorTailTile,
   compositeWatercolorTiles,

@@ -1,9 +1,9 @@
 import { getWetCommitAlpha } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
 import { hexToRgba } from '../core/prng';
+import type { RegionClipMask } from '../core/region-mask';
 import type { SampledDab } from '../core/spline';
 import type { PatternTilingMode } from '../core/types';
-import type { RegionClipMask } from './coloring-layer-controller';
 import { disposeExpandedPatternCaches, getExpandedPatternCanvas } from './pattern-bucket-fill';
 import { maskTileCtxWithClip, type StrokeTileEntry } from './wet-tile-pool';
 

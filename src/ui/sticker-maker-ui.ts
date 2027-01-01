@@ -22,7 +22,7 @@ import {
   syncRovingTablist,
 } from './a11y-focus-helpers';
 import { syncDeskPopoverTriggers } from './desk-toolbar';
-import { showInfoToast } from './studio-app-bindings';
+import { showInfoToast } from './studio-toast';
 
 export const STICKER_DRAW_BUFFER_PX = STICKER_WORK_SIZE;
 const STICKER_STROKE_WIDTH_PX = Math.round(14 * (STICKER_WORK_SIZE / 320));

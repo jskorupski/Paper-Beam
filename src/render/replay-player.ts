@@ -4,50 +4,36 @@ import type {
   LayerBlendMode,
   PaperId,
   PatternAsset,
-  RemapArtboardCommand,
   StickerAsset,
   StoredArtworkReplay,
   StudioCommand,
 } from '../core/types';
 import { CanvasSurfaceRegistry } from './canvas-surface-registry';
 import { type ColoringCacheStore, ColoringLayerController } from './coloring-layer-controller';
-import type { LogicalDirtyBounds, RippleEffect } from './display-compositor';
 import { resetLayerStylesOp } from './layer-ops';
+import {
+  driveReplayAnimationFrameOp,
+  performReplaySeekDriverOp,
+  REPLAY_MAX_DISPLAY_DIM,
+  type ReplayFrameDriverHost,
+} from './replay-frame-driver';
 import {
   applyReplayResizeOp,
   bindReplayViewportResizeListeners,
-  captureReplayCheckpointData,
-  computeReplayDurationMs,
-  executeReplaySyncCommandOp,
-  findNearestReplayCheckpointOp,
   MAX_RLE_CHECKPOINTS,
-  mergeLogicalDirtyBounds,
-  REPLAY_BASE_STEP_MS,
-  REPLAY_MAX_DURATION_MS,
-  REPLAY_MIN_DURATION_MS,
   type ReplayCheckpointData,
   renderReplayDisplayFrameOp,
   resolveReplayOpenConfigOp,
-  restoreReplayStateForSeekOp,
   syncReplayControlsUiOp,
   teardownReplaySurfacesOp,
   updateReplayDialogCanvasSizeOp,
 } from './replay-seek-ops';
 import { ReplayStrokeAnimator } from './replay-stroke-animator';
 import { mountReplayDialogOp } from './replay-ui-builder';
+import type { LogicalDirtyBounds, RippleEffect } from './stack-types';
 import { StickerLayerManager } from './sticker-layer';
-import type { ActiveStrokeState } from './stroke-executor';
+import type { ActiveStrokeState } from './stroke-dab-stepper';
 import { WetTilePool } from './wet-tile-pool';
-
-export {
-  computeReplayDurationMs,
-  MAX_RLE_CHECKPOINTS,
-  REPLAY_BASE_STEP_MS,
-  REPLAY_MAX_DURATION_MS,
-  REPLAY_MIN_DURATION_MS,
-};
-
-const REPLAY_MAX_DISPLAY_DIM = 1200;
 
 export type ReplaySpeed = 1 | 2 | 4;
 
@@ -155,6 +141,7 @@ export class ReplayPlayer {
   private seekingInFlight = false;
   private pendingSeekIndex: number | null = null;
   private unbindResizeListeners: (() => void) | null = null;
+  private readonly driverHost: ReplayFrameDriverHost;
   private onWindowResize = () => {
     if (!this.dialog.open) return;
     updateReplayDialogCanvasSizeOp(this.card, this.replayCanvas, this.logicalWidth, this.logicalHeight);
@@ -197,6 +184,61 @@ export class ReplayPlayer {
     this.coloring.setOnCrispRefresh(() => {
       if (!this.playing && this.dialog.open) this.renderFrame();
     });
+    this.driverHost = {
+      dialog: this.dialog,
+      card: this.card,
+      replayCanvas: this.replayCanvas,
+      registry: this.registry,
+      wetPool: this.wetPool,
+      coloring: this.coloring,
+      stickers: this.stickers,
+      customPatternTiles: this.customPatternTiles,
+      customPatternAssets: this.customPatternAssets,
+      strokeAnimator: this.strokeAnimator,
+      ripples: this.ripples,
+      layers: this.layers,
+      layerCtxs: this.layerCtxs,
+      layerVisible: this.layerVisible,
+      layerOpacity: this.layerOpacity,
+      layerBlendMode: this.layerBlendMode,
+      checkpoints: this.checkpoints,
+      getCommands: () => this.commands,
+      getCursor: () => this.cursor,
+      setCursor: (c) => (this.cursor = c),
+      isPlaying: () => this.playing,
+      setPlaying: (p) => (this.playing = p),
+      getSpeed: () => this.speed,
+      getCheckpointStride: () => this.checkpointStride,
+      getOpenSeq: () => this.openSeq,
+      getSeekSeq: () => this.seekSeq,
+      bumpSeekSeq: () => ++this.seekSeq,
+      getLastTickMs: () => this.lastTickMs,
+      setLastTickMs: (ms) => (this.lastTickMs = ms),
+      getStepAccumMs: () => this.stepAccumMs,
+      setStepAccumMs: (ms) => (this.stepAccumMs = ms),
+      isSteppingAsync: () => this.steppingAsync,
+      setSteppingAsync: (v) => (this.steppingAsync = v),
+      isSeekingInFlight: () => this.seekingInFlight,
+      getInitialDims: () => ({ width: this.initialWidth, height: this.initialHeight }),
+      getLogicalDims: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
+      setLogicalAndDisplayDims: (lw, lh, dw, dh) => {
+        [this.logicalWidth, this.logicalHeight, this.displayWidth, this.displayHeight] = [lw, lh, dw, dh];
+      },
+      clearPreviewScratch: () => {
+        this.previewScratchCanvas = null;
+        this.previewScratchCtx = null;
+      },
+      getInitialPaperId: () => this.initialPaperId,
+      getActivePaper: () => this.activePaper,
+      setActivePaper: (p) => (this.activePaper = p),
+      getInitialColoringPageId: () => this.initialColoringPageId,
+      getInitialColoringLayout: () => this.initialColoringLayout,
+      getAnimatorDeps: () => this.getAnimatorDeps(),
+      pause: (skip) => this.pause(skip),
+      scheduleNextTick: () => this.scheduleNextTick(),
+      renderFrame: (rect, fast) => this.renderFrame(rect, fast),
+      syncControlsUi: () => this.syncControlsUi(),
+    };
   }
 
   setColoringCacheStore(store: ColoringCacheStore | null): void {
@@ -275,7 +317,7 @@ export class ReplayPlayer {
     }
     this.commands = [...replay.commands];
     this.cursor = 0;
-    this.checkpoints = [];
+    this.checkpoints.length = 0;
     this.checkpointStride =
       this.commands.length < 20
         ? Number.MAX_SAFE_INTEGER
@@ -316,7 +358,7 @@ export class ReplayPlayer {
     this.teardownSurfaces();
     this.commands = [];
     this.cursor = 0;
-    this.checkpoints = [];
+    this.checkpoints.length = 0;
     if (this.unbindResizeListeners) {
       this.unbindResizeListeners();
       this.unbindResizeListeners = null;
@@ -382,7 +424,7 @@ export class ReplayPlayer {
       while (nextTarget !== null && seq === this.openSeq) {
         const clamped = Math.max(0, Math.min(this.commands.length, Math.round(nextTarget)));
         this.pendingSeekIndex = null;
-        await this.performSeek(clamped);
+        await performReplaySeekDriverOp(this.driverHost, clamped);
         if (seq !== this.openSeq) break;
         nextTarget = this.pendingSeekIndex;
       }
@@ -402,168 +444,11 @@ export class ReplayPlayer {
   getBackingStoreBytes = () =>
     this.registry.getOwnBytes() + this.wetPool.getBackingStoreBytes() + this.stickers.getBackingStoreBytes();
 
-  private async stepColoringCommand(
-    pageId: string | null,
-    seq: number,
-    expectedSeekSeq = this.seekSeq
-  ): Promise<boolean> {
-    try {
-      await this.coloring.loadPage(pageId, this.registry, this.logicalWidth, this.logicalHeight);
-    } catch {
-      this.coloring.clear(this.registry);
-    }
-    if (seq !== this.openSeq || expectedSeekSeq !== this.seekSeq) return false;
-    this.cursor += 1;
-    this.maybeCaptureCheckpoint(this.cursor);
-    return true;
-  }
-
-  private async performSeek(targetCursor: number): Promise<void> {
-    const seq = this.openSeq;
-    const mySeekSeq = ++this.seekSeq;
-    const dirtyDry = this.strokeAnimator.hasDirtyDryLayer();
-    this.strokeAnimator.dispose();
-    if (!dirtyDry && targetCursor === this.cursor) {
-      this.ripples.length = 0;
-      this.renderFrame();
-      this.syncControlsUi();
-      return;
-    }
-
-    const nearestCp = this.findNearestCheckpoint(targetCursor);
-    if (
-      dirtyDry ||
-      targetCursor < this.cursor ||
-      (nearestCp !== null && nearestCp.commandCursor > this.cursor)
-    ) {
-      const restored = await restoreReplayStateForSeekOp({
-        cp: nearestCp,
-        initialWidth: this.initialWidth,
-        initialHeight: this.initialHeight,
-        initialPaperId: this.initialPaperId,
-        initialColoringPageId: this.initialColoringPageId,
-        initialColoringLayout: this.initialColoringLayout,
-        forceReloadColoring: this.commands.some(
-          (c) => c.kind === 'remap_artboard' || c.kind === 'set_coloring'
-        ),
-        logicalWidth: this.logicalWidth,
-        logicalHeight: this.logicalHeight,
-        applyResize: (w, h) => this.applyReplayResize(w, h, undefined, false),
-        isStale: () => seq !== this.openSeq || mySeekSeq !== this.seekSeq,
-        layerCtxs: this.layerCtxs,
-        layerVisible: this.layerVisible,
-        layerOpacity: this.layerOpacity,
-        layerBlendMode: this.layerBlendMode,
-        stickers: this.stickers,
-        coloring: this.coloring,
-        registry: this.registry,
-        ripples: this.ripples,
-      });
-      if (restored.aborted) return;
-      if (restored.activePaper) this.activePaper = restored.activePaper;
-      if (restored.cursor !== undefined) this.cursor = restored.cursor;
-    }
-
-    while (this.cursor < targetCursor) {
-      if (seq !== this.openSeq || mySeekSeq !== this.seekSeq) return;
-      const cmd = this.commands[this.cursor];
-      if (!cmd) break;
-      if (cmd.kind === 'set_coloring') {
-        if (!(await this.stepColoringCommand(cmd.pageId, seq, mySeekSeq))) return;
-      } else {
-        this.executeSyncCommand(cmd, false);
-      }
-    }
-
-    if (seq !== this.openSeq || mySeekSeq !== this.seekSeq) return;
-    this.ripples.length = 0;
-    this.renderFrame();
-    this.syncControlsUi();
-  }
-
-  private applyReplayResize(
-    width: number,
-    height: number,
-    remap?: RemapArtboardCommand,
-    preservePixels = true
-  ): void {
-    this.previewScratchCanvas = null;
-    this.previewScratchCtx = null;
-    const sized = applyReplayResizeOp({
-      width,
-      height,
-      maxDisplayDim: REPLAY_MAX_DISPLAY_DIM,
-      preservePixels,
-      remap,
-      registry: this.registry,
-      coloring: this.coloring,
-      stickers: this.stickers,
-      layers: this.layers,
-      layerCtxs: this.layerCtxs,
-      replayCanvas: this.replayCanvas,
-      card: this.card,
-    });
-    this.logicalWidth = sized.logicalWidth;
-    this.logicalHeight = sized.logicalHeight;
-    this.displayWidth = sized.displayWidth;
-    this.displayHeight = sized.displayHeight;
-  }
-
-  private executeSyncCommand(cmd: StudioCommand, emitRipples = true): void {
-    executeReplaySyncCommandOp({
-      cmd,
-      emitRipples,
-      ripples: this.ripples,
-      registry: this.registry,
-      wetPool: this.wetPool,
-      coloring: this.coloring,
-      stickers: this.stickers,
-      customPatternTiles: this.customPatternTiles,
-      customPatternAssets: this.customPatternAssets,
-      layers: this.layers,
-      layerCtxs: this.layerCtxs,
-      layerVisible: this.layerVisible,
-      layerOpacity: this.layerOpacity,
-      layerBlendMode: this.layerBlendMode,
-      getLogicalSize: () => ({ width: this.logicalWidth, height: this.logicalHeight }),
-      getInitialPaper: () => this.initialPaperId,
-      getInitialColoringPageId: () => this.initialColoringPageId,
-      setActivePaper: (paperId) => (this.activePaper = paperId),
-      remapArtboard: (remap) => this.applyReplayResize(remap.width, remap.height, remap, true),
-    });
-    this.cursor += 1;
-    this.maybeCaptureCheckpoint(this.cursor);
-  }
-
-  private maybeCaptureCheckpoint(commandCursor: number): void {
-    if (commandCursor <= 0 || commandCursor % this.checkpointStride !== 0) return;
-    if (this.checkpoints.length >= MAX_RLE_CHECKPOINTS) return;
-    if (this.checkpoints.some((cp) => cp.commandCursor === commandCursor)) return;
-    this.checkpoints.push(
-      captureReplayCheckpointData({
-        commandCursor,
-        paperId: this.activePaper,
-        coloring: this.coloring,
-        stickers: this.stickers,
-        layerCtxs: this.layerCtxs,
-        logicalWidth: this.logicalWidth,
-        logicalHeight: this.logicalHeight,
-        layerVisible: this.layerVisible,
-        layerOpacity: this.layerOpacity,
-        layerBlendMode: this.layerBlendMode,
-      })
-    );
-  }
-
-  private findNearestCheckpoint(targetCursor: number): ReplayCheckpointData | null {
-    return findNearestReplayCheckpointOp(this.checkpoints, targetCursor);
-  }
-
   private scheduleNextTick(): void {
     if (this.rafId !== null || !this.playing) return;
     this.rafId = requestAnimationFrame((now) => {
       this.rafId = null;
-      void this.handleAnimationFrame(now);
+      void driveReplayAnimationFrameOp(this.driverHost, now);
     });
   }
 
@@ -586,103 +471,6 @@ export class ReplayPlayer {
       logicalWidth: this.logicalWidth,
       logicalHeight: this.logicalHeight,
     };
-  }
-
-  private async handleAnimationFrame(now: number): Promise<void> {
-    if (!this.playing || !this.dialog.open) return;
-    if (this.steppingAsync || this.seekingInFlight) {
-      this.lastTickMs = now;
-      this.scheduleNextTick();
-      return;
-    }
-
-    const total = this.commands.length;
-    if (total === 0 || this.cursor >= total) {
-      this.pause();
-      return;
-    }
-
-    const totalDurationMs = computeReplayDurationMs(total, this.speed);
-    const intervalMs = Math.max(1, totalDurationMs / total);
-    const dt = Math.min(100, Math.max(0, now - this.lastTickMs));
-    this.lastTickMs = now;
-    this.stepAccumMs += dt;
-
-    const frameStartMs = performance.now();
-    const seq = this.openSeq;
-    let frameDirtyBounds: LogicalDirtyBounds | null = null;
-    let allowDirtyClip = true;
-    const mergeDirty = (next: LogicalDirtyBounds | null) => {
-      if (!allowDirtyClip) return;
-      if (!next) {
-        allowDirtyClip = false;
-        frameDirtyBounds = null;
-        return;
-      }
-      frameDirtyBounds = mergeLogicalDirtyBounds(frameDirtyBounds, next);
-    };
-
-    if (this.strokeAnimator.isActive()) {
-      const res = this.strokeAnimator.advance(this.stepAccumMs);
-      mergeDirty(res.dirtyBounds);
-      this.stepAccumMs = 0;
-      if (res.done) {
-        this.cursor += 1;
-        this.maybeCaptureCheckpoint(this.cursor);
-        this.stepAccumMs += res.overflowMs;
-      }
-    }
-
-    while (!this.strokeAnimator.isActive() && this.cursor < total && this.playing) {
-      const nextCmd = this.commands[this.cursor];
-      if (!nextCmd) break;
-      if (nextCmd.kind === 'stroke' && nextCmd.points.length >= 2) {
-        this.strokeAnimator.begin(nextCmd, this.getAnimatorDeps(), this.speed, total);
-        if (this.strokeAnimator.isActive()) {
-          const stepMs = Math.max(16, this.stepAccumMs);
-          this.stepAccumMs = 0;
-          const res = this.strokeAnimator.advance(stepMs);
-          mergeDirty(res.dirtyBounds);
-          if (res.done) {
-            this.cursor += 1;
-            this.maybeCaptureCheckpoint(this.cursor);
-            this.stepAccumMs += res.overflowMs;
-            if (this.stepAccumMs > 0 && performance.now() - frameStartMs <= 12) continue;
-          }
-          break;
-        }
-      }
-      const stepWaitMs = Math.min(intervalMs, 420 / Math.max(1, this.speed));
-      if (this.stepAccumMs < stepWaitMs) break;
-      this.stepAccumMs -= stepWaitMs;
-      mergeDirty(null);
-      if (nextCmd.kind === 'set_coloring') {
-        this.steppingAsync = true;
-        const stepSeekSeq = this.seekSeq;
-        let ok = false;
-        try {
-          ok = await this.stepColoringCommand(nextCmd.pageId, seq, stepSeekSeq);
-        } finally {
-          if (seq === this.openSeq) this.steppingAsync = false;
-        }
-        if (!ok || !this.playing || stepSeekSeq !== this.seekSeq) break;
-      } else {
-        this.executeSyncCommand(nextCmd);
-      }
-      if (performance.now() - frameStartMs > 12) break;
-    }
-
-    if (seq !== this.openSeq) return;
-    const finished = this.cursor >= total;
-    if (finished) {
-      this.playing = false;
-      this.ripples.length = 0;
-    }
-    this.renderFrame(finished ? null : frameDirtyBounds, !finished);
-    this.syncControlsUi();
-
-    if (finished) return;
-    this.scheduleNextTick();
   }
 
   private renderFrame(dirtyRect: LogicalDirtyBounds | null = null, fastPreview = false): void {

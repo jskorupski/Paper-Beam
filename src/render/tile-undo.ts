@@ -14,7 +14,7 @@ import type {
 } from '../core/types';
 import type { ExpandedArtboardLayout } from '../core/viewport-canvas-math';
 import { coloringPlacementsEqual } from './coloring-rasterizer';
-import type { RotationOriginSnapshot } from './rotation-expansion';
+import type { RotationOriginSnapshot } from './rotation-snapshot';
 import type { TileBounds, TileCoord } from './tile-store';
 
 export const UNDO_TILE_SIZE = WET_TILE_SIZE;
@@ -96,7 +96,7 @@ export function disposeTileUndoScratch(): void {
 }
 
 /** Returns a deep copy of layer metadata and L3 sticker transforms for undo boundaries. */
-export function cloneUndoScene(scene: UndoSceneSnapshot): UndoSceneSnapshot {
+function cloneUndoScene(scene: UndoSceneSnapshot): UndoSceneSnapshot {
   return {
     paperId: scene.paperId,
     coloringPageId: scene.coloringPageId,

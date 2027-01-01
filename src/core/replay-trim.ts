@@ -229,7 +229,7 @@ export function trimReplayAfterFullClear(
   };
 }
 
-function isVisualDrawingCommand(cmd: StudioCommand): boolean {
+export function isVisualDrawingCommand(cmd: StudioCommand): boolean {
   return (
     (cmd.kind === 'stroke' && cmd.tool !== 'eraser') ||
     cmd.kind === 'fill' ||

@@ -1,7 +1,7 @@
 import { computeSmudgeTransferAlpha } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
+import type { RegionClipMask } from '../core/region-mask';
 import type { SampledDab } from '../core/spline';
-import type { RegionClipMask } from './coloring-layer-controller';
 
 export const MAX_SMUDGE_RADIUS_PX = 48;
 const SMUDGE_CENTER = MAX_SMUDGE_RADIUS_PX;

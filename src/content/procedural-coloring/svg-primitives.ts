@@ -239,3 +239,60 @@ export function svgToadstool(cx: number, groundY: number, scale = 1, spots = tru
   }
   return parts.join('');
 }
+
+export function svgSunWithRays(
+  cx: number,
+  cy: number,
+  r: number,
+  rayCount = 8,
+  innerPad = 14,
+  outerPad = 38
+): string {
+  const parts: string[] = [svgCircle(cx, cy, r)];
+  for (let i = 0; i < rayCount; i++) {
+    const a = (i * Math.PI * 2) / rayCount;
+    const x1 = cx + Math.cos(a) * (r + innerPad);
+    const y1 = cy + Math.sin(a) * (r + innerPad);
+    const x2 = cx + Math.cos(a) * (r + outerPad);
+    const y2 = cy + Math.sin(a) * (r + outerPad);
+    parts.push(svgPath(`M${round1(x1)} ${round1(y1)} L${round1(x2)} ${round1(y2)}`, 'none'));
+  }
+  return parts.join('');
+}
+
+const KELP_STYLE = {
+  landscape: { hb: 18, c1: 38, c2x: 12, c2y: 45, c3x: 34, c3y: 35, c4x: 32, c4y: 15 },
+  portrait: { hb: 16, c1: 34, c2x: 10, c2y: 42, c3x: 30, c3y: 34, c4x: 28, c4y: 14 },
+  adaptive: { hb: 16, c1: 34, c2x: 10, c2y: 38, c3x: 30, c3y: 30, c4x: 28, c4y: 12 },
+} as const;
+
+export function svgKelpFrond(
+  baseX: number,
+  baseY: number,
+  height: number,
+  lean: number,
+  style: keyof typeof KELP_STYLE = 'landscape'
+): string {
+  const k = KELP_STYLE[style];
+  const topY = baseY - height;
+  const midY = baseY - height * 0.52;
+  return svgPath(
+    `M${round1(baseX - k.hb)} ${round1(baseY)} ` +
+      `C${round1(baseX - k.c1 + lean * 0.4)} ${round1(midY)} ${round1(baseX - k.c2x + lean)} ${round1(topY + k.c2y)} ${round1(baseX + lean)} ${round1(topY)} ` +
+      `C${round1(baseX + k.c3x + lean)} ${round1(topY + k.c3y)} ${round1(baseX + k.c4x + lean * 0.5)} ${round1(midY + k.c4y)} ${round1(baseX + k.hb)} ${round1(baseY)} Z`
+  );
+}
+
+export function svgHorizonBand(w: number, h: number, baseY: number, amp: number, peaks = 2): string {
+  const x0 = -24;
+  const x1 = w + 24;
+  const segW = (x1 - x0) / peaks;
+  let d = `M${x0} ${round1(baseY)}`;
+  for (let i = 0; i < peaks; i++) {
+    const cx = x0 + segW * (i + 0.5);
+    const ex = x0 + segW * (i + 1);
+    const dir = i % 2 === 0 ? -1 : 1;
+    d += ` Q${round1(cx)} ${round1(baseY + dir * amp)} ${round1(ex)} ${round1(baseY)}`;
+  }
+  return svgPath(`${d} V${h + 24} H${x0} Z`);
+}

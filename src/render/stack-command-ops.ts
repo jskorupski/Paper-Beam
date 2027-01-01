@@ -1,4 +1,4 @@
-import type { CommandHistory } from '../core/command-log';
+import type { CommandHistory, LayerCheckpointRgba } from '../core/command-log';
 import { MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
 import type {
   BrushEdgeMode,
@@ -27,31 +27,23 @@ import {
   getReplayMaxLayer,
   placeStickerOp,
   resolvePatternTileCanvas,
-  restoreCommandsWithCheckpoint,
   runReplaySequence,
 } from './command-runner';
-import type { RippleEffect } from './display-compositor';
-import {
-  type captureLayerCheckpointData,
-  executeBucketFillOp,
-  executeFoldCutoutOp,
-  executeShapeOp,
-  loadColoringPageOp,
-} from './layer-ops';
+import { executeBucketFillOp, executeFoldCutoutOp, executeShapeOp, loadColoringPageOp } from './layer-ops';
 import {
   type ActiveStrokeUndoSession,
   releaseDryBackupSurfaces,
   restoreDryStrokeFromBackupTiles,
 } from './stack-tile-ops';
+import type { RippleEffect } from './stack-types';
 import type { StickerLayerManager } from './sticker-layer';
+import { type ActiveStrokeState, stampActiveStrokeDab } from './stroke-dab-stepper';
 import {
-  type ActiveStrokeState,
   advanceActiveStrokeSegments,
   buildStrokeCommandFromActive,
   commitActiveStrokeWetTiles,
   createActiveStrokeState,
   resolvePendingNoSpillStrokeLock,
-  stampActiveStrokeDab,
 } from './stroke-executor';
 import { restoreCompressedUndoTiles } from './tile-undo';
 import type { WetTilePool } from './wet-tile-pool';
@@ -77,7 +69,7 @@ export interface StackCommandOpsHost {
   currentTier: StudioTier;
   layerVisible?: readonly boolean[];
   layerHasPixels?: boolean[];
-  readonly captureCheckpoint?: (layerIndex: number) => ReturnType<typeof captureLayerCheckpointData>;
+  readonly captureCheckpoint?: (layerIndex: number) => LayerCheckpointRgba | null;
   executeCommand: (cmd: StudioCommand) => void;
 }
 
@@ -420,17 +412,6 @@ export function stackClearAllOp(h: StackCommandOpsHost, tier: StudioTier): Studi
   };
   h.history.pushCommand(cmd, tier, () => null);
   return [cmd];
-}
-
-/** Falls back to command-history replay undo when tile-level undo stack has no entry. */
-export function stackUndoOp(
-  runnerHost: Parameters<typeof restoreCommandsWithCheckpoint>[0],
-  history: CommandHistory
-): boolean {
-  const step = history.stepUndo();
-  if (!step) return false;
-  restoreCommandsWithCheckpoint(runnerHost, history.getActiveCommands(), step.targetCursor, step.checkpoint);
-  return true;
 }
 
 /** Resets stack state and replays persisted commands to reconstruct an artwork from history. */

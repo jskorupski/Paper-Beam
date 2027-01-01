@@ -2,6 +2,7 @@ import { expandSymmetryPoint } from '../core/fold-math';
 import {
   decodeColoringInkAlpha,
   encodeColoringInkAlpha,
+  type RegionClipMask,
   type RegionIdMap,
   snapToNearestRegion,
 } from '../core/region-mask';
@@ -69,16 +70,7 @@ export function encodeLineArtCanvasAlphaRle(
   }
 }
 
-export interface RegionClipMask {
-  canvas: HTMLCanvasElement;
-  offsetX: number;
-  offsetY: number;
-  width: number;
-  height: number;
-  bytes?: number;
-  /** Present on transient multi-arm symmetry union masks (`'l2-sym-mask'*`) so strokes release them on end/cancel. */
-  surfaceId?: string;
-}
+export type { RegionClipMask };
 
 const REGION_MASK_LRU_CAP = 12;
 const MAX_REGION_MASK_BYTES = 16 * 1024 * 1024;

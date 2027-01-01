@@ -331,19 +331,17 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     const layersViewSrc = fs.readFileSync(path.join(repoRoot, 'src', 'ui', 'layers-popover-view.ts'), 'utf8');
     expect(layersViewSrc).toMatch(/btn-close-layers-popover[\s\S]*?#icon-check/);
 
-    for (const id of [
-      'btn-close-coloring-picker',
-      'btn-close-fold-studio',
-      'btn-close-pattern-studio',
-      'btn-close-install-help',
-    ]) {
+    for (const id of ['btn-close-coloring-picker']) {
       const btnMatch = indexHtml.match(new RegExp(`id="${id}"[\\s\\S]*?<\\/button>`));
       expect(btnMatch?.[0], `${id} uses #icon-close`).toContain('#icon-close');
     }
 
     for (const [rel, id] of [
-      ['src/ui/gallery-view.ts', 'btn-close-gallery'],
-      ['src/ui/parent-gate-modal.ts', 'btn-close-parent-gate'],
+      ['src/ui/studio-dialog-shells.ts', 'btn-close-fold-studio'],
+      ['src/ui/studio-dialog-shells.ts', 'btn-close-pattern-studio'],
+      ['src/ui/studio-dialog-shells.ts', 'btn-close-install-help'],
+      ['src/ui/gallery-shell-and-toast.ts', 'btn-close-gallery'],
+      ['src/ui/parent-gate-view.ts', 'btn-close-parent-gate'],
       ['src/render/replay-ui-builder.ts', 'btn-close-replay'],
     ] as const) {
       const src = fs.readFileSync(path.join(repoRoot, rel), 'utf8');

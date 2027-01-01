@@ -1,15 +1,14 @@
-import type { CommandHistory } from '../core/command-log';
+import type { CommandHistory, LayerCheckpointRgba } from '../core/command-log';
 import { MAX_ACTIVE_RIPPLES } from '../core/constants';
 import { releaseFloodScratch } from '../core/flood-scratch';
 import type { RegionIdMap } from '../core/region-mask';
-import { compressRgba32, disposeRleScratch, encodeBlankRle } from '../core/rle-codec';
+import { disposeRleScratch } from '../core/rle-codec';
 import type {
   FillCommand,
   FoldCutOp,
   FoldMode,
   LayerBlendMode,
   PatternFillCommand,
-  RleLayerCheckpoint,
   ShapeCommand,
   ShapeKind,
   ShapeStyleMode,
@@ -31,10 +30,10 @@ import {
   compositeDisplayFrame,
   type DisplayCompositeInput,
   disposeStarryInkTintCache,
-  type RippleEffect,
 } from './display-compositor';
 import { disposePaperTextureCaches } from './paper-textures';
 import { applyPatternBucketFill } from './pattern-renderer';
+import type { RippleEffect } from './stack-types';
 import { disposeTileStoreScratch } from './tile-store';
 import { disposeTileUndoScratch } from './tile-undo';
 import { disposeWatercolorWorkScratches } from './watercolor-compositor';
@@ -216,36 +215,6 @@ async function canvasToThumbnailArrayBuffer(canvas: HTMLCanvasElement): Promise<
 }
 
 /**
- * Generates Safari-safe `ArrayBuffer` thumbnail + composite PNG payloads and tears down temporary buffers.
- */
-export async function captureArtworkSnapshotBuffers(
-  displayCanvas: HTMLCanvasElement,
-  maxThumbWidth = 360
-): Promise<{ thumbnailBytes: ArrayBuffer; compositeBytes: ArrayBuffer } | null> {
-  if (displayCanvas.width === 0 || displayCanvas.height === 0) return null;
-  const ratio = Math.min(1, maxThumbWidth / displayCanvas.width);
-  const tw = Math.max(64, Math.round(displayCanvas.width * ratio));
-  const th = Math.max(48, Math.round(displayCanvas.height * ratio));
-  const thumbCanvas = document.createElement('canvas');
-  thumbCanvas.width = tw;
-  thumbCanvas.height = th;
-  const tCtx = thumbCanvas.getContext('2d');
-  if (!tCtx) return null;
-
-  try {
-    tCtx.drawImage(displayCanvas, 0, 0, tw, th);
-    const [thumbnailBytes, compositeBytes] = await Promise.all([
-      canvasToThumbnailArrayBuffer(thumbCanvas),
-      Promise.resolve(new ArrayBuffer(0)),
-    ]);
-    return { thumbnailBytes, compositeBytes };
-  } finally {
-    thumbCanvas.width = 0;
-    thumbCanvas.height = 0;
-  }
-}
-
-/**
  * Renders a clean 1x unzoomed logical artboard (zero desk-mat bars, zero transient UI overlays)
  * onto an offscreen canvas and generates thumbnail + full composite PNG ArrayBuffers.
  */
@@ -308,131 +277,6 @@ export async function captureCleanSnapshotBuffersOp(
   }
 }
 
-export function captureLayerCheckpointData(
-  ctx: CanvasRenderingContext2D | undefined,
-  layerIndex: number,
-  width: number,
-  height: number,
-  allLayerCtxs?: readonly CanvasRenderingContext2D[]
-): {
-  layerIndex: number;
-  width: number;
-  height: number;
-  rgba: Uint32Array;
-  extraLayers?: Array<{ layerIndex: number; rgba: Uint32Array }>;
-} | null {
-  if (!ctx) return null;
-  const readback = document.createElement('canvas');
-  readback.width = width;
-  readback.height = height;
-  const rCtx = readback.getContext('2d', { willReadFrequently: true });
-  const readLayer = (src: CanvasRenderingContext2D): Uint32Array => {
-    if (!rCtx || !src.canvas || src.canvas.width === 0 || src.canvas.height === 0) {
-      return new Uint32Array(src.getImageData(0, 0, width, height).data.buffer);
-    }
-    rCtx.clearRect(0, 0, width, height);
-    rCtx.drawImage(src.canvas, 0, 0);
-    return new Uint32Array(rCtx.getImageData(0, 0, width, height).data.buffer);
-  };
-
-  try {
-    const rgba = readLayer(ctx);
-    let extraLayers: Array<{ layerIndex: number; rgba: Uint32Array }> | undefined;
-    if (allLayerCtxs && allLayerCtxs.length > 1) {
-      extraLayers = [];
-      for (let i = 0; i < allLayerCtxs.length; i++) {
-        if (i === layerIndex) continue;
-        const otherCtx = allLayerCtxs[i];
-        if (!otherCtx) continue;
-        extraLayers.push({ layerIndex: i, rgba: readLayer(otherCtx) });
-      }
-    }
-    return { layerIndex, width, height, rgba, extraLayers };
-  } finally {
-    readback.width = 0;
-    readback.height = 0;
-  }
-}
-
-export function captureDirtyLayersRleCheckpoint(params: {
-  commandCursor: number;
-  primaryLayerIndex: number;
-  width: number;
-  height: number;
-  layerCtxs: readonly CanvasRenderingContext2D[];
-  dirtyLayers: ReadonlySet<number>;
-  paintedLayers: ReadonlySet<number>;
-  prevCheckpoint: RleLayerCheckpoint | null;
-}): RleLayerCheckpoint | null {
-  const {
-    commandCursor,
-    primaryLayerIndex,
-    width,
-    height,
-    layerCtxs,
-    dirtyLayers,
-    paintedLayers,
-    prevCheckpoint,
-  } = params;
-  if (!layerCtxs[primaryLayerIndex]) return null;
-
-  const findPrevRle = (idx: number): Uint8Array | null => {
-    if (!prevCheckpoint || prevCheckpoint.width !== width || prevCheckpoint.height !== height) return null;
-    if (prevCheckpoint.layerIndex === idx) return prevCheckpoint.rleBytes;
-    return prevCheckpoint.extraLayers?.find((e) => e.layerIndex === idx)?.rleBytes ?? null;
-  };
-
-  let readback: HTMLCanvasElement | null = null;
-  let rCtx: CanvasRenderingContext2D | null = null;
-  const encodeLayer = (idx: number): Uint8Array => {
-    const isDirty = dirtyLayers.has(idx);
-    if (!isDirty) {
-      const reused = findPrevRle(idx);
-      if (reused) return reused;
-      if (!paintedLayers.has(idx)) {
-        return encodeBlankRle(width * height);
-      }
-    }
-    const ctx = layerCtxs[idx];
-    if (!ctx) return encodeBlankRle(width * height);
-    if (!readback) {
-      readback = document.createElement('canvas');
-      readback.width = width;
-      readback.height = height;
-      rCtx = readback.getContext('2d', { willReadFrequently: true });
-    }
-    if (rCtx && ctx.canvas && ctx.canvas.width > 0 && ctx.canvas.height > 0) {
-      rCtx.clearRect(0, 0, width, height);
-      rCtx.drawImage(ctx.canvas, 0, 0);
-      return compressRgba32(new Uint32Array(rCtx.getImageData(0, 0, width, height).data.buffer));
-    }
-    return compressRgba32(new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer));
-  };
-
-  try {
-    const primaryRle = encodeLayer(primaryLayerIndex);
-    const extraLayers: Array<{ layerIndex: number; rleBytes: Uint8Array }> = [];
-    for (let i = 0; i < layerCtxs.length; i++) {
-      if (i === primaryLayerIndex) continue;
-      if (!dirtyLayers.has(i) && !paintedLayers.has(i) && !findPrevRle(i)) continue;
-      extraLayers.push({ layerIndex: i, rleBytes: encodeLayer(i) });
-    }
-    return {
-      commandCursor,
-      layerIndex: primaryLayerIndex,
-      width,
-      height,
-      rleBytes: primaryRle,
-      extraLayers: extraLayers.length > 0 ? extraLayers : undefined,
-    };
-  } finally {
-    if (readback) {
-      (readback as HTMLCanvasElement).width = 0;
-      (readback as HTMLCanvasElement).height = 0;
-    }
-  }
-}
-
 function isDuplicatePatternRegionFill(
   history: CommandHistory,
   layerIndex: number,
@@ -489,7 +333,7 @@ export function executeBucketFillOp(params: {
   ripples: RippleEffect[];
   resolvePatternTile: (patternId: string) => HTMLCanvasElement | null;
   onBeforeCommit?: () => void;
-  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
+  captureCheckpoint?: () => LayerCheckpointRgba | null;
 }): FillCommand | PatternFillCommand | null {
   if (!params.layerCtx) return null;
   const activeRegionMap = params.coloring.getActiveRegionMapForFill();
@@ -578,7 +422,7 @@ export function executeBucketFillOp(params: {
   return cmd;
 }
 
-export function buildShapeCommandOp(
+function buildShapeCommandOp(
   id: number,
   layerIndex: number,
   shapeKind: ShapeKind,
@@ -643,7 +487,7 @@ export function executeShapeOp(params: {
   activeLayerIndex: number;
   history: CommandHistory;
   executeCommand: (cmd: StudioCommand) => void;
-  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
+  captureCheckpoint?: () => LayerCheckpointRgba | null;
 }): ShapeCommand {
   const cmd = buildShapeCommandOp(
     params.history.allocateCommandId(),
@@ -679,7 +523,7 @@ export function executeFoldCutoutOp(params: {
   logicalHeight: number;
   history: CommandHistory;
   executeCommand: (cmd: StudioCommand) => void;
-  captureCheckpoint?: () => ReturnType<typeof captureLayerCheckpointData>;
+  captureCheckpoint?: () => LayerCheckpointRgba | null;
 }): StampCutoutCommand {
   const cmd: StampCutoutCommand = {
     kind: 'stamp_cutout',

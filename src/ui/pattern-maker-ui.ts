@@ -15,6 +15,7 @@ import {
   isLightSwatchHex,
   prepDialogReturn,
 } from './a11y-focus-helpers';
+import { ensurePatternStudioDialogShell } from './studio-dialog-shells';
 
 const TILING_META: Record<PatternTilingMode, { label: string; short: string; icon: string }> = {
   grid: { label: 'Grid Pattern Tiling', short: 'Grid', icon: '#icon-sym-quad' },
@@ -91,6 +92,7 @@ export class PatternStudioModal {
     this.onTapFeedback = callbacks.onTapFeedback;
     this.onDrawFeedback = callbacks.onDrawFeedback;
 
+    ensurePatternStudioDialogShell();
     const dlg = document.getElementById('pattern-studio-dialog');
     const drawCanvas = document.getElementById('pattern-draw-canvas');
     const previewCanvas = document.getElementById('pattern-tiled-preview');

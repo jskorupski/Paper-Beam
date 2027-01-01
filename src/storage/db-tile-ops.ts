@@ -7,8 +7,8 @@ import type {
   StoredArtworkMeta,
   StoredTileRecord,
   StudioCommand,
+  TileCoord,
 } from '../core/types';
-import type { TileCoord } from '../render/tile-store';
 import { encodeStoredCommand, type StoredCommandEnvelope } from './db-command-codec';
 
 export interface ArtworkFastBundle {
@@ -89,7 +89,7 @@ export function artworkCommandRange(artworkId: string, startSeq = 0): IDBKeyRang
   return IDBKeyRange.bound([artworkId, startSeq], [artworkId, Number.MAX_SAFE_INTEGER]);
 }
 
-function emptyArrayBuffer(): ArrayBuffer {
+export function emptyArrayBuffer(): ArrayBuffer {
   return new ArrayBuffer(0);
 }
 

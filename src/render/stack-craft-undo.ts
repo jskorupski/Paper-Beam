@@ -10,8 +10,8 @@ import {
   stackStampCutoutOp,
   stackTransformStickerOp,
 } from './stack-command-ops';
-import type { StackInternalState } from './stack-host-builders';
 import { commitUndoCoordsDeltaOp, dryBackupSurfaceId, getFillTouchedUndoCoords } from './stack-tile-ops';
+import type { StackInternalState } from './stack-types';
 import { recordSceneOnlyUndoWithCtx, type StackMutationCtx } from './stack-undo-wrappers';
 import {
   type CompressedUndoTile,
@@ -50,7 +50,7 @@ export type PlaceShapeArgs = [
 ];
 
 /** Collects deduplicated CoW tile coordinates covering all symmetry copies of a stamped shape. */
-export function getShapeSymmetryUndoCoords(
+function getShapeSymmetryUndoCoords(
   args: PlaceShapeArgs,
   layerIndex: number,
   width: number,
@@ -217,7 +217,7 @@ export function stackEndShapeTrail(
 }
 
 /** Finalizes a shape trail, committing any pending rotation BEFORE trail commands in history. */
-export function stackEndShapeTrailWithRotation(
+function stackEndShapeTrailWithRotation(
   c: StackMutationCtx,
   session: ShapeTrailUndoSession,
   tier: T.StudioTier,
@@ -390,7 +390,7 @@ export function stackPlaceShapeWithUndo(c: StackMutationCtx, args: PlaceShapeArg
 }
 
 /** Applies a solid, glitter, or pattern bucket fill with tight CoW tile undo capture. */
-export function stackBucketFillWithUndo(
+function stackBucketFillWithUndo(
   c: StackMutationCtx,
   x: number,
   y: number,

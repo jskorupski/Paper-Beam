@@ -1,10 +1,11 @@
 import { getMarkerGlazePasses, getWetCommitAlpha, getWetCompositeOp } from '../core/brush-math';
 import { expandSymmetryPoint } from '../core/fold-math';
+import type { RegionClipMask } from '../core/region-mask';
 import type { BrushEdgeMode, BrushToolId, QuantizedPoint } from '../core/types';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
-import type { ColoringLayerController, RegionClipMask } from './coloring-layer-controller';
+import type { ColoringLayerController } from './coloring-layer-controller';
 import { compositePatternWetTiles } from './pattern-wet-compositor';
-import { type ActiveStrokeState, stampActiveStrokeDab } from './stroke-executor';
+import { type ActiveStrokeState, stampActiveStrokeDab } from './stroke-dab-stepper';
 import {
   clearWatercolorStrokeCache,
   compositeWatercolorTiles,

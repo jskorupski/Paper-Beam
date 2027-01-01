@@ -128,7 +128,7 @@ export function clearDeletedArtworkPrefsOp(prefs: StudioPreferences, id: string)
 }
 
 /** Resolves initial coloring sheet & layout for replay-fallback sheet reconstruction. */
-export function resolveReplayFallbackInitialColoring(
+function resolveReplayFallbackInitialColoring(
   replay: StoredArtworkReplay,
   meta: StoredArtworkMeta | null
 ): {

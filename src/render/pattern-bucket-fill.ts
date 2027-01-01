@@ -1,9 +1,8 @@
 import { COLORING_WALL_DILATE_PX, FREEHAND_GAP_CLOSE_ALPHA } from '../core/constants';
 import { whiteCompositeRgb } from '../core/flood-fill';
 import { ensureFloodScratch } from '../core/flood-scratch';
-import { type RegionIdMap, snapToNearestRegion } from '../core/region-mask';
+import { type RegionClipMask, type RegionIdMap, snapToNearestRegion } from '../core/region-mask';
 import type { PatternTilingMode } from '../core/types';
-import type { RegionClipMask } from './coloring-layer-controller';
 
 function hasNeighborRegion(
   ids: Uint8Array | Uint16Array,

@@ -9,15 +9,17 @@ import type {
   StudioPreferences,
 } from '../core/types';
 import { decodeStoredCommand, encodeStoredCommand, type StoredCommandEnvelope } from './db-command-codec';
-import { type ArtworkFastBundle, artworkCommandRange, artworkTileRange, runIdbTx } from './db-tile-ops';
+import {
+  type ArtworkFastBundle,
+  artworkCommandRange,
+  artworkTileRange,
+  emptyArrayBuffer,
+  runIdbTx,
+} from './db-tile-ops';
 
 interface ArtworkThumbnailRow {
   artworkId: string;
   thumbnailBytes: ArrayBuffer;
-}
-
-function emptyArrayBuffer(): ArrayBuffer {
-  return new ArrayBuffer(0);
 }
 
 /**

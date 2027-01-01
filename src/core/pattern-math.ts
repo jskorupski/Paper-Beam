@@ -1,7 +1,7 @@
-import { PATTERN_TILE_SIZE as CONST_PATTERN_TILE_SIZE, PATTERN_MAX_RADIUS } from './constants';
+import { PATTERN_MAX_RADIUS, PATTERN_TILE_SIZE } from './constants';
 import type { PatternTilingMode, StudioTier } from './types';
 
-export const PATTERN_TILE_SIZE = CONST_PATTERN_TILE_SIZE;
+export { PATTERN_TILE_SIZE };
 export const MAX_PATTERN_DAB_RADIUS_PX = PATTERN_MAX_RADIUS;
 
 export const PATTERN_TILING_BY_TIER: Record<StudioTier, readonly PatternTilingMode[]> = {
