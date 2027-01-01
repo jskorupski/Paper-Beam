@@ -1,3 +1,4 @@
+import { getColoringPageById } from '../../src/content/coloring';
 import { MAX_BACKING_STORE_BYTES } from '../../src/core/constants';
 import {
   dragStroke,
@@ -260,23 +261,46 @@ async function runSymmetryUndoCheck(
 }
 
 async function resolvePuppyEars(page: Page) {
-  const g = await page.evaluate(() => {
+  const dims = await page.evaluate(() => {
     const dbg = window.__STUDIO_DEBUG__;
     const sh = dbg?.getSheetClientRect?.();
     if (!dbg || !sh) return null;
     const { width: cw, height: ch } = dbg.getDimensions();
-    const isCanon = Math.abs(cw / Math.max(1, ch) - 4 / 3) <= 0.04;
-    const sc = isCanon ? Math.min(cw / 1600, ch / 1200) : Math.min((cw * 0.8) / 1600, (ch * 0.82) / 1200);
-    const [cx, cy] = [Math.round(cw * 0.5), isCanon ? ch * 0.5 : ch * 0.52];
-    const [lx, ly] = [Math.round(cx - 305 * sc), Math.round(cy - 85 * sc)];
-    const [rx, outL] = [2 * cx - lx, Math.round(cx - 460 * sc)];
-    const outR = 2 * cx - outL;
-    const regs = [lx, rx, outL, outR].map((x) => dbg.getColoringRegionAt(x, ly));
-    const pt = (x: number) => ({ x: sh.left + (x / cw) * sh.width, y: sh.top + (ly / ch) * sh.height });
-    return { lx, ly, rx, outL, outR, regs, earPt: pt(lx), outPt: pt(outL) };
+    return { cw, ch, sh };
   });
-  expect(g).not.toBeNull();
-  if (!g) throw new Error('Missing animals-puppy geometry');
+  expect(dims).not.toBeNull();
+  if (!dims) throw new Error('Missing animals-puppy dimensions');
+  const { cw, ch, sh } = dims;
+
+  const puppy = getColoringPageById('animals-puppy');
+  const svg = puppy?.composeAdaptiveSvg ? puppy.composeAdaptiveSvg(cw, ch) : '';
+  const matches = [
+    ...svg.matchAll(
+      /transform="translate\(\s*([+-]?\d*\.?\d+)\s+([+-]?\d*\.?\d+)\s*\)\s*scale\(\s*([+-]?\d*\.?\d+)\s*\)"/g
+    ),
+  ];
+  const last = matches[matches.length - 1];
+  expect(last, `Missing animals-puppy transform for ${cw}x${ch}`).toBeDefined();
+  const tx = Number(last?.[1] ?? 0);
+  const ty = Number(last?.[2] ?? 0);
+  const sc = Number(last?.[3] ?? 1);
+  const cx = Math.round(cw * 0.5);
+  const lx = Math.round(495 * sc + tx);
+  const ly = Math.round(515 * sc + ty);
+  const outL = Math.round(340 * sc + tx);
+  const rx = 2 * cx - lx;
+  const outR = 2 * cx - outL;
+
+  const regs = await page.evaluate(
+    ([x0, x1, x2, x3, y]) => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return [-1, -1, -1, -1];
+      return [x0, x1, x2, x3].map((x) => dbg.getColoringRegionAt(x, y));
+    },
+    [lx, rx, outL, outR, ly] as const
+  );
+  const pt = (x: number) => ({ x: sh.left + (x / cw) * sh.width, y: sh.top + (ly / ch) * sh.height });
+  const g = { lx, ly, rx, outL, outR, regs, earPt: pt(lx), outPt: pt(outL) };
   expect(Math.min(g.regs[0], g.regs[1])).toBeGreaterThan(0);
   expect(g.regs[0]).not.toBe(g.regs[1]);
   expect(g.regs[2]).not.toBe(g.regs[0]);

@@ -4,6 +4,7 @@ import { renderHeadAccessory, renderSideProp } from './accessories';
 import { renderBackdrop } from './backdrops';
 import { renderExtraNatureSubject } from './nature-extra';
 import type { ProceduralRecipeV1 } from './recipe';
+import type { BuiltProceduralScene } from './svg-bounds';
 import {
   P,
   PN,
@@ -72,12 +73,10 @@ function renderShellOrBellDetail(
   return parts.join('');
 }
 
-export function buildNatureOceanPage(
-  recipe: ProceduralRecipeV1,
-  prng: Prng
-): { title: string; svgBody: string; foregroundSvg: string; isWide: boolean } {
+export function buildNatureOceanPage(recipe: ProceduralRecipeV1, prng: Prng): BuiltProceduralScene {
   const backdropSvg = renderBackdrop(recipe.backdrop, recipe.complexity, prng);
   const parts: string[] = [];
+  const accentParts: string[] = [];
   const mood = pickFaceMood(recipe.seed, recipe.variant);
   const cx = 800;
   let headTopY = 260;
@@ -236,9 +235,9 @@ export function buildNatureOceanPage(
   }
 
   if (recipe.variant === 'swirl') {
-    parts.push(svgCircle(410, 395, 22), svgCircle(440, 345, 14), svgCircle(1190, 395, 22));
+    accentParts.push(svgCircle(410, 395, 22), svgCircle(440, 345, 14), svgCircle(1190, 395, 22));
   } else if (recipe.variant === 'playful') {
-    parts.push(svgStar(415, 395, 24), svgStar(1185, 395, 24));
+    accentParts.push(svgStar(415, 395, 24), svgStar(1185, 395, 24));
   }
 
   if (recipe.accessory !== 'none' && recipe.subject !== 'butterfly') {
@@ -246,17 +245,31 @@ export function buildNatureOceanPage(
       renderHeadAccessory(recipe.accessory, headX, headTopY, recipe.subject === 'snail' ? 0.72 : 0.85)
     );
   }
-  parts.push(renderSideProp(recipe.prop, propPos[0], propPos[1], recipe.complexity));
-  const foregroundSvg = parts.join('');
+  const heroSvg = parts.join('');
+  const sidePropSvg = renderSideProp(recipe.prop, propPos[0], propPos[1], recipe.complexity);
+  const accentSvg = accentParts.join('');
+  const foregroundSvg = heroSvg + accentSvg + sidePropSvg;
+  const grounded =
+    recipe.subject === 'snail' || recipe.subject === 'bronto_dino' || recipe.subject === 'bumblebee';
+  const propKind =
+    recipe.prop === 'bubble_wand' || recipe.prop === 'fish_friends' || recipe.prop === 'balloon'
+      ? 'floating'
+      : 'grounded';
 
   return {
     title: NATURE_TITLES[recipe.subject] ?? 'Nature Friend',
+    backdropSvg,
     svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${backdropSvg}${foregroundSvg}</g>`,
+    heroSvg,
+    sidePropSvg,
+    accentSvg,
     foregroundSvg,
     isWide:
       recipe.subject === 'whale' ||
       recipe.subject === 'butterfly' ||
       recipe.subject === 'dolphin' ||
       recipe.subject === 'bronto_dino',
+    grounded,
+    propKind,
   };
 }

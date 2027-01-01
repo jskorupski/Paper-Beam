@@ -1,5 +1,6 @@
 import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT } from '../../core/constants';
 import type { ColoringPageDef } from '../../core/types';
+import { computeHeroPlacement, computeSvgBounds, type SvgRect } from '../procedural-coloring/svg-bounds';
 import {
   svgHorizonBand as horizonBand,
   round1,
@@ -16,6 +17,17 @@ import {
 } from '../procedural-coloring/svg-primitives';
 import { type GroundStyle, getCuratedLayoutSpec, type SkyStyle } from './portrait-layouts';
 
+const curatedBoundsCache = new Map<string, SvgRect | null>();
+
+function getCuratedBounds(page: ColoringPageDef): SvgRect | null {
+  if (curatedBoundsCache.has(page.id)) {
+    return curatedBoundsCache.get(page.id) ?? null;
+  }
+  const bounds = computeSvgBounds(page.svgBody);
+  curatedBoundsCache.set(page.id, bounds);
+  return bounds;
+}
+
 function renderAdaptiveSky(
   sky: SkyStyle,
   w: number,
@@ -24,7 +36,7 @@ function renderAdaptiveSky(
   isWide: boolean,
   isTall: boolean
 ): string {
-  const y = isTall ? h * 0.12 : h * 0.16;
+  const y = isTall ? h * 0.105 : h * 0.16;
   const lx = w * 0.12;
   const rx = w * 0.88;
   const s = (v: number) => Number(round1(v * unit));
@@ -116,7 +128,7 @@ function renderAdaptiveGround(
   isTall: boolean
 ): string {
   if (ground === 'none') return '';
-  const gy = isTall ? h * 0.77 : h * 0.8;
+  const gy = isTall ? h * 0.78 : h * 0.8;
   const band = horizonBand(w, h, gy, Math.round(h * 0.042), isWide ? 3 : 2);
   const s = (v: number) => Number(round1(v * unit));
   switch (ground) {
@@ -185,16 +197,17 @@ export function composeAdaptiveCuratedSvg(
   const landAr = ARTBOARD_LANDSCAPE.width / ARTBOARD_LANDSCAPE.height;
   const portAr = ARTBOARD_PORTRAIT.width / ARTBOARD_PORTRAIT.height;
   if (Math.abs(ar - landAr) <= 0.04) {
-    const sc = Math.min(w / ARTBOARD_LANDSCAPE.width, h / ARTBOARD_LANDSCAPE.height);
+    const sc =
+      Math.round(Math.min(w / ARTBOARD_LANDSCAPE.width, h / ARTBOARD_LANDSCAPE.height) * 1000) / 1000;
     const dx = round1((w - ARTBOARD_LANDSCAPE.width * sc) * 0.5);
     const dy = round1((h - ARTBOARD_LANDSCAPE.height * sc) * 0.5);
-    return `<g transform="translate(${dx} ${dy}) scale(${round1(sc)})">${page.svgBody}</g>`;
+    return `<g transform="translate(${dx} ${dy}) scale(${sc})">${page.svgBody}</g>`;
   }
   if (Math.abs(ar - portAr) <= 0.04 && page.portraitSvgBody) {
-    const sc = Math.min(w / ARTBOARD_PORTRAIT.width, h / ARTBOARD_PORTRAIT.height);
+    const sc = Math.round(Math.min(w / ARTBOARD_PORTRAIT.width, h / ARTBOARD_PORTRAIT.height) * 1000) / 1000;
     const dx = round1((w - ARTBOARD_PORTRAIT.width * sc) * 0.5);
     const dy = round1((h - ARTBOARD_PORTRAIT.height * sc) * 0.5);
-    return `<g transform="translate(${dx} ${dy}) scale(${round1(sc)})">${page.portraitSvgBody}</g>`;
+    return `<g transform="translate(${dx} ${dy}) scale(${sc})">${page.portraitSvgBody}</g>`;
   }
 
   const spec = getCuratedLayoutSpec(page.id);
@@ -203,16 +216,37 @@ export function composeAdaptiveCuratedSvg(
   const unit = Math.min(w, h) / 1000;
   const sky = renderAdaptiveSky(spec.sky, w, h, unit, isWide, isTall);
   const ground = renderAdaptiveGround(spec.ground, w, h, unit, isWide, isTall);
-  const safeW = w * (isTall ? 0.92 : 0.8);
-  const safeH = h * (isTall ? 0.62 : 0.82);
-  const scale = Math.min(safeW / ARTBOARD_LANDSCAPE.width, safeH / ARTBOARD_LANDSCAPE.height);
-  const centerY = isTall ? h * 0.54 : h * 0.52;
   const bgStrokeNum = Math.max(8, Math.min(14, unit * 10));
   const bgStroke = round1(bgStrokeNum);
-  const heroStroke = round1(Math.max(8, Math.min(14, bgStrokeNum / Math.max(0.45, scale))));
+
+  const hb = getCuratedBounds(page);
+  if (!hb || hb.width < 1 || hb.height < 1) {
+    const safeW = w * (isTall ? 0.92 : 0.8);
+    const safeH = h * (isTall ? 0.62 : 0.82);
+    const scale = Math.min(safeW / ARTBOARD_LANDSCAPE.width, safeH / ARTBOARD_LANDSCAPE.height);
+    const centerY = isTall ? h * 0.54 : h * 0.52;
+    const heroStroke = round1(Math.max(5.5, Math.min(16, bgStrokeNum / Math.max(0.45, scale))));
+    return (
+      `<g stroke="#2B241D" stroke-width="${bgStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${sky}${ground}</g>` +
+      `<g stroke="#2B241D" stroke-width="${heroStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="translate(${round1(w * 0.5)} ${round1(centerY)}) scale(${round1(scale)}) translate(-800 -600)">${page.svgBody}</g>`
+    );
+  }
+
+  const placement = computeHeroPlacement({
+    heroBounds: hb,
+    safeLeft: w * (isTall ? 0.055 : isWide ? 0.16 : 0.09),
+    safeRight: w * (isTall ? 0.945 : isWide ? 0.84 : 0.91),
+    safeTop: h * (isTall ? 0.185 : 0.1),
+    safeBottom: h * (isTall ? 0.805 : 0.89),
+    grounded: spec.ground !== 'none',
+    groundAnchorY: h * (isTall ? 0.795 : 0.86),
+    maxScale: isTall ? 1.35 : 1.25,
+    targetStroke: bgStrokeNum,
+    anchorCenterX: 800,
+  });
 
   return (
     `<g stroke="#2B241D" stroke-width="${bgStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${sky}${ground}</g>` +
-    `<g stroke="#2B241D" stroke-width="${heroStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="translate(${round1(w * 0.5)} ${round1(centerY)}) scale(${round1(scale)}) translate(-800 -600)">${page.svgBody}</g>`
+    `<g stroke="#2B241D" stroke-width="${round1(placement.heroStroke)}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="${placement.transform}">${page.svgBody}</g>`
   );
 }

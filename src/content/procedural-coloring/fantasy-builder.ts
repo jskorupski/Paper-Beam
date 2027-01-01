@@ -4,6 +4,7 @@ import { renderHeadAccessory, renderSideProp } from './accessories';
 import { renderBackdrop } from './backdrops';
 import { renderExtraFantasySubject, renderFantasyDetailAccent } from './fantasy-extra';
 import type { ProceduralRecipeV1 } from './recipe';
+import type { BuiltProceduralScene } from './svg-bounds';
 import {
   type FaceMood,
   P,
@@ -205,12 +206,11 @@ function renderArchitecture(
   return parts.join('');
 }
 
-export function buildFantasyPage(
-  recipe: ProceduralRecipeV1,
-  prng: Prng
-): { title: string; svgBody: string; foregroundSvg: string; isWide: boolean } {
+export function buildFantasyPage(recipe: ProceduralRecipeV1, prng: Prng): BuiltProceduralScene {
   const backdropSvg = renderBackdrop(recipe.backdrop, recipe.complexity, prng);
-  const parts: string[] = [];
+  const heroParts: string[] = [];
+  const accentParts: string[] = [];
+  let sidePropSvg = '';
   const mood = pickFaceMood(recipe.seed, recipe.variant);
   const isArch =
     recipe.subject === 'castle' ||
@@ -226,33 +226,46 @@ export function buildFantasyPage(
       mood,
       recipe.complexity
     );
-    parts.push(extra.svg);
+    heroParts.push(extra.svg);
     if (recipe.complexity >= 2) {
-      parts.push(renderSideProp(recipe.prop, extra.propPos[0], extra.propPos[1], recipe.complexity));
+      sidePropSvg = renderSideProp(recipe.prop, extra.propPos[0], extra.propPos[1], recipe.complexity);
     }
   } else if (isArch) {
-    parts.push(renderArchitecture(recipe.subject, recipe.complexity, recipe.detail, prng));
+    heroParts.push(renderArchitecture(recipe.subject, recipe.complexity, recipe.detail, prng));
     if (recipe.complexity >= 2) {
-      parts.push(renderSideProp(recipe.prop, 1255, 845, recipe.complexity));
+      sidePropSvg = renderSideProp(recipe.prop, 1255, 845, recipe.complexity);
     }
   } else {
     const rig = renderMythicCreature(recipe, mood);
-    parts.push(rig.svg);
+    heroParts.push(rig.svg);
     if (recipe.accessory !== 'none') {
-      parts.push(renderHeadAccessory(recipe.accessory, 800, rig.headTopY, 0.92));
+      heroParts.push(renderHeadAccessory(recipe.accessory, 800, rig.headTopY, 0.92));
     }
-    parts.push(renderSideProp(recipe.prop, rig.propPos[0], rig.propPos[1], recipe.complexity));
+    sidePropSvg = renderSideProp(recipe.prop, rig.propPos[0], rig.propPos[1], recipe.complexity);
     if (recipe.complexity >= 2) {
-      parts.push(svgSparkle(450, 290, 26), svgSparkle(1150, 290, 26));
+      accentParts.push(svgSparkle(450, 290, 26), svgSparkle(1150, 290, 26));
     }
   }
 
-  parts.push(renderFantasyDetailAccent(recipe.detail, recipe.variant));
-  const foregroundSvg = parts.join('');
+  accentParts.push(renderFantasyDetailAccent(recipe.detail, recipe.variant));
+  const heroSvg = heroParts.join('');
+  const accentSvg = accentParts.join('');
+  const foregroundSvg = heroSvg + sidePropSvg + accentSvg;
+  const propKind =
+    recipe.prop === 'balloon' ||
+    recipe.prop === 'star_wand' ||
+    recipe.prop === 'rainbow_wand' ||
+    recipe.prop === 'lantern'
+      ? 'floating'
+      : 'grounded';
 
   return {
     title: FANTASY_TITLES[recipe.subject] ?? 'Magical Scene',
+    backdropSvg,
     svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${backdropSvg}${foregroundSvg}</g>`,
+    heroSvg,
+    sidePropSvg,
+    accentSvg,
     foregroundSvg,
     isWide:
       recipe.subject === 'dragon' ||
@@ -262,5 +275,7 @@ export function buildFantasyPage(
       recipe.subject === 'treehouse' ||
       recipe.subject === 'gingerbread_house' ||
       recipe.complexity >= 2,
+    grounded: recipe.subject !== 'phoenix',
+    propKind,
   };
 }

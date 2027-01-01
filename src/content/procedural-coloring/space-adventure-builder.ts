@@ -7,6 +7,7 @@ import {
   renderExtraSpaceSubject,
   renderVehicleAccessoryDetail,
 } from './space-extra';
+import type { BuiltProceduralScene } from './svg-bounds';
 import {
   P,
   PN,
@@ -116,10 +117,7 @@ function renderSpaceProp(prop: string, complexity: number): string {
   return [svgStar(420, 445, 36), svgHeart(1195, 465, 32)].join('');
 }
 
-export function buildSpaceAdventurePage(
-  recipe: ProceduralRecipeV1,
-  prng: Prng
-): { title: string; svgBody: string; foregroundSvg: string; isWide: boolean } {
+export function buildSpaceAdventurePage(recipe: ProceduralRecipeV1, prng: Prng): BuiltProceduralScene {
   const backdropSvg = renderBackdrop(recipe.backdrop, recipe.complexity, prng);
   const parts: string[] = [];
   const cx = 800;
@@ -197,7 +195,7 @@ export function buildSpaceAdventurePage(
   } else if (recipe.subject === 'train') {
     // Smokestack + boiler + cab + pilot in cab window + 3 wheels + track
     parts.push(
-      PN`M280 915 H1320`,
+      PN`M340 915 H1200`,
       svgRect(450, 425, 96, 130, 12),
       svgCloud(490, 325, 0.72),
       svgCloud(610, 240, 0.9),
@@ -233,14 +231,31 @@ export function buildSpaceAdventurePage(
     );
   }
 
-  parts.push(renderVehicleAccessoryDetail(recipe.subject, recipe.accessory, recipe.detail));
-  parts.push(renderSpaceProp(recipe.prop, recipe.complexity));
+  const heroSvg = parts.join('');
+  const propRaw = renderSpaceProp(recipe.prop, recipe.complexity);
+  const isPairAccentProp = recipe.prop === 'rainbow_trail';
+  const sidePropSvg = isPairAccentProp ? '' : propRaw;
+  const accentSvg =
+    renderVehicleAccessoryDetail(recipe.subject, recipe.accessory, recipe.detail) +
+    (isPairAccentProp ? propRaw : '');
   const title = `${PILOT_NAMES[recipe.variant] ?? 'Explorer'}'s ${VEHICLE_NAMES[recipe.subject] ?? 'Adventure'}`;
-  const foregroundSvg = parts.join('');
+  const foregroundSvg = heroSvg + accentSvg + sidePropSvg;
+  const grounded =
+    recipe.subject === 'train' ||
+    recipe.subject === 'astronaut' ||
+    recipe.subject === 'space_rover' ||
+    recipe.subject === 'sailboat' ||
+    recipe.subject === 'pirate_ship' ||
+    recipe.subject === 'rocket';
+  const propKind = recipe.prop === 'moon_flag' ? 'grounded' : 'floating';
 
   return {
     title,
+    backdropSvg,
     svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${backdropSvg}${foregroundSvg}</g>`,
+    heroSvg,
+    sidePropSvg,
+    accentSvg,
     foregroundSvg,
     isWide:
       recipe.subject === 'train' ||
@@ -248,5 +263,7 @@ export function buildSpaceAdventurePage(
       recipe.subject === 'sailboat' ||
       recipe.subject === 'submarine' ||
       recipe.subject === 'biplane',
+    grounded,
+    propKind,
   };
 }

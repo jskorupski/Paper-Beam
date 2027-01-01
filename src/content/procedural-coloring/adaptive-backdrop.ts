@@ -2,6 +2,12 @@ import { createPrng } from '../../core/prng';
 import type { ColoringComplexity } from '../../core/types';
 import type { ProceduralBackdropId, ProceduralRecipeV1 } from './recipe';
 import {
+  type BuiltProceduralScene,
+  computeHeroPlacement,
+  computeSvgBounds,
+  placeNonOverlappingSideProp,
+} from './svg-bounds';
+import {
   svgHorizonBand as horizonBand,
   P,
   round1,
@@ -51,8 +57,8 @@ function renderAdaptiveHabitat(
   const isTall = ar < 0.72;
   const unit = Math.min(w, h) / 1000;
   const s = (v: number) => round1(v * unit);
-  const skyY = isTall ? h * 0.12 : h * 0.17;
-  const groundY = isTall ? h * 0.76 : h * 0.79;
+  const skyY = isTall ? h * 0.105 : h * 0.17;
+  const groundY = isTall ? h * 0.775 : h * 0.79;
   const leftX = w * 0.13;
   const rightX = w * 0.87;
   const wingL = w * 0.08;
@@ -65,7 +71,7 @@ function renderAdaptiveHabitat(
     parts.push(sunWithRays(sunOnLeft ? leftX : rightX, skyY, Number(s(58)), complexity === 3 ? 10 : 7));
     parts.push(svgCloud(sunOnLeft ? rightX - w * 0.03 : leftX + w * 0.03, skyY, unit * 0.88));
     if (isTall) {
-      parts.push(svgCloud(w * 0.5, skyY + h * 0.07, unit * 0.68));
+      parts.push(svgCloud(w * 0.5, skyY + h * 0.055, unit * 0.68));
     }
     if (complexity >= 2 || isWide) {
       parts.push(svgCloud(w * (sunOnLeft ? 0.28 : 0.72), skyY + h * 0.08, unit * 0.62));
@@ -77,8 +83,8 @@ function renderAdaptiveHabitat(
       parts.push(svgFlower(wingR, groundY - h * 0.02, unit * 0.75, 6));
     }
     if (isTall) {
-      parts.push(svgFlower(w * 0.34, groundY + h * 0.12, unit * 0.8, 5));
-      parts.push(svgFlower(w * 0.66, groundY + h * 0.12, unit * 0.8, 5));
+      parts.push(svgFlower(w * 0.34, groundY + h * 0.11, unit * 0.8, 5));
+      parts.push(svgFlower(w * 0.66, groundY + h * 0.11, unit * 0.8, 5));
     }
     return parts.join('');
   }
@@ -188,7 +194,7 @@ function renderAdaptiveHabitat(
       svgStar(w * 0.3, skyY - h * 0.02, Number(s(28))),
       svgStar(w * 0.7, skyY - h * 0.02, Number(s(28)))
     );
-    if (isTall) parts.push(svgStar(w * 0.5, skyY + h * 0.08, Number(s(26))));
+    if (isTall) parts.push(svgStar(w * 0.5, skyY + h * 0.055, Number(s(26))));
     if (isWide || complexity >= 2) {
       parts.push(svgSparkle(wingL, h * 0.45, Number(s(24))), svgSparkle(wingR, h * 0.45, Number(s(24))));
     }
@@ -202,7 +208,7 @@ function renderAdaptiveHabitat(
     parts.push(svgCrescent(sunOnLeft ? leftX : rightX, skyY, Number(s(56))));
     parts.push(svgCloud(sunOnLeft ? rightX : leftX, skyY + h * 0.02, unit * 0.8));
     parts.push(svgStar(w * 0.28, skyY, Number(s(28))), svgStar(w * 0.72, skyY + h * 0.01, Number(s(28))));
-    if (isTall) parts.push(svgSparkle(w * 0.5, skyY + h * 0.08, Number(s(26))));
+    if (isTall) parts.push(svgSparkle(w * 0.5, skyY + h * 0.055, Number(s(26))));
     if (isWide || complexity >= 2) {
       parts.push(svgSparkle(wingL, h * 0.42, Number(s(24))), svgSparkle(wingR, h * 0.42, Number(s(24))));
     }
@@ -252,11 +258,14 @@ function renderAdaptiveHabitat(
 
 /**
  * Composes a full-bleed edge-to-edge procedural coloring page at arbitrary `(width, height)`
- * with closed sky/ground regions and uniformly scaled hero artwork (zero clipping).
+ * with closed sky/ground regions and hero-first bounding-box scaling (zero clipping/overlap).
  */
 export function composeAdaptiveProceduralSvg(params: {
   recipe: ProceduralRecipeV1;
-  built: { foregroundSvg: string; isWide: boolean };
+  built: Pick<
+    BuiltProceduralScene,
+    'heroSvg' | 'sidePropSvg' | 'accentSvg' | 'foregroundSvg' | 'isWide' | 'grounded' | 'propKind'
+  >;
   width: number;
   height: number;
 }): string {
@@ -264,24 +273,109 @@ export function composeAdaptiveProceduralSvg(params: {
   const h = Math.max(1, Math.round(params.height));
   const ar = w / h;
   const prng = createPrng(params.recipe.seed ^ 0x4d4150);
-  const bg = renderAdaptiveHabitat(
-    params.recipe.backdrop,
-    params.recipe.complexity,
-    w,
-    h,
-    prng.nextFloat() < 0.5
-  );
+  const sunOnLeft = prng.nextFloat() < 0.5;
+  const bg = renderAdaptiveHabitat(params.recipe.backdrop, params.recipe.complexity, w, h, sunOnLeft);
   const isTall = ar < 0.72;
-  const safeW = w * (isTall ? 0.9 : params.built.isWide ? 0.82 : 0.74);
-  const safeH = h * (isTall ? 0.6 : 0.76);
-  const scale = Math.min(safeW / 1420, safeH / 1040);
-  const centerY = isTall ? h * 0.55 : h * 0.54;
+  const isPortrait = ar < 0.85;
+  const isSquare = ar >= 0.85 && ar < 1.15;
+  const isWide = ar > 1.55;
   const bgStrokeNum = Math.max(8, Math.min(14, (Math.min(w, h) / 1000) * 10));
   const bgStroke = round1(bgStrokeNum);
-  const heroStroke = round1(Math.max(8, Math.min(14, bgStrokeNum / Math.max(0.45, scale))));
+
+  const hb = computeSvgBounds(params.built.heroSvg) ?? computeSvgBounds(params.built.foregroundSvg);
+  if (!hb || hb.width < 1 || hb.height < 1) {
+    const safeW = w * (isTall ? 0.9 : params.built.isWide ? 0.82 : 0.74);
+    const safeH = h * (isTall ? 0.6 : 0.76);
+    const scale = Math.min(safeW / 1420, safeH / 1040);
+    const centerY = isTall ? h * 0.55 : h * 0.54;
+    const heroStroke = round1(Math.max(5.5, Math.min(16, bgStrokeNum / Math.max(0.45, scale))));
+    return (
+      `<g stroke="#2B241D" stroke-width="${bgStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${bg}</g>` +
+      `<g stroke="#2B241D" stroke-width="${heroStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="translate(${round1(w * 0.5)} ${round1(centerY)}) scale(${round1(scale)}) translate(-800 -610)">${params.built.foregroundSvg}</g>`
+    );
+  }
+
+  let safeLeft: number;
+  let safeRight: number;
+  let safeTop: number;
+  let safeBottom: number;
+  let groundAnchorY: number;
+  let maxScale: number;
+  if (ar < 0.65) {
+    safeLeft = w * 0.055;
+    safeRight = w * 0.945;
+    safeTop = h * 0.195;
+    safeBottom = h * 0.795;
+    groundAnchorY = h * 0.79;
+    maxScale = 1.55;
+  } else if (isPortrait) {
+    safeLeft = w * 0.065;
+    safeRight = w * 0.935;
+    safeTop = h * 0.185;
+    safeBottom = h * 0.805;
+    groundAnchorY = h * 0.795;
+    maxScale = 1.45;
+  } else if (isSquare) {
+    safeLeft = w * 0.09;
+    safeRight = w * 0.91;
+    safeTop = h * 0.14;
+    safeBottom = h * 0.86;
+    groundAnchorY = h * 0.83;
+    maxScale = 1.38;
+  } else {
+    safeLeft = w * (isWide ? 0.19 : 0.14);
+    safeRight = w * (isWide ? 0.81 : 0.86);
+    safeTop = h * 0.09;
+    safeBottom = h * (isWide ? 0.91 : 0.88);
+    groundAnchorY = h * 0.85;
+    maxScale = 1.38;
+  }
+
+  const placement = computeHeroPlacement({
+    heroBounds: hb,
+    safeLeft,
+    safeRight,
+    safeTop,
+    safeBottom,
+    grounded: params.built.grounded,
+    groundAnchorY,
+    maxScale,
+    targetStroke: bgStrokeNum,
+  });
+
+  const propGroup = placeNonOverlappingSideProp({
+    propSvg: params.built.sidePropSvg,
+    propKind: params.built.propKind,
+    canvasW: w,
+    canvasH: h,
+    heroRect: placement.heroRect,
+    heroScale: placement.scale,
+    skyBottomY: h * (isPortrait ? 0.19 : 0.25),
+    groundY: h * (isTall ? 0.775 : 0.79),
+    sunOnLeft,
+    targetStroke: bgStrokeNum,
+    avoidBottomRightReroll: isPortrait,
+    preferBesideHero: !isPortrait,
+  });
+
+  let accentGroup = '';
+  if (!isPortrait && params.built.accentSvg) {
+    const ab = computeSvgBounds(params.built.accentSvg);
+    if (
+      ab &&
+      ab.minX * placement.scale + placement.tx >= w * 0.04 &&
+      ab.maxX * placement.scale + placement.tx <= w * 0.96 &&
+      ab.minY * placement.scale + placement.ty >= h * 0.06 &&
+      ab.maxY * placement.scale + placement.ty <= h * 0.94
+    ) {
+      accentGroup = `<g stroke="#2B241D" stroke-width="${round1(placement.heroStroke)}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="${placement.transform}">${params.built.accentSvg}</g>`;
+    }
+  }
 
   return (
     `<g stroke="#2B241D" stroke-width="${bgStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${bg}</g>` +
-    `<g stroke="#2B241D" stroke-width="${heroStroke}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="translate(${round1(w * 0.5)} ${round1(centerY)}) scale(${round1(scale)}) translate(-800 -610)">${params.built.foregroundSvg}</g>`
+    `<g stroke="#2B241D" stroke-width="${round1(placement.heroStroke)}" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2" transform="${placement.transform}">${params.built.heroSvg}</g>` +
+    accentGroup +
+    propGroup
   );
 }

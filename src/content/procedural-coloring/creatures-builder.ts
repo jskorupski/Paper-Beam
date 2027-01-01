@@ -3,6 +3,7 @@ import { renderHeadAccessory, renderSideProp } from './accessories';
 import { renderBackdrop } from './backdrops';
 import { renderExtraCreature } from './creatures-extra';
 import type { ProceduralRecipeV1 } from './recipe';
+import type { BuiltProceduralScene } from './svg-bounds';
 import {
   type FaceMood,
   P,
@@ -241,25 +242,27 @@ function renderCreatureBody(
   };
 }
 
-export function buildCreaturesPage(
-  recipe: ProceduralRecipeV1,
-  prng: Prng
-): { title: string; svgBody: string; foregroundSvg: string; isWide: boolean } {
+export function buildCreaturesPage(recipe: ProceduralRecipeV1, prng: Prng): BuiltProceduralScene {
   const backdropSvg = renderBackdrop(recipe.backdrop, recipe.complexity, prng);
-  const fgParts: string[] = [];
+  const heroParts: string[] = [];
 
   const mood = pickFaceMood(recipe.seed, recipe.variant);
   const rig = renderCreatureBody(recipe.subject, recipe.variant, recipe.detail, mood, prng);
-  fgParts.push(rig.svg);
+  heroParts.push(rig.svg);
 
   // Accessory on head crown socket
   const accScale = recipe.subject === 'frog' ? 0.88 : 1;
-  fgParts.push(renderHeadAccessory(recipe.accessory, 800, rig.headTopY, accScale));
+  heroParts.push(renderHeadAccessory(recipe.accessory, 800, rig.headTopY, accScale));
+  const heroSvg = heroParts.join('');
 
   // Companion/Prop anchored beside paw (left or right alternating with seed)
   const propOnLeft = recipe.variant === 'wave' || recipe.variant === 'jump' ? false : prng.nextFloat() < 0.35;
   const propX = propOnLeft ? 455 : rig.propAnchor[0];
-  fgParts.push(renderSideProp(recipe.prop, propX, rig.propAnchor[1], recipe.complexity));
+  const sidePropSvg = renderSideProp(recipe.prop, propX, rig.propAnchor[1], recipe.complexity);
+  const propKind =
+    recipe.prop === 'balloon' || recipe.prop === 'kite' || recipe.prop === 'star_wand'
+      ? 'floating'
+      : 'grounded';
 
   const accWord = ACCESSORY_NAMES[recipe.accessory] ?? '';
   const subjWord = SUBJECT_NAMES[recipe.subject] ?? 'Friend';
@@ -273,12 +276,18 @@ export function buildCreaturesPage(
           ? 'Loving '
           : '';
   const title = `${accWord}${peekWord}${subjWord}${propWord}`.trim();
-  const foregroundSvg = fgParts.join('');
+  const foregroundSvg = heroSvg + sidePropSvg;
 
   return {
     title,
+    backdropSvg,
     svgBody: `<g stroke="#2B241D" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" fill="#FCF9F2">${backdropSvg}${foregroundSvg}</g>`,
+    heroSvg,
+    sidePropSvg,
+    accentSvg: '',
     foregroundSvg,
     isWide: recipe.subject === 'elephant' || recipe.variant === 'peek' || recipe.detail === 'belly_wings',
+    grounded: true,
+    propKind,
   };
 }

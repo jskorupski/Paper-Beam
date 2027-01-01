@@ -108,7 +108,27 @@ export function buildColoringAuditBatches(): {
       svgBody: p.composeAdaptiveSvg ? p.composeAdaptiveSvg(width, height) : p.svgBody,
     }));
 
+  const proceduralTall: ColoringBatchItem[] = proceduralDefs.map((p, idx) => ({
+    id: `${p.id}--960x1984`,
+    theme: p.theme,
+    title: `${p.title} (T${(idx % 3) + 1})`,
+    svgBody: p.composeAdaptiveSvg ? p.composeAdaptiveSvg(960, 1984) : p.svgBody,
+  }));
+
   const adaptiveSpecs: AdaptiveAuditSpec[] = [
+    {
+      id: 'procedural-tall',
+      label: 'All 40 Procedural Subjects — Tall Phone (960×1984)',
+      width: 960,
+      height: 1984,
+      canvasW: 480,
+      canvasH: 992,
+      thumbW: 148,
+      thumbH: 306,
+      cols: 8,
+      aspectRatio: '960/1984',
+      items: proceduralTall,
+    },
     {
       id: 'adaptive-tall',
       label: 'Adaptive Tall Phone (960×1984)',
