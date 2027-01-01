@@ -287,10 +287,10 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     await waitForStoredCommands(page, 1);
 
     for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((t) => {
+      await page.evaluate(async (t) => {
         window.__STUDIO_DEBUG__?.setThemePreference(t);
         window.__STUDIO_DEBUG__?.setHighContrast(true);
-        window.__STUDIO_DEBUG__?.openGallery();
+        await window.__STUDIO_DEBUG__?.openGallery();
       }, theme);
       await page.locator('#gallery-dialog[open]').waitFor({ state: 'visible' });
       await expect(page.locator('#gallery-dialog .gallery-card')).toHaveCount(1);

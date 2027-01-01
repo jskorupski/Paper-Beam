@@ -176,6 +176,7 @@ export class PatternStudioModal {
       this.close();
     });
     this.#dialog.addEventListener('close', () => {
+      if (this.#dialog.open) return;
       if (this.#drawCanvas.width > 0) this.close();
     });
   }

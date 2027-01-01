@@ -192,6 +192,7 @@ export function rememberDialogReturnFocus(
   if (boundReturnDialogs.has(dlg)) return;
   boundReturnDialogs.add(dlg);
   dlg.addEventListener('close', () => {
+    if (dlg.open) return;
     const saved = dialogReturnMap.get(dlg) ?? null;
     dialogReturnMap.delete(dlg);
     if (!saved || hasOtherOpenDialog()) return;

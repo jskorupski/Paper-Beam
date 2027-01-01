@@ -484,17 +484,20 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
     await selectToolIfInactive(page, 'bucket');
     await waitForLayoutSettle(page);
 
-    // Hide ink lines in Studio (tablet rail or phone #paper-popover) -> #btn-stay-inside becomes paused/disabled
+    // Hide ink lines in Studio (tablet rail or phone #btn-desk-layers -> #layers-popover) -> #btn-stay-inside becomes paused/disabled
     const toggleInkLines = async () => {
       if (await page.locator('#btn-tablet-ink-lines').isVisible()) {
         await page.locator('#btn-tablet-ink-lines').click();
         return;
       }
-      await page.locator('#btn-paper-sheet').click();
-      await expect(page.locator('#btn-paper-ink-lines')).toBeVisible();
-      await page.locator('#btn-paper-ink-lines').click();
-      if (await page.locator('#btn-close-paper-popover').isVisible()) {
-        await page.locator('#btn-close-paper-popover').click();
+      const layersSel = await openDeskMenuTrigger(page, '#btn-desk-layers');
+      await page.locator(layersSel).click();
+      const inkBtn = page.locator('#layers-popover [aria-label="Toggle Coloring Lines Visibility"]');
+      await expect(inkBtn).toBeVisible();
+      await inkBtn.click();
+      const closeLayers = page.locator('#btn-close-layers-popover');
+      if (await closeLayers.isVisible()) {
+        await closeLayers.click();
       }
     };
     await toggleInkLines();

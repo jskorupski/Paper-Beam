@@ -291,6 +291,7 @@ export class FoldStudioModal {
       this.close();
     });
     this.#dialog.addEventListener('close', () => {
+      if (this.#dialog.open) return;
       if (this.#previewCanvas.width > 0) this.close();
     });
   }

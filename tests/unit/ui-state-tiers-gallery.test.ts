@@ -499,6 +499,13 @@ describe('TierController Tier Lock, ParentGateModal, Cross-Tab Theme Sync & Gall
     expect(toast.parentElement).toBe(shell);
     await gallery.open();
     expect(toast.parentElement).toBe(dlg);
+    // Stale queued native `close` event firing after reopen must NOT wipe cards or reparent toast
+    const openCardsBefore = gallery.getRenderedCardCount();
+    const openUrlsBefore = gallery.getActiveObjectUrlCount();
+    dlg.dispatchEvent(new Event('close'));
+    expect(gallery.getRenderedCardCount()).toBe(openCardsBefore);
+    expect(gallery.getActiveObjectUrlCount()).toBe(openUrlsBefore);
+    expect(toast.parentElement).toBe(dlg);
 
     // Undo top (2nd), then Undo 1st (special-char ID via safe findCardById without selector crash)
     toast.querySelector('#btn-undo-delete')?.dispatchEvent(new Event('click'));

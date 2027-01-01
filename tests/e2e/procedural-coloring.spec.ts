@@ -64,7 +64,7 @@ test.describe('PaperBeam Procedural Magic Surprise Coloring E2E', () => {
     if (await deskMenuBtn.isVisible()) {
       await deskMenuBtn.click();
       await page.locator('#btn-desk-zoom').click();
-      await page.locator('#btn-close-desk-menu').click();
+      await expect(page.locator('#desk-menu-popover')).toBeHidden();
       await expect
         .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
         .toBeGreaterThan(1.05);

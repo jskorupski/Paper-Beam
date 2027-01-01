@@ -160,6 +160,7 @@ export class GalleryView {
       this.close();
     });
     this.#dialog.addEventListener('close', () => {
+      if (this.#dialog?.open) return;
       this.#cleanupAfterClose();
     });
     return {

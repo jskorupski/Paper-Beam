@@ -93,10 +93,10 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 0)).toBeLessThanOrEqual(1.01);
     await expect(page.locator('#btn-phone-zoom')).toBeHidden();
 
-    // Tap Desk Menu 2x Zoom -> stays zoomed near 2.0x (never bounces back to 1x!)
+    // Tap Desk Menu 2x Zoom -> auto-closes menu and stays zoomed near 2.0x (never bounces back to 1x!)
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-zoom').click();
-    await page.locator('#btn-close-desk-menu').click();
+    await expect(page.locator('#desk-menu-popover')).toBeHidden();
     await expect
       .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
       .toBeGreaterThan(1.9);
@@ -526,7 +526,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
 
       await page.locator('#btn-desk-menu').click();
       await page.locator('#btn-desk-zoom').click();
-      await page.locator('#btn-close-desk-menu').click();
+      await expect(page.locator('#desk-menu-popover')).toBeHidden();
       await expect
         .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
         .toBeGreaterThan(1.9);
@@ -613,7 +613,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
     // 2x Zoom -> Rotate -> Fit All returns to 1x and auto-fills viewport
     await page.locator('#btn-desk-menu').click();
     await page.locator('#btn-desk-zoom').click();
-    await page.locator('#btn-close-desk-menu').click();
+    await expect(page.locator('#desk-menu-popover')).toBeHidden();
     await expect
       .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getZoom?.() ?? 1))
       .toBeGreaterThan(1.9);
@@ -628,7 +628,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
 
     // Compact split tablet (744x820) auto-fills with zero stretch
     await page.setViewportSize({ width: 744, height: 820 });
-    await waitForAspectSynced(page, 'portrait');
+    await waitForAspectSynced(page);
     const readSplitMetrics = () =>
       page.evaluate(() => {
         const c = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
