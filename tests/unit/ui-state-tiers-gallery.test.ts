@@ -43,6 +43,9 @@ function setupEnv(width = 1024, height = 768) {
   return env;
 }
 
+const touchDown = (pointerId: number, clientX: number, clientY: number) =>
+  Object.assign(new Event('pointerdown'), { pointerId, pointerType: 'touch', clientX, clientY });
+
 function makeArt(id: string, idx: number, coloring = false, rev = 1): StoredArtworkMeta {
   const bytes = new Uint8Array([idx & 255, rev & 255, 0xaa, 0xbb]).buffer;
   return {
@@ -110,15 +113,9 @@ describe('TierController Tier Lock, ParentGateModal, Cross-Tab Theme Sync & Gall
     expect(deskMenuBtn.classList.contains('is-locked')).toBe(true);
 
     // 1. Pointer hold blocked while locked
-    tierBtn.dispatchEvent(
-      Object.assign(new Event('pointerdown'), {
-        pointerId: 1,
-        pointerType: 'touch',
-        clientX: 10,
-        clientY: 10,
-      })
-    );
+    tierBtn.dispatchEvent(touchDown(1, 10, 10));
     vi.advanceTimersByTime(20);
+    env.flushRaf();
     expect(tierBtn.classList.contains('is-holding')).toBe(false);
     expect(tierBtn.classList.contains('tier-locked-bump')).toBe(true);
     expect(holdHint.hidden).toBe(false);
@@ -446,15 +443,9 @@ describe('TierController Tier Lock, ParentGateModal, Cross-Tab Theme Sync & Gall
     });
 
     const holdDelete = async (btn: RichEl | null | undefined, pid: number) => {
-      btn?.dispatchEvent(
-        Object.assign(new Event('pointerdown'), {
-          pointerId: pid,
-          pointerType: 'touch',
-          clientX: 5,
-          clientY: 5,
-        })
-      );
+      btn?.dispatchEvent(touchDown(pid, 5, 5));
       vi.advanceTimersByTime(1600);
+      env.flushRaf();
       await flushMicrotasks();
     };
 

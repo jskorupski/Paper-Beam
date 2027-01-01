@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import { describe, expect, it } from 'vitest';
 import {
   BRUSH_SPECS,
@@ -569,22 +570,29 @@ describe('Folded-Paper Wedge Geometry, Safety Scissors & Scrap Pruning', () => {
         { x: 155, y: 220, p: 0.7, t: 32, a: 0, dt: 16 },
         { x: 96, y: 220, p: 0.7, t: 48, a: 0, dt: 16 },
       ];
+      const bufferCompare = (Buffer as unknown as { compare: (a: Uint8Array, b: Uint8Array) => number })
+        .compare;
+      const cmpRgba = (a: Uint8ClampedArray, b: Uint8ClampedArray): number =>
+        bufferCompare(
+          new Uint8Array(a.buffer, a.byteOffset, a.byteLength),
+          new Uint8Array(b.buffer, b.byteOffset, b.byteLength)
+        );
       stackBeginStrokeWithUndo(ctx, 1, 0, 'fineliner', 'rainbow', '#EE3233', 12, 1, pts[0]);
       stackExtendStrokeWithUndo(ctx, 1, [pts[1]]);
       stackExtendStrokeWithUndo(ctx, 1, [pts[2], pts[3]]);
       stackCancelStrokeWithUndo(ctx, 1);
-      expect(layer.buf).toEqual(baseline);
+      expect(cmpRgba(layer.buf, baseline)).toBe(0);
 
       stackBeginStrokeWithUndo(ctx, 2, 0, 'fineliner', 'rainbow', '#EE3233', 12, 1, pts[0]);
       stackExtendStrokeWithUndo(ctx, 2, [pts[1]]);
       stackExtendStrokeWithUndo(ctx, 2, [pts[2], pts[3]]);
       expect(stackEndStrokeWithUndo(ctx, 2, 'studio')).not.toBeNull();
-      expect(layer.buf).not.toEqual(baseline);
+      expect(cmpRgba(layer.buf, baseline)).not.toBe(0);
       const painted = layer.buf.slice();
       expect(stackRunTileUndoOrRedoWithCtx(ctx, 'undo')).toBe(true);
-      expect(layer.buf).toEqual(baseline);
+      expect(cmpRgba(layer.buf, baseline)).toBe(0);
       expect(stackRunTileUndoOrRedoWithCtx(ctx, 'redo')).toBe(true);
-      expect(layer.buf).toEqual(painted);
+      expect(cmpRgba(layer.buf, painted)).toBe(0);
 
       layerHasPixels[0] = false;
       stackBeginStrokeWithUndo(ctx, 3, 0, 'eraser', 'rainbow', '#000', 24, 1, pts[0]);

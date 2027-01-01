@@ -258,9 +258,31 @@ export function createUiDomEnv(width = 1024, height = 768) {
   const mql = new EventTarget();
   Object.defineProperty(mql, 'matches', { configurable: true, get: () => prefersDark });
 
-  const rafFn = ((cb: FrameRequestCallback) =>
-    globalThis.setTimeout(() => cb(performance.now()), 16)) as unknown as typeof requestAnimationFrame;
-  const cafFn = ((id: number) => globalThis.clearTimeout(id)) as typeof cancelAnimationFrame;
+  let rafSeq = 0;
+  let rafTime = 0;
+  const rafQueue = new Map<number, FrameRequestCallback>();
+  const rafFn = ((cb: FrameRequestCallback): number => {
+    const id = ++rafSeq;
+    rafQueue.set(id, cb);
+    return id;
+  }) as typeof requestAnimationFrame;
+  const cafFn = ((id: number): void => {
+    rafQueue.delete(id);
+  }) as typeof cancelAnimationFrame;
+  const flushRaf = (steps = 1, stepMs = 16): number => {
+    let executed = 0;
+    for (let i = 0; i < steps; i++) {
+      if (rafQueue.size === 0) break;
+      rafTime += stepMs;
+      const batch = Array.from(rafQueue.entries());
+      rafQueue.clear();
+      for (const [, cb] of batch) {
+        cb(typeof performance !== 'undefined' ? performance.now() : rafTime);
+        executed += 1;
+      }
+    }
+    return executed;
+  };
 
   const winTarget = new EventTarget();
   Object.defineProperties(winTarget, {
@@ -330,6 +352,8 @@ export function createUiDomEnv(width = 1024, height = 768) {
     mql,
     createdUrls,
     revokedUrls,
+    flushRaf,
+    getPendingRafCount: () => rafQueue.size,
     setViewport: (w: number, h: number) => {
       vw = w;
       vh = h;
@@ -343,6 +367,8 @@ export function createUiDomEnv(width = 1024, height = 768) {
       return el;
     },
     restore: () => {
+      rafQueue.clear();
+      activeFocusEl = null;
       globalThis.document = prev.doc;
       globalThis.window = prev.win;
       globalThis.requestAnimationFrame = prev.raf;
