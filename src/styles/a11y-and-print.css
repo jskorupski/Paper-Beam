@@ -192,16 +192,7 @@ body.high-contrast {
   --hc-focus-ring: #1b365d;
 }
 
-body.high-contrast .clay-btn.is-disabled,
-body.high-contrast .clay-btn:disabled {
-  background: #e5dfd5;
-  border: 2px dashed #51617a;
-  box-shadow: none;
-  color: #465368;
-  opacity: 0.72;
-}
-
-body.high-contrast .clay-btn:not(.is-disabled):not(:disabled),
+body.high-contrast .clay-btn:where(:not(.is-disabled):not(:disabled)),
 body.high-contrast .tier-card,
 body.high-contrast .gallery-card,
 body.high-contrast .parent-action-btn,
@@ -214,6 +205,15 @@ body.high-contrast .tier-color-controls {
   border-width: 2.5px;
   border-color: #1b365d;
   color: #10203a;
+}
+
+body.high-contrast .clay-btn.is-disabled,
+body.high-contrast .clay-btn:disabled {
+  background: #e5dfd5;
+  border: 2px dashed #51617a;
+  box-shadow: none;
+  color: #465368;
+  opacity: 0.72;
 }
 
 body.high-contrast #app-shell .tool-rail > #btn-rail-brush-size:disabled {
@@ -324,6 +324,7 @@ body.high-contrast .modal-close-btn {
 }
 
 body.high-contrast .sheets-new-btn {
+  background: #a62f0f;
   border-color: #1b365d;
   box-shadow: 0 3px 0 #1b365d;
   color: #ffffff;
@@ -407,16 +408,7 @@ body.high-contrast :is(.explicit-scroll, [data-allow-scroll="y"]) .parent-file-l
   --hc-focus-ring: #ffe082;
 }
 
-:root[data-theme="dark"] body.high-contrast .clay-btn.is-disabled,
-:root[data-theme="dark"] body.high-contrast .clay-btn:disabled {
-  background: #1a1511;
-  border: 2px dashed #9e8c56;
-  box-shadow: none;
-  color: #bfb59b;
-  opacity: 0.72;
-}
-
-:root[data-theme="dark"] body.high-contrast .clay-btn:not(.is-disabled):not(:disabled),
+:root[data-theme="dark"] body.high-contrast .clay-btn:where(:not(.is-disabled):not(:disabled)),
 :root[data-theme="dark"] body.high-contrast .tier-card,
 :root[data-theme="dark"] body.high-contrast .gallery-card,
 :root[data-theme="dark"] body.high-contrast .parent-action-btn,
@@ -430,6 +422,15 @@ body.high-contrast :is(.explicit-scroll, [data-allow-scroll="y"]) .parent-file-l
   border-width: 2.5px;
   border-color: #ffe082;
   color: #ffffff;
+}
+
+:root[data-theme="dark"] body.high-contrast .clay-btn.is-disabled,
+:root[data-theme="dark"] body.high-contrast .clay-btn:disabled {
+  background: #1a1511;
+  border: 2px dashed #9e8c56;
+  box-shadow: none;
+  color: #bfb59b;
+  opacity: 0.72;
 }
 
 :root[data-theme="dark"] body.high-contrast #app-shell .tool-rail > #btn-rail-brush-size:disabled {
@@ -517,7 +518,7 @@ html:root[data-theme="dark"] body.high-contrast #app-shell[data-tier] #btn-desk-
 }
 
 :root[data-theme="dark"] body.high-contrast #app-shell .tier-btn,
-:root[data-theme="dark"] body.high-contrast .danger-chip:not(.is-disabled):not(:disabled),
+:root[data-theme="dark"] body.high-contrast .danger-chip:where(:not(.is-disabled):not(:disabled)),
 :root[data-theme="dark"] body.high-contrast .done-pill-btn,
 :root[data-theme="dark"] body.high-contrast .modal-close-btn {
   border-color: #ffe082;
