@@ -167,7 +167,7 @@ export async function runSmartColoringStayInsideAndBucket(ctx: FlowContext): Pro
   let dismissClean = true;
   if (!isPointOnCanvas) {
     await tapControl(page.locator('[data-rainbow-sub="glitter"]'));
-    await page.locator('[data-rainbow-sub="glitter"][aria-pressed="true"]').waitFor({ state: 'visible' });
+    await page.locator('[data-rainbow-sub="glitter"][aria-pressed="true"]').waitFor({ state: 'attached' });
     await waitForLayoutSettle(page);
   } else {
     // Tapping canvas while #brush-popover is open must dismiss cleanly without painting a stray mark

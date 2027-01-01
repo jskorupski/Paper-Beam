@@ -359,8 +359,11 @@ test.describe('golden-iphone-pro', () => {
       drawBox.y + drawBox.height * 0.72,
       10
     );
-    await page.locator('[data-sticker-finish="sparkle"]').click();
-    await expect(page.locator('[data-sticker-finish="sparkle"]')).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('button[data-sticker-finish="sparkle"]').click();
+    await expect(page.locator('button[data-sticker-finish="sparkle"]')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     await waitForLayoutSettle(page);
     await snapGolden(page, 'iphone-pro-sticker-studio.png');
   });
