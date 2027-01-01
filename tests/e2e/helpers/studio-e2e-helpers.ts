@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 export async function waitForStudioReady(page: Page): Promise<string[]> {
   const externalRequests: string[] = [];
@@ -165,4 +165,67 @@ export async function openCreativeMode(page: Page, tabSelector: string): Promise
   if (!(await btn.isVisible())) await page.locator('#btn-dock-addons').click();
   await btn.waitFor({ state: 'visible' });
   await btn.click();
+}
+
+export async function openPatternMakerFromToolbar(page: Page): Promise<void> {
+  const activeBrush = page.locator('#btn-active-brush');
+  if (await activeBrush.isVisible()) {
+    await activeBrush.click();
+    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+      await page.locator('#brush-picker-grid .tool-btn[data-tool="bucket"]').click();
+    }
+  } else {
+    const patBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+    const isPatternActive = (await patBtn.getAttribute('aria-pressed')) === 'true';
+    const targetBtn = isPatternActive ? patBtn : page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
+    await targetBtn.click();
+    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+      await targetBtn.click();
+    }
+  }
+  await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
+  await page.locator('#btn-brush-pattern-maker').click();
+}
+
+export async function drawOnCanvasFrac(
+  page: Page,
+  x0f: number,
+  y0f: number,
+  x1f: number,
+  y1f: number
+): Promise<void> {
+  const box = await page.locator('#studio-canvas').boundingBox();
+  if (!box) throw new Error('Missing #studio-canvas boundingBox');
+  await page.mouse.move(box.x + box.width * x0f, box.y + box.height * y0f);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * x1f, box.y + box.height * y1f, { steps: 6 });
+  await page.mouse.up();
+}
+
+export async function countNonPaperPixels(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const dbg = window.__STUDIO_DEBUG__;
+    if (!dbg) return 0;
+    const { width, height } = dbg.getDimensions();
+    let hits = 0;
+    for (let y = 0.2; y <= 0.8; y += 0.025) {
+      for (let x = 0.2; x <= 0.8; x += 0.025) {
+        const px = dbg.readCanvasPixel(Math.round(width * x), Math.round(height * y));
+        if (px[0] < 235 || px[1] < 235 || px[2] < 225) hits += 1;
+      }
+    }
+    return hits;
+  });
+}
+
+export async function waitForStoredCommands(page: Page, minCount: number): Promise<void> {
+  await expect
+    .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
+    .toBeGreaterThanOrEqual(minCount);
+}
+
+export async function waitForExactStoredCommands(page: Page, count: number): Promise<void> {
+  await expect
+    .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? -1)
+    .toBe(count);
 }

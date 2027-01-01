@@ -662,6 +662,10 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
     try {
       const committed: Array<{ seq: number; truncateFromSeq?: number; commandCursor: number }> = [];
       let callCount = 0;
+      let releaseFirst: () => void = () => undefined;
+      const firstGate = new Promise<void>((r) => {
+        releaseFirst = r;
+      });
       const mockDb = {
         commitArtworkDelta: async (p: {
           commandCursor: number;
@@ -669,8 +673,8 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
           appendCmd?: { seq: number };
         }) => {
           callCount += 1;
-          // Slow down first IDB commit to try to invert order if unserialized
-          await new Promise((r) => setTimeout(r, callCount === 1 ? 35 : 2));
+          // Hold first IDB commit until later commits are queued to verify strict persistTail ordering
+          if (callCount === 1) await firstGate;
           committed.push({
             seq: p.appendCmd?.seq ?? -1,
             truncateFromSeq: p.truncateFromSeq,
@@ -730,6 +734,7 @@ describe('Performance & Storage Codecs, Pinned Sticker Cache & Warm WetTilePool'
       const p1 = session.persistCommand('art-race', mkCmd(1, 'crayon'), prefs);
       const p2 = session.persistCommand('art-race', mkCmd(2, 'eraser'), prefs);
       const p3 = session.persistCommand('art-race', mkCmd(3, 'crayon'), prefs);
+      releaseFirst();
       const cursors = await Promise.all([p1, p2, p3]);
       await session.flushPendingPersistence();
 

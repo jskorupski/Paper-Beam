@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { getColoringPageById } from '../../src/content/coloring';
+import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
 import {
   computeDefaultColoringPlacement,
   formatColoringPlacementKey,
@@ -160,14 +161,13 @@ describe('Wave E — Viewport Sync, Boot, Memory Hibernation & Adaptive Coloring
     expect(formatColoringPlacementKey(adaptive)).toContain(':adaptive:960x1984');
   });
 
-  it('hibernates and wakes L1 layer surfaces cleanly without losing pixel buffers', () => {
+  it('hibernates and wakes L1 layer surfaces cleanly using real CanvasSurfaceRegistry without losing pixel buffers', () => {
     const prevDoc = globalThis.document;
-    const pixels = new Uint8ClampedArray(4 * 4 * 4);
+    const pixels = new Uint8ClampedArray(16 * 16 * 4);
     pixels[0] = 238;
     pixels[1] = 50;
     pixels[2] = 51;
     pixels[3] = 255;
-    const released: string[] = [];
     let restoredBytes: Uint8ClampedArray | null = null;
     globalThis.document = {
       createElement: () => ({
@@ -186,31 +186,48 @@ describe('Wave E — Viewport Sync, Boot, Memory Hibernation & Adaptive Coloring
     } as unknown as Document;
 
     try {
+      const registry = new CanvasSurfaceRegistry();
+      const l0 = registry.allocateCanvas('l1-layer-0', 16, 16);
+      const l1 = registry.allocateCanvas('l1-layer-1', 16, 16);
+      const scratch = registry.allocateCanvas('l1-preview-scratch', 16, 16);
+      expect(scratch.width).toBe(16);
+      const bytesBefore = registry.getTotalBytes();
+      expect(bytesBefore).toBe(16 * 16 * 4 * 3);
+
       const fakeState = {
-        logicalWidth: 4,
-        logicalHeight: 4,
-        layers: [{ width: 4, height: 4 } as HTMLCanvasElement],
-        layerCtxs: [{} as CanvasRenderingContext2D],
-        layerHasPixels: [true],
-        registry: { releaseCanvas: (id: string) => released.push(id) },
+        logicalWidth: 16,
+        logicalHeight: 16,
+        layers: [l0, l1],
+        layerCtxs: [
+          l0.getContext('2d') as CanvasRenderingContext2D,
+          l1.getContext('2d') as CanvasRenderingContext2D,
+        ],
+        layerHasPixels: [true, false],
+        registry,
       };
       let transientReleased = false;
       const hib = hibernateStackL1Op(fakeState as never, () => {
         transientReleased = true;
+        registry.releaseCanvas('l1-preview-scratch');
       });
       expect(transientReleased).toBe(true);
-      expect(released).toEqual(['l1-layer-0']);
+      expect(registry.getTotalBytes()).toBe(0);
+      expect(l0.width).toBe(0);
+      expect(l1.width).toBe(0);
       expect(fakeState.layers).toHaveLength(0);
       expect(fakeState.layerCtxs).toHaveLength(0);
       expect(hib?.layersRle[0]).not.toBeNull();
+      expect(hib?.layersRle[1]).toBeNull();
 
-      wakeStackL1Op(hib, fakeState as never, () => {
-        fakeState.layers.push({ width: 4, height: 4 } as HTMLCanvasElement);
-        fakeState.layerCtxs.push({
-          clearRect: () => undefined,
-          drawImage: () => undefined,
-        } as unknown as CanvasRenderingContext2D);
+      wakeStackL1Op(hib, fakeState as never, (count) => {
+        for (let i = 0; i < count; i++) {
+          const c = registry.allocateCanvas(`l1-layer-${i}`, 16, 16);
+          fakeState.layers.push(c);
+          fakeState.layerCtxs.push(c.getContext('2d') as CanvasRenderingContext2D);
+        }
       });
+      expect(registry.getTotalBytes()).toBe(16 * 16 * 4 * 2);
+      expect(fakeState.layers).toHaveLength(2);
       expect(restoredBytes?.[0]).toBe(238);
       expect(restoredBytes?.[3]).toBe(255);
     } finally {

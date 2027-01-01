@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 
 test.describe('Offline Service Worker & Backup Roundtrip', () => {
@@ -160,7 +162,9 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
     await updateBtn.click();
     const statusBanner = page.locator('.parent-status-banner');
     await expect(statusBanner).toBeVisible();
-    await expect(statusBanner).not.toBeEmpty();
+    await expect(statusBanner).toHaveText(
+      /PaperBeam is up to date\.|New version ready|Downloading|Offline|unavailable|Checking/i
+    );
     await page.locator('#btn-close-parent-gate').click();
 
     await page.locator('#btn-desk-install').click();
@@ -303,5 +307,153 @@ test.describe('Offline Service Worker & Backup Roundtrip', () => {
       async () => (await window.__STUDIO_DEBUG__?.getGalleryCount()) ?? -1
     );
     expect(afterCount).toBe(0);
+  });
+
+  test('Parent Settings backup UI downloads, rejects malformed/tampered/oversized files, and restores valid backup', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+
+    const box = await page.locator('#studio-canvas').boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.35);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.7, box.y + box.height * 0.65, { steps: 8 });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
+      .toBeGreaterThanOrEqual(1);
+    const drawnHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+
+    // Open Parent Settings and download backup via real UI button
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await expect(page.locator('#parent-gate-dialog[open]')).toBeVisible();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#btn-parent-backup-download').click();
+    const download = await downloadPromise;
+    const dlPath = await download.path();
+    expect(dlPath).toBeTruthy();
+    const validBackupBuf = dlPath ? readFileSync(dlPath) : Buffer.alloc(0);
+    expect(validBackupBuf.byteLength).toBeGreaterThan(50);
+    const statusBanner = page.locator('.parent-status-banner');
+    await expect(statusBanner).toHaveText('Backup downloaded.');
+
+    const fileInput = page.locator('#input-parent-backup-restore');
+
+    // 1. Malformed JSON feedback
+    await fileInput.setInputFiles({
+      name: 'malformed.paperbeam-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{not-json'),
+    });
+    await expect(statusBanner).toHaveText('Backup file is not valid JSON.');
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(drawnHash);
+
+    // 2. Tampered checksum feedback
+    const tampered = JSON.parse(validBackupBuf.toString('utf8')) as { crc32: string };
+    tampered.crc32 = tampered.crc32 === '00000000' ? 'ffffffff' : '00000000';
+    await fileInput.setInputFiles({
+      name: 'tampered.paperbeam-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(tampered)),
+    });
+    await expect(statusBanner).toContainText(/checksum/i);
+
+    // 3. Oversized (> 25 MB) file feedback (fast guard before file.text())
+    await fileInput.setInputFiles({
+      name: 'oversized.paperbeam-backup.json',
+      mimeType: 'application/json',
+      buffer: Buffer.alloc(25 * 1024 * 1024 + 32, 0x20),
+    });
+    await expect(statusBanner).toHaveText('Backup file exceeds the 25 MB size limit.');
+
+    // 4. Clear canvas, then restore via UI file input
+    await page.locator('#btn-close-parent-gate').click();
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).not.toBe(
+      drawnHash
+    );
+
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.openParentGate());
+    await expect(page.locator('#parent-gate-dialog[open]')).toBeVisible();
+    await fileInput.setInputFiles({
+      name: 'valid.paperbeam-backup.json',
+      mimeType: 'application/json',
+      buffer: validBackupBuf,
+    });
+    await expect(statusBanner).toHaveText(/Restored 1 artworks/);
+    await page.locator('#btn-close-parent-gate').click();
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''))
+      .toBe(drawnHash);
+  });
+
+  test('boots cleanly with blocked IndexedDB (private mode) and runs RAM-backed Movie Replay with 0 pageerrors', async ({
+    page,
+  }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', {
+        configurable: true,
+        value: {
+          open: () => {
+            throw new DOMException('IndexedDB disabled in private browsing', 'SecurityError');
+          },
+        },
+      });
+    });
+
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+
+    const blankHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const box = await page.locator('#studio-canvas').boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) return;
+
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.4);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.4, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.65);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.65, { steps: 6 });
+    await page.mouse.up();
+
+    const drawnHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    expect(drawnHash).not.toBe(blankHash);
+
+    // Open Movie Replay strictly from RAM commands (IDB is blocked)
+    const topReplay = page.locator('#btn-top-replay');
+    await expect(topReplay).toBeEnabled();
+    await topReplay.click();
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    await page.locator('[data-replay-speed="4"]').click();
+    await page.waitForFunction(() => {
+      const s = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+      return Boolean(s && Number(s.max) >= 2 && s.value === s.max);
+    });
+    const replayInk = await page.evaluate(() => {
+      const rc = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+      const ctx = rc?.getContext('2d');
+      if (!rc || !ctx || rc.width === 0) return 0;
+      const d = ctx.getImageData(0, 0, rc.width, rc.height).data;
+      let hits = 0;
+      for (let i = 0; i < d.length; i += 4 * 17) {
+        if (d[i] < 220 || d[i + 1] < 215 || d[i + 2] < 200) hits += 1;
+      }
+      return hits;
+    });
+    expect(replayInk).toBeGreaterThan(20);
+    await page.locator('#btn-close-replay').click();
+    expect(pageErrors).toEqual([]);
   });
 });

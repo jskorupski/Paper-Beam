@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CommandHistory } from '../../src/core/command-log';
 import { CURRENT_REPLAY_VERSION, isReplayVersionSupported, REPLAY_MAX_OPS } from '../../src/core/constants';
 import { hasReplayableCommandsAfterClear, trimReplayAfterFullClear } from '../../src/core/replay-trim';
-import { encodeTileRgbaSync } from '../../src/core/tile-codec';
+import { encodeBlankRle } from '../../src/core/rle-codec';
 import type {
   PatternAsset,
   StickerAsset,
@@ -12,9 +12,8 @@ import type {
 } from '../../src/core/types';
 import type { CanvasStack } from '../../src/render/canvas-stack';
 import { CanvasSurfaceRegistry } from '../../src/render/canvas-surface-registry';
-import { ensureResizedPaintLayers, resolveDefaultActiveLayer } from '../../src/render/command-runner';
+import { ensureResizedPaintLayers, restoreCommandsWithCheckpoint } from '../../src/render/command-runner';
 import { reorderLayerOp } from '../../src/render/layer-ops';
-import { restoreStackFromTileBundleOp } from '../../src/render/stack-tile-ops';
 import { markCommandLayerHasPixels } from '../../src/render/stack-undo-wrappers';
 import { parseAndValidateStudioBackup, serializeStudioBackup } from '../../src/storage/backup-codec';
 import {
@@ -362,15 +361,58 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
     expect(sm.canAutoReloadPendingIdleResume()).toBe(true);
     sm.markUserInteracted();
     expect(sm.canAutoReloadPendingIdleResume()).toBe(false);
-    expect(selectEvictedColoringCacheKeys([{ pageKey: 'k1', lastUsedAt: 1 }], 'k1', 1)).toEqual([]);
+    expect(
+      selectEvictedColoringCacheKeys(
+        [
+          { pageKey: 'oldest', lastUsedAt: 10 },
+          { pageKey: 'keep-me', lastUsedAt: 5 },
+          { pageKey: 'mid', lastUsedAt: 20 },
+          { pageKey: 'newest', lastUsedAt: 30 },
+        ],
+        'keep-me',
+        2
+      )
+    ).toEqual(['oldest', 'mid']);
   });
 
-  it('keeps CommandHistory fallback clean when stepping Undo after layer swap', () => {
+  it('swaps pre-checkpoint layer styles on reorder_layer in CommandHistory fallback Undo', () => {
     const history = new CommandHistory();
-    history.pushCommand({ kind: 'set_paper', id: 1, paperId: 'cold_press' }, 'play');
-    expect(history.getCursor()).toBe(1);
+    history.pushCommand(
+      { kind: 'set_layer_style', id: 1, layerIndex: 0, opacity: 0.4, blendMode: 'multiply', visible: true },
+      'studio'
+    );
+    history.pushCommand({ kind: 'reorder_layer', id: 2, fromIndex: 0, toIndex: 1 }, 'studio');
+    history.pushCommand({ kind: 'set_paper', id: 3, paperId: 'cold_press' }, 'studio');
     const step = history.stepUndo();
-    expect(step?.targetCursor).toBe(0);
+    expect(step?.targetCursor).toBe(2);
+    const applied = new Map<number, { opacity?: number; blendMode?: string }>();
+    const noop = () => undefined;
+    const layerCtx = makeCanvas(8, 8).getContext('2d') as CanvasRenderingContext2D;
+    const cp = { commandCursor: 2, layerIndex: 0, width: 8, height: 8, rleBytes: encodeBlankRle(64) };
+    restoreCommandsWithCheckpoint(
+      {
+        registry: new CanvasSurfaceRegistry(),
+        wetPool: { disposeAll: noop } as never,
+        coloring: { getActivePageId: () => null, clear: noop } as never,
+        stickers: { clearInstances: noop } as never,
+        customPatternTiles: new Map(),
+        getLogicalSize: () => ({ width: 8, height: 8 }),
+        getLayerCtx: () => layerCtx,
+        getAllLayerCtxs: () => [layerCtx],
+        setActivePaper: noop,
+        setLayerStyle: (idx: number, st: { opacity?: number; blendMode?: string }) =>
+          applied.set(idx, { opacity: st.opacity, blendMode: st.blendMode }),
+        resetLayerStyles: noop,
+        reorderLayer: noop,
+        clearSelectedSticker: noop,
+      } as never,
+      history.getAllCommands(),
+      step?.targetCursor ?? 0,
+      cp
+    );
+    // After set_layer_style(0) + reorder_layer(0, 1) prior to checkpoint, style moved from layer 0 to layer 1!
+    expect(applied.get(1)).toEqual({ opacity: 0.4, blendMode: 'multiply' });
+    expect(applied.get(0)).toEqual({ opacity: 1, blendMode: 'normal' });
   });
 
   it('trims replay after full-sheet Clear while preserving partial multi-layer clears and pre-clear Undo', () => {
@@ -552,11 +594,15 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
     let livePaper: 'warm_ivory' | 'cold_press' | 'kraft_tan' = 'warm_ivory';
     let nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: 1 };
     let cmdCommitCount = 0;
+    let releaseFirstCommit: () => void = () => undefined;
+    const firstCommitGate = new Promise<void>((r) => {
+      releaseFirstCommit = r;
+    });
 
     const fakeDb = {
       commitArtworkDelta: async (p: { commandCursor: number; paperId: string }) => {
         cmdCommitCount += 1;
-        if (cmdCommitCount === 1) await new Promise((r) => setTimeout(r, 25));
+        if (cmdCommitCount === 1) await firstCommitGate;
         events.push({ op: 'cmd', cursor: p.commandCursor, paper: p.paperId });
       },
       commitUndoDelta: async (p: { commandCursor: number; paperId: string }) => {
@@ -622,6 +668,7 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
       nextDelta = { dirtyPersistTiles: [], replaceAllTiles: false, commandCursorDelta: -1 };
       const pUndo2 = session.persistUndoRedoOrReorder('art-race-undo', prefs);
 
+      releaseFirstCommit();
       await Promise.all([p1, pUndo1, pCmd2, pUndo2]);
       await session.flushPendingPersistence();
 
@@ -719,75 +766,5 @@ describe('State-Tracking & DB-Sync Regression Guards', () => {
       referencedAssetIds: [],
     });
     expect(cappedRes?.replay.commands).toHaveLength(REPLAY_MAX_OPS);
-  });
-
-  it('resolves missing legacy activeLayerIndex to topmost visible populated layer during tile restore', async () => {
-    expect(resolveDefaultActiveLayer([true, true, true], [true, true, false], 3)).toBe(1);
-    expect(resolveDefaultActiveLayer([true, true, true], [true, false, true], 3)).toBe(2);
-    expect(resolveDefaultActiveLayer([true, false, false], [true, true, false], 3)).toBe(0);
-    expect(resolveDefaultActiveLayer([true, true], [false, false], 2)).toBe(1);
-
-    const noop = () => undefined;
-    const origDoc = globalThis.document;
-    globalThis.document = { createElement: () => makeCanvas(256, 256, 'staging') } as unknown as Document;
-    const layers = [makeCanvas(256, 256, 'l0'), makeCanvas(256, 256, 'l1')];
-    const layerHasPixels = [false, false];
-    let restoredActiveIdx = -1;
-    let hasPixelsAtSetTime = false;
-    const tileBytes = encodeTileRgbaSync(new Uint32Array(256 * 256).fill(0xff00ff00)).slice().buffer;
-
-    try {
-      const ok = await restoreStackFromTileBundleOp({
-        meta: {
-          id: 'art-legacy-no-active',
-          createdAt: 1,
-          updatedAt: 2,
-          width: 256,
-          height: 256,
-          layerCount: 2,
-          paperId: 'warm_ivory',
-          referencedAssetIds: [],
-          thumbnailBytes: new ArrayBuffer(0),
-          compositeBytes: new ArrayBuffer(0),
-        },
-        tiles: [
-          {
-            artworkId: 'art-legacy-no-active',
-            layer: 1,
-            tx: 0,
-            ty: 0,
-            w: 256,
-            h: 256,
-            codec: 1,
-            bytes: tileBytes,
-          },
-        ],
-        tier: 'create',
-        layers,
-        layerCtxs: layers.map((l) => l.getContext('2d') as CanvasRenderingContext2D),
-        layerVisible: [true, true],
-        layerOpacity: [1, 1],
-        layerBlendMode: ['normal', 'normal'],
-        layerHasPixels,
-        stickers: { setInstances: noop } as never,
-        coloring: { clear: noop, loadPage: async () => undefined } as never,
-        registry: new CanvasSurfaceRegistry(),
-        resizeArtboard: noop,
-        ensureLayerCount: noop,
-        setActivePaper: noop,
-        setInitialPaper: noop,
-        setInitialColoringPageId: noop,
-        setLineArtVisible: noop,
-        setActiveLayerIndex: (idx) => {
-          restoredActiveIdx = idx;
-          hasPixelsAtSetTime = Boolean(layerHasPixels[1]);
-        },
-      });
-      expect(ok).toBe(true);
-      expect(hasPixelsAtSetTime).toBe(true);
-      expect(restoredActiveIdx).toBe(1);
-    } finally {
-      globalThis.document = origDoc;
-    }
   });
 });

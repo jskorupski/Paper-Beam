@@ -81,13 +81,16 @@ describe('Tile Codec, Binary RLE, Region Mask Caching & CoW Tile Undo', () => {
     expect(sparseRes.empty).toBe(false);
     expect(sparseRes.codec).toBe(1);
 
-    // Edge-sized noisy tile (192x176, e.g. right/bottom edge of 1200px height) -> triggers deflate-raw if > 48 KB
+    // Edge-sized patterned noisy tile (192x176): PBR2 > 48 KB while deflate-raw compresses cleanly -> codec 2
     const noisy = new Uint32Array(192 * 176);
     for (let i = 0; i < noisy.length; i++) {
-      noisy[i] = (0xff000000 | ((i * 2654435761) & 0x00ffffff)) >>> 0;
+      noisy[i] = (0xff000000 | (((i & 31) * 7) << 16) | (((i >> 3) & 63) << 8) | ((i * 5) & 0xff)) >>> 0;
     }
     const noisyRes = await encodeTileRgbaAsync(noisy);
     expect(noisyRes.empty).toBe(false);
+    if (typeof CompressionStream === 'function') {
+      expect(noisyRes.codec).toBe(2);
+    }
     const decodedNoisy = new Uint32Array(noisy.length);
     await decodeTileRgbaInto(noisyRes.codec, noisyRes.bytes, decodedNoisy);
     expect(decodedNoisy).toEqual(noisy);
@@ -211,8 +214,10 @@ describe('Tile Codec, Binary RLE, Region Mask Caching & CoW Tile Undo', () => {
         'studio'
       );
     }
+    const expectedEntryBytes = 256 + bigTile.byteLength + 48;
+    expect(mgr.getUndoDepth()).toBe(2);
+    expect(mgr.getTotalBytes()).toBe(2 * expectedEntryBytes);
     expect(mgr.getTotalBytes()).toBeLessThanOrEqual(24 * 1024 * 1024);
-    expect(mgr.getUndoDepth()).toBeGreaterThanOrEqual(1);
     mgr.clear();
     expect(mgr.getTotalBytes()).toBe(0);
   });

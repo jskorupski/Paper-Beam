@@ -400,7 +400,12 @@ describe('Preferences Sanitization, Default-ON Audio/Haptics & Palette Integrity
             },
           }),
         };
-        setTimeout(() => tx.oncomplete?.(), 5);
+        const runAfterMicrotasks = async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+          tx.oncomplete?.();
+        };
+        void runAfterMicrotasks();
         return tx;
       },
     } as unknown as IDBDatabase;

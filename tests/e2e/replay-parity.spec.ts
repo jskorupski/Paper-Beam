@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { openCreativeMode } from './helpers/studio-e2e-helpers';
 
 async function waitForStudioReady(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -294,6 +295,9 @@ test.describe('Movie Replay & Persistence Parity', () => {
       const arDrift = Math.abs(actual - target) / Math.max(actual, target);
       let matched = 0;
       let maxDiff = 0;
+      let paintedMatched = 0;
+      let paintedChecked = 0;
+      const isNonPaper = (px: ArrayLike<number>) => px[0] < 225 || px[1] < 220 || px[2] < 205;
       for (const yf of [0.2, 0.35, 0.5, 0.65, 0.8]) {
         for (const xf of [0.2, 0.35, 0.5, 0.65, 0.8]) {
           const lx = Math.round(width * xf);
@@ -309,14 +313,43 @@ test.describe('Movie Replay & Persistence Parity', () => {
           );
           if (diff > maxDiff) maxDiff = diff;
           if (diff <= 30) matched++;
+          if (isNonPaper(live)) {
+            paintedChecked += 1;
+            if (isNonPaper(rpx) && diff <= 30) paintedMatched += 1;
+          }
         }
       }
-      return { arDrift, maxDiff, matched };
+      // Explicitly verify painted vertical red arm & center intersection match non-paper live RGB
+      const armPts = [
+        [0.5, 0.35],
+        [0.5, 0.5],
+        [0.5, 0.65],
+      ];
+      let armHits = 0;
+      for (const [xf, yf] of armPts) {
+        const live = dbg.readCanvasPixel(Math.round(width * xf), Math.round(height * yf));
+        const rpx = ctx.getImageData(
+          Math.max(0, Math.min(rc.width - 1, Math.round(rc.width * xf))),
+          Math.max(0, Math.min(rc.height - 1, Math.round(rc.height * yf))),
+          1,
+          1
+        ).data;
+        const diff = Math.max(
+          Math.abs(live[0] - rpx[0]),
+          Math.abs(live[1] - rpx[1]),
+          Math.abs(live[2] - rpx[2])
+        );
+        if (isNonPaper(live) && isNonPaper(rpx) && diff <= 30) armHits += 1;
+      }
+      return { arDrift, maxDiff, matched, paintedChecked, paintedMatched, armHits };
     });
     expect(gridResult.arDrift).toBeLessThanOrEqual(0.03);
     expect(gridResult.matched, `5x5 replay parity (maxDiff=${gridResult.maxDiff})`).toBeGreaterThanOrEqual(
       23
     );
+    expect(gridResult.paintedChecked).toBeGreaterThanOrEqual(3);
+    expect(gridResult.paintedMatched).toBe(gridResult.paintedChecked);
+    expect(gridResult.armHits, 'painted stroke arms & intersection match live RGB').toBeGreaterThanOrEqual(2);
     await page.locator('#btn-close-replay').click();
   });
 
@@ -468,5 +501,175 @@ test.describe('Movie Replay & Persistence Parity', () => {
       Math.abs(afterDelete.rightPx[2] - blankLeft[2]);
     expect(leftDiff).toBeGreaterThan(25);
     expect(rightDiff).toBeLessThan(20);
+  });
+
+  test('scrubs #replay-scrubber across checkpoints with trayVisible:false custom assets, hibernates >=15 MB L1, and fills non-black paper on mid-replay resize', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await waitForStudioReady(page);
+    await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
+    await waitForLayoutSettle(page);
+
+    // 1. Create a custom sticker in Sticker Studio and commit it onto canvas
+    await openCreativeMode(page, '#btn-mode-stickers');
+    await expect(page.locator('#sticker-studio-drawer')).toBeVisible();
+    await page.locator('#btn-sticker-tab-own').click();
+    const stkBox = await page.locator('#sticker-draw-canvas').boundingBox();
+    expect(stkBox).not.toBeNull();
+    if (stkBox) {
+      await dragStroke(
+        page,
+        stkBox.x + stkBox.width * 0.25,
+        stkBox.y + stkBox.height * 0.25,
+        stkBox.x + stkBox.width * 0.75,
+        stkBox.y + stkBox.height * 0.75,
+        6
+      );
+    }
+    await page.locator('#btn-sticker-commit').click();
+    await page.locator('#btn-close-sticker-studio').click();
+
+    // 2. Push >= 22 commands across 3 Studio layers so ReplayPlayer captures checkpoints (stride >= 20)
+    await page.evaluate(() => {
+      const dbg = window.__STUDIO_DEBUG__;
+      if (!dbg) return;
+      for (let i = 0; i < 22; i++) {
+        dbg.setActiveLayer(i % 3);
+        dbg.placeShape(
+          i % 2 === 0 ? 'circle' : 'star',
+          220 + (i % 7) * 180,
+          220 + Math.floor(i / 7) * 260,
+          48,
+          48
+        );
+      }
+    });
+    await expect
+      .poll(async () => (await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount())) ?? 0)
+      .toBeGreaterThanOrEqual(23);
+
+    // 3. Soft-delete custom sticker (`trayVisible = false`) in IDB and reload so RAM tray cache omits it
+    await page.evaluate(async () => {
+      await new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('DrawingStudioDB');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('stickers', 'readwrite');
+          const store = tx.objectStore('stickers');
+          store.getAll().onsuccess = (ev) => {
+            const rows = ((ev.target as IDBRequest).result as Array<Record<string, unknown>>) ?? [];
+            for (const row of rows) {
+              row.trayVisible = false;
+              store.put(row);
+            }
+          };
+          tx.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      });
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#app-shell[data-restored="true"]');
+    await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
+    await waitForLayoutSettle(page);
+
+    const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
+    const bytesBeforeReplay = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.getBackingStoreBytes?.() ?? 0
+    );
+
+    // 4. Open Movie Replay -> verify >= 15 MB L1 hibernation drop
+    await openCurrentReplay(page);
+    await expect(page.locator('#replay-dialog[open]')).toBeVisible();
+    const bytesDuringReplay = await page.evaluate(
+      () => window.__STUDIO_DEBUG__?.getBackingStoreBytes?.() ?? 0
+    );
+    expect(
+      bytesBeforeReplay - bytesDuringReplay,
+      `L1 hibernation drop (before=${bytesBeforeReplay}, during=${bytesDuringReplay})`
+    ).toBeGreaterThanOrEqual(15 * 1024 * 1024);
+
+    // Scrub to end (captures checkpoint >= 20), then 0 -> mid -> end via #replay-scrubber
+    const scrubTo = async (target: number | 'max') => {
+      await page.evaluate((t) => {
+        const el = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+        if (!el) return;
+        el.value = t === 'max' ? el.max : String(t);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, target);
+      await page.waitForFunction((t) => {
+        const el = document.getElementById('replay-scrubber') as HTMLInputElement | null;
+        const expected = t === 'max' ? Number(el?.max ?? '-1') : t;
+        return Boolean(el && Number(el.value) === expected);
+      }, target);
+      await waitForLayoutSettle(page);
+    };
+
+    const readReplaySample = () =>
+      page.evaluate(() => {
+        const rc = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
+        const ctx = rc?.getContext('2d');
+        if (!rc || !ctx || rc.width === 0) return { nonPaper: 0, centerInk: 0 };
+        const d = ctx.getImageData(0, 0, rc.width, rc.height).data;
+        let nonPaper = 0;
+        for (let i = 0; i < d.length; i += 4 * 19) {
+          if (d[i] < 220 || d[i + 1] < 215 || d[i + 2] < 200) nonPaper += 1;
+        }
+        const cx = Math.floor(rc.width * 0.44);
+        const cy = Math.floor(rc.height * 0.44);
+        const cw = Math.max(1, Math.floor(rc.width * 0.12));
+        const ch = Math.max(1, Math.floor(rc.height * 0.12));
+        const cd = ctx.getImageData(cx, cy, cw, ch).data;
+        let centerInk = 0;
+        for (let i = 0; i < cd.length; i += 4 * 3) {
+          if (cd[i] < 220 || cd[i + 1] < 215 || cd[i + 2] < 200) centerInk += 1;
+        }
+        return { nonPaper, centerInk };
+      });
+
+    await scrubTo('max');
+    await expect.poll(async () => (await readReplaySample()).nonPaper).toBeGreaterThan(50);
+    const atEnd1 = await readReplaySample();
+    expect(atEnd1.centerInk, 'soft-deleted custom sticker renders in replay').toBeGreaterThan(5);
+
+    await scrubTo(0);
+    await expect.poll(async () => (await readReplaySample()).nonPaper).toBeLessThan(10);
+
+    await scrubTo(10);
+    await scrubTo('max');
+    await expect.poll(async () => (await readReplaySample()).nonPaper).toBe(atEnd1.nonPaper);
+
+    // 5. Mid-replay resize must fill hibernated #studio-canvas with paper color (NOT pitch black!)
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await waitForLayoutSettle(page);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await waitForLayoutSettle(page);
+
+    const hibernatedBg = await page.evaluate(() => {
+      const sc = document.getElementById('studio-canvas') as HTMLCanvasElement | null;
+      if (!sc || sc.width === 0 || sc.height === 0) return [0, 0, 0, 0];
+      const probe = document.createElement('canvas');
+      probe.width = 1;
+      probe.height = 1;
+      const pctx = probe.getContext('2d');
+      if (!pctx) return [0, 0, 0, 0];
+      pctx.drawImage(sc, Math.floor(sc.width / 2), Math.floor(sc.height / 2), 1, 1, 0, 0, 1, 1);
+      const px = pctx.getImageData(0, 0, 1, 1).data;
+      return [px[0], px[1], px[2], px[3]];
+    });
+    expect(hibernatedBg[0], 'hibernated canvas filled with paper, not black').toBeGreaterThan(220);
+    expect(hibernatedBg[1]).toBeGreaterThan(215);
+    expect(hibernatedBg[2]).toBeGreaterThan(205);
+
+    // 6. Close Replay -> live canvas wakes bit-exact
+    await page.locator('#btn-close-replay').click();
+    await expect(page.locator('#replay-dialog[open]')).not.toBeVisible();
+    await waitForLayoutSettle(page);
+    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(beforeHash);
   });
 });

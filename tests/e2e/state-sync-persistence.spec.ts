@@ -1,83 +1,33 @@
 import { expect, type Page, test } from '@playwright/test';
 import { computeCrc32Hex, serializeStudioBackup } from '../../src/storage/backup-codec';
 import { createDefaultPreferences } from '../../src/storage/prefs-store';
-import { selectSwatch, selectToolIfInactive, waitForLayoutSettle } from './helpers/studio-e2e-helpers';
+import {
+  countNonPaperPixels,
+  drawOnCanvasFrac as drawOnCanvas,
+  openCreativeMode,
+  openPatternMakerFromToolbar as openPatternModal,
+  selectSwatch,
+  selectToolIfInactive,
+  waitForExactStoredCommands,
+  waitForLayoutSettle,
+  waitForStoredCommands,
+} from './helpers/studio-e2e-helpers';
 
 async function waitForReady(page: Page): Promise<void> {
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#app-shell[data-restored="true"]');
   await page.waitForFunction(() => Boolean(window.__STUDIO_DEBUG__));
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
-  );
+  await waitForLayoutSettle(page);
 }
 
-async function openStickersDrawer(page: Page): Promise<void> {
-  for (const id of ['#btn-compact-stickers', '#btn-tablet-stickers']) {
-    const tab = page.locator(id);
-    if (await tab.isVisible()) {
-      await tab.click();
-      return;
-    }
-  }
-  await page.locator('#btn-dock-addons').click();
-  await page.locator('#btn-mode-stickers').click();
-}
-
-async function openPatternModal(page: Page): Promise<void> {
-  const activeBrush = page.locator('#btn-active-brush');
-  if (await activeBrush.isVisible()) {
-    await activeBrush.click();
-    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
-      await page.locator('#brush-picker-grid .tool-btn[data-tool="bucket"]').click();
-    }
-  } else {
-    const patBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
-    const isPatternActive = (await patBtn.getAttribute('aria-pressed')) === 'true';
-    const targetBtn = isPatternActive ? patBtn : page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
-    await targetBtn.click();
-    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
-      await targetBtn.click();
-    }
-  }
-  await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });
-  await page.locator('#btn-brush-pattern-maker').click();
-}
-
-async function openGallery(page: Page): Promise<void> {
-  await page.locator('#btn-sheets-ribbon').click();
-}
+const openStickersDrawer = (page: Page) => openCreativeMode(page, '#btn-mode-stickers');
+const openGallery = (page: Page) => page.locator('#btn-sheets-ribbon').click();
 
 async function clickNewBlankSheet(page: Page): Promise<void> {
   await page.locator('#btn-quick-new-sheet').click();
   await expect(page.locator('#coloring-picker-dialog[open]')).toBeVisible();
   await page.locator('[data-sheet-choice="blank"]').click();
   await expect(page.locator('#coloring-picker-dialog[open]')).not.toBeVisible();
-}
-
-async function drawOnCanvas(page: Page, x0f: number, y0f: number, x1f: number, y1f: number): Promise<void> {
-  const box = await page.locator('#studio-canvas').boundingBox();
-  if (!box) throw new Error('Missing #studio-canvas boundingBox');
-  await page.mouse.move(box.x + box.width * x0f, box.y + box.height * y0f);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width * x1f, box.y + box.height * y1f, { steps: 6 });
-  await page.mouse.up();
-}
-
-async function countNonPaperPixels(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const dbg = window.__STUDIO_DEBUG__;
-    if (!dbg) return 0;
-    const { width, height } = dbg.getDimensions();
-    let hits = 0;
-    for (let y = 0.2; y <= 0.8; y += 0.025) {
-      for (let x = 0.2; x <= 0.8; x += 0.025) {
-        const px = dbg.readCanvasPixel(Math.round(width * x), Math.round(height * y));
-        if (px[0] < 235 || px[1] < 235 || px[2] < 225) hits += 1;
-      }
-    }
-    return hits;
-  });
 }
 
 test.describe('State-Tracking, Sync & Persistence Regressions', () => {
@@ -105,7 +55,7 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     const patId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActivePatternId() ?? null);
     expect(patId?.startsWith('pat-custom-')).toBe(true);
     await drawOnCanvas(page, 0.25, 0.3, 0.45, 0.45);
-    await page.waitForTimeout(80);
+    await waitForStoredCommands(page, 1);
 
     // Create and commit a custom sticker (stk-custom-*)
     await openStickersDrawer(page);
@@ -126,7 +76,8 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
       window.__STUDIO_DEBUG__?.triggerUndo();
       window.__STUDIO_DEBUG__?.triggerRedo();
     });
-    await page.waitForTimeout(220);
+    await waitForStoredCommands(page, 2);
+    await waitForLayoutSettle(page);
 
     const beforeHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     const beforeBackup = await page.evaluate(async () => {
@@ -153,18 +104,31 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
       ) as HTMLInputElement | null;
       return Boolean(scrubber && Number(scrubber.value) >= Number(scrubber.max));
     });
-    const replayNonWhite = await page.evaluate(() => {
+    const replayRegions = await page.evaluate(() => {
       const c = document.getElementById('replay-canvas') as HTMLCanvasElement | null;
       const ctx = c?.getContext('2d');
-      if (!c || !ctx || c.width === 0) return 0;
-      const data = ctx.getImageData(0, 0, c.width, c.height).data;
-      let ink = 0;
-      for (let i = 0; i < data.length; i += 4 * 17) {
-        if (data[i] < 220 || data[i + 1] < 215 || data[i + 2] < 200) ink += 1;
-      }
-      return ink;
+      if (!c || !ctx || c.width === 0) return { total: 0, patternZone: 0, stickerZone: 0 };
+      const countBox = (x0f: number, y0f: number, x1f: number, y1f: number, step = 2) => {
+        const x0 = Math.max(0, Math.floor(c.width * x0f));
+        const y0 = Math.max(0, Math.floor(c.height * y0f));
+        const w = Math.max(1, Math.floor(c.width * x1f) - x0);
+        const h = Math.max(1, Math.floor(c.height * y1f) - y0);
+        const data = ctx.getImageData(x0, y0, w, h).data;
+        let ink = 0;
+        for (let i = 0; i < data.length; i += 4 * step) {
+          if (data[i] < 220 || data[i + 1] < 215 || data[i + 2] < 200) ink += 1;
+        }
+        return ink;
+      };
+      return {
+        total: countBox(0, 0, 1, 1, 17),
+        patternZone: countBox(0.22, 0.26, 0.48, 0.48, 3),
+        stickerZone: countBox(0.42, 0.42, 0.58, 0.58, 3),
+      };
     });
-    expect(replayNonWhite).toBeGreaterThan(20);
+    expect(replayRegions.total).toBeGreaterThan(20);
+    expect(replayRegions.patternZone, 'custom pattern stroke rendered in replay').toBeGreaterThan(10);
+    expect(replayRegions.stickerZone, 'custom sticker rendered in replay').toBeGreaterThan(10);
   });
 
   test('preserves swapped layers across reorder + orientation change + reload', async ({ page }) => {
@@ -178,10 +142,14 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await selectSwatch(page, 'vermilion');
     await drawOnCanvas(page, 0.5, 0.3, 0.5, 0.7);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.reorderLayer(0, 1));
-    await page.waitForTimeout(120);
+    await waitForStoredCommands(page, 3);
     // After swapping L0 (cobalt) above L1 (vermilion), center pixel must be blue-dominant
     await page.setViewportSize({ width: 412, height: 915 });
-    await page.waitForTimeout(250);
+    await page.waitForFunction(() => {
+      const d = window.__STUDIO_DEBUG__?.getDimensions();
+      return Boolean(d && d.height > d.width);
+    });
+    await waitForLayoutSettle(page);
     expect(await countNonPaperPixels(page)).toBeGreaterThanOrEqual(4);
     const readCenter = () =>
       page.evaluate(() => {
@@ -208,7 +176,7 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setActiveLayer(1));
     await drawOnCanvas(page, 0.3, 0.35, 0.7, 0.65);
-    await page.waitForTimeout(100);
+    await waitForStoredCommands(page, 1);
     const hashBeforeDowngrade = await page.evaluate(
       () => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''
     );
@@ -240,17 +208,19 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await drawOnCanvas(page, 0.3, 0.3, 0.6, 0.3);
     await drawOnCanvas(page, 0.3, 0.5, 0.6, 0.5);
     await drawOnCanvas(page, 0.3, 0.7, 0.6, 0.7);
-    await page.waitForTimeout(150);
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount() ?? 0)).toBe(3);
+    await waitForExactStoredCommands(page, 3);
 
     // Rotate viewport -> Undo -> cursor must drop to 2 and stay 2 after reload
     await page.setViewportSize({ width: 844, height: 390 });
-    await page.waitForTimeout(260);
+    await page.waitForFunction(() => {
+      const d = window.__STUDIO_DEBUG__?.getDimensions();
+      return Boolean(d && d.width > d.height);
+    });
+    await waitForLayoutSettle(page);
     await page.locator('#btn-undo').click();
-    await page.waitForTimeout(220);
+    await waitForExactStoredCommands(page, 2);
 
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getUndoDepth() ?? -1)).toBe(2);
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getStoredCommandCount() ?? -1)).toBe(2);
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#app-shell[data-restored="true"]');
@@ -264,7 +234,7 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await waitForReady(page);
     await drawOnCanvas(page, 0.3, 0.3, 0.7, 0.7);
-    await page.waitForTimeout(150);
+    await waitForStoredCommands(page, 1);
     const activeId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
     const originalHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
 
@@ -277,11 +247,9 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     if (box) {
       await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
       await page.mouse.down();
-      await page.waitForTimeout(1750);
+      await expect(page.locator('#btn-undo-delete')).toBeVisible({ timeout: 4000 });
       await page.mouse.up();
     }
-
-    await expect(page.locator('#btn-undo-delete')).toBeVisible();
     // Active artwork ID rotated to a clean blank sheet immediately
     await page.waitForFunction(
       (oldId) => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() !== oldId,
@@ -323,7 +291,8 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await expect(page.locator('#btn-toggle-lineart')).toBeVisible();
     await page.locator('#btn-toggle-lineart').click();
     await page.locator('#btn-close-layers-popover').click();
-    await page.waitForTimeout(180);
+    await waitForStoredCommands(page, 1);
+    await waitForLayoutSettle(page);
 
     const hiddenInkHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     const backupJson = await page.evaluate(
@@ -333,17 +302,16 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     // Mutate workspace completely, then import backup
     await clickNewBlankSheet(page);
     await drawOnCanvas(page, 0.2, 0.2, 0.8, 0.8);
-    await page.waitForTimeout(120);
+    await waitForStoredCommands(page, 1);
 
     const imported = await page.evaluate(
       (json) => window.__STUDIO_DEBUG__?.importBackupJson(json),
       backupJson
     );
     expect(imported?.ok).toBe(true);
-    await page.waitForTimeout(200);
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(
-      hiddenInkHash
-    );
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''))
+      .toBe(hiddenInkHash);
 
     // Importing a signed 0-artwork backup clears the active workspace back to blank
     const importedEmpty = await page.evaluate(
@@ -352,18 +320,17 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     );
     expect(importedEmpty?.ok).toBe(true);
     expect(importedEmpty?.artworks).toBe(0);
-    await page.waitForTimeout(180);
-    expect(await countNonPaperPixels(page)).toBe(0);
+    await expect.poll(() => countNonPaperPixels(page)).toBe(0);
   });
 
   test('does not overwrite Sheet A thumbnail when switching to Blank sheet within 2.5s', async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await waitForReady(page);
     await drawOnCanvas(page, 0.25, 0.25, 0.75, 0.75);
-    await page.waitForTimeout(80);
+    await waitForStoredCommands(page, 1);
     const sheetAId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
 
-    // Switch immediately (< 2.5s) to a Blank sheet and wait 2.7s for any stray snapshot timer
+    // Switch immediately (< 2.5s) to a Blank sheet and verify 2500ms SNAPSHOT_DEBOUNCE_MS never overwrites Sheet A
     await clickNewBlankSheet(page);
     await page.waitForTimeout(2700);
 
@@ -466,7 +433,7 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await waitForReady(page);
 
     await drawOnCanvas(page, 0.3, 0.4, 0.7, 0.4);
-    await page.waitForTimeout(150);
+    await waitForStoredCommands(page, 1);
     const drawnHash = await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '');
     const rawBackup = await page.evaluate(
       async () => (await window.__STUDIO_DEBUG__?.exportBackupJson()) ?? ''
@@ -506,10 +473,11 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
       legacyBackup
     );
     expect(imported?.ok).toBe(true);
-    await page.waitForTimeout(180);
+    await expect
+      .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? ''))
+      .toBe(drawnHash);
 
     // Canvas art stays intact, but Replay is hidden in toolbar and Gallery
-    expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getCanvasPixelHash() ?? '')).toBe(drawnHash);
     await expect(page.locator('#btn-top-replay')).toBeDisabled();
     await openGallery(page);
     await expect(page.locator('#gallery-dialog[open]')).toBeVisible();
@@ -518,7 +486,7 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
 
     // Full-sheet Clear + new stroke upgrades the sheet to v2 and re-enables Replay
     await page.evaluate(() => window.__STUDIO_DEBUG__?.clearCanvasConfirmed());
-    await page.waitForTimeout(120);
+    await waitForStoredCommands(page, 2);
     await drawOnCanvas(page, 0.3, 0.6, 0.7, 0.6);
     await expect(page.locator('#btn-top-replay')).toBeEnabled();
     await page.evaluate(() => window.__STUDIO_DEBUG__?.playMovieReplay(4));
@@ -698,7 +666,7 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'mint');
     await drawOnCanvas(page, 0.45, 0.45, 0.55, 0.55);
-    await page.waitForTimeout(350);
+    await waitForStoredCommands(page, 1);
 
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('create'));
     await waitForLayoutSettle(page);
@@ -745,7 +713,7 @@ test.describe('State-Tracking, Sync & Persistence Regressions', () => {
     await selectToolIfInactive(page, 'bucket');
     await selectSwatch(page, 'mint');
     await drawOnCanvas(page, 0.45, 0.45, 0.55, 0.55);
-    await page.waitForTimeout(350);
+    await waitForStoredCommands(page, 1);
 
     // Strip activeLayerIndex from active IDB artwork record to simulate legacy save
     await page.evaluate(async () => {

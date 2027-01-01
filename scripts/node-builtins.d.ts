@@ -185,3 +185,15 @@ declare module 'node:os' {
   };
   export default osDefault;
 }
+
+declare module 'node:vm' {
+  export function createContext(contextObject?: Record<string, unknown>): Record<string, unknown>;
+  export function runInContext(code: string, contextifiedObject: Record<string, unknown>): unknown;
+  export function runInNewContext(code: string, contextObject?: Record<string, unknown>): unknown;
+  const vmDefault: {
+    createContext: typeof createContext;
+    runInContext: typeof runInContext;
+    runInNewContext: typeof runInNewContext;
+  };
+  export default vmDefault;
+}
