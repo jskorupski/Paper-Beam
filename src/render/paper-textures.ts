@@ -5,20 +5,23 @@ import type { PaperId } from '../core/types';
 const TEX_SIZE = 256;
 const MAX_TINTED_TOOTH_TILES = 16;
 
+type ToothMaskKind = 'crayon' | 'crayon_light' | 'chalk';
+
 let cachedHeightmap: Uint8Array | null = null;
 const cachedPaperCanvases = new Map<PaperId, HTMLCanvasElement>();
 const tintedToothTiles = new Map<string, HTMLCanvasElement>();
-let lastTooth0Kind: 'crayon' | 'chalk' | '' = '';
+let lastTooth0Kind: ToothMaskKind | '' = '';
 let lastTooth0R = -1;
 let lastTooth0G = -1;
 let lastTooth0B = -1;
 let lastTooth0Tile: HTMLCanvasElement | null = null;
-let lastTooth1Kind: 'crayon' | 'chalk' | '' = '';
+let lastTooth1Kind: ToothMaskKind | '' = '';
 let lastTooth1R = -1;
 let lastTooth1G = -1;
 let lastTooth1B = -1;
 let lastTooth1Tile: HTMLCanvasElement | null = null;
 let cachedCrayonMask: HTMLCanvasElement | null = null;
+let cachedCrayonLightMask: HTMLCanvasElement | null = null;
 let cachedChalkMask: HTMLCanvasElement | null = null;
 let cachedWatercolorMask: HTMLCanvasElement | null = null;
 let cachedEmbossTile: HTMLCanvasElement | null = null;
@@ -137,6 +140,17 @@ function getCrayonMaskCanvas(): HTMLCanvasElement {
   return cachedCrayonMask;
 }
 
+function getCrayonLightMaskCanvas(): HTMLCanvasElement {
+  if (!cachedCrayonLightMask) {
+    cachedCrayonLightMask = buildAlphaMaskTile((h) => {
+      if (h < 138) return 0;
+      if (h >= 224) return 255;
+      return ((h - 138) / (224 - 138)) * 255;
+    });
+  }
+  return cachedCrayonLightMask;
+}
+
 function getChalkMaskCanvas(): HTMLCanvasElement {
   if (!cachedChalkMask) {
     cachedChalkMask = buildAlphaMaskTile((h) => {
@@ -149,7 +163,7 @@ function getChalkMaskCanvas(): HTMLCanvasElement {
 }
 
 function rememberToothMru(
-  maskKind: 'crayon' | 'chalk',
+  maskKind: ToothMaskKind,
   r: number,
   g: number,
   b: number,
@@ -171,7 +185,7 @@ function rememberToothMru(
 
 function getTintedMaskPattern(
   ctx: CanvasRenderingContext2D,
-  maskKind: 'crayon' | 'chalk',
+  maskKind: ToothMaskKind,
   r: number,
   g: number,
   b: number
@@ -222,7 +236,12 @@ function getTintedMaskPattern(
       tintedToothTiles.delete(oldestKey);
     }
   }
-  const baseMask = maskKind === 'crayon' ? getCrayonMaskCanvas() : getChalkMaskCanvas();
+  const baseMask =
+    maskKind === 'crayon'
+      ? getCrayonMaskCanvas()
+      : maskKind === 'crayon_light'
+        ? getCrayonLightMaskCanvas()
+        : getChalkMaskCanvas();
   const tile = document.createElement('canvas');
   tile.width = TEX_SIZE;
   tile.height = TEX_SIZE;
@@ -245,9 +264,10 @@ export function getTintedCrayonToothPattern(
   ctx: CanvasRenderingContext2D,
   r: number,
   g: number,
-  b: number
+  b: number,
+  variant: 'normal' | 'light' = 'normal'
 ): CanvasPattern | null {
-  return getTintedMaskPattern(ctx, 'crayon', r, g, b);
+  return getTintedMaskPattern(ctx, variant === 'light' ? 'crayon_light' : 'crayon', r, g, b);
 }
 
 /**
@@ -401,13 +421,20 @@ export function disposePaperTextureCaches(): void {
   lastTooth1G = -1;
   lastTooth1B = -1;
   lastTooth1Tile = null;
-  for (const mask of [cachedCrayonMask, cachedChalkMask, cachedWatercolorMask, cachedEmbossTile]) {
+  for (const mask of [
+    cachedCrayonMask,
+    cachedCrayonLightMask,
+    cachedChalkMask,
+    cachedWatercolorMask,
+    cachedEmbossTile,
+  ]) {
     if (mask) {
       mask.width = 0;
       mask.height = 0;
     }
   }
   cachedCrayonMask = null;
+  cachedCrayonLightMask = null;
   cachedChalkMask = null;
   cachedWatercolorMask = null;
   cachedEmbossTile = null;

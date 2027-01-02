@@ -1,6 +1,6 @@
 import { getWetDabOpacity, getWetTileDabMarginPx } from '../core/brush-math';
 import { WET_TILE_SIZE } from '../core/constants';
-import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
+import { expandSymmetryPointInto, resolveSymmetryDabAngle, type SymmetryCopy } from '../core/fold-math';
 import type { RegionClipMask } from '../core/region-mask';
 import type { BrushEdgeMode, BrushToolId, QuantizedPoint, RainbowSubMode, SymmetryMode } from '../core/types';
 import { type DabRenderParams, renderBrushDab } from './brush-renderer';
@@ -176,7 +176,7 @@ export function stampStrokeDab(params: {
     const copy = symCopyScratch[ci];
     copyDabScratch.x = copy.x;
     copyDabScratch.y = copy.y;
-    copyDabScratch.a = params.dab.a + copy.angleDeltaRad;
+    copyDabScratch.a = resolveSymmetryDabAngle(params.tool, params.dab.t, params.dab.a, copy);
     // Decorrelate deterministic PRNG textures across mirrored arms without losing replay determinism.
     const copySeed =
       copy.copyIndex === 0 ? params.seed : (params.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
@@ -314,7 +314,7 @@ export function stampDabBatch(params: {
         y: copy.y,
         p: dab.p,
         t: dab.t,
-        a: dab.a + copy.angleDeltaRad,
+        a: resolveSymmetryDabAngle(params.tool, dab.t, dab.a, copy),
         arcDist: dab.arcDist,
         velocityPxPerMs: dab.velocityPxPerMs,
       };

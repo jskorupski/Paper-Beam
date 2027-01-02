@@ -18,6 +18,10 @@ export interface PointerSampleMeta {
   pressure: number;
   tiltX: number;
   tiltY: number;
+  /** Optional pre-normalized tilt magnitude `[0..1]` (overrides planar `tiltX`/`tiltY` when present). */
+  tiltMag?: number;
+  /** Optional pre-normalized azimuth or Marker twist delta in radians (overrides `atan2(tiltY, tiltX)`). */
+  tiltAzimuth?: number;
 }
 
 export function finiteOr(value: number | undefined, fallback = 0): number {
@@ -58,14 +62,31 @@ export function quantizePointerSample(
   pressure: number,
   tiltX: number,
   tiltY: number,
-  dtMs: number
+  dtMs: number,
+  preNormalizedTilt?: { tiltMag?: number; tiltAzimuth?: number }
 ): QuantizedPoint {
   const safeX = Number.isFinite(x) ? x : 0;
   const safeY = Number.isFinite(y) ? y : 0;
-  const safeTiltX = Number.isFinite(tiltX) ? tiltX : 0;
-  const safeTiltY = Number.isFinite(tiltY) ? tiltY : 0;
-  const tiltMag = Math.min(1, Math.hypot(safeTiltX, safeTiltY) / 90);
-  const tiltAzimuth = Math.atan2(safeTiltY, safeTiltX);
+  let tiltMag: number;
+  let tiltAzimuth: number;
+  if (
+    preNormalizedTilt &&
+    (preNormalizedTilt.tiltMag !== undefined || preNormalizedTilt.tiltAzimuth !== undefined)
+  ) {
+    tiltMag =
+      preNormalizedTilt.tiltMag !== undefined && Number.isFinite(preNormalizedTilt.tiltMag)
+        ? Math.max(0, Math.min(1, preNormalizedTilt.tiltMag))
+        : 0;
+    tiltAzimuth =
+      preNormalizedTilt.tiltAzimuth !== undefined && Number.isFinite(preNormalizedTilt.tiltAzimuth)
+        ? preNormalizedTilt.tiltAzimuth
+        : 0;
+  } else {
+    const safeTiltX = Number.isFinite(tiltX) ? tiltX : 0;
+    const safeTiltY = Number.isFinite(tiltY) ? tiltY : 0;
+    tiltMag = Math.min(1, Math.hypot(safeTiltX, safeTiltY) / 90);
+    tiltAzimuth = Math.atan2(safeTiltY, safeTiltX);
+  }
   const effPressure = Number.isFinite(pressure) && pressure > 0 ? pressure : 0.5;
   const safeDt = Number.isFinite(dtMs) ? dtMs : 0;
   return quantizePoint(safeX, safeY, effPressure, tiltMag, tiltAzimuth, safeDt);
@@ -226,7 +247,8 @@ export class StrokeInputSession {
       startMs,
       lastEmittedMs: startMs + initialDt,
     });
-    return quantizePointerSample(rawX, rawY, meta.pressure, meta.tiltX, meta.tiltY, initialDt);
+    const preTilt = meta.tiltMag !== undefined || meta.tiltAzimuth !== undefined ? meta : undefined;
+    return quantizePointerSample(rawX, rawY, meta.pressure, meta.tiltX, meta.tiltY, initialDt, preTilt);
   }
 
   filter(
@@ -252,7 +274,8 @@ export class StrokeInputSession {
       nextDt = Math.max(nextDt, lastEmittedDt + 1);
       entry.lastEmittedMs = entry.startMs + nextDt;
     }
-    return quantizePointerSample(pt.x, pt.y, meta.pressure, meta.tiltX, meta.tiltY, nextDt);
+    const preTilt = meta.tiltMag !== undefined || meta.tiltAzimuth !== undefined ? meta : undefined;
+    return quantizePointerSample(pt.x, pt.y, meta.pressure, meta.tiltX, meta.tiltY, nextDt, preTilt);
   }
 
   finishTail(pointerId: number, fallbackNowMs: number, meta: PointerSampleMeta): QuantizedPoint | null {
@@ -263,7 +286,8 @@ export class StrokeInputSession {
     const lastEmittedDt = Math.max(0, Math.round(entry.lastEmittedMs - entry.startMs));
     const nextDt = Math.max(Math.max(0, Math.round(fallbackNowMs - entry.startMs)), lastEmittedDt + 1);
     entry.lastEmittedMs = entry.startMs + nextDt;
-    return quantizePointerSample(tail.x, tail.y, meta.pressure, meta.tiltX, meta.tiltY, nextDt);
+    const preTilt = meta.tiltMag !== undefined || meta.tiltAzimuth !== undefined ? meta : undefined;
+    return quantizePointerSample(tail.x, tail.y, meta.pressure, meta.tiltX, meta.tiltY, nextDt, preTilt);
   }
 
   delete(pointerId: number): void {

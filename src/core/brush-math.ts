@@ -1,4 +1,9 @@
 import { hexToRgba } from './prng';
+import {
+  type AnchoredPressureCurve,
+  createAnchoredPressureCurve,
+  evalAnchoredPressureCurve,
+} from './stylus-telemetry';
 import type { BrushEdgeMode, BrushSizePreset, BrushToolId, StudioPreferences } from './types';
 
 export interface BrushSpec {
@@ -142,6 +147,34 @@ export const SIZE_PEBBLE_PX: Record<BrushSizePreset, number> = {
   xl: 72,
 };
 
+const ANCHORED_RADIUS_BASE = 0.72 + 0.56 * 0.5 ** 0.8;
+const ANCHORED_ALPHA_BASE = 0.825;
+
+const TOOL_RADIUS_CURVES: Record<BrushToolId, AnchoredPressureCurve> = {
+  crayon: createAnchoredPressureCurve(0.72, 1.24),
+  chalk: createAnchoredPressureCurve(0.74, 1.24),
+  marker: createAnchoredPressureCurve(0.78, 1.2),
+  watercolor: createAnchoredPressureCurve(0.64, 1.32),
+  fineliner: createAnchoredPressureCurve(0.48, 1.42),
+  rainbow_glitter: createAnchoredPressureCurve(0.68, 1.28),
+  spray: createAnchoredPressureCurve(0.7, 1.26),
+  pattern_brush: createAnchoredPressureCurve(0.68, 1.26),
+  smudge: createAnchoredPressureCurve(0.72, 1.22),
+  eraser: createAnchoredPressureCurve(0.7, 1.26),
+  bucket: createAnchoredPressureCurve(0.72, 1.24),
+  eyedropper: createAnchoredPressureCurve(0.72, 1.24),
+};
+
+const SOFT_MARKER_RADIUS_CURVE = createAnchoredPressureCurve(0.7, 1.24);
+
+const TOOL_ALPHA_CURVES: Partial<Record<BrushToolId, AnchoredPressureCurve>> = {
+  crayon: createAnchoredPressureCurve(0.62, 1.21),
+  chalk: createAnchoredPressureCurve(0.58, 1.21),
+  fineliner: createAnchoredPressureCurve(0.78, 1.21),
+  spray: createAnchoredPressureCurve(0.5, 1.21),
+  rainbow_glitter: createAnchoredPressureCurve(0.85, 1.21),
+};
+
 export interface DabGeometry {
   radiusX: number;
   radiusY: number;
@@ -158,38 +191,69 @@ export function computeDabGeometryInto(
   tiltMag: number,
   tiltAzimuth: number,
   velocityPxPerMs: number,
-  out: DabGeometry
+  out: DabGeometry,
+  brushEdge?: BrushEdgeMode
 ): DabGeometry {
   const spec = BRUSH_SPECS[tool];
   const baseRadius = Math.max(1.5, baseSizePx * 0.5);
   const effectivePressure = pressure > 0 ? pressure : 0.5;
+  const isNeutralAnchor = effectivePressure === 0.5 && tiltMag <= 0.35;
 
-  let radiusScale = 0.72 + 0.56 * effectivePressure ** 0.8;
+  let radiusScale: number;
+  if (isNeutralAnchor) {
+    radiusScale = ANCHORED_RADIUS_BASE;
+  } else {
+    const curve =
+      tool === 'marker' && brushEdge === 'soft' ? SOFT_MARKER_RADIUS_CURVE : TOOL_RADIUS_CURVES[tool];
+    radiusScale = ANCHORED_RADIUS_BASE * evalAnchoredPressureCurve(curve, effectivePressure);
+  }
+
   if (tool === 'fineliner') {
     const velTaper = Math.max(0.36, 1.15 - Math.min(velocityPxPerMs, 1.8) * 0.44);
     radiusScale *= velTaper;
   } else if (tool === 'watercolor') {
-    const touchLike = Math.max(0, 1 - Math.abs(pressure - 0.5) / 0.08);
+    const touchLike = Math.max(0, 1 - Math.abs(effectivePressure - 0.5) / 0.08);
     if (touchLike > 0) {
       const slowSwell = 1.0 + Math.max(0, 0.24 - velocityPxPerMs * 0.28) * touchLike;
       radiusScale *= slowSwell;
     }
   }
 
-  let radiusX = baseRadius * radiusScale;
+  let radiusX = tool === 'fineliner' ? Math.max(0.75, baseRadius * radiusScale) : baseRadius * radiusScale;
   let radiusY = radiusX;
   let toothThreshold = Math.round(90 - effectivePressure * 55);
 
-  if (spec.supportsTiltRub && tiltMag > 0.35) {
-    radiusX *= 1 + 1.6 * tiltMag;
-    radiusY *= 0.78;
-    toothThreshold = Math.min(180, toothThreshold + Math.round(tiltMag * 55));
+  if (tiltMag > 0.35) {
+    const tiltNorm = Math.min(1, (tiltMag - 0.35) / 0.65);
+    if (spec.supportsTiltRub) {
+      radiusX *= 1 + 1.45 * tiltNorm;
+      radiusY *= 1 - 0.22 * tiltNorm;
+      toothThreshold = Math.min(180, toothThreshold + Math.round(tiltNorm * 65));
+    } else if (tool === 'watercolor') {
+      const spread = 1 + 0.12 * tiltNorm;
+      radiusX *= spread;
+      radiusY *= spread;
+    } else if (tool === 'spray') {
+      const flare = 1 + 0.18 * tiltNorm;
+      radiusX *= flare;
+      radiusY *= flare;
+    }
   }
 
-  const alpha = Math.max(
-    0.08,
-    Math.min(1, spec.defaultAlpha * baseOpacity * (0.65 + 0.35 * effectivePressure))
-  );
+  let alphaScale: number;
+  if (isNeutralAnchor) {
+    alphaScale = ANCHORED_ALPHA_BASE;
+  } else {
+    const alphaCurve = TOOL_ALPHA_CURVES[tool];
+    alphaScale = alphaCurve
+      ? ANCHORED_ALPHA_BASE * evalAnchoredPressureCurve(alphaCurve, effectivePressure)
+      : 0.65 + 0.35 * effectivePressure;
+  }
+
+  let alpha = Math.max(0.08, Math.min(1, spec.defaultAlpha * baseOpacity * alphaScale));
+  if (tool === 'rainbow_glitter' && !isNeutralAnchor) {
+    alpha = Math.max(Math.min(1, 0.75 * baseOpacity), alpha);
+  }
 
   out.radiusX = radiusX;
   out.radiusY = radiusY;
@@ -209,7 +273,8 @@ export function computeDabGeometry(
   pressure: number,
   tiltMag: number,
   tiltAzimuth: number,
-  velocityPxPerMs: number
+  velocityPxPerMs: number,
+  brushEdge?: BrushEdgeMode
 ): DabGeometry {
   return computeDabGeometryInto(
     tool,
@@ -219,7 +284,8 @@ export function computeDabGeometry(
     tiltMag,
     tiltAzimuth,
     velocityPxPerMs,
-    { radiusX: 0, radiusY: 0, angleRad: 0, alpha: 1, toothThreshold: 0 }
+    { radiusX: 0, radiusY: 0, angleRad: 0, alpha: 1, toothThreshold: 0 },
+    brushEdge
   );
 }
 
@@ -242,8 +308,9 @@ export function getDabStepPx(tool: BrushToolId, sizePx: number): number {
  */
 export function getBrushDabMarginPx(tool: BrushToolId, sizePx: number): number {
   if (tool === 'chalk') return Math.ceil(sizePx * 3.4) + 12;
-  if (tool === 'crayon') return Math.ceil(sizePx * 1.9) + 10;
-  if (tool === 'spray') return Math.ceil(sizePx * 1.5) + 10;
+  if (tool === 'crayon') return Math.ceil(sizePx * 2.0) + 10;
+  if (tool === 'spray') return Math.ceil(sizePx * 1.65) + 10;
+  if (tool === 'watercolor') return Math.ceil(sizePx * 1.28) + 10;
   return Math.ceil(sizePx * 1.25) + 10;
 }
 
@@ -252,9 +319,9 @@ export function getBrushDabMarginPx(tool: BrushToolId, sizePx: number): number {
  * marker and wet strokes do not spill into excess neighbor tiles (`GPU-FBO-01`).
  */
 export function getWetTileDabMarginPx(tool: BrushToolId, sizePx: number): number {
-  if (tool === 'marker') return Math.ceil(sizePx * 0.74) + 4;
-  if (tool === 'eraser' || tool === 'pattern_brush') return Math.ceil(sizePx * 0.68) + 4;
-  if (tool === 'watercolor') return Math.ceil(sizePx * 0.95) + 6;
+  if (tool === 'marker') return Math.ceil(sizePx * 0.76) + 6;
+  if (tool === 'eraser' || tool === 'pattern_brush') return Math.ceil(sizePx * 0.72) + 6;
+  if (tool === 'watercolor') return Math.ceil(sizePx * 1.18) + 8;
   return getBrushDabMarginPx(tool, sizePx);
 }
 

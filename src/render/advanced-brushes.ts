@@ -2,6 +2,7 @@ import { BRUSH_SPECS, computeDabGeometryInto, type DabGeometry } from '../core/b
 import { createPrng, deriveSeed, hexToRgba } from '../core/prng';
 import type { RegionClipMask } from '../core/region-mask';
 import type { SampledDab } from '../core/spline';
+import { lerpAxialAngle } from '../core/stylus-telemetry';
 import type { BrushEdgeMode, BrushToolId } from '../core/types';
 import { getTintedChalkToothPattern } from './paper-textures';
 import {
@@ -147,6 +148,18 @@ function resolveTangent(
   const dx = dab.x - prevX;
   const dy = dab.y - prevY;
   return dx * dx + dy * dy > 0.16 ? Math.atan2(dy, dx) : fallback;
+}
+
+function resolveTiltedTangent(
+  dab: SampledDab,
+  prevX: number | undefined,
+  prevY: number | undefined,
+  fallback: number
+): number {
+  const moveAngle = resolveTangent(dab, prevX, prevY, fallback);
+  if (dab.t <= 0.35) return moveAngle;
+  const tiltBlend = Math.min(1, (dab.t - 0.35) / 0.15);
+  return lerpAxialAngle(moveAngle, dab.a, tiltBlend);
 }
 
 function renderChalkDab(
@@ -507,12 +520,17 @@ export function renderAdvancedBrushDab(
         dab.t,
         dab.a,
         dab.velocityPxPerMs,
-        advGeomScratch
+        advGeomScratch,
+        params.brushEdge
       );
   const rx = pre ? pre.radiusX : (geom?.radiusX ?? 4);
   const ry = pre ? pre.radiusY : (geom?.radiusY ?? 4);
   const alpha = pre ? pre.alpha : (geom?.alpha ?? 1);
-  const moveAngle = pre ? pre.angleRad : resolveTangent(dab, params.prevX, params.prevY, geom?.angleRad ?? 0);
+  const moveAngle = pre
+    ? pre.angleRad
+    : params.tool === 'chalk'
+      ? resolveTiltedTangent(dab, params.prevX, params.prevY, geom?.angleRad ?? 0)
+      : resolveTangent(dab, params.prevX, params.prevY, geom?.angleRad ?? 0);
 
   switch (params.tool) {
     case 'chalk': {

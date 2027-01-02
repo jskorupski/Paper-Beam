@@ -10,11 +10,30 @@ export const PATTERN_TILING_BY_TIER: Record<StudioTier, readonly PatternTilingMo
   studio: ['grid', 'brick', 'half_drop', 'kaleidoscope'],
 };
 
+export interface PatternTilePoint {
+  x: number;
+  y: number;
+  p?: number;
+}
+
 export interface PatternTileStroke {
-  points: { x: number; y: number }[];
+  points: PatternTilePoint[];
   color: string;
   sizePx: number;
   seed: number;
+  erase?: boolean;
+}
+
+/**
+ * Resolves pressure-modulated dab diameter for Pattern Maker (`0.58 + 0.84 * p`,
+ * returning exact `sizePx` when `pressure` is omitted, non-positive, or `0.5`).
+ */
+export function resolvePatternStrokeSizePx(sizePx: number, pressure?: number): number {
+  if (pressure === undefined || !Number.isFinite(pressure) || pressure <= 0 || pressure === 0.5) {
+    return sizePx;
+  }
+  const clampedP = Math.max(0.001, Math.min(1, pressure));
+  return sizePx * (0.58 + 0.84 * clampedP);
 }
 
 export interface WrappedStampPosition {

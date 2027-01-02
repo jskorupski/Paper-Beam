@@ -2,6 +2,7 @@ import { BRUSH_SPECS, computeDabGeometryInto, computeRainbowHue, type DabGeometr
 import { createPrng, deriveSeed, hexToRgba, hslToCss } from '../core/prng';
 import type { RegionClipMask } from '../core/region-mask';
 import type { SampledDab } from '../core/spline';
+import { lerpAxialAngle, resolveMarkerChiselAngle } from '../core/stylus-telemetry';
 import type { BrushEdgeMode, BrushToolId, RainbowSubMode } from '../core/types';
 import { type AdvancedDabParams, getSoftRadialSprite, renderAdvancedBrushDab } from './advanced-brushes';
 import {
@@ -10,7 +11,6 @@ import {
   getEraserMaskCanvas,
   getMarkerNibSprite,
   getWatercolorSprite,
-  MARKER_CHISEL_RAD,
   MARKER_NIB_W0,
   MARKER_SPRITE_H,
   MARKER_SPRITE_W,
@@ -95,6 +95,18 @@ function resolveMoveAngle(
   const dx = dab.x - prevX;
   const dy = dab.y - prevY;
   return dx * dx + dy * dy > 0.16 ? Math.atan2(dy, dx) : fallbackAngle;
+}
+
+function resolveTiltedStrokeAngle(
+  dab: SampledDab,
+  prevX: number | undefined,
+  prevY: number | undefined,
+  fallbackAngle: number
+): number {
+  const moveAngle = resolveMoveAngle(dab, prevX, prevY, fallbackAngle);
+  if (dab.t <= 0.35) return moveAngle;
+  const tiltBlend = Math.min(1, (dab.t - 0.35) / 0.15);
+  return lerpAxialAngle(moveAngle, dab.a, tiltBlend);
 }
 
 function renderCrayonDabDirect(
@@ -182,15 +194,18 @@ export function renderBrushDab(
     dab.t,
     dab.a,
     dab.velocityPxPerMs,
-    dabGeomScratch
+    dabGeomScratch,
+    params.brushEdge
   );
 
   switch (params.tool) {
     case 'eraser': {
       const isSoft = params.brushEdge === 'soft';
+      const effP = dab.p > 0 ? dab.p : 0.5;
+      const maskAlpha = isSoft && effP < 0.5 ? Math.max(0.65, Math.min(1, 0.65 + 0.7 * effP)) : 1;
       ctx.save();
       ctx.globalCompositeOperation = params.eraseAsMask ? 'source-over' : 'destination-out';
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = maskAlpha;
       const mask = getEraserMaskCanvas(isSoft);
       const r = geom.radiusX;
       if (mask) {
@@ -236,7 +251,11 @@ export function renderBrushDab(
         return;
       }
       const nibW = geom.radiusX * 2.1;
-      const sprite = typeof ctx.drawImage === 'function' ? getMarkerNibSprite(params.color) : null;
+      const chisel = resolveMarkerChiselAngle(dab.t, dab.a);
+      const sprite =
+        chisel.useDefaultSprite && typeof ctx.drawImage === 'function'
+          ? getMarkerNibSprite(params.color)
+          : null;
       if (sprite && geom.radiusX >= 3.34) {
         const scale = nibW / MARKER_NIB_W0;
         const drawW = MARKER_SPRITE_W * scale;
@@ -251,7 +270,7 @@ export function renderBrushDab(
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
       ctx.translate(lx, ly);
-      ctx.rotate(MARKER_CHISEL_RAD);
+      ctx.rotate(chisel.angleRad);
       ctx.fillStyle = params.color;
       drawRoundedRectNib(ctx, nibW, nibH, Math.max(1.2, geom.radiusX * 0.25));
       ctx.restore();
@@ -260,6 +279,8 @@ export function renderBrushDab(
 
     case 'watercolor': {
       const baseR = geom.radiusX * (0.92 + sampleDabFloat(params.strokeSeed, params.dabIndex) * 0.2);
+      const effP = dab.p > 0 ? dab.p : 0.5;
+      const dabAlpha = effP < 0.5 ? Math.max(0.6, Math.min(1, 0.6 + 0.8 * effP)) : 1;
       if (params.brushEdge === 'soft') {
         const softR = baseR * 1.15;
         const softSprite =
@@ -267,6 +288,7 @@ export function renderBrushDab(
         if (softSprite) {
           ctx.save();
           ctx.globalCompositeOperation = 'source-over';
+          if (dabAlpha < 1) ctx.globalAlpha = dabAlpha;
           ctx.drawImage(softSprite, lx - softR, ly - softR, softR * 2, softR * 2);
           ctx.restore();
           return;
@@ -274,6 +296,7 @@ export function renderBrushDab(
         const [r, g, b] = hexToRgba(params.color);
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
+        if (dabAlpha < 1) ctx.globalAlpha = dabAlpha;
         const grad = ctx.createRadialGradient(lx, ly, softR * 0.08, lx, ly, softR);
         grad.addColorStop(0, `rgba(${r},${g},${b},0.92)`);
         grad.addColorStop(0.55, `rgba(${r},${g},${b},0.55)`);
@@ -292,13 +315,15 @@ export function renderBrushDab(
       if (sprite) {
         const halfDraw = (baseR * WATERCOLOR_SPRITE_HALF) / 54;
         if (ctx.globalCompositeOperation !== 'source-over') ctx.globalCompositeOperation = 'source-over';
-        if (ctx.globalAlpha !== 1) ctx.globalAlpha = 1;
+        if (ctx.globalAlpha !== dabAlpha) ctx.globalAlpha = dabAlpha;
         ctx.drawImage(sprite, lx - halfDraw, ly - halfDraw, halfDraw * 2, halfDraw * 2);
+        if (dabAlpha !== 1) ctx.globalAlpha = 1;
         return;
       }
       const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
       ctx.save();
       ctx.globalCompositeOperation = 'source-over';
+      if (dabAlpha < 1) ctx.globalAlpha = dabAlpha;
       const [r, g, b] = hexToRgba(params.color);
       const grad = ctx.createRadialGradient(lx, ly, baseR * 0.1, lx, ly, baseR * 1.06);
       grad.addColorStop(0, `rgba(${r},${g},${b},0.84)`);
@@ -324,7 +349,9 @@ export function renderBrushDab(
       const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
       const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
       const sub = params.subMode ?? 'rainbow';
-      const alphaScale = Math.max(0.08, Math.min(1, params.opacity));
+      const effP = dab.p > 0 ? dab.p : 0.5;
+      const pressureAlphaMul = effP < 0.5 ? Math.max(0.75, 0.75 + 0.5 * effP) : 1;
+      const alphaScale = Math.max(0.08, Math.min(1, params.opacity * pressureAlphaMul));
       if (sub === 'glitter') {
         ctx.save();
         const [cr, cg, cb] = hexToRgba(params.color);
@@ -333,9 +360,9 @@ export function renderBrushDab(
         ctx.arc(lx, ly, geom.radiusX * 0.65, 0, Math.PI * 2);
         ctx.fill();
 
-        const count = 4 + (rng.nextU32() % 3);
+        const baseCount = 4 + (rng.nextU32() % 3);
         const hueBase = computeRainbowHue(params.slotIndex, dab.arcDist, params.strokeSeed);
-        for (let i = 0; i < count; i++) {
+        const stampGlitterParticle = (i: number): void => {
           const ang = rng.range(0, Math.PI * 2);
           const dist = rng.range(0, geom.radiusX * 1.3);
           const sx = lx + Math.cos(ang) * dist;
@@ -350,6 +377,14 @@ export function renderBrushDab(
           } else {
             drawFourPointStar(ctx, sx, sy, sr, rng.range(0, Math.PI));
           }
+        };
+        for (let i = 0; i < baseCount; i++) {
+          stampGlitterParticle(i);
+        }
+        // P2-1: append bonus high-pressure glitter strictly AFTER baseCount loop (`extra = 0` at `p <= 0.55`)
+        const extraCount = effP > 0.55 ? Math.min(2, Math.round(((effP - 0.55) / 0.45) * 2)) : 0;
+        for (let e = 0; e < extraCount; e++) {
+          stampGlitterParticle(baseCount + e);
         }
         ctx.restore();
         return;
@@ -383,7 +418,10 @@ export function renderBrushDab(
     case 'fineliner':
     case 'smudge':
     case 'pattern_brush': {
-      const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
+      const moveAngle =
+        params.tool === 'chalk'
+          ? resolveTiltedStrokeAngle(dab, params.prevX, params.prevY, geom.angleRad)
+          : resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
       advPrecomputedScratch.radiusX = geom.radiusX;
       advPrecomputedScratch.radiusY = geom.radiusY;
       advPrecomputedScratch.alpha = geom.alpha;
@@ -415,11 +453,12 @@ export function renderBrushDab(
 
     case 'crayon': {
       const rng = createPrng(deriveSeed(params.strokeSeed, params.dabIndex + 1));
-      const moveAngle = resolveMoveAngle(dab, params.prevX, params.prevY, geom.angleRad);
+      const moveAngle = resolveTiltedStrokeAngle(dab, params.prevX, params.prevY, geom.angleRad);
       const rx = geom.radiusX * 1.1;
       const ry = geom.radiusY * 0.88;
       const [r, g, b] = hexToRgba(params.color);
-      const tintedPattern = getTintedCrayonToothPattern(ctx, r, g, b);
+      const useLightTooth = geom.toothThreshold >= 95;
+      const tintedPattern = getTintedCrayonToothPattern(ctx, r, g, b, useLightTooth ? 'light' : 'normal');
       if (!tintedPattern) {
         renderCrayonDabDirect(
           ctx,
@@ -466,11 +505,30 @@ export function renderBrushDab(
       ctx.globalAlpha = 0.95 * geom.alpha;
       ctx.fill();
 
-      // Thin interior core keeps freehand closed shapes sealed for Magic Bucket (`alpha >= 64` combined)
+      // Thin interior core keeps upright outlines sealed for Magic Bucket (`>= 0.24`, above alpha 48);
+      // heavy press fills valleys (`0.38 -> 0.62`), while tilted side rubs taper smoothly toward `0.06`.
+      const tiltNorm = dab.t > 0.35 ? Math.min(1, (dab.t - 0.35) / 0.65) : 0;
+      let coreScale = 0.38;
+      let coreAlpha: number;
+      if (geom.toothThreshold === 63 && tiltNorm === 0) {
+        coreAlpha = Math.max(0.32, 0.36 * geom.alpha);
+      } else {
+        let uprightAlpha: number;
+        if (geom.toothThreshold < 63) {
+          const heavyFrac = Math.min(1, (63 - geom.toothThreshold) / 28);
+          coreScale = 0.38 + 0.24 * heavyFrac;
+          uprightAlpha = Math.max(0.32, (0.36 + 0.32 * heavyFrac) * geom.alpha);
+        } else {
+          const lightFrac = Math.min(1, (geom.toothThreshold - 63) / 27);
+          const minFloor = 0.32 - 0.08 * lightFrac;
+          uprightAlpha = Math.max(minFloor, (0.36 - 0.1 * lightFrac) * geom.alpha);
+        }
+        coreAlpha = tiltNorm > 0 ? uprightAlpha + (0.06 - uprightAlpha) * tiltNorm : uprightAlpha;
+      }
       ctx.globalAlpha = 1;
-      ctx.fillStyle = `rgba(${r},${g},${b},${Math.max(0.32, 0.36 * geom.alpha).toFixed(3)})`;
+      ctx.fillStyle = `rgba(${r},${g},${b},${coreAlpha.toFixed(3)})`;
       ctx.beginPath();
-      ctx.ellipse(dab.x, dab.y, rx * 0.38, ry * 0.38, moveAngle, 0, Math.PI * 2);
+      ctx.ellipse(dab.x, dab.y, rx * coreScale, ry * coreScale, moveAngle, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
       return;

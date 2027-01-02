@@ -1,5 +1,6 @@
 import { FOLD_WEDGE_SIZE } from './constants';
-import type { FoldCutOp, FoldMode, StudioTier, SymmetryMode } from './types';
+import { normalizeAngleRad } from './stylus-telemetry';
+import type { BrushToolId, FoldCutOp, FoldMode, StudioTier, SymmetryMode } from './types';
 
 export { FOLD_WEDGE_SIZE };
 
@@ -31,6 +32,8 @@ export interface SymmetryCopy {
   y: number;
   copyIndex: number;
   angleDeltaRad: number;
+  reflectX?: boolean;
+  reflectY?: boolean;
 }
 
 export interface SymmetryGuideSegment {
@@ -76,7 +79,9 @@ function writeSymmetryCopy(
   x: number,
   y: number,
   copyIndex: number,
-  angleDeltaRad: number
+  angleDeltaRad: number,
+  reflectX = false,
+  reflectY = false
 ): void {
   const existing = out[index];
   if (existing) {
@@ -84,9 +89,61 @@ function writeSymmetryCopy(
     existing.y = y;
     existing.copyIndex = copyIndex;
     existing.angleDeltaRad = angleDeltaRad;
+    existing.reflectX = reflectX;
+    existing.reflectY = reflectY;
   } else {
-    out[index] = { x, y, copyIndex, angleDeltaRad };
+    out[index] = { x, y, copyIndex, angleDeltaRad, reflectX, reflectY };
   }
+}
+
+/**
+ * Transforms an azimuth angle (rad) under a symmetry copy's reflection (`reflectX`/`reflectY`)
+ * followed by rotation (`angleDeltaRad`), normalized into `(-PI, PI]`.
+ */
+export function transformSymmetryAngle(
+  angleRad: number,
+  copy: Pick<SymmetryCopy, 'angleDeltaRad' | 'reflectX' | 'reflectY'>
+): number {
+  const rx = Boolean(copy.reflectX);
+  const ry = Boolean(copy.reflectY);
+  if (rx && ry) {
+    return normalizeAngleRad(angleRad + Math.PI + copy.angleDeltaRad);
+  }
+  if (rx) {
+    return normalizeAngleRad(Math.PI - angleRad + copy.angleDeltaRad);
+  }
+  if (ry) {
+    return normalizeAngleRad(-angleRad + copy.angleDeltaRad);
+  }
+  return normalizeAngleRad(angleRad + copy.angleDeltaRad);
+}
+
+/**
+ * Resolves a symmetry arm's encoded dab angle (`copyDab.a`) with 0-degree jump across all 10 modes:
+ * - Finger/mouse (`t === 0, a === 0`): Marker keeps `0` (cached sprite); others keep `angleDeltaRad`.
+ * - Marker Tilt mode (`t > 0`): transforms target azimuth so `resolveMarkerChiselAngle` blends seamlessly.
+ * - Marker Twist mode (`t === 0, a !== 0`): reflects roll chirality (`reflectX !== reflectY ? -a : a`).
+ * - Other tilted tools (`crayon`, `chalk`, etc.): transforms azimuth via `transformSymmetryAngle`.
+ */
+export function resolveSymmetryDabAngle(
+  tool: BrushToolId,
+  tiltMag: number,
+  angleRad: number,
+  copy: Pick<SymmetryCopy, 'angleDeltaRad' | 'reflectX' | 'reflectY'>
+): number {
+  if (tool === 'marker') {
+    if (tiltMag > 0) {
+      return transformSymmetryAngle(angleRad, copy);
+    }
+    if (angleRad === 0) return 0;
+    const mirrored = Boolean(copy.reflectX) !== Boolean(copy.reflectY);
+    const out = mirrored ? -angleRad : angleRad;
+    return Object.is(out, -0) ? 0 : out;
+  }
+  if (tiltMag === 0 && angleRad === 0) {
+    return copy.angleDeltaRad;
+  }
+  return transformSymmetryAngle(angleRad, copy);
 }
 
 /**
@@ -111,20 +168,20 @@ export function expandSymmetryPointInto(
       return 1;
 
     case 'mirror_x':
-      writeSymmetryCopy(out, 0, x, y, 0, 0);
-      writeSymmetryCopy(out, 1, cx - dx, y, 1, 0);
+      writeSymmetryCopy(out, 0, x, y, 0, 0, false, false);
+      writeSymmetryCopy(out, 1, cx - dx, y, 1, 0, true, false);
       return 2;
 
     case 'mirror_y':
-      writeSymmetryCopy(out, 0, x, y, 0, 0);
-      writeSymmetryCopy(out, 1, x, cy - dy, 1, 0);
+      writeSymmetryCopy(out, 0, x, y, 0, 0, false, false);
+      writeSymmetryCopy(out, 1, x, cy - dy, 1, 0, false, true);
       return 2;
 
     case 'quad':
-      writeSymmetryCopy(out, 0, x, y, 0, 0);
-      writeSymmetryCopy(out, 1, cx - dx, y, 1, 0);
-      writeSymmetryCopy(out, 2, x, cy - dy, 2, 0);
-      writeSymmetryCopy(out, 3, cx - dx, cy - dy, 3, 0);
+      writeSymmetryCopy(out, 0, x, y, 0, 0, false, false);
+      writeSymmetryCopy(out, 1, cx - dx, y, 1, 0, true, false);
+      writeSymmetryCopy(out, 2, x, cy - dy, 2, 0, false, true);
+      writeSymmetryCopy(out, 3, cx - dx, cy - dy, 3, 0, true, true);
       return 4;
 
     case 'radial_6':
@@ -134,9 +191,9 @@ export function expandSymmetryPointInto(
       let idx = 0;
       for (let s = 0; s < table.length; s++) {
         const { ang, cos: c, sin: sn } = table[s];
-        writeSymmetryCopy(out, idx, cx + dx * c - dy * sn, cy + dx * sn + dy * c, idx, ang);
+        writeSymmetryCopy(out, idx, cx + dx * c - dy * sn, cy + dx * sn + dy * c, idx, ang, false, false);
         idx++;
-        writeSymmetryCopy(out, idx, cx - dx * c - dy * sn, cy - dx * sn + dy * c, idx, ang);
+        writeSymmetryCopy(out, idx, cx - dx * c - dy * sn, cy - dx * sn + dy * c, idx, ang, true, false);
         idx++;
       }
       return idx;

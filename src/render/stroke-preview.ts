@@ -7,7 +7,7 @@ import {
   getWetTileDabMarginPx,
 } from '../core/brush-math';
 import { ARTBOARD_LANDSCAPE, WET_TILE_SIZE } from '../core/constants';
-import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
+import { expandSymmetryPointInto, resolveSymmetryDabAngle, type SymmetryCopy } from '../core/fold-math';
 import { sampleSegmentDabs } from '../core/spline';
 import { cloneSmudgeSlotToPreview } from './advanced-brushes';
 import { type DabRenderParams, renderBrushDab } from './brush-renderer';
@@ -152,7 +152,7 @@ function renderSmudgeTailPreview(
     smudgeCopyIndicesScratch[ai] = copy.copyIndex;
     smudgeArmXScratch[ai] = copy.x;
     smudgeArmYScratch[ai] = copy.y;
-    smudgeArmAngScratch[ai] = tailDabs[0].a + copy.angleDeltaRad;
+    smudgeArmAngScratch[ai] = resolveSymmetryDabAngle('smudge', tailDabs[0].t, tailDabs[0].a, copy);
   }
   for (let i = 1; i < dabCount; i++) {
     const dab = tailDabs[i];
@@ -171,7 +171,7 @@ function renderSmudgeTailPreview(
         const copy = previewSymScratch[ai];
         smudgeArmXScratch[base + ai] = copy.x;
         smudgeArmYScratch[base + ai] = copy.y;
-        smudgeArmAngScratch[base + ai] = dab.a + copy.angleDeltaRad;
+        smudgeArmAngScratch[base + ai] = resolveSymmetryDabAngle('smudge', dab.t, dab.a, copy);
       } else {
         smudgeArmXScratch[base + ai] = Number.NaN;
       }
@@ -318,7 +318,7 @@ export function renderLiveStrokePreview(params: {
             y: copy.y,
             p: dab.p,
             t: dab.t,
-            a: dab.a + copy.angleDeltaRad,
+            a: resolveSymmetryDabAngle(stroke.tool, dab.t, dab.a, copy),
             arcDist: dab.arcDist,
             velocityPxPerMs: dab.velocityPxPerMs,
           };
@@ -623,7 +623,7 @@ export function renderLiveStrokePreview(params: {
         const copy = previewSymScratch[ci];
         previewDabScratch.x = copy.x;
         previewDabScratch.y = copy.y;
-        previewDabScratch.a = dab.a + copy.angleDeltaRad;
+        previewDabScratch.a = resolveSymmetryDabAngle(stroke.tool, dab.t, dab.a, copy);
         const copySeed =
           copy.copyIndex === 0 ? stroke.seed : (stroke.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
         const prevCopy = dryPrevCopies.get(copy.copyIndex);

@@ -525,9 +525,14 @@ export function renderSmudgeDab(
 
   if (!hasClippedOutput) return;
 
+  const effP = dab.p > 0 ? dab.p : 0.5;
+  const pressureScale = effP === 0.5 ? 1 : Math.max(0.08, Math.min(1.35, 0.65 + 0.7 * effP));
   ctx.save();
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = computeSmudgeTransferAlpha(params.opacity);
+  ctx.globalAlpha = Math.max(
+    0.06,
+    Math.min(0.95, computeSmudgeTransferAlpha(params.opacity) * pressureScale)
+  );
   ctx.drawImage(scratch.canvas, 0, 0, diam, diam, Math.round(lx) - r, Math.round(ly) - r, diam, diam);
   ctx.restore();
 }

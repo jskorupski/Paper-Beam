@@ -3,6 +3,7 @@ import {
   MAX_PATTERN_DAB_RADIUS_PX,
   PATTERN_TILE_SIZE,
   type PatternTileStroke,
+  resolvePatternStrokeSizePx,
 } from '../core/pattern-math';
 import { createPrng, deriveSeed } from '../core/prng';
 import { decodeAssetRgbaToBytes } from '../core/rle-codec';
@@ -434,14 +435,15 @@ export function renderCustomPatternTile(
   for (const stroke of strokes) {
     const pts = stroke.points;
     if (pts.length === 0) continue;
+    const drawColor = stroke.erase ? bgHex : stroke.color;
     const step = Math.max(2, stroke.sizePx * 0.28);
     let dabIdx = 0;
     stampPatternTileDab(
       ctx,
       pts[0].x,
       pts[0].y,
-      stroke.color,
-      stroke.sizePx,
+      drawColor,
+      resolvePatternStrokeSizePx(stroke.sizePx, pts[0].p),
       deriveSeed(stroke.seed, ++dabIdx),
       tiling,
       size
@@ -451,16 +453,22 @@ export function renderCustomPatternTile(
       const curr = pts[i];
       const dist = Math.hypot(curr.x - prev.x, curr.y - prev.y);
       const count = Math.max(1, Math.ceil(dist / step));
+      const hasPressure = prev.p !== undefined || curr.p !== undefined;
+      const prevP = prev.p !== undefined && Number.isFinite(prev.p) && prev.p > 0 ? prev.p : 0.5;
+      const currP = curr.p !== undefined && Number.isFinite(curr.p) && curr.p > 0 ? curr.p : 0.5;
       for (let k = 1; k <= count; k++) {
         const t = k / count;
         const px = prev.x + (curr.x - prev.x) * t;
         const py = prev.y + (curr.y - prev.y) * t;
+        const segSizePx = hasPressure
+          ? resolvePatternStrokeSizePx(stroke.sizePx, prevP + (currP - prevP) * t)
+          : stroke.sizePx;
         stampPatternTileDab(
           ctx,
           px,
           py,
-          stroke.color,
-          stroke.sizePx,
+          drawColor,
+          segSizePx,
           deriveSeed(stroke.seed, ++dabIdx),
           tiling,
           size

@@ -1,3 +1,4 @@
+import { lerpAngleShort } from './stylus-telemetry';
 import type { QuantizedPoint } from './types';
 
 /**
@@ -112,12 +113,23 @@ export function sampleSegmentDabs(
       distLeft -= need;
       carry = 0;
       totalArc += safeStep;
+      const dabT = p1.t + (p2.t - p1.t) * u;
+      let dabA: number;
+      if (dabT === 0 && (p1.t > 0 || p2.t > 0)) {
+        dabA = 0;
+      } else if (p1.t === 0 && p1.a === 0 && p2.t > 0) {
+        dabA = p2.a;
+      } else if (p2.t === 0 && p2.a === 0 && p1.t > 0) {
+        dabA = p1.a;
+      } else {
+        dabA = lerpAngleShort(p1.a, p2.a, u);
+      }
       dabs.push({
         x: quantizeCoord(cursorX),
         y: quantizeCoord(cursorY),
         p: p1.p + (p2.p - p1.p) * u,
-        t: p1.t + (p2.t - p1.t) * u,
-        a: p1.a + (p2.a - p1.a) * u,
+        t: dabT,
+        a: dabA,
         arcDist: totalArc,
         velocityPxPerMs: segVel,
       });
