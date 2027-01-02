@@ -145,10 +145,10 @@ export async function runCoreAndTierStates(ctx: ProbeStateContext): Promise<void
   await record('4b-brush-popover', { stateKind: 'popover' });
   const compactLandscape =
     preset.width >= 700 &&
-    preset.width <= 1180 &&
+    preset.width <= 1440 &&
     preset.width > preset.height &&
     preset.height >= 451 &&
-    preset.height <= 760;
+    preset.height <= 1050;
   if (compactLandscape) {
     const brushPinIssue = await auditCompactLandscapeBrushPin(page);
     if (brushPinIssue) extraFailures.push(`[${preset.name}] POPOVER-ANCHOR-01: ${brushPinIssue}`);

@@ -147,7 +147,7 @@ test.describe('State-Sync Replay, Tier Isolation & Layer Regressions', () => {
   test('enforces Studio->Play tier downgrade isolation across tools, size, patterns, lines, and Create layer badges', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForReady(page);
 
     // Enter Studio, load coloring page, hide Lines, pick fineliner + 96px size + Rainbow Swirl + Pattern Fill
@@ -237,7 +237,7 @@ test.describe('State-Sync Replay, Tier Isolation & Layer Regressions', () => {
   test('Pattern Maker handles drag-out release without phantom hover and preserves Pattern Brush on commit', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForReady(page);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
 

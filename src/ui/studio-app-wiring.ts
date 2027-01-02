@@ -1,6 +1,6 @@
 import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
-import { getSymmetryModesForTier } from '../core/fold-math';
+import { isSymmetryModeAllowedForTier } from '../core/fold-math';
 import type {
   BrushToolId,
   StudioCommand,
@@ -347,9 +347,8 @@ export function bindStudioAppControls(h: StudioWiringHost): void {
       return armed;
     },
     ensureDefaultSymmetry: () => {
-      const allowed = getSymmetryModesForTier(h.getPrefs().tier);
       const last = h.getLastActiveSymmetry();
-      h.setSymmetryMode(allowed.includes(last) ? last : 'mirror_x');
+      h.setSymmetryMode(isSymmetryModeAllowedForTier(last, h.getPrefs().tier) ? last : 'mirror_x');
     },
     startFreshSheet: h.startFreshSheet,
     convertDrawingToColoring: () => h.getNotebooks().convertDrawingToColoringSheet(),

@@ -188,9 +188,9 @@
   border-radius: 14px;
 }
 
-/* Compact Tablets (portrait 700-920px & landscape 700-1180x451-760) */
+/* Compact Portrait Tablets (700-920px) & Unified Slim Landscape Dock (700-1440x451-1050) */
 @media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) and (orientation: portrait),
-  (min-width: 700px) and (max-width: 1180px) and (min-height: 451px) and (max-height: 760px) and (
+  (min-width: 700px) and (max-width: 1440px) and (min-height: 451px) and (max-height: 1050px) and (
     orientation: landscape
   ) {
   .tool-pattern-badge {

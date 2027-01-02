@@ -112,6 +112,8 @@ export class ShapeInteractionController {
   #trailStepIdx = 0;
   #trailSeed = 1;
   #trailArcDist = 0;
+  #activeTrailId: number | null = null;
+  #nextTrailId = 1;
   #pillBound = false;
 
   readonly #stack: CanvasStack;
@@ -398,7 +400,8 @@ export class ShapeInteractionController {
       step.rotationRad,
       step.opacity,
       this.#stack.getSymmetryMode(),
-      this.#trailArcDist
+      this.#trailArcDist,
+      this.#activeTrailId ?? undefined
     );
     return Math.max(16, baseR * step.spacingMul);
   }
@@ -412,6 +415,7 @@ export class ShapeInteractionController {
 
     if (this.#dragMode === 'trail') {
       this.#stack.beginShapeTrail();
+      this.#activeTrailId = this.#nextTrailId++;
       this.#trailStepIdx = 0;
       this.#trailArcDist = 0;
       this.#trailSeed = (Math.round(pt.x * 13 + pt.y * 31) ^ 0x517cc1b7) >>> 0;
@@ -507,6 +511,7 @@ export class ShapeInteractionController {
     if (this.#dragMode === 'trail' && this.#lastTrailPt) {
       this.#lastTrailPt = null;
       this.#trailArcDist = 0;
+      this.#activeTrailId = null;
       const cmds = this.#stack.endShapeTrail(prefs.tier);
       this.#onSyncUi();
       if (cmds.length > 0) void this.#persistCommand(cmds);
@@ -568,6 +573,7 @@ export class ShapeInteractionController {
     if (this.#lastTrailPt) {
       this.#lastTrailPt = null;
       this.#trailArcDist = 0;
+      this.#activeTrailId = null;
       this.#stack.cancelShapeTrail?.();
       this.#onSyncUi();
     }

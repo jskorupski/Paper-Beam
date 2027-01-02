@@ -1,5 +1,10 @@
 import { getBrushDabMarginPx, getWetTileDabMarginPx } from '../core/brush-math';
-import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
+import {
+  expandSymmetryPointInto,
+  isArcTwistSymmetryMode,
+  type SymmetryCopy,
+  VORTEX_MAX_DAB_SCALE,
+} from '../core/fold-math';
 import type { QuantizedPoint, SymmetryMode } from '../core/types';
 import type { LogicalDirtyBounds } from './stack-types';
 import type { ActiveStrokeState } from './stroke-dab-stepper';
@@ -264,7 +269,7 @@ function computeSymmetryArmRects(
         : points[startIdx + stepIdx - (hasLeading ? 1 : 0)];
     if (prevPt) {
       const segLen = Math.hypot(pt.x - prevPt.x, pt.y - prevPt.y);
-      if (symmetry === 'spiral' && segLen > 24) {
+      if (isArcTwistSymmetryMode(symmetry) && segLen > 24) {
         const steps = Math.ceil(segLen / 24);
         for (let s = 1; s < steps; s++) {
           const t = s / steps;
@@ -307,10 +312,12 @@ function computeSymmetryArmRects(
 }
 
 function resolveStrokeDirtyPad(stroke: ActiveStrokeState): number {
-  const margin = stroke.isWet
+  const baseMargin = stroke.isWet
     ? getWetTileDabMarginPx(stroke.tool, stroke.sizePx)
     : getBrushDabMarginPx(stroke.tool, stroke.sizePx);
-  return margin + (stroke.symmetry === 'spiral' ? 18 : 6);
+  const margin =
+    stroke.symmetry === 'spiral_vortex' ? Math.ceil(baseMargin * VORTEX_MAX_DAB_SCALE) : baseMargin;
+  return margin + (isArcTwistSymmetryMode(stroke.symmetry) ? 18 : 6);
 }
 
 function computeTotalRectArea(rects: readonly LogicalDirtyBounds[]): number {
@@ -368,7 +375,9 @@ export function trackStrokeBeginDirty(state: {
   const cy = state.stroke?.symmetryCenter.y ?? state.logicalHeight * 0.5;
   const pad = state.stroke
     ? resolveStrokeDirtyPad(state.stroke)
-    : getBrushDabMarginPx('crayon', state.sizePx) + (symmetry === 'spiral' ? 18 : 6);
+    : (symmetry === 'spiral_vortex'
+        ? Math.ceil(getBrushDabMarginPx('crayon', state.sizePx) * VORTEX_MAX_DAB_SCALE)
+        : getBrushDabMarginPx('crayon', state.sizePx)) + (isArcTwistSymmetryMode(symmetry) ? 18 : 6);
   const pointRects = computeSymmetryArmRects(
     [state.pt],
     0,

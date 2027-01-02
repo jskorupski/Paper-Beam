@@ -1,4 +1,10 @@
-import { getSymmetryModesForTier } from '../core/fold-math';
+import {
+  DEFAULT_SPIRAL_MODE,
+  getSymmetryModesForTier,
+  isSpiralSymmetryMode,
+  SPIRAL_SUB_MODES,
+  type SpiralSymmetryMode,
+} from '../core/fold-math';
 import type { StudioTier, SymmetryMode } from '../core/types';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import { captureFocusWithin } from './a11y-focus-helpers';
@@ -14,7 +20,22 @@ const SYMMETRY_META: Record<SymmetryMode, { label: string; shortLabel: string; i
   radial_12: { label: '12-Way Kaleidoscope Symmetry', shortLabel: '12-Gem', icon: '#icon-sym-radial12' },
   pinwheel_6: { label: '6-Blade Spin Symmetry', shortLabel: '6 Spin', icon: '#icon-sym-pinwheel6' },
   pinwheel_8: { label: '8-Blade Spin Symmetry', shortLabel: '8 Spin', icon: '#icon-sym-pinwheel8' },
-  spiral: { label: 'Galaxy Spiral Symmetry', shortLabel: 'Spiral', icon: '#icon-sym-spiral' },
+  spiral: { label: 'Clockwise Spiral Symmetry', shortLabel: 'Spin ↻', icon: '#icon-sym-spiral-cw' },
+  spiral_vortex: {
+    label: 'Nautilus Vortex Spiral Symmetry',
+    shortLabel: 'Vortex',
+    icon: '#icon-sym-spiral-vortex',
+  },
+  spiral_ccw: {
+    label: 'Counter-Clockwise Spiral Symmetry',
+    shortLabel: 'Spin ↺',
+    icon: '#icon-sym-spiral-ccw',
+  },
+  spiral_double: {
+    label: 'Double Counter-Spin Spiral Symmetry',
+    shortLabel: 'Double',
+    icon: '#icon-sym-spiral-double',
+  },
 };
 
 export const SYMMETRY_BADGE_LABELS: Record<SymmetryMode, string> = {
@@ -27,7 +48,10 @@ export const SYMMETRY_BADGE_LABELS: Record<SymmetryMode, string> = {
   radial_12: '12×',
   pinwheel_6: '6↻',
   pinwheel_8: '8↻',
-  spiral: '∞',
+  spiral: '∞↻',
+  spiral_vortex: '∞',
+  spiral_ccw: '∞↺',
+  spiral_double: '∞⇄',
 };
 
 /** Syncs Mirror modifier highlight, icon, aria state, and active mode badge across triggers. */
@@ -60,18 +84,26 @@ export function syncSymmetryModifierButtons(mode: SymmetryMode): void {
   }
 }
 
+export type SymmetrySelectOptions = { keepOpen?: boolean };
+
 /**
- * Renders tier-appropriate Live Symmetry buttons inside `#symmetry-popover`.
+ * Renders tier-appropriate Live Symmetry buttons inside `#symmetry-popover`, plus the
+ * contextual `#spiral-sub-toggle` style bar when a Studio spiral mode is active.
  */
 export class SymmetryPopover {
   #container: HTMLElement;
   #popoverEl: HTMLElement | null;
   #shell: HTMLElement;
-  #onSelect: (mode: SymmetryMode) => void;
+  #onSelect: (mode: SymmetryMode, opts?: SymmetrySelectOptions) => void;
   #renderedTier: StudioTier | null = null;
   #renderedMode: SymmetryMode | null = null;
+  #lastSpiralMode: SpiralSymmetryMode = DEFAULT_SPIRAL_MODE;
 
-  constructor(shell: HTMLElement, containerId: string, onSelect: (mode: SymmetryMode) => void) {
+  constructor(
+    shell: HTMLElement,
+    containerId: string,
+    onSelect: (mode: SymmetryMode, opts?: SymmetrySelectOptions) => void
+  ) {
     const el = byId(containerId);
     if (!el) throw new Error(`Missing symmetry popover container #${containerId}`);
     this.#container = el;
@@ -88,12 +120,66 @@ export class SymmetryPopover {
     return Boolean(this.#container.hidden);
   }
 
+  #createSymSvg(href: string): SVGSVGElement {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    setAttrs(svg, { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', href);
+    svg.appendChild(use);
+    return svg;
+  }
+
+  #syncSpiralSubBar(tier: StudioTier, activeMode: SymmetryMode): void {
+    const subBar = byId('spiral-sub-toggle');
+    if (!subBar) return;
+    const show = tier === 'studio' && isSpiralSymmetryMode(activeMode);
+    subBar.hidden = !show;
+    if (!show) return;
+
+    const hasSubButtons = (subBar.childElementCount ?? subBar.children?.length ?? 0) > 0;
+    if (!hasSubButtons) {
+      for (const subMode of SPIRAL_SUB_MODES) {
+        const chip = mkEl('button');
+        chip.type = 'button';
+        chip.className = 'clay-btn sym-sub-btn';
+        chip.dataset.touchRole = 'primary';
+        chip.dataset.spiralMode = subMode;
+        setAttrs(chip, {
+          'aria-label': SYMMETRY_META[subMode].label,
+          'aria-pressed': subMode === activeMode ? 'true' : 'false',
+        });
+        chip.append(
+          this.#createSymSvg(SYMMETRY_META[subMode].icon),
+          mkEl('span', 'cta-label', SYMMETRY_META[subMode].shortLabel)
+        );
+        bindTactileButtonTap(chip, this.#shell, () => {
+          this.#lastSpiralMode = subMode;
+          this.#onSelect(subMode, { keepOpen: false });
+        });
+        subBar.appendChild(chip);
+      }
+    }
+
+    if (typeof subBar.querySelectorAll === 'function') {
+      for (const chip of subBar.querySelectorAll<HTMLButtonElement>('[data-spiral-mode]')) {
+        const active = chip.dataset.spiralMode === activeMode;
+        chip.classList.toggle('active', active);
+        chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+    }
+  }
+
   render(tier: StudioTier, activeMode: SymmetryMode, force = false): void {
+    if (isSpiralSymmetryMode(activeMode)) {
+      this.#lastSpiralMode = activeMode;
+    }
     if (!force && this.#isHidden()) return;
     const hasButtons = (this.#container.childElementCount ?? this.#container.children?.length ?? 0) > 0;
     if (!force && this.#renderedTier === tier && this.#renderedMode === activeMode && hasButtons) {
+      this.#syncSpiralSubBar(tier, activeMode);
       return;
     }
+    const spiralTileIcon = SYMMETRY_META[this.#lastSpiralMode].icon;
     if (
       !force &&
       this.#renderedTier === tier &&
@@ -104,10 +190,18 @@ export class SymmetryPopover {
       if (buttons.length > 0) {
         this.#renderedMode = activeMode;
         for (const btn of buttons) {
-          const active = btn.dataset.symmetryMode === activeMode;
+          const modeAttr = btn.dataset.symmetryMode;
+          const active = modeAttr === 'spiral' ? isSpiralSymmetryMode(activeMode) : modeAttr === activeMode;
           btn.classList.toggle('active', active);
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          if (modeAttr === 'spiral') {
+            const useEl = btn.querySelector('use');
+            if (useEl && useEl.getAttribute('href') !== spiralTileIcon) {
+              useEl.setAttribute('href', spiralTileIcon);
+            }
+          }
         }
+        this.#syncSpiralSubBar(tier, activeMode);
         return;
       }
     }
@@ -118,7 +212,8 @@ export class SymmetryPopover {
     for (const mode of getSymmetryModesForTier(tier)) {
       const btn = mkEl('button');
       btn.type = 'button';
-      const active = mode === activeMode;
+      const isSpiralTile = mode === 'spiral';
+      const active = isSpiralTile ? isSpiralSymmetryMode(activeMode) : mode === activeMode;
       const cls =
         mode === 'none'
           ? active
@@ -130,22 +225,28 @@ export class SymmetryPopover {
       btn.className = cls;
       btn.dataset.touchRole = 'primary';
       btn.dataset.symmetryMode = mode;
-      setAttrs(btn, { 'aria-label': SYMMETRY_META[mode].label, 'aria-pressed': active ? 'true' : 'false' });
+      const label = isSpiralTile ? 'Spiral Symmetry Styles' : SYMMETRY_META[mode].label;
+      const shortLabel = isSpiralTile ? 'Spiral' : SYMMETRY_META[mode].shortLabel;
+      const iconHref = isSpiralTile ? spiralTileIcon : SYMMETRY_META[mode].icon;
+      setAttrs(btn, { 'aria-label': label, 'aria-pressed': active ? 'true' : 'false' });
 
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      setAttrs(svg, { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
-      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-      use.setAttribute('href', SYMMETRY_META[mode].icon);
-      svg.appendChild(use);
-      const lbl = mkEl('span', 'cta-label', SYMMETRY_META[mode].shortLabel);
-      btn.append(svg, lbl);
+      btn.append(this.#createSymSvg(iconHref), mkEl('span', 'cta-label', shortLabel));
 
       bindTactileButtonTap(btn, this.#shell, () => {
+        if (isSpiralTile) {
+          if (this.#renderedMode && isSpiralSymmetryMode(this.#renderedMode)) {
+            this.#onSelect('none', { keepOpen: false });
+          } else {
+            this.#onSelect(this.#lastSpiralMode, { keepOpen: true });
+          }
+          return;
+        }
         // Clicking an already-active symmetry mode turns symmetry off for quick toggling
-        this.#onSelect(mode !== 'none' && this.#renderedMode === mode ? 'none' : mode);
+        this.#onSelect(mode !== 'none' && this.#renderedMode === mode ? 'none' : mode, { keepOpen: false });
       });
       this.#container.appendChild(btn);
     }
+    this.#syncSpiralSubBar(tier, activeMode);
     restoreFocus();
   }
 }

@@ -1,11 +1,11 @@
-/* Hybrid 1-Tap Colors + Compact Dock for Compact Tablets (iPad mini / 7-10" portrait & <=760px landscape) */
+/* Hybrid 1-Tap Colors + Unified Slim Dock for Portrait Tablets (700-920px) & Landscape (700-1440x451-1050px) */
 
 .compact-tablet-only-btn {
   display: none;
 }
 
 @media (min-width: 700px) and (max-width: 920px) and (min-height: 451px) and (orientation: portrait),
-  (min-width: 700px) and (max-width: 1180px) and (min-height: 451px) and (max-height: 760px) and (
+  (min-width: 700px) and (max-width: 1440px) and (min-height: 451px) and (max-height: 1050px) and (
     orientation: landscape
   ) {
   :root {

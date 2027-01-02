@@ -440,7 +440,8 @@ function buildShapeCommandOp(
   opacity?: number,
   symmetry?: SymmetryMode,
   symmetryCenter?: { x: number; y: number },
-  symmetryArcDist?: number
+  symmetryArcDist?: number,
+  trailId?: number
 ): ShapeCommand {
   const cmd: ShapeCommand = {
     kind: 'shape',
@@ -467,6 +468,9 @@ function buildShapeCommandOp(
       cmd.symmetryArcDist = Math.round(symmetryArcDist * 100) / 100;
     }
   }
+  if (trailId !== undefined && Number.isInteger(trailId) && trailId > 0) {
+    cmd.trailId = trailId;
+  }
   return cmd;
 }
 
@@ -486,6 +490,7 @@ export function executeShapeOp(params: {
   symmetry?: SymmetryMode;
   symmetryCenter?: { x: number; y: number };
   symmetryArcDist?: number;
+  trailId?: number;
   activeLayerIndex: number;
   history: CommandHistory;
   executeCommand: (cmd: StudioCommand) => void;
@@ -507,7 +512,8 @@ export function executeShapeOp(params: {
     params.opacity,
     params.symmetry,
     params.symmetryCenter,
-    params.symmetryArcDist
+    params.symmetryArcDist,
+    params.trailId
   );
   params.executeCommand(cmd);
   params.history.pushCommand(cmd, params.tier, params.captureCheckpoint);

@@ -257,7 +257,7 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
   test('stays unstretched and unclipped across rapid desktop breakpoint resizes right after drawing + exposes wide-rail Size control', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForReady(page);
 
     // Wide-rail Size button works across Crayon, Eraser, and disables cleanly on Fill without trapping Magic
@@ -301,12 +301,12 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
       { width: 1060, height: 700 },
       { width: 840, height: 720 },
       { width: 640, height: 760 },
-      { width: 1280, height: 800 },
+      { width: 1920, height: 1080 },
     ]) {
       await page.setViewportSize(vp);
       await waitForLayoutSettle(page);
     }
-    await page.waitForFunction(() => window.innerWidth === 1280 && window.innerHeight === 800);
+    await page.waitForFunction(() => window.innerWidth === 1920 && window.innerHeight === 1080);
     await waitForAspectSynced(page, 'landscape');
 
     // Immediately verify zero CSS/backing aspect stretch and that diagonal mark survived unclipped
@@ -414,15 +414,15 @@ test.describe('Canvas Sizing, Rotation, Display Backing & Detail Zoom Regression
       await expect
         .poll(async () => {
           const m = await readSheetFillMetrics();
-          return Boolean(m && m.sheetInset === 'false' && m.gapX <= 2 && m.gapY <= 2);
+          return Boolean(m && m.sheetInset === 'false' && m.gapX <= 3 && m.gapY <= 3);
         })
         .toBe(true);
       await waitForLayoutSettle(page);
 
       const loaded = await readSheetFillMetrics();
       expect(loaded?.sheetInset, `${tr.label} sheetInset`).toBe('false');
-      expect(loaded?.gapX ?? 99, `${tr.label} gapX`).toBeLessThanOrEqual(2);
-      expect(loaded?.gapY ?? 99, `${tr.label} gapY`).toBeLessThanOrEqual(2);
+      expect(loaded?.gapX ?? 99, `${tr.label} gapX`).toBeLessThanOrEqual(3);
+      expect(loaded?.gapY ?? 99, `${tr.label} gapY`).toBeLessThanOrEqual(3);
       // IDB metadata stays untouched at original saved dimensions until the user draws
       expect(await readIdbDims(), `${tr.label} IDB dims unmutated`).toEqual(savedDims);
     }

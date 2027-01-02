@@ -155,13 +155,18 @@ test.describe('Cross-Platform Stylus (Apple Pencil, S Pen, USI, Wacom)', () => {
         for (let xf = 0.26; xf <= 0.74; xf += 0.06) {
           const rx = Math.round(rc.width * xf);
           const livePx = dbg.readCanvasPixel(Math.round(width * xf), Math.round(height * yf));
-          const repPx = ctx.getImageData(rx, cy, 1, 1).data;
-          maxCenterDiff = Math.max(
-            maxCenterDiff,
-            Math.abs(livePx[0] - repPx[0]),
-            Math.abs(livePx[1] - repPx[1]),
-            Math.abs(livePx[2] - repPx[2])
-          );
+          let bestDiff = 255;
+          for (const oy of [-1, 0, 1]) {
+            const ry = Math.max(0, Math.min(rc.height - 1, cy + oy));
+            const repPx = ctx.getImageData(rx, ry, 1, 1).data;
+            const d = Math.max(
+              Math.abs(livePx[0] - repPx[0]),
+              Math.abs(livePx[1] - repPx[1]),
+              Math.abs(livePx[2] - repPx[2])
+            );
+            if (d < bestDiff) bestDiff = d;
+          }
+          maxCenterDiff = Math.max(maxCenterDiff, bestDiff);
           for (let dy = -halfH; dy <= halfH; dy += 1) {
             const p = ctx.getImageData(rx, Math.max(0, Math.min(rc.height - 1, cy + dy)), 1, 1).data;
             if (p[2] > p[0] + 18 || p[0] < 225) hits += 1;

@@ -136,8 +136,46 @@ async function setBrushOpts(page: Page, sizePx: number, edge?: 'sharp' | 'soft')
   await page.locator('#btn-close-brush-popover').click();
 }
 
+async function clickInkLinesToggle(page: Page): Promise<void> {
+  const tabInk = page.locator('#btn-tablet-ink-lines');
+  if (await tabInk.isVisible()) {
+    await tabInk.click();
+    return;
+  }
+  await page.locator('#btn-paper-sheet').click();
+  await page.locator('#btn-paper-ink-lines').waitFor({ state: 'visible' });
+  await page.locator('#btn-paper-ink-lines').click();
+  await page.locator('#btn-close-paper-popover').click();
+}
+
+async function clickOutlineToggle(page: Page): Promise<void> {
+  const tabOut = page.locator('#btn-tablet-outline');
+  if (await tabOut.isVisible()) {
+    await tabOut.click();
+    return;
+  }
+  await page.locator('#btn-paper-sheet').click();
+  await page.locator('#btn-paper-outline').waitFor({ state: 'visible' });
+  await page.locator('#btn-paper-outline').click();
+}
+
 async function selectSymmetry(page: Page, mode: string): Promise<void> {
-  await page.locator('#btn-tablet-mirror').click();
+  const mirrorBtn = (await page.locator('#btn-dock-mirror').isVisible())
+    ? page.locator('#btn-dock-mirror')
+    : page.locator('#btn-tablet-mirror');
+  await mirrorBtn.click();
+  if (mode === 'spiral' || mode.startsWith('spiral_')) {
+    const spiralTile = page.locator('#symmetry-popover [data-symmetry-mode="spiral"]');
+    await expect(spiralTile).toBeVisible();
+    if ((await spiralTile.getAttribute('aria-pressed')) !== 'true') {
+      await spiralTile.click();
+    }
+    const chip = page.locator(`#spiral-sub-toggle [data-spiral-mode="${mode}"]`);
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await expect(page.locator('#symmetry-popover')).toBeHidden();
+    return;
+  }
   const btn = page.locator(`#symmetry-popover [data-symmetry-mode="${mode}"]`);
   await expect(btn).toBeVisible();
   if ((await btn.getAttribute('aria-pressed')) !== 'true') {
@@ -364,13 +402,19 @@ test.describe('Brush Compositing, Live Parity & Coloring Matrix', () => {
     expect(Math.min(outL[2], outR[2])).toBeGreaterThan(215);
   });
 
-  test('hidden L2 lines (#btn-tablet-ink-lines OFF) frees No Spill and Magic Bucket', async ({ page }) => {
+  test('hidden L2 lines (ink-lines OFF) frees No Spill and Magic Bucket', async ({ page }) => {
     await bootStudio(page, 'animals-puppy');
-    const inkBtn = page.locator('#btn-tablet-ink-lines');
     await expect(page.locator('#btn-stay-inside')).toHaveAttribute('aria-pressed', 'true');
-    await expect(inkBtn).toHaveAttribute('aria-pressed', 'true');
-    await inkBtn.click();
-    await expect(inkBtn).toHaveAttribute('aria-pressed', 'false');
+    await clickInkLinesToggle(page);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const btn =
+            document.getElementById('btn-tablet-ink-lines') ?? document.getElementById('btn-paper-ink-lines');
+          return btn?.getAttribute('aria-pressed');
+        })
+      )
+      .toBe('false');
     await waitForLayoutSettle(page);
 
     const g = await resolvePuppyEars(page);
@@ -462,7 +506,7 @@ test.describe('Brush Compositing, Live Parity & Coloring Matrix', () => {
   }) => {
     await bootStudio(page);
     const blankId = await page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveArtworkId?.() ?? '');
-    await page.locator('#btn-tablet-outline').click();
+    await clickOutlineToggle(page);
     await expect(page.locator('#studio-info-toast')).toHaveText(
       'Draw something first to make an Outline Page!'
     );
@@ -496,7 +540,7 @@ test.describe('Brush Compositing, Live Parity & Coloring Matrix', () => {
     expect(await page.evaluate(() => window.__STUDIO_DEBUG__?.getStickerCount() ?? 0)).toBe(1);
     await waitForLayoutSettle(page);
 
-    await page.locator('#btn-tablet-outline').click();
+    await clickOutlineToggle(page);
     await expect
       .poll(() => page.evaluate(() => window.__STUDIO_DEBUG__?.getActiveColoringPageId?.() ?? ''))
       .toMatch(/^custom-coloring-/);

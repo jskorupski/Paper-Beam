@@ -46,10 +46,10 @@ export async function auditStickerLiveDrawerLayout(page: Page): Promise<string |
     }
     const isCompactLand =
       window.innerWidth >= 700 &&
-      window.innerWidth <= 1180 &&
+      window.innerWidth <= 1440 &&
       window.innerWidth > window.innerHeight &&
       window.innerHeight >= 451 &&
-      window.innerHeight <= 760;
+      window.innerHeight <= 1050;
     if (isCompactLand) {
       const tray = document.getElementById('color-tray-popover');
       if (tray) {

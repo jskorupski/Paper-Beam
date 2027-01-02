@@ -394,12 +394,16 @@ test.describe('Responsive Cross-Platform Geometry & Ergonomics', () => {
     await expect(page.locator('#compact-top-context #btn-phone-zoom')).toBeVisible();
     await expect(page.locator('#compact-top-context #btn-layers')).toBeVisible();
 
-    // 6. Narrow landscape 900x800 Studio Coloring keeps Pattern tool, Outline, and Lines reachable
+    // 6. Narrow landscape 900x800 Studio Coloring uses Unified Slim Dock with Pattern, Outline, and Lines reachable
     await page.setViewportSize({ width: 900, height: 800 });
     await waitForViewportSettle(page, 900, 800);
-    await expect(page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]')).toBeVisible();
-    await expect(page.locator('#btn-tablet-outline')).toBeVisible();
-    await expect(page.locator('#btn-tablet-ink-lines')).toBeVisible();
+    await page.locator('#btn-active-brush').click();
+    await expect(page.locator('#brush-picker-grid .tool-btn[data-tool="pattern_brush"]')).toBeVisible();
+    await page.locator('#btn-close-brush-popover').click();
+    await page.locator('#btn-paper-sheet').click();
+    await expect(page.locator('#btn-paper-outline')).toBeVisible();
+    await expect(page.locator('#btn-paper-ink-lines')).toBeVisible();
+    await page.locator('#btn-close-paper-popover').click();
 
     // 7. Gap 640x480 phone landscape opens #sticker-studio-drawer without collapsing #studio-canvas height
     await page.setViewportSize({ width: 640, height: 480 });

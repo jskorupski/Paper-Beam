@@ -43,6 +43,8 @@ describe('PanRail Rotation, Same-Orientation Expansion & IDB Transient-Dim Guard
       for (const [w, h] of [
         [744, 1133],
         [1133, 744],
+        [1194, 834],
+        [1280, 800],
         [800, 800],
         [390, 844],
       ] as const) {
@@ -54,10 +56,15 @@ describe('PanRail Rotation, Same-Orientation Expansion & IDB Transient-Dim Guard
         expect(z).toBeCloseTo(computeCoverFillZoom(700, 500, 1600, 1200, 26), 5);
       }
 
-      setVp(1280, 800);
-      expect(
-        resolveCoverFillZoomFromMetrics({ innerWidth: 1000, innerHeight: 600, coverRatio: 1.3 }, mockStack)
-      ).toBeCloseTo(computeCoverFillZoom(1000, 600, 1600, 1200, 32), 5);
+      for (const [w, h] of [
+        [1920, 1080],
+        [1024, 1366],
+      ] as const) {
+        setVp(w, h);
+        expect(
+          resolveCoverFillZoomFromMetrics({ innerWidth: 1000, innerHeight: 600, coverRatio: 1.3 }, mockStack)
+        ).toBeCloseTo(computeCoverFillZoom(1000, 600, 1600, 1200, 32), 5);
+      }
 
       let gridW = 1000;
       let gridH = 580;

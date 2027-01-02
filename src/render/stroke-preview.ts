@@ -26,6 +26,7 @@ const smudgeCopyIndicesScratch: number[] = [];
 const smudgeArmXScratch: number[] = [];
 const smudgeArmYScratch: number[] = [];
 const smudgeArmAngScratch: number[] = [];
+const smudgeArmScaleScratch: number[] = [];
 const previewDabScratch: DabSample = { x: 0, y: 0, p: 0.5, t: 0, a: 0, arcDist: 0, velocityPxPerMs: 0 };
 const previewRenderParamsScratch: DabRenderParams = {
   tool: 'crayon',
@@ -49,6 +50,7 @@ interface TailDabItem {
   dab: DabSample;
   seed: number;
   dabIndex: number;
+  sizePx?: number;
   prevX?: number;
   prevY?: number;
 }
@@ -78,6 +80,7 @@ function stampTailBucketDabs(
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    previewRenderParamsScratch.sizePx = item.sizePx ?? stroke.sizePx;
     previewRenderParamsScratch.strokeSeed = item.seed;
     previewRenderParamsScratch.dabIndex = item.dabIndex;
     previewRenderParamsScratch.prevX = item.prevX;
@@ -153,6 +156,7 @@ function renderSmudgeTailPreview(
     smudgeArmXScratch[ai] = copy.x;
     smudgeArmYScratch[ai] = copy.y;
     smudgeArmAngScratch[ai] = resolveSymmetryDabAngle('smudge', tailDabs[0].t, tailDabs[0].a, copy);
+    smudgeArmScaleScratch[ai] = copy.scale ?? 1;
   }
   for (let i = 1; i < dabCount; i++) {
     const dab = tailDabs[i];
@@ -172,6 +176,7 @@ function renderSmudgeTailPreview(
         smudgeArmXScratch[base + ai] = copy.x;
         smudgeArmYScratch[base + ai] = copy.y;
         smudgeArmAngScratch[base + ai] = resolveSymmetryDabAngle('smudge', dab.t, dab.a, copy);
+        smudgeArmScaleScratch[base + ai] = copy.scale ?? 1;
       } else {
         smudgeArmXScratch[base + ai] = Number.NaN;
       }
@@ -219,6 +224,7 @@ function renderSmudgeTailPreview(
       previewDabScratch.arcDist = dab.arcDist;
       previewDabScratch.velocityPxPerMs = dab.velocityPxPerMs;
       previewRenderParamsScratch.dabIndex = stroke.dabIndex + i;
+      previewRenderParamsScratch.sizePx = Math.max(2, stroke.sizePx * (smudgeArmScaleScratch[idx] ?? 1));
       previewRenderParamsScratch.prevX = armPrevX;
       previewRenderParamsScratch.prevY = armPrevY;
       renderBrushDab(ctx, previewDabScratch, previewRenderParamsScratch);
@@ -327,10 +333,13 @@ export function renderLiveStrokePreview(params: {
           const prevCopy = livePrevCopies.get(copy.copyIndex);
           const copyPrevX = prevCopy ? prevCopy.x : copy.copyIndex === 0 ? rawPrevX : undefined;
           const copyPrevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? rawPrevY : undefined;
-          const tx0 = Math.max(0, Math.floor((copyDab.x - margin) / WET_TILE_SIZE));
-          const ty0 = Math.max(0, Math.floor((copyDab.y - margin) / WET_TILE_SIZE));
-          const tx1 = Math.min(maxTx, Math.floor((copyDab.x + margin) / WET_TILE_SIZE));
-          const ty1 = Math.min(maxTy, Math.floor((copyDab.y + margin) / WET_TILE_SIZE));
+          const copyScale = copy.scale ?? 1;
+          const copySizePx = copyScale === 1 ? stroke.sizePx : Math.max(2, stroke.sizePx * copyScale);
+          const copyMargin = copyScale === 1 ? margin : getWetTileDabMarginPx(stroke.tool, copySizePx);
+          const tx0 = Math.max(0, Math.floor((copyDab.x - copyMargin) / WET_TILE_SIZE));
+          const ty0 = Math.max(0, Math.floor((copyDab.y - copyMargin) / WET_TILE_SIZE));
+          const tx1 = Math.min(maxTx, Math.floor((copyDab.x + copyMargin) / WET_TILE_SIZE));
+          const ty1 = Math.min(maxTy, Math.floor((copyDab.y + copyMargin) / WET_TILE_SIZE));
           for (let ty = ty0; ty <= ty1; ty++) {
             for (let tx = tx0; tx <= tx1; tx++) {
               const key = packTileKey(tx, ty);
@@ -343,6 +352,7 @@ export function renderLiveStrokePreview(params: {
                 dab: copyDab,
                 seed: copySeed,
                 dabIndex: dabIdx,
+                sizePx: copySizePx,
                 prevX: copyPrevX,
                 prevY: copyPrevY,
               });

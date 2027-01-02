@@ -1,6 +1,6 @@
 import type { CommandHistory } from '../core/command-log';
 import { ARTBOARD_LANDSCAPE, ARTBOARD_PORTRAIT, MAX_PAINT_LAYERS_BY_TIER } from '../core/constants';
-import { SYMMETRY_MODES_BY_TIER } from '../core/fold-math';
+import { isSymmetryModeAllowedForTier } from '../core/fold-math';
 import type {
   ColoringPlacementLayout,
   LayerBlendMode,
@@ -297,7 +297,7 @@ export function performStackSyncTier(
   resetSymmetry: () => void
 ): number {
   if (MAX_PAINT_LAYERS_BY_TIER[tier] > s.layers.length) ensureLayerCount(MAX_PAINT_LAYERS_BY_TIER[tier]);
-  if (!SYMMETRY_MODES_BY_TIER[tier].includes(s.symmetryMode)) resetSymmetry();
+  if (!isSymmetryModeAllowedForTier(s.symmetryMode, tier)) resetSymmetry();
   return resolveActiveLayerForTier(
     tier,
     s.layers.length,

@@ -457,7 +457,10 @@ describe('RGBA Outline Page converter (computeSobelClosedEdgeMask)', () => {
       SYMMETRY_BADGE_LABELS.mirror_x,
       SYMMETRY_BADGE_LABELS.radial_6,
       SYMMETRY_BADGE_LABELS.spiral,
-    ]).toEqual(['', '2×', '6×', '∞']);
+      SYMMETRY_BADGE_LABELS.spiral_vortex,
+      SYMMETRY_BADGE_LABELS.spiral_ccw,
+      SYMMETRY_BADGE_LABELS.spiral_double,
+    ]).toEqual(['', '2×', '6×', '∞↻', '∞', '∞↺', '∞⇄']);
     const [attrs, classes, useAttrs] = [
       new Map<string, string>(),
       new Set<string>(),

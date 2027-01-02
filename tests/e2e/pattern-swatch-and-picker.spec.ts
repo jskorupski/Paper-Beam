@@ -13,7 +13,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
   test('keeps Color Tray pure, removes legacy triggers, and gates fixed 2-row paged picker by tier & tool', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForStudioReady(page);
 
     // Pure Color Bar & single pattern creation path (no #btn-pattern-swatch or #btn-tablet-pattern)
@@ -103,7 +103,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
   test('pure Pattern Maker (background tint, undo, disabled blank commit) scales cleanly across pages & reload', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForStudioReady(page);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await waitForLayoutSettle(page);
@@ -229,8 +229,9 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
       { name: '844x390', width: 844, height: 390, phone: true, compact: false, cols: 6 },
       { name: '744x1133', width: 744, height: 1133, phone: false, compact: true, cols: 4 },
       { name: '1133x744', width: 1133, height: 744, phone: false, compact: true, cols: 4 },
-      { name: '1024x768', width: 1024, height: 768, phone: false, compact: false, cols: 4 },
-      { name: '1280x800', width: 1280, height: 800, phone: false, compact: false, cols: 4 },
+      { name: '1024x768', width: 1024, height: 768, phone: false, compact: true, cols: 4 },
+      { name: '1280x800', width: 1280, height: 800, phone: false, compact: true, cols: 4 },
+      { name: '1920x1080', width: 1920, height: 1080, phone: false, compact: false, cols: 4 },
     ] as const;
 
     for (const vp of viewports) {
@@ -389,7 +390,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
     await page.locator('#btn-close-brush-popover').click();
 
     // 4. Desktop wide-rail: arming Fill pattern then arming Shapes drops Fill .pattern-active cleanly
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForLayoutSettle(page);
     const railBucket = page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
     await railBucket.click();
@@ -408,7 +409,7 @@ test.describe('Tool-Owned Fixed-Height Paged Inline Patterns & Pure Pattern Make
   test('3-page pagination bounds, Page 3 reopen & Page 1 new-pattern jump, phone 8<->12 rotation, brick/half_drop Pattern Brush undo, and Maker canvas zeroing', async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await waitForStudioReady(page);
     await page.evaluate(() => window.__STUDIO_DEBUG__?.setTier('studio'));
     await waitForLayoutSettle(page);

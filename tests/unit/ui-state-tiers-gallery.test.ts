@@ -552,7 +552,7 @@ describe('TierController Tier Lock, ParentGateModal, Cross-Tab Theme Sync & Gall
   });
 
   it('verifies syncDeskPopoverTriggers, tablet findActiveDeskPopoverTrigger, PatternPickerPopover wide badge, No Spill paused, and SurpriseRollerBar', async () => {
-    const env = setupEnv(1024, 768);
+    const env = setupEnv(1920, 1080);
     const shell = env.addEl(new RichEl('div'), 'app-shell');
     const paperMat = new RichEl('div');
     paperMat.className = 'paper-mat';
@@ -597,7 +597,7 @@ describe('TierController Tier Lock, ParentGateModal, Cross-Tab Theme Sync & Gall
     env.setViewport(390, 844);
     deskMenuBtn.offsetParent = {};
     expect(findActiveDeskPopoverTrigger()).toBe(deskMenuBtn);
-    env.setViewport(1024, 768);
+    env.setViewport(1920, 1080);
     deskMenuBtn.offsetParent = null;
 
     // PatternPickerPopover wide viewport: Fill armed with pattern shows badge on bucket, NOT on #btn-active-brush

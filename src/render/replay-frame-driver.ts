@@ -1,3 +1,4 @@
+import type { ReplayTimelinePlan } from '../core/replay-timing';
 import type {
   ColoringPlacementLayout,
   LayerBlendMode,
@@ -11,7 +12,6 @@ import type { ColoringLayerController } from './coloring-layer-controller';
 import {
   applyReplayResizeOp,
   captureReplayCheckpointData,
-  computeReplayDurationMs,
   executeReplaySyncCommandOp,
   findNearestReplayCheckpointOp,
   MAX_RLE_CHECKPOINTS,
@@ -45,6 +45,7 @@ export interface ReplayFrameDriverHost {
   readonly layerBlendMode: LayerBlendMode[];
   readonly checkpoints: ReplayCheckpointData[];
   getCommands(): readonly StudioCommand[];
+  getTimingPlan(): ReplayTimelinePlan;
   getCursor(): number;
   setCursor(cursor: number): void;
   isPlaying(): boolean;
@@ -266,8 +267,7 @@ export async function driveReplayAnimationFrameOp(host: ReplayFrameDriverHost, n
   }
 
   const speed = host.getSpeed();
-  const totalDurationMs = computeReplayDurationMs(total, speed);
-  const intervalMs = Math.max(1, totalDurationMs / total);
+  const timingPlan = host.getTimingPlan();
   const dt = Math.min(100, Math.max(0, now - host.getLastTickMs()));
   host.setLastTickMs(now);
   host.setStepAccumMs(host.getStepAccumMs() + dt);
@@ -299,10 +299,12 @@ export async function driveReplayAnimationFrameOp(host: ReplayFrameDriverHost, n
   }
 
   while (!host.strokeAnimator.isActive() && host.getCursor() < total && host.isPlaying()) {
-    const nextCmd = commands[host.getCursor()];
+    const curIdx = host.getCursor();
+    const nextCmd = commands[curIdx];
     if (!nextCmd) break;
+    const baseWaitMs = timingPlan.cmdDurationMsAt1x[curIdx] ?? 260;
     if (nextCmd.kind === 'stroke' && nextCmd.points.length >= 2) {
-      host.strokeAnimator.begin(nextCmd, host.getAnimatorDeps(), speed, total);
+      host.strokeAnimator.begin(nextCmd, host.getAnimatorDeps(), speed, total, baseWaitMs);
       if (host.strokeAnimator.isActive()) {
         const stepMs = Math.max(16, host.getStepAccumMs());
         host.setStepAccumMs(0);
@@ -318,9 +320,9 @@ export async function driveReplayAnimationFrameOp(host: ReplayFrameDriverHost, n
         break;
       }
     }
-    const stepWaitMs = Math.min(intervalMs, 420 / Math.max(1, speed));
-    if (host.getStepAccumMs() < stepWaitMs) break;
-    host.setStepAccumMs(host.getStepAccumMs() - stepWaitMs);
+    const stepWaitMs = baseWaitMs <= 0 ? 0 : baseWaitMs / Math.max(1, speed);
+    if (stepWaitMs > 0 && host.getStepAccumMs() < stepWaitMs) break;
+    if (stepWaitMs > 0) host.setStepAccumMs(host.getStepAccumMs() - stepWaitMs);
     mergeDirty(null);
     if (nextCmd.kind === 'set_coloring') {
       host.setSteppingAsync(true);

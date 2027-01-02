@@ -1,6 +1,6 @@
 import { getBrushDabMarginPx, shouldUseWetTileComposite } from '../core/brush-math';
 import { COLORING_WALL_DILATE_PX } from '../core/constants';
-import { expandSymmetryPoint } from '../core/fold-math';
+import { expandSymmetryPoint, isArcTwistSymmetryMode, VORTEX_MAX_DAB_SCALE } from '../core/fold-math';
 import type {
   BrushToolId,
   LayerBlendMode,
@@ -204,7 +204,9 @@ export function snapshotDryStrokeUndoArea(params: {
   if (pts.length === 0 || logicalWidth <= 0 || logicalHeight <= 0) return;
 
   const baseMargin = getBrushDabMarginPx(params.tool ?? 'crayon', sizePx);
-  const margin = symmetry === 'spiral' ? baseMargin + 12 : baseMargin;
+  const scaledMargin =
+    symmetry === 'spiral_vortex' ? Math.ceil(baseMargin * VORTEX_MAX_DAB_SCALE) : baseMargin;
+  const margin = isArcTwistSymmetryMode(symmetry) ? scaledMargin + 12 : scaledMargin;
   const cx = Math.round(logicalWidth * 0.5);
   const cy = Math.round(logicalHeight * 0.5);
   const targetLayers = session.eraseAllLayers
@@ -235,7 +237,7 @@ export function snapshotDryStrokeUndoArea(params: {
       const p0 = pts[i - 1];
       const p1 = pts[i];
       const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-      if (symmetry === 'spiral' && segLen > 1) {
+      if (isArcTwistSymmetryMode(symmetry) && segLen > 1) {
         const steps = Math.max(2, Math.ceil(segLen / 20));
         let prevArcPt = prevCopies;
         for (let s = 1; s <= steps; s++) {

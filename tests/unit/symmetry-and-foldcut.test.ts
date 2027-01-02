@@ -108,6 +108,9 @@ describe('Symmetry Transforms & Studio Tier Isolation', () => {
       pinwheel_6: 6,
       pinwheel_8: 8,
       spiral: 6,
+      spiral_vortex: 6,
+      spiral_ccw: 6,
+      spiral_double: 6,
     };
 
     const cx = 800;
@@ -119,7 +122,9 @@ describe('Symmetry Transforms & Studio Tier Isolation', () => {
       for (const c of copies) {
         expect(Number.isFinite(c.x)).toBe(true);
         expect(Number.isFinite(c.y)).toBe(true);
-        expect(Math.hypot(c.x - cx, c.y - cy)).toBeCloseTo(radius0, 5);
+        if (mode !== 'spiral_vortex') {
+          expect(Math.hypot(c.x - cx, c.y - cy)).toBeCloseTo(radius0, 5);
+        }
       }
     }
 

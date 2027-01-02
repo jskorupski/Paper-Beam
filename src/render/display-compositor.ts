@@ -1,4 +1,4 @@
-import { getSymmetryGuideLines } from '../core/fold-math';
+import { getSymmetryGuideCurves, getSymmetryGuideLines, isSpiralSymmetryMode } from '../core/fold-math';
 import { renderShapeCommand } from '../core/shapes';
 import type { LayerBlendMode, PaperId, ShapeCommand, SymmetryMode } from '../core/types';
 import { computeSheetCameraTransform } from '../core/viewport-canvas-math';
@@ -609,16 +609,25 @@ export function compositeDisplayFrame(input: DisplayCompositeInput): {
   if (showOverlays && input.symmetryMode !== 'none' && guideOpacity > 0.005) {
     const cx = logicalWidth * 0.5;
     const cy = logicalHeight * 0.5;
-    const guides = getSymmetryGuideLines(cx, cy, logicalWidth, logicalHeight, input.symmetryMode);
     ctx.save();
     ctx.globalAlpha = guideOpacity;
     ctx.strokeStyle = 'rgba(232, 106, 51, 0.34)';
     ctx.lineWidth = 3;
     ctx.setLineDash([12, 10]);
     ctx.beginPath();
-    for (const seg of guides) {
-      ctx.moveTo(seg.x1, seg.y1);
-      ctx.lineTo(seg.x2, seg.y2);
+    if (isSpiralSymmetryMode(input.symmetryMode)) {
+      const curves = getSymmetryGuideCurves(cx, cy, logicalWidth, logicalHeight, input.symmetryMode);
+      for (const pts of curves) {
+        if (pts.length < 2) continue;
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let pi = 1; pi < pts.length; pi++) ctx.lineTo(pts[pi].x, pts[pi].y);
+      }
+    } else {
+      const guides = getSymmetryGuideLines(cx, cy, logicalWidth, logicalHeight, input.symmetryMode);
+      for (const seg of guides) {
+        ctx.moveTo(seg.x1, seg.y1);
+        ctx.lineTo(seg.x2, seg.y2);
+      }
     }
     ctx.stroke();
     ctx.setLineDash([]);

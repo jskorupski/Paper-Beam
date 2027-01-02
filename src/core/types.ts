@@ -42,7 +42,10 @@ export type SymmetryMode =
   | 'radial_12'
   | 'pinwheel_6'
   | 'pinwheel_8'
-  | 'spiral';
+  | 'spiral'
+  | 'spiral_vortex'
+  | 'spiral_ccw'
+  | 'spiral_double';
 
 export type ColoringComplexity = 1 | 2 | 3;
 
@@ -142,6 +145,7 @@ export interface ShapeCommand {
   symmetry?: SymmetryMode;
   symmetryCenter?: { x: number; y: number };
   symmetryArcDist?: number;
+  trailId?: number;
   styleMode: ShapeStyleMode;
   strokeWidth: number;
 }

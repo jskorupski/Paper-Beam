@@ -290,3 +290,47 @@ body.high-contrast .clay-btn.modifier-active {
   border-color: var(--indigo-studio);
   box-shadow: 0 0 0 2.5px var(--indigo-studio);
 }
+
+.spiral-sub-toggle {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--walnut-outline);
+}
+
+.spiral-sub-toggle[hidden] {
+  display: none;
+}
+
+.spiral-sub-toggle .sym-sub-btn {
+  width: 100%;
+  min-width: 48px;
+  min-height: 48px;
+  height: 48px;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 2px;
+  overflow: hidden;
+}
+
+.spiral-sub-toggle .sym-sub-btn .btn-svg {
+  width: 20px;
+  height: 20px;
+}
+
+.spiral-sub-toggle .sym-sub-btn .cta-label {
+  font-size: 10px;
+  line-height: 1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spiral-sub-toggle .sym-sub-btn.active {
+  background: var(--terracotta-soft);
+  border-color: var(--terracotta);
+  color: var(--terracotta-text);
+}

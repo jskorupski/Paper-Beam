@@ -8,6 +8,12 @@ const DECORATIVE_DATA_KEYS = new Set(['touchRole', 'swatchTone', 'shapeHint']);
 const dialogReturnMap = new WeakMap<HTMLDialogElement, HTMLElement>();
 const boundReturnDialogs = new WeakSet<HTMLDialogElement>();
 const boundTablists = new WeakSet<HTMLElement>();
+let lastBrushPopoverTriggerId: string | null = null;
+
+/** Remembers which trigger opened `#brush-popover` so Escape/Close restores focus accurately. */
+export function rememberBrushPopoverTrigger(id: string | null): void {
+  lastBrushPopoverTriggerId = id;
+}
 
 const byId = (id: string): HTMLElement | null =>
   typeof document === 'undefined' ? null : document.getElementById(id);
@@ -20,12 +26,12 @@ export function isPhoneViewport(): boolean {
   );
 }
 
-/** Returns true for compact 7–10" tablets (portrait/square 700–920px or landscape 700–1180×451–760px). */
+/** Returns true for compact portrait tablets (700–920px) and unified slim landscape dock (700–1440×451–1050px). */
 export function isCompactTabletViewport(): boolean {
   if (typeof window === 'undefined' || isPhoneViewport()) return false;
   const { innerWidth: w, innerHeight: h } = window;
   if (h < 451) return false;
-  return h >= w ? w >= 700 && w <= 920 : w >= 700 && w <= 1180 && h <= 760;
+  return h >= w ? w >= 700 && w <= 920 : w >= 700 && w <= 1440 && h <= 1050;
 }
 
 /** Returns true only for upright portrait (or square) phone layouts matching CSS `(orientation: portrait)`. */
@@ -86,7 +92,15 @@ function findBrushPopoverTrigger(
   compact = isCompactTabletViewport()
 ): HTMLElement | null {
   if (typeof document === 'undefined') return null;
-  const primary = firstVisible(phone || compact ? ['btn-active-brush'] : ['btn-rail-brush-size']);
+  const fallbackIds =
+    phone || compact ? ['btn-active-brush', 'btn-rail-brush-size'] : ['btn-rail-brush-size'];
+  const candidates =
+    lastBrushPopoverTriggerId && !fallbackIds.includes(lastBrushPopoverTriggerId)
+      ? [lastBrushPopoverTriggerId, ...fallbackIds]
+      : lastBrushPopoverTriggerId
+        ? [lastBrushPopoverTriggerId, ...fallbackIds.filter((id) => id !== lastBrushPopoverTriggerId)]
+        : fallbackIds;
+  const primary = firstVisible(candidates);
   if (primary) return primary;
   for (const sel of ['#tool-rail .tool-btn.active', '.tool-btn.active']) {
     const hit = document.querySelector?.<HTMLElement>(sel) ?? null;

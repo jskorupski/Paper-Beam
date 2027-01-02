@@ -315,9 +315,11 @@ describe('PaperBeam Architectural, Privacy & Portability Guardrails', () => {
     expect(storageDoc).toContain(`COLORING_CACHE_MAX_ENTRIES = ${COLORING_CACHE_MAX_ENTRIES}`);
 
     const matrix = parseViewportSpec('matrix');
-    expect(matrix).toHaveLength(20);
+    expect(matrix).toHaveLength(21);
     expect(VIEWPORT_PRESETS['desktop-ultrawide'].width).toBe(2560);
+    expect(VIEWPORT_PRESETS['ipad-pro-11-landscape'].width).toBe(1194);
     expect(QUICK_VIEWPORT_KEYS).toContain('ipad-mini-portrait');
+    expect(QUICK_VIEWPORT_KEYS).toContain('ipad-pro-11-landscape');
     expect(QUICK_VIEWPORT_KEYS).toContain('iphone-se');
     expect(VIEWPORT_PRESETS['android-phone'].width).toBe(360);
     expect(VIEWPORT_PRESETS['iphone-13-pro-safari'].height).toBe(715);

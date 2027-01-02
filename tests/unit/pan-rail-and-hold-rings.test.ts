@@ -162,8 +162,8 @@ describe('PanRailController, Tactile Tap Guards & Timed Hold Rings', () => {
     const docTarget = new EventTarget();
     let docHidden = false;
     globalThis.window = Object.assign(winTarget, {
-      innerWidth: 1280,
-      innerHeight: 800,
+      innerWidth: 1920,
+      innerHeight: 1080,
       matchMedia: () => ({ matches: false }),
     }) as unknown as Window & typeof globalThis;
     globalThis.getComputedStyle = (() => ({

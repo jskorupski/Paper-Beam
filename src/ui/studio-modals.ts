@@ -289,10 +289,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     onCutFeedback: bucketPop,
   });
 
-  const symmetryPopover = new SymmetryPopover(ctx.shell, 'symmetry-popover-grid', (mode) => {
+  const symmetryPopover = new SymmetryPopover(ctx.shell, 'symmetry-popover-grid', (mode, opts) => {
     ctx.setSymmetryMode(mode);
     tap();
-    ctx.closePopovers();
+    if (!opts?.keepOpen) ctx.closePopovers();
   });
 
   const stickerStudio = new StickerStudioModal(ctx.shell, {

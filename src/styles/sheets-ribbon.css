@@ -285,8 +285,8 @@ html[data-theme="dark"] .sheets-new-btn {
   }
 }
 
-/* Compact Tablet Landscape (e.g. iPad mini 1133x744, iPad Safari 1024x650) */
-@media (min-width: 700px) and (max-width: 1180px) and (min-height: 451px) and (max-height: 760px) and (
+/* Unified Slim Landscape Dock (700-1440x451-1050) */
+@media (min-width: 700px) and (max-width: 1440px) and (min-height: 451px) and (max-height: 1050px) and (
     orientation: landscape
   ) {
   #btn-sheets-ribbon {

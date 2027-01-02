@@ -27,6 +27,20 @@ export const SYMMETRY_MODES_BY_TIER: Record<StudioTier, readonly SymmetryMode[]>
   ],
 };
 
+export type SpiralSymmetryMode = 'spiral_vortex' | 'spiral' | 'spiral_ccw' | 'spiral_double';
+
+export const DEFAULT_SPIRAL_MODE: SpiralSymmetryMode = 'spiral_vortex';
+export const SPIRAL_SUB_MODES: readonly SpiralSymmetryMode[] = [
+  'spiral_vortex',
+  'spiral',
+  'spiral_ccw',
+  'spiral_double',
+];
+export const VORTEX_MAX_DAB_SCALE = 1.45;
+const VORTEX_STEPS = [0, -1, -2, -3, 1, 2] as const;
+const VORTEX_STEP_ANGLE = Math.PI / 3;
+export const VORTEX_RADIAL_BASE = 1.24;
+
 export interface SymmetryCopy {
   x: number;
   y: number;
@@ -34,13 +48,28 @@ export interface SymmetryCopy {
   angleDeltaRad: number;
   reflectX?: boolean;
   reflectY?: boolean;
+  scale?: number;
 }
 
-export interface SymmetryGuideSegment {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
+export {
+  getSymmetryGuideCurves,
+  getSymmetryGuideLines,
+  type SymmetryGuideCurve,
+  type SymmetryGuideSegment,
+} from './symmetry-guides';
+
+export function isSpiralSymmetryMode(mode: SymmetryMode): mode is SpiralSymmetryMode {
+  return mode === 'spiral' || mode === 'spiral_vortex' || mode === 'spiral_ccw' || mode === 'spiral_double';
+}
+
+/** Returns true for spiral modes whose twist angle depends on cumulative stroke arc distance. */
+export function isArcTwistSymmetryMode(mode: SymmetryMode): boolean {
+  return mode === 'spiral' || mode === 'spiral_ccw' || mode === 'spiral_double';
+}
+
+export function isSymmetryModeAllowedForTier(mode: SymmetryMode, tier: StudioTier): boolean {
+  if (tier === 'studio' && isSpiralSymmetryMode(mode)) return true;
+  return SYMMETRY_MODES_BY_TIER[tier].includes(mode);
 }
 
 export function getSymmetryModesForTier(tier: StudioTier): readonly SymmetryMode[] {
@@ -71,7 +100,6 @@ const RADIAL_3_TRIG = buildTrigTable(3);
 const RADIAL_4_TRIG = buildTrigTable(4);
 const RADIAL_6_TRIG = buildTrigTable(6);
 const PINWHEEL_8_TRIG = buildTrigTable(8);
-const GUIDE_LINE_CACHE = new Map<string, SymmetryGuideSegment[]>();
 
 function writeSymmetryCopy(
   out: SymmetryCopy[],
@@ -81,7 +109,8 @@ function writeSymmetryCopy(
   copyIndex: number,
   angleDeltaRad: number,
   reflectX = false,
-  reflectY = false
+  reflectY = false,
+  scale = 1
 ): void {
   const existing = out[index];
   if (existing) {
@@ -91,8 +120,9 @@ function writeSymmetryCopy(
     existing.angleDeltaRad = angleDeltaRad;
     existing.reflectX = reflectX;
     existing.reflectY = reflectY;
+    existing.scale = scale;
   } else {
-    out[index] = { x, y, copyIndex, angleDeltaRad, reflectX, reflectY };
+    out[index] = { x, y, copyIndex, angleDeltaRad, reflectX, reflectY, scale };
   }
 }
 
@@ -220,6 +250,58 @@ export function expandSymmetryPointInto(
       }
       return arms;
     }
+
+    case 'spiral_ccw': {
+      const arms = 6;
+      const twist = -arcDist * 0.008;
+      for (let s = 0; s < arms; s++) {
+        const ang = (s * Math.PI * 2) / arms + twist;
+        const c = Math.cos(ang);
+        const sn = Math.sin(ang);
+        writeSymmetryCopy(out, s, cx + dx * c - dy * sn, cy + dx * sn + dy * c, s, ang);
+      }
+      return arms;
+    }
+
+    case 'spiral_double': {
+      const arms = 6;
+      const twistMag = arcDist * 0.006;
+      for (let s = 0; s < arms; s++) {
+        const dir = s % 2 === 0 ? 1 : -1;
+        const ang = (s * Math.PI * 2) / arms + dir * twistMag;
+        const c = Math.cos(ang);
+        const sn = Math.sin(ang);
+        writeSymmetryCopy(out, s, cx + dx * c - dy * sn, cy + dx * sn + dy * c, s, ang);
+      }
+      return arms;
+    }
+
+    case 'spiral_vortex': {
+      for (let i = 0; i < VORTEX_STEPS.length; i++) {
+        const k = VORTEX_STEPS[i];
+        if (k === 0) {
+          writeSymmetryCopy(out, i, x, y, i, 0, false, false, 1);
+          continue;
+        }
+        const ang = k * VORTEX_STEP_ANGLE;
+        const rScale = VORTEX_RADIAL_BASE ** k;
+        const dabScale = Math.max(0.5, Math.min(1.42, rScale ** 0.85));
+        const c = Math.cos(ang) * rScale;
+        const sn = Math.sin(ang) * rScale;
+        writeSymmetryCopy(
+          out,
+          i,
+          cx + dx * c - dy * sn,
+          cy + dx * sn + dy * c,
+          i,
+          ang,
+          false,
+          false,
+          dabScale
+        );
+      }
+      return VORTEX_STEPS.length;
+    }
   }
 }
 
@@ -237,52 +319,6 @@ export function expandSymmetryPoint(
   const out: SymmetryCopy[] = [];
   expandSymmetryPointInto(x, y, cx, cy, mode, arcDist, out);
   return out;
-}
-
-export function getSymmetryGuideLines(
-  cx: number,
-  cy: number,
-  width: number,
-  height: number,
-  mode: SymmetryMode
-): SymmetryGuideSegment[] {
-  if (mode === 'none') return [];
-  const cacheKey = `${cx}:${cy}:${width}:${height}:${mode}`;
-  const cached = GUIDE_LINE_CACHE.get(cacheKey);
-  if (cached) return cached;
-
-  const radius = Math.hypot(width, height);
-  let segments: SymmetryGuideSegment[];
-  if (mode === 'mirror_x') {
-    segments = [{ x1: cx, y1: 0, x2: cx, y2: height }];
-  } else if (mode === 'mirror_y') {
-    segments = [{ x1: 0, y1: cy, x2: width, y2: cy }];
-  } else if (mode === 'quad') {
-    segments = [
-      { x1: cx, y1: 0, x2: cx, y2: height },
-      { x1: 0, y1: cy, x2: width, y2: cy },
-    ];
-  } else {
-    const axes =
-      mode === 'radial_6' || mode === 'pinwheel_6' || mode === 'spiral'
-        ? 3
-        : mode === 'radial_8' || mode === 'pinwheel_8'
-          ? 4
-          : 6;
-    segments = [];
-    for (let i = 0; i < axes; i++) {
-      const ang = (i * Math.PI) / axes - Math.PI / 2;
-      segments.push({
-        x1: cx - Math.cos(ang) * radius,
-        y1: cy - Math.sin(ang) * radius,
-        x2: cx + Math.cos(ang) * radius,
-        y2: cy + Math.sin(ang) * radius,
-      });
-    }
-  }
-  if (GUIDE_LINE_CACHE.size > 24) GUIDE_LINE_CACHE.clear();
-  GUIDE_LINE_CACHE.set(cacheKey, segments);
-  return segments;
 }
 
 export interface Point2D {

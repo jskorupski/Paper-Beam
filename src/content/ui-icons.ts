@@ -147,6 +147,24 @@ const UI_MODAL_AND_CRAFT_SYMBOLS = `
     <path d="M12 12c1.2-.2 1.8.8 1.4 1.8-.6 1.5-2.8 1.8-4 .6-1.8-1.7-1.5-4.8.6-6.3 2.8-2 6.8-.9 8.2 2.3 1.6 3.7-.4 8.2-4.4 9.3-4.6 1.3-9.3-1.9-9.8-6.7" stroke="var(--icon-spiral, #7B4BB7)" stroke-width="2.1" stroke-linecap="round"/>
     <circle cx="18.5" cy="5.5" r="1.6" fill="#FCD116" stroke="#2D231B" stroke-width="1"/>
   </symbol>
+  <symbol id="icon-sym-spiral-vortex" viewBox="0 0 24 24" fill="none">
+    <circle cx="12" cy="12" r="2.1" fill="#FCD116" stroke="#2D231B" stroke-width="1"/>
+    <path d="M12 10c1.4-.4 2.8.6 3.2 2 .7 2.4-1.2 5-3.8 5.2-3.5.3-6.5-2.8-6.1-6.5.5-4.3 4.8-7.4 9.2-6.5 2.4.5 4.4 2 5.4 4.1" stroke="var(--icon-spiral, #7B4BB7)" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="18.2" cy="15.8" r="1.4" fill="#00AEEF" stroke="#2D231B" stroke-width="0.9"/>
+  </symbol>
+  <symbol id="icon-sym-spiral-cw" viewBox="0 0 24 24" fill="none">
+    <path d="M12 12c1.1-.3 2 .4 1.9 1.6-.2 1.8-2.3 2.5-3.8 1.5-2.2-1.5-2-5 .4-6.7 3-2.1 7.4-.8 8.8 2.8a7.8 7.8 0 0 1-1.3 7.7" stroke="var(--icon-spiral, #7B4BB7)" stroke-width="2" stroke-linecap="round"/>
+    <path d="M16.2 18.6l2-.2-.5-2" stroke="#D95D39" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-sym-spiral-ccw" viewBox="0 0 24 24" fill="none">
+    <path d="M12 12c-1.1-.3-2 .4-1.9 1.6.2 1.8 2.3 2.5 3.8 1.5 2.2-1.5 2-5-.4-6.7-3-2.1-7.4-.8-8.8 2.8a7.8 7.8 0 0 0 1.3 7.7" stroke="#00A86B" stroke-width="2" stroke-linecap="round"/>
+    <path d="M7.8 18.6l-2-.2.5-2" stroke="#00A86B" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="icon-sym-spiral-double" viewBox="0 0 24 24" fill="none">
+    <path d="M12 4.2c3.8 0 6.8 2.7 6.8 6.4 0 2.5-1.4 4.5-3.6 5.2" stroke="var(--icon-spiral, #7B4BB7)" stroke-width="2" stroke-linecap="round"/>
+    <path d="M12 19.8c-3.8 0-6.8-2.7-6.8-6.4 0-2.5 1.4-4.5 3.6-5.2" stroke="#00AEEF" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="12" cy="12" r="1.9" fill="#FCD116" stroke="#2D231B" stroke-width="1"/>
+  </symbol>
   <symbol id="icon-fold-2" viewBox="0 0 24 24" fill="none" stroke-width="1.8">
     <rect x="4" y="4" width="16" height="16" rx="2" fill="#E3F2EC" stroke="#2D231B"/>
     <path d="M12 4v16" stroke="#3E7C67" stroke-dasharray="3 2"/>

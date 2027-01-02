@@ -62,7 +62,7 @@ export async function auditViewportGeometry(
       const isCompactTablet =
         !isPhone &&
         ((appHeight >= width && width >= 700 && width <= 920) ||
-          (width > appHeight && width >= 700 && width <= 1180 && appHeight <= 760));
+          (width > appHeight && width >= 700 && width <= 1440 && appHeight <= 1050));
       const isTabletOrDesktop = Math.min(width, appHeight) >= 700 && !isCompactTablet;
       const minHitbox = isTabletOrDesktop ? 56 : isCompactTablet ? 46 : 44;
       const minGap = isTabletOrDesktop ? 12 : isCompactTablet ? 5 : 6;
@@ -126,7 +126,7 @@ export async function auditViewportGeometry(
               : isCompactTablet
                 ? appHeight > width
                   ? 0.62
-                  : 0.56
+                  : 0.6
                 : width < appHeight
                   ? 0.5
                   : 0.44

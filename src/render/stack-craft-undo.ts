@@ -47,6 +47,7 @@ export type PlaceShapeArgs = [
   number?,
   T.SymmetryMode?,
   number?,
+  number?,
 ];
 
 /** Collects deduplicated CoW tile coordinates covering all symmetry copies of a stamped shape. */

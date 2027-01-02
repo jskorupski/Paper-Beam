@@ -1,3 +1,4 @@
+import { isArcTwistSymmetryMode } from '../core/fold-math';
 import type * as T from '../core/types';
 import { resetSmudgeCache } from './advanced-brushes';
 import type { CanvasSurfaceRegistry } from './canvas-surface-registry';
@@ -175,12 +176,11 @@ export function stackExtendStrokeWithUndo(
   const prevCommittedSegIdx = stroke?.committedSegIdx;
   const undoSess = c.activeStrokeUndo.get(pointerId);
   if (stroke && !stroke.isWet && undoSess && newPoints.length > 0) {
-    const undoPts =
-      stroke.symmetry === 'spiral'
-        ? [...stroke.points.slice(Math.min(stroke.committedSegIdx, stroke.points.length)), ...newPoints]
-        : prevLast
-          ? [prevLast, ...newPoints]
-          : newPoints;
+    const undoPts = isArcTwistSymmetryMode(stroke.symmetry)
+      ? [...stroke.points.slice(Math.min(stroke.committedSegIdx, stroke.points.length)), ...newPoints]
+      : prevLast
+        ? [prevLast, ...newPoints]
+        : newPoints;
     snapshotDryStrokeUndoArea({
       session: undoSess,
       pts: undoPts,

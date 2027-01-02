@@ -55,6 +55,7 @@ interface QueuedWetDab {
   dab: DabSample;
   seed: number;
   dabIndex: number;
+  sizePx?: number;
   prevX?: number;
   prevY?: number;
 }
@@ -174,6 +175,10 @@ export function stampStrokeDab(params: {
 
   for (let ci = 0; ci < copyCount; ci++) {
     const copy = symCopyScratch[ci];
+    const copyScale = copy.scale ?? 1;
+    const copySizePx = copyScale === 1 ? params.sizePx : Math.max(2, params.sizePx * copyScale);
+    const copyMargin =
+      params.isWet && copyScale !== 1 ? getWetTileDabMarginPx(params.tool, copySizePx) : margin;
     copyDabScratch.x = copy.x;
     copyDabScratch.y = copy.y;
     copyDabScratch.a = resolveSymmetryDabAngle(params.tool, params.dab.t, params.dab.a, copy);
@@ -181,6 +186,7 @@ export function stampStrokeDab(params: {
     const copySeed =
       copy.copyIndex === 0 ? params.seed : (params.seed ^ Math.imul(copy.copyIndex, 0x9e3779b9)) >>> 0;
     const prevCopy = params.prevCopies?.get(copy.copyIndex);
+    renderParamsScratch.sizePx = copySizePx;
     renderParamsScratch.strokeSeed = copySeed;
     renderParamsScratch.prevX = prevCopy ? prevCopy.x : copy.copyIndex === 0 ? params.prevX : undefined;
     renderParamsScratch.prevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? params.prevY : undefined;
@@ -188,10 +194,10 @@ export function stampStrokeDab(params: {
     if (params.isWet) {
       const touchedCount = params.wetPool.touchBoundsInto(
         params.poolStrokeId,
-        copyDabScratch.x - margin,
-        copyDabScratch.y - margin,
-        copyDabScratch.x + margin,
-        copyDabScratch.y + margin,
+        copyDabScratch.x - copyMargin,
+        copyDabScratch.y - copyMargin,
+        copyDabScratch.x + copyMargin,
+        copyDabScratch.y + copyMargin,
         params.logicalWidth,
         params.logicalHeight,
         tileEntryScratch
@@ -324,12 +330,15 @@ export function stampDabBatch(params: {
       const copyPrevX = prevCopy ? prevCopy.x : copy.copyIndex === 0 ? prevX : undefined;
       const copyPrevY = prevCopy ? prevCopy.y : copy.copyIndex === 0 ? prevY : undefined;
 
+      const copyScale = copy.scale ?? 1;
+      const copySizePx = copyScale === 1 ? params.sizePx : Math.max(2, params.sizePx * copyScale);
+      const copyMargin = copyScale === 1 ? margin : getWetTileDabMarginPx(params.tool, copySizePx);
       const touchedCount = params.wetPool.touchBoundsInto(
         params.poolStrokeId,
-        copyDab.x - margin,
-        copyDab.y - margin,
-        copyDab.x + margin,
-        copyDab.y + margin,
+        copyDab.x - copyMargin,
+        copyDab.y - copyMargin,
+        copyDab.x + copyMargin,
+        copyDab.y + copyMargin,
         params.logicalWidth,
         params.logicalHeight,
         tileEntryScratch
@@ -338,6 +347,7 @@ export function stampDabBatch(params: {
         dab: copyDab,
         seed: copySeed,
         dabIndex: dabIdx,
+        sizePx: copySizePx,
         prevX: copyPrevX,
         prevY: copyPrevY,
       };
@@ -379,6 +389,7 @@ export function stampDabBatch(params: {
     const tileCtx = entry.tile.ctx;
     for (let qi = 0; qi < queue.length; qi++) {
       const item = queue[qi];
+      renderParamsScratch.sizePx = item.sizePx ?? params.sizePx;
       renderParamsScratch.strokeSeed = item.seed;
       renderParamsScratch.dabIndex = item.dabIndex;
       renderParamsScratch.prevX = item.prevX;

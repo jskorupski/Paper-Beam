@@ -1,6 +1,6 @@
 # Agent Verification & Self-Audit Playbook (`SELF-AUDIT-01`)
 
-Operational commands, ports, 20-viewport matrix, and device QA checklist. For subsystem pitfalls and Do/Don't lessons, see [`docs/AGENT_PITFALLS.md`](AGENT_PITFALLS.md).
+Operational commands, ports, 21-viewport matrix, and device QA checklist. For subsystem pitfalls and Do/Don't lessons, see [`docs/AGENT_PITFALLS.md`](AGENT_PITFALLS.md).
 
 ---
 
@@ -10,13 +10,13 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 
 | Layer | Command | Mode | Port | Coverage |
 | :--- | :--- | :--- | :--- | :--- |
-| **1. Preflight** | `npm run verify:fast` | Offline | — | `biome check` + 50 Vitest unit suites + `tsc --noEmit` + `vite build` |
-| **2. Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | Loopback Browser | `4180` | 20 viewports × 11 states (`ui-probe-states.ts`, `ui-probe-modals-and-themes.ts`, `viewport-geometry-audit.ts`, `ui-probe-aspect-checks.ts`, `contact-sheet.ts`; `--concurrency 1..4`, default `1`): geometry, hitboxes, `SHEET-FILL-01`, `BACKING-AR-01`, `ASPECT-RESIZE-01`, `BEZEL-GUARD-01`, `MOBILE-CHROME-BUDGET-01`, `CLIP-GUARD-01`, contrast & concentric radii |
+| **1. Preflight** | `npm run verify:fast` | Offline | — | `biome check` + 52 Vitest unit suites + `tsc --noEmit` + `vite build` |
+| **2. Viewport Probe** | `./node_modules/.bin/tsx scripts/ui-probe.ts ...` | Loopback Browser | `4180` | 21 viewports × 11 states (`ui-probe-states.ts`, `ui-probe-modals-and-themes.ts`, `viewport-geometry-audit.ts`, `ui-probe-aspect-checks.ts`, `contact-sheet.ts`; `--concurrency 1..4`, default `1`): geometry, hitboxes, `SHEET-FILL-01`, `BACKING-AR-01`, `ASPECT-RESIZE-01`, `BEZEL-GUARD-01`, `MOBILE-CHROME-BUDGET-01`, `CLIP-GUARD-01`, contrast & concentric radii |
 | **3. UX Interaction Audit** | `./node_modules/.bin/tsx scripts/ux-interaction-audit.ts ...` | Loopback Browser | `4181` | 17 real CDP touch/pen/hold/pinch/keyboard flows (`scripts/ux-flows/*`, incl. `notebooks-and-ia-flows.ts` & `brush-flicker-checks.ts`; `--concurrency 1..4`, default `1`; `FLICKER-ZERO-01`, `INTERACT-01..14`, `<= 1.4 MB` filmstrips) |
 | **4. Artwork Audit** | `npm run audit:artwork` | Loopback Browser | `4182` | `ARTWORK-AUDIT-01` (`artwork-audit-batches.ts`, `artwork-audit-evaluators.ts`, `contact-sheet.ts`): 36 curated + 40 procedural pages (`1600×1200` & `1200×1600`), 82 adaptive full-bleed checks (`procedural-tall` all 40 subjects + 14-page samples across `960×1984`, `2112×912`, `2304×816` sky/ground separation), 24 stamps, UI icons, 6 folds, 72 stickers, 12 patterns |
 | **5. Unified Self-Audit** | `./node_modules/.bin/tsx scripts/self-audit.ts ...` | Loopback Browser | `4178–4182` | Orchestrates `--mode quick \| milestone \| full` (`milestone`/`full` auto-run `artwork-audit`), forwards `--concurrency` (default `1`), and reports per-step & total timings |
 | **6. Visual Goldens** | `./node_modules/.bin/playwright test -c playwright.visual.config.ts` | Loopback Browser | `4178` | 23 SwiftShader deterministic goldens (never concurrent with E2E) |
-| **7. E2E Suite** | `./node_modules/.bin/playwright test` | Loopback Browser | `4178` | 18 specs (`studio-core`, `studio-craft-and-sheets`, `brush-compositing-and-coloring-matrix`, `craft-studios-edge-cases`, `focus-and-selection-clip`, `multitouch-pinch-and-interrupts`, `responsive-cross-platform`, `offline-and-backup`, `procedural-coloring`, `replay-parity`, `sizing-rotation-zoom`, `state-sync-persistence`, `state-sync-replay-and-tiers`, `stylus-cross-platform`, `layer-selection-polish`, `pattern-swatch-and-picker`, `tiers-a11y-gallery-scale`, `webkit-smoke`) |
+| **7. E2E Suite** | `./node_modules/.bin/playwright test` | Loopback Browser | `4178` | 19 specs (`studio-core`, `studio-craft-and-sheets`, `brush-compositing-and-coloring-matrix`, `craft-studios-edge-cases`, `focus-and-selection-clip`, `multitouch-pinch-and-interrupts`, `responsive-cross-platform`, `offline-and-backup`, `procedural-coloring`, `replay-parity`, `replay-spiral-landscape`, `sizing-rotation-zoom`, `state-sync-persistence`, `state-sync-replay-and-tiers`, `stylus-cross-platform`, `layer-selection-polish`, `pattern-swatch-and-picker`, `tiers-a11y-gallery-scale`, `webkit-smoke`) |
 | **8. Safari 27+ WebDriver** | `npm run audit:safari` | Loopback + Safari | `4183` / `4444` | Real macOS `safaridriver` touch/mouse/palm/`lostpointercapture`/IDB/compact-tablet audit (`safari-webdriver.ts`) with foreground activation (`open -a Safari`, opt-out `--no-activate`), warmup retry, and non-weakening `blocked-no-macos-focus` verdict (opt-in `--allow-background-mouse-fallback`) |
 | **9. Visual Gallery** | `./node_modules/.bin/tsx scripts/visual-harness.ts` | Loopback Browser | `4179` | 23 multi-theme/tier/viewport golden scenarios (`visual-harness-scenarios.ts`, `contact-sheet.ts` -> `visual-goldens-1..3.jpg`, `<= 1.4 MB`) |
 | **10. LAN HTTPS QA** | `./node_modules/.bin/vite --config vite.lan.config.ts` | Daemon / LAN | `8443` | Physical iPad/iPhone/Android Wi-Fi verification (`LAN-SW-BYPASS-01`) |
@@ -32,7 +32,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 
 ---
 
-## 3. 20-Viewport Matrix (`VIEWPORT-MATRIX-01`, `scripts/lib/viewport-matrix.ts`)
+## 3. 21-Viewport Matrix (`VIEWPORT-MATRIX-01`, `scripts/lib/viewport-matrix.ts`)
 
 | Preset | Dimensions | DPR | Safe-Area Sim | Target Class |
 | :--- | :--- | :---: | :--- | :--- |
@@ -46,6 +46,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 | `s24-ultra-landscape` | `915×412` | 3 | `28px` L/R / `24px` B | Galaxy S24 Ultra landscape |
 | `ipad-mini-portrait` | `744×1133` | 2 | `24px` T / `20px` B | Compact tablet portrait (`>= 700px`) |
 | `ipad-mini-landscape` | `1133×744` | 2 | `24px` T / `20px` B | Compact tablet landscape |
+| `ipad-pro-11-landscape` | `1194×834` | 2 | `24px` T / `20px` B | iPad Pro 11" landscape (`canvasAreaFloor >= 0.60`) |
 | `ipad-landscape` | `1024×768` | 2 | `24px` T / `20px` B | Primary iPad landscape |
 | `ipad-pro-portrait` | `1024×1366` | 2 | `24px` T / `20px` B | iPad Pro 12.9" portrait |
 | `ipad-pro-landscape` | `1366×1024` | 2 | `24px` T / `20px` B | iPad Pro 12.9" landscape |
@@ -67,7 +68,7 @@ Always build fresh `dist/` (`npm run verify:fast`) before running any preview-ba
 # Quick dev loop: ui-probe quick + UX flows
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode quick --out-dir <artifact-dir>
 
-# Milestone gate: 20-viewport probe + UX flows + artwork-audit
+# Milestone gate: 21-viewport probe + UX flows + artwork-audit
 ./node_modules/.bin/tsx scripts/self-audit.ts --skip-build --mode milestone --out-dir <artifact-dir>
 ```
 

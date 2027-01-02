@@ -9,6 +9,7 @@ import {
   findStickerDrawerTrigger,
   focusNoScroll,
   hasOtherOpenDialog,
+  rememberBrushPopoverTrigger,
   rememberDialogReturnFocus,
   resolveVisibleReturnTrigger,
 } from './a11y-focus-helpers';
@@ -209,6 +210,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         h.syncToolUi();
         h.renderSwatches();
       }
+      rememberBrushPopoverTrigger('btn-active-brush');
       h.togglePopover('brush-popover');
     },
     onToggleRailBrushSize: () => {
@@ -217,6 +219,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.stickerStudio.close();
       h.disarmShapes();
       tapFeedback();
+      rememberBrushPopoverTrigger('btn-rail-brush-size');
       h.togglePopover('brush-popover');
     },
     onToggleDeskMenu: () => {

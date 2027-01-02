@@ -34,11 +34,20 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
     await page.keyboard.press('Escape');
     expect(await page.evaluate(() => document.activeElement?.id ?? '')).toBe('btn-sheets-ribbon');
 
-    // 2. Desktop popovers: Enter opens & moves focus inside; aria-expanded syncs; Escape & Close (✓) return focus
+    // 2. Popovers: Enter opens & moves focus inside; aria-expanded syncs; Escape & Close (✓) return focus
+    const mirrorSel = (await page.locator('#btn-dock-mirror').isVisible())
+      ? '#btn-dock-mirror'
+      : '#btn-tablet-mirror';
+    const shapesSel = (await page.locator('#btn-compact-shapes').isVisible())
+      ? '#btn-compact-shapes'
+      : '#btn-tablet-shapes';
+    const stickersSel = (await page.locator('#btn-compact-stickers').isVisible())
+      ? '#btn-compact-stickers'
+      : '#btn-tablet-stickers';
     const desktopPopovers: ReadonlyArray<readonly [string, string, string]> = [
       ['#btn-rail-brush-size', '#brush-popover', '#btn-close-brush-popover'],
-      ['#btn-tablet-mirror', '#symmetry-popover', '#btn-close-symmetry-popover'],
-      ['#btn-tablet-shapes', '#shapes-popover', '#btn-close-shapes-popover'],
+      [mirrorSel, '#symmetry-popover', '#btn-close-symmetry-popover'],
+      [shapesSel, '#shapes-popover', '#btn-close-shapes-popover'],
       ['#btn-layers', '#layers-popover', '#btn-close-layers-popover'],
       ['#btn-paper-sheet', '#paper-popover', '#btn-close-paper-popover'],
     ];
@@ -87,17 +96,17 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
       : 'btn-palette-cycle';
     expect(await page.evaluate(() => document.activeElement?.id ?? '')).toBe(expectedPaletteId);
 
-    await page.locator('#btn-tablet-stickers').focus();
+    await page.locator(stickersSel).focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#sticker-studio-drawer')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.locator('#sticker-studio-drawer')).toBeHidden();
-    expect(await page.evaluate(() => document.activeElement?.id ?? '')).toBe('btn-tablet-stickers');
+    expect(await page.evaluate(() => document.activeElement?.id ?? '')).toBe(stickersSel.slice(1));
 
     // 4. Popover-to-popover and popover-to-modal mutual exclusion
     await page.locator('#btn-paper-sheet').click();
     await expect(page.locator('#paper-popover')).toBeVisible();
-    await page.locator('#btn-tablet-mirror').click();
+    await page.locator(mirrorSel).click();
     await expect(page.locator('#paper-popover')).toBeHidden();
     await expect(page.locator('#symmetry-popover')).toBeVisible();
     await page.locator('#btn-quick-new-sheet').click();
@@ -489,6 +498,16 @@ test.describe('Bash 5: Keyboard/ARIA, Dark-HC Matrix, Tier Lock, 45-Sheet Galler
       if (await page.locator('#btn-tablet-ink-lines').isVisible()) {
         await page.locator('#btn-tablet-ink-lines').click();
         return;
+      }
+      if (await page.locator('#btn-paper-sheet').isVisible()) {
+        await page.locator('#btn-paper-sheet').click();
+        const paperInk = page.locator('#btn-paper-ink-lines');
+        if (await paperInk.isVisible()) {
+          await paperInk.click();
+          await page.locator('#btn-close-paper-popover').click();
+          return;
+        }
+        await page.locator('#btn-close-paper-popover').click();
       }
       const layersSel = await openDeskMenuTrigger(page, '#btn-desk-layers');
       await page.locator(layersSel).click();

@@ -1,4 +1,5 @@
 import { ARTBOARD_LANDSCAPE, WET_TILE_SIZE } from '../core/constants';
+import { buildReplayTimelinePlan, type ReplayTimelinePlan } from '../core/replay-timing';
 import type {
   ColoringPlacementLayout,
   LayerBlendMode,
@@ -128,6 +129,7 @@ export class ReplayPlayer {
   #initialColoringLayout: ColoringPlacementLayout | undefined = undefined;
 
   #commands: StudioCommand[] = [];
+  #timingPlan: ReplayTimelinePlan = buildReplayTimelinePlan([]);
   #cursor = 0;
   #playing = false;
   #speed: ReplaySpeed = 1;
@@ -240,6 +242,7 @@ export class ReplayPlayer {
       layerBlendMode: this.#layerBlendMode,
       checkpoints: this.#checkpoints,
       getCommands: () => this.#commands,
+      getTimingPlan: () => this.#timingPlan,
       getCursor: () => this.#cursor,
       setCursor: (c) => (this.#cursor = c),
       isPlaying: () => this.#playing,
@@ -363,6 +366,7 @@ export class ReplayPlayer {
       throw err;
     }
     this.#commands = [...replay.commands];
+    this.#timingPlan = buildReplayTimelinePlan(this.#commands);
     this.#cursor = 0;
     this.#checkpoints.length = 0;
     this.#checkpointStride =
@@ -404,6 +408,7 @@ export class ReplayPlayer {
     this.pause(true);
     this.#teardownSurfaces();
     this.#commands = [];
+    this.#timingPlan = buildReplayTimelinePlan([]);
     this.#cursor = 0;
     this.#checkpoints.length = 0;
     if (this.#unbindResizeListeners) {

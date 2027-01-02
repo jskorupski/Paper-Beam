@@ -4,7 +4,7 @@ import {
   getWetTileDabMarginPx,
   shouldUseWetTileComposite,
 } from '../core/brush-math';
-import { expandSymmetryPointInto, type SymmetryCopy } from '../core/fold-math';
+import { expandSymmetryPointInto, type SymmetryCopy, VORTEX_MAX_DAB_SCALE } from '../core/fold-math';
 import { type SampledDab, sampleSplineDabs } from '../core/spline';
 import type { PatternAsset, StrokeCommand } from '../core/types';
 import { nextSmudgeRunId } from './advanced-brushes';
@@ -63,7 +63,13 @@ export class ReplayStrokeAnimator {
     return this.#cmd;
   }
 
-  begin(cmd: StrokeCommand, deps: ReplayStrokeAnimatorDeps, speed: number, totalCommands: number): void {
+  begin(
+    cmd: StrokeCommand,
+    deps: ReplayStrokeAnimatorDeps,
+    speed: number,
+    totalCommands: number,
+    plannedDurationMsAt1x?: number
+  ): void {
     this.dispose();
     const targetCtx = deps.layerCtxs[cmd.layerIndex];
     if (!targetCtx) return;
@@ -104,10 +110,10 @@ export class ReplayStrokeAnimator {
     this.#nextDabIdx = 0;
     this.#elapsedMs = 0;
     const budgetPerCmd = computeReplayDurationMs(totalCommands, 1) / Math.max(1, totalCommands);
-    const rawDuration = Math.min(
-      640,
-      Math.max(16, Math.min(budgetPerCmd * 1.4, Math.max(40, dabs.length * 6)))
-    );
+    const rawDuration =
+      plannedDurationMsAt1x !== undefined && Number.isFinite(plannedDurationMsAt1x)
+        ? Math.max(16, plannedDurationMsAt1x)
+        : Math.min(640, Math.max(16, Math.min(budgetPerCmd * 1.4, Math.max(40, dabs.length * 6))));
     this.#durationMs = Math.max(8, rawDuration / Math.max(1, speed));
 
     const stroke: ActiveStrokeState = {
@@ -232,7 +238,9 @@ export class ReplayStrokeAnimator {
     const baseMargin = this.#stroke.isWet
       ? getWetTileDabMarginPx(this.#cmd.tool, this.#cmd.size)
       : getBrushDabMarginPx(this.#cmd.tool, this.#cmd.size);
-    const pad = Math.ceil(baseMargin + 24);
+    const scaledMargin =
+      this.#stroke.symmetry === 'spiral_vortex' ? Math.ceil(baseMargin * VORTEX_MAX_DAB_SCALE) : baseMargin;
+    const pad = Math.ceil(scaledMargin + 24);
     const batchDirtyBounds: LogicalDirtyBounds | null = Number.isFinite(minX)
       ? {
           minX: Math.max(0, Math.floor(minX - pad)),

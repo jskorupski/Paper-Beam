@@ -115,7 +115,7 @@ const vp = (
 });
 
 /**
- * Canonical 20-preset `VIEWPORT-MATRIX-01` across iOS & Android phones and tablets + desktop,
+ * Canonical 21-preset `VIEWPORT-MATRIX-01` across iOS & Android phones and tablets + desktop,
  * plus legacy aliases (`iphone-pro`, `ipad-portrait`, `ipad-air`, `android-phone-landscape`).
  */
 export const VIEWPORT_PRESETS: Record<string, ViewportPreset> = {
@@ -129,6 +129,7 @@ export const VIEWPORT_PRESETS: Record<string, ViewportPreset> = {
   's24-ultra-landscape': vp('s24-ultra-landscape', 915, 412, 3, [0, 28, 24, 28]),
   'ipad-mini-portrait': vp('ipad-mini-portrait', 744, 1133, 2, [24, 0, 20, 0]),
   'ipad-mini-landscape': vp('ipad-mini-landscape', 1133, 744, 2, [24, 0, 20, 0]),
+  'ipad-pro-11-landscape': vp('ipad-pro-11-landscape', 1194, 834, 2, [24, 0, 20, 0]),
   'ipad-landscape': vp('ipad-landscape', 1024, 768, 2, [24, 0, 20, 0]),
   'ipad-pro-portrait': vp('ipad-pro-portrait', 1024, 1366, 2, [24, 0, 20, 0]),
   'ipad-pro-landscape': vp('ipad-pro-landscape', 1366, 1024, 2, [24, 0, 20, 0]),
@@ -158,6 +159,7 @@ export const MATRIX_VIEWPORT_KEYS = [
   's24-ultra-landscape',
   'ipad-mini-portrait',
   'ipad-mini-landscape',
+  'ipad-pro-11-landscape',
   'ipad-landscape',
   'ipad-pro-portrait',
   'ipad-pro-landscape',
@@ -172,6 +174,7 @@ export const MATRIX_VIEWPORT_KEYS = [
 
 export const QUICK_VIEWPORT_KEYS = [
   'ipad-mini-portrait',
+  'ipad-pro-11-landscape',
   'ipad-landscape',
   'iphone-13-pro',
   'iphone-landscape',

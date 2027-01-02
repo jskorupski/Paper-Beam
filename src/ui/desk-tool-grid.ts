@@ -34,7 +34,10 @@ export const SYMMETRY_SHORT_NAMES: Record<SymmetryMode, string> = {
   radial_12: '12-Way Mandala',
   pinwheel_6: '6-Pinwheel',
   pinwheel_8: '8-Pinwheel',
-  spiral: 'Spiral',
+  spiral: 'Spiral CW',
+  spiral_vortex: 'Vortex',
+  spiral_ccw: 'Spiral CCW',
+  spiral_double: 'Double Spiral',
 };
 
 export interface RailBrushSizeState {

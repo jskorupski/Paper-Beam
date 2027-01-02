@@ -238,19 +238,28 @@ export async function openCreativeMode(page: Page, tabSelector: string): Promise
 }
 
 export async function openPatternMakerFromToolbar(page: Page): Promise<void> {
-  const activeBrush = page.locator('#btn-active-brush');
-  if (await activeBrush.isVisible()) {
-    await activeBrush.click();
-    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
-      await page.locator('#brush-picker-grid .tool-btn[data-tool="bucket"]').click();
-    }
-  } else {
-    const patBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+  const patBtn = page.locator('#tool-rail .tool-btn[data-tool="pattern_brush"]');
+  const railBucket = page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
+  if (await patBtn.isVisible()) {
     const isPatternActive = (await patBtn.getAttribute('aria-pressed')) === 'true';
-    const targetBtn = isPatternActive ? patBtn : page.locator('#tool-rail .tool-btn[data-tool="bucket"]');
+    const targetBtn = isPatternActive ? patBtn : railBucket;
     await targetBtn.click();
     if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
       await targetBtn.click();
+    }
+  } else if (await railBucket.isVisible()) {
+    await railBucket.click();
+    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+      await railBucket.click();
+    }
+  } else {
+    const activeBrush = page.locator('#btn-active-brush');
+    await activeBrush.click();
+    if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+      await page.locator('#brush-picker-grid .tool-btn[data-tool="bucket"]').click();
+      if (!(await page.locator('#btn-brush-pattern-maker').isVisible())) {
+        await activeBrush.click();
+      }
     }
   }
   await page.locator('#btn-brush-pattern-maker').waitFor({ state: 'visible' });

@@ -205,8 +205,13 @@ function renderSingleShape(
   cy: number,
   angleDeltaRad: number,
   flipX: number,
-  flipY: number
+  flipY: number,
+  copyScale = 1
 ): void {
+  const s = Math.max(0.25, copyScale);
+  const rx = cmd.rx * s;
+  const ry = cmd.ry * s;
+  const strokeW = cmd.strokeWidth * s;
   ctx.save();
   if (cmd.opacity !== undefined && cmd.opacity < 1) {
     ctx.globalAlpha *= Math.max(0.05, Math.min(1, cmd.opacity));
@@ -219,12 +224,12 @@ function renderSingleShape(
   if (cmd.stampPath) {
     const path = getCachedStampPath(cmd.stampPath);
     if (path) {
-      const scale = Math.min(cmd.rx, cmd.ry) / 48;
+      const scale = Math.min(rx, ry) / 48;
       ctx.scale(scale, scale);
       ctx.translate(-50, -50);
       ctx.fillStyle = cmd.color;
       ctx.strokeStyle = cmd.color;
-      ctx.lineWidth = Math.max(3, cmd.strokeWidth / Math.max(0.5, scale));
+      ctx.lineWidth = Math.max(3, strokeW / Math.max(0.5, scale));
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       if (cmd.styleMode === 'fill' || cmd.styleMode === 'both') ctx.fill(path);
@@ -236,24 +241,24 @@ function renderSingleShape(
 
   if (cmd.shapeKind === 'rainbow_arc') {
     const bands = ['#EE3233', '#FF7A1A', '#FCD116', '#00A86B', '#00AEEF', '#7B4BB7'];
-    const baseR = Math.min(cmd.rx, cmd.ry);
+    const baseR = Math.min(rx, ry);
     const bandW = Math.max(1.5, (baseR * 0.68) / bands.length);
     ctx.lineCap = 'round';
     for (let i = 0; i < bands.length; i++) {
       ctx.strokeStyle = bands[i];
       ctx.lineWidth = bandW;
       ctx.beginPath();
-      ctx.arc(0, cmd.ry * 0.45, Math.max(2, baseR - i * bandW), Math.PI, 0, false);
+      ctx.arc(0, ry * 0.45, Math.max(2, baseR - i * bandW), Math.PI, 0, false);
       ctx.stroke();
     }
     ctx.restore();
     return;
   }
 
-  traceShapePath(ctx, cmd.shapeKind, cmd.rx, cmd.ry);
+  traceShapePath(ctx, cmd.shapeKind, rx, ry);
   ctx.fillStyle = cmd.color;
   ctx.strokeStyle = cmd.color;
-  ctx.lineWidth = Math.max(4, cmd.strokeWidth);
+  ctx.lineWidth = Math.max(4, strokeW);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   if (cmd.styleMode === 'fill' || cmd.styleMode === 'both') {
@@ -297,7 +302,8 @@ export function getShapeSymmetryBoundsList(params: {
   const out: Array<{ minX: number; minY: number; maxX: number; maxY: number }> = [];
   for (let i = 0; i < count; i++) {
     const c = copies[i];
-    out.push({ minX: c.x - maxR, minY: c.y - maxR, maxX: c.x + maxR, maxY: c.y + maxR });
+    const scaledR = Math.ceil(maxR * Math.max(1, c.scale ?? 1));
+    out.push({ minX: c.x - scaledR, minY: c.y - scaledR, maxX: c.x + scaledR, maxY: c.y + scaledR });
   }
   return out;
 }
@@ -322,6 +328,6 @@ export function renderShapeCommand(ctx: CanvasRenderingContext2D, cmd: ShapeComm
   for (let i = 0; i < count; i++) {
     const copy = SHAPE_SYM_SCRATCH[i];
     const { flipX, flipY } = resolveShapeSymmetryFlips(mode, copy.copyIndex);
-    renderSingleShape(ctx, cmd, copy.x, copy.y, copy.angleDeltaRad, flipX, flipY);
+    renderSingleShape(ctx, cmd, copy.x, copy.y, copy.angleDeltaRad, flipX, flipY, copy.scale ?? 1);
   }
 }

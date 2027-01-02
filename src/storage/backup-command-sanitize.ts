@@ -34,6 +34,9 @@ const VALID_SYMMETRIES = new Set<SymmetryMode>([
   'pinwheel_6',
   'pinwheel_8',
   'spiral',
+  'spiral_vortex',
+  'spiral_ccw',
+  'spiral_double',
 ]);
 const VALID_SHAPE_KINDS = new Set<ShapeKind>([
   'circle',
@@ -332,6 +335,10 @@ export function sanitizeStudioCommand(raw: unknown): StudioCommand | null {
       if (raw.symmetryArcDist !== undefined) {
         if (!isFiniteNum(raw.symmetryArcDist) || raw.symmetryArcDist < 0) return null;
         cmd.symmetryArcDist = raw.symmetryArcDist;
+      }
+      if (raw.trailId !== undefined) {
+        if (!isFiniteNum(raw.trailId) || !Number.isInteger(raw.trailId) || raw.trailId <= 0) return null;
+        cmd.trailId = raw.trailId;
       }
       return cmd;
     }

@@ -424,10 +424,26 @@ describe('Studio Tiers, Swatch Palettes, Advanced Brushes & Drawing-to-Coloring'
       expect(isPortraitPhoneViewport()).toBe(false);
       expect(isCompactTabletViewport()).toBe(false);
 
-      // 900x800 (narrow non-compact landscape, h > 760) stays wide non-compact tablet
-      setVp(900, 800);
-      expect(isPhoneViewport()).toBe(false);
-      expect(isCompactTabletViewport()).toBe(false);
+      // Unified Slim Landscape Dock covers 700-1440px x 451-1050px landscape
+      for (const [w, h] of [
+        [900, 800],
+        [1194, 834],
+        [1280, 800],
+      ] as const) {
+        setVp(w, h);
+        expect(isPhoneViewport()).toBe(false);
+        expect(isCompactTabletViewport()).toBe(true);
+      }
+
+      // Large desktop & large portrait tablets keep the wide 2-col workstation rail
+      for (const [w, h] of [
+        [1920, 1080],
+        [1024, 1366],
+      ] as const) {
+        setVp(w, h);
+        expect(isPhoneViewport()).toBe(false);
+        expect(isCompactTabletViewport()).toBe(false);
+      }
     } finally {
       globalThis.window = prevWin;
     }
