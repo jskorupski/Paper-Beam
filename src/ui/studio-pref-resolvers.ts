@@ -2,6 +2,7 @@ import type { HapticsController } from '../audio/haptics';
 import type { SoundEngine } from '../audio/sound-engine';
 import { resolveEffectiveToolEdge, resolveEffectiveToolOpacity, SIZE_PEBBLE_PX } from '../core/brush-math';
 import type { BrushToolId, StudioMode, StudioPreferences, StudioTier } from '../core/types';
+import type { ActiveBrushParams } from '../input/pointer-helpers';
 import { resolveViewportHeightPx, syncIosStandaloneRootFlag } from '../input/viewport-guard';
 import type { CanvasStack } from '../render/canvas-stack';
 import { resolveToolForTier } from '../storage/prefs-store';
@@ -18,7 +19,7 @@ export { resolveToolForTier, shouldHighlightSolidSwatch };
 const NON_MARKING_TOOLS = new Set<BrushToolId>(['eraser', 'eyedropper', 'smudge']);
 
 /** Resolves pointer-controller drawing and pinch-zoom parameters from current preferences & zoom state. */
-export function buildPointerControllerParams(p: StudioPreferences, stack: CanvasStack) {
+export function buildPointerControllerParams(p: StudioPreferences, stack: CanvasStack): ActiveBrushParams {
   return {
     tier: p.tier,
     tool: p.activeTool,
@@ -27,9 +28,11 @@ export function buildPointerControllerParams(p: StudioPreferences, stack: Canvas
     sizePx: p.brushSizePx,
     opacity: resolveEffectiveToolOpacity(p),
     brushEdge: resolveEffectiveToolEdge(p),
+    eraserBrushEdge: resolveEffectiveToolEdge(p, 'eraser'),
     pinchZoomEnabled: p.tier !== 'play',
     allowTwoFingerPan: stack.getZoom() > 1,
     maxPinchZoom: p.tier === 'play' ? 2.5 : 4,
+    reducedMotion: p.reducedMotion,
   };
 }
 

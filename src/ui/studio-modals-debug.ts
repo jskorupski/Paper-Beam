@@ -72,6 +72,8 @@ export interface StudioModalsContext {
   onArtworkDeleted?: (id: string) => void;
   onArtworkRestored?: (id: string) => void | Promise<void>;
   onChromePrefsChanged?: () => void;
+  hideHoverPreview?: () => void;
+  refreshHoverPreview?: () => void;
   persistSceneMetaOnly?: () => Promise<void>;
   openBlankDrawSheet?: () => Promise<void>;
   convertDrawingToColoringPage?: () => Promise<number>;
@@ -142,6 +144,7 @@ export function bindAppDebugApi(
     openMode: (mode) => {
       extra.setMode(mode);
       ctx.shell.dataset.mode = mode;
+      if (mode !== 'draw') ctx.hideHoverPreview?.();
       if (mode === 'color') modals.coloringPicker.open();
       if (mode === 'fold') modals.foldStudio.open(ctx.getPrefs().tier);
       if (mode === 'stickers') modals.stickerStudio.open(ctx.getPrefs().tier);
@@ -218,7 +221,10 @@ export function bindAppDebugApi(
       if (cmd) void ctx.persistCommand(cmd);
       ctx.syncUndoRedoUi();
     },
-    openParentGate: () => modals.parentGate.open(),
+    openParentGate: () => {
+      ctx.hideHoverPreview?.();
+      modals.parentGate.open();
+    },
     getActiveColor: () => ctx.getPrefs().activeColor,
     getBrushOpacity: () => resolveEffectiveToolOpacity(ctx.getPrefs()),
     setBrushOpacity: (alpha) => {
@@ -230,6 +236,7 @@ export function bindAppDebugApi(
       }
       savePreferences(p);
       modals.tierController.sync(ctx.getPaletteTab());
+      ctx.refreshHoverPreview?.();
     },
     convertDrawingToColoringPage: async () => {
       if (ctx.convertDrawingToColoringPage) {
@@ -239,10 +246,14 @@ export function bindAppDebugApi(
     },
     getGalleryCount: async () => (await ctx.db.listArtworks()).length,
     openGallery: async () => {
+      ctx.hideHoverPreview?.();
       await ctx.flushIfDirty();
       await modals.galleryView.open();
     },
-    openTierSwitcher: () => modals.tierController.open(),
+    openTierSwitcher: () => {
+      ctx.hideHoverPreview?.();
+      modals.tierController.open();
+    },
     playMovieReplay: async (speed) => {
       await ctx.launchReplayForArtwork(extra.getActiveArtworkId(), speed);
     },

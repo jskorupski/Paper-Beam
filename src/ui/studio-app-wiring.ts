@@ -88,6 +88,9 @@ export interface StudioWiringHost {
   restoreLatestArtwork: (force?: boolean) => Promise<void>;
   refreshSheetsCount: () => void;
   onChromePrefsChanged: () => void;
+  hideHoverPreview?: () => void;
+  refreshHoverPreview?: () => void;
+  invalidateHoverLayout?: () => void;
 }
 
 export function createStudioNotebookController(h: StudioWiringHost): NotebookController {
@@ -146,6 +149,7 @@ export function createStudioModalsContext(h: StudioWiringHost): StudioModalsCont
     getActiveArtworkId: h.getActiveArtworkId,
     flushIfDirty: () => h.getNotebooks().flushIfDirty(),
     openGalleryModal: async () => {
+      h.hideHoverPreview?.();
       await h.getNotebooks().flushIfDirty();
       await h.getModals().galleryView.open();
     },
@@ -156,6 +160,7 @@ export function createStudioModalsContext(h: StudioWiringHost): StudioModalsCont
     restoreLatestArtwork: h.restoreLatestArtwork,
     setOrientation: (o) => {
       h.stack.setArtboardOrientation(o, h.getPrefs().tier);
+      h.invalidateHoverLayout?.();
       h.syncColoringUi();
     },
     onArtworkDeleted: (id) => {
@@ -167,6 +172,8 @@ export function createStudioModalsContext(h: StudioWiringHost): StudioModalsCont
       h.refreshSheetsCount();
     },
     onChromePrefsChanged: h.onChromePrefsChanged,
+    hideHoverPreview: h.hideHoverPreview,
+    refreshHoverPreview: h.refreshHoverPreview,
     persistSceneMetaOnly: h.persistSceneMetaOnly,
     openBlankDrawSheet: () => h.getNotebooks().openBlankDrawSheet(false, { skipStash: true }),
     convertDrawingToColoringPage: () => h.getNotebooks().convertDrawingToColoringSheet(),
@@ -177,11 +184,17 @@ export function createStudioModalsContext(h: StudioWiringHost): StudioModalsCont
 export function createStudioPointerController(h: StudioWiringHost): PointerController {
   return new PointerController(h.canvas, h.stage, h.shell, h.stack, {
     getParams: () => VpSync.buildPointerControllerParams(h.getPrefs(), h.stack),
+    isHoverOverlayBlocked: () =>
+      h.getModals().stickerStudio.isOpen() ||
+      (h.getPaletteTab() === 'mix' && !Desk.isPhoneViewport()) ||
+      Modals.isDesktopMixPanelVisible(),
+    isReducedMotion: () => Boolean(h.getPrefs().reducedMotion),
     onGestureActiveChange: (active) => {
       h.getPanRailCtrl().setGestureActive(active);
       if (!active) {
         VpSync.syncCanvasBackingToDom(h.paperMat, h.stack);
         h.stack.invalidateCachedRect();
+        h.invalidateHoverLayout?.();
         h.syncColoringUi();
         if (h.stack.getZoom() <= 1.01) h.flushPendingViewportFit();
       }
@@ -257,6 +270,7 @@ export function createStudioPanRailAndCameraSync(h: StudioWiringHost): PanRailCo
   const flushCameraUi = () => {
     h.syncColoringUi();
     VpSync.syncCanvasBackingToDom(h.paperMat, h.stack);
+    h.invalidateHoverLayout?.();
   };
   const runCameraUiTick = () => {
     cameraUiRaf = 0;
@@ -266,6 +280,7 @@ export function createStudioPanRailAndCameraSync(h: StudioWiringHost): PanRailCo
     if (zoomedChanged || railsChanged) flushCameraUi();
   };
   h.stack.onCameraChange = () => {
+    h.invalidateHoverLayout?.();
     const nextZoomed = h.stack.getZoom() > 1.01;
     if (nextZoomed !== lastCameraZoomed) {
       lastCameraZoomed = nextZoomed;
@@ -325,7 +340,10 @@ export function bindStudioAppControls(h: StudioWiringHost): void {
     disarmShapes: h.disarmShapes,
     armDefaultShape: () => {
       const armed = h.getShapeInteraction().ensureArmedDefault();
-      if (armed) h.renderShapesUi();
+      if (armed) {
+        h.renderShapesUi();
+        h.refreshHoverPreview?.();
+      }
       return armed;
     },
     ensureDefaultSymmetry: () => {
@@ -342,6 +360,8 @@ export function bindStudioAppControls(h: StudioWiringHost): void {
     persistSceneMetaOnly: h.persistSceneMetaOnly,
     hasSheetContent: () =>
       hasUserSheetMarks(h.stack) || h.stack.history.getCursor() > 0 || h.getStoredCommandCount() > 0,
+    hideHoverPreview: h.hideHoverPreview,
+    refreshHoverPreview: h.refreshHoverPreview,
   });
   Desk.bindDeskToolbarEvents(h.shell, h.getPrefs, actions, () => h.closePopovers());
   h.syncMuteUi();

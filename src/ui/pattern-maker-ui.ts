@@ -1,8 +1,24 @@
 import { getSwatchesForTier } from '../core/color-palettes';
-import { getPatternTilingsForTier, PATTERN_TILE_SIZE, type PatternTileStroke } from '../core/pattern-math';
+import {
+  getPatternTilingsForTier,
+  PATTERN_TILE_SIZE,
+  type PatternTilePoint,
+  type PatternTileStroke,
+  resolvePatternStrokeSizePx,
+} from '../core/pattern-math';
 import { deriveSeed } from '../core/prng';
 import { compressAssetRgbaBuffer } from '../core/rle-codec';
+import { type StylusPointerEventLike, StylusTelemetryTracker } from '../core/stylus-telemetry';
 import type { PatternAsset, PatternTilingMode, StudioTier } from '../core/types';
+import {
+  attachCraftCanvasDefense,
+  attachCraftWindowPointerRelease,
+  CraftPalmTracker,
+  didPointerDownSeeButtons,
+  isCraftStuckHoverMove,
+  isSafariZeroLostCapture,
+  shouldIgnoreCraftPointerDown,
+} from '../input/craft-canvas-guard';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import {
   renderCustomPatternTile,
@@ -36,6 +52,17 @@ const PATTERN_BG_SWATCHES: ReadonlyArray<{ id: string; hex: string; label: strin
 
 const DEFAULT_PATTERN_BG = '#FCF9F2';
 const DEFAULT_BRUSH_SIZE_PX = 22;
+
+function toCoalescedPatternSample(cev: PointerEvent, parent: PointerEvent): StylusPointerEventLike {
+  if (cev === parent || (cev.pointerId === parent.pointerId && Boolean(cev.pointerType))) return cev;
+  return {
+    pointerId: parent.pointerId,
+    pointerType: cev.pointerType || parent.pointerType,
+    button: cev.button,
+    buttons: cev.buttons,
+    pressure: cev.pressure,
+  };
+}
 
 export interface PatternCommitResult {
   patternId: string;
@@ -77,6 +104,12 @@ export class PatternStudioModal {
   #activeStroke: PatternTileStroke | null = null;
   #activeDabCount = 0;
   private activePointerId: number | null = null;
+  #activePointerType: 'touch' | 'pen' | 'mouse' | null = null;
+  #downSawButtons = false;
+  #cleanupWindowRelease: (() => void) | null = null;
+  #palmTracker = new CraftPalmTracker();
+  #telemetry = new StylusTelemetryTracker();
+  #canvasAbort = new AbortController();
   #cachedDrawRect: { left: number; top: number; width: number; height: number } | null = null;
   #strokeSeq = 0;
   #commitSeq = 0;
@@ -148,9 +181,8 @@ export class PatternStudioModal {
 
     bindTactileButtonTap(clearBtn, this.#shell, () => {
       if (this.strokes.length === 0 && this.#bgHex === DEFAULT_PATTERN_BG) return;
-      this.activePointerId = null;
+      this.#finishActiveStroke(false, false);
       this.strokes = [];
-      this.#activeStroke = null;
       this.#bgHex = DEFAULT_PATTERN_BG;
       this.#onTapFeedback();
       this.#renderBgRow();
@@ -189,8 +221,10 @@ export class PatternStudioModal {
       this.#tiling = allowed[0];
     }
 
+    this.#finishActiveStroke(false, false);
+    this.#palmTracker.reset();
+    this.#telemetry.reset();
     this.strokes = [];
-    this.#activeStroke = null;
     this.#bgHex = DEFAULT_PATTERN_BG;
     this.#lastCustomSig = null;
     this.#lastCustomAsset = null;
@@ -214,10 +248,10 @@ export class PatternStudioModal {
   }
 
   close(): void {
-    this.activePointerId = null;
+    this.#finishActiveStroke(false, false);
+    this.#palmTracker.reset();
+    this.#telemetry.reset();
     this.strokes = [];
-    this.#activeStroke = null;
-    this.#cachedDrawRect = null;
     this.#drawCanvas.width = 0;
     this.#drawCanvas.height = 0;
     this.#previewCanvas.width = 0;
@@ -377,72 +411,169 @@ export class PatternStudioModal {
     };
   }
 
-  #bindDrawCanvasPointers(): void {
-    const endStroke = (e: PointerEvent, commit: boolean) => {
-      if (this.activePointerId !== e.pointerId) return;
-      this.activePointerId = null;
-      this.#cachedDrawRect = null;
-      if (commit && this.#activeStroke) {
-        this.strokes.push(this.#activeStroke);
-      }
-      this.#activeStroke = null;
+  #finishActiveStroke(commit: boolean, redraw: boolean): void {
+    const pid = this.activePointerId;
+    const pType = this.#activePointerType;
+    this.#cleanupWindowRelease?.();
+    this.#cleanupWindowRelease = null;
+    if (pid !== null) {
+      if (pType === 'pen') this.#palmTracker.recordPenContactEnd(pid, performance.now());
+      this.#telemetry.delete(pid);
+    }
+    this.activePointerId = null;
+    this.#activePointerType = null;
+    this.#downSawButtons = false;
+    if (commit && this.#activeStroke) {
+      this.strokes.push(this.#activeStroke);
+    }
+    this.#activeStroke = null;
+    this.#cachedDrawRect = null;
+    if (redraw) {
       this.#redrawBoth();
       this.#syncActionButtons();
-    };
-
-    this.#drawCanvas.addEventListener('pointerdown', (e) => {
-      if (this.#drawCanvas.width <= 0 || this.activePointerId !== null) return;
-      if (e.button > 0) return;
-      try {
-        this.#drawCanvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore synthetic test pointers
-      }
-      this.#cachedDrawRect = null;
-      const pt = this.#clientToTile(e.clientX, e.clientY);
-      const seed = deriveSeed(9001, ++this.#strokeSeq);
-      this.activePointerId = e.pointerId;
-      this.#activeDabCount = 0;
-      this.#activeStroke = {
-        points: [pt],
-        color: this.#activeColor,
-        sizePx: this.#brushSizePx,
-        seed,
-      };
-      this.#stampLiveDab(pt.x, pt.y);
-      this.#updateLiveTiledPreview();
-      this.#onDrawFeedback?.();
-    });
-
-    this.#drawCanvas.addEventListener('pointermove', (e) => {
-      if (this.activePointerId !== e.pointerId || !this.#activeStroke) return;
-      if (e.pointerType === 'mouse' && e.buttons === 0) {
-        endStroke(e, true);
-        return;
-      }
-      const pt = this.#clientToTile(e.clientX, e.clientY);
-      const prev = this.#activeStroke.points[this.#activeStroke.points.length - 1];
-      const dist = prev ? Math.hypot(pt.x - prev.x, pt.y - prev.y) : 0;
-      if (dist < 2) return;
-
-      const step = Math.max(2, this.#brushSizePx * 0.28);
-      const count = Math.max(1, Math.ceil(dist / step));
-      if (prev) {
-        for (let k = 1; k <= count; k++) {
-          const t = k / count;
-          this.#stampLiveDab(prev.x + (pt.x - prev.x) * t, prev.y + (pt.y - prev.y) * t);
-        }
-      }
-      this.#activeStroke.points.push(pt);
-      this.#updateLiveTiledPreview();
-    });
-
-    window.addEventListener('pointerup', (e) => endStroke(e, true));
-    window.addEventListener('pointercancel', (e) => endStroke(e, false));
-    this.#drawCanvas.addEventListener('lostpointercapture', (e) => endStroke(e, true));
+    }
   }
 
-  #stampLiveDab(x: number, y: number): void {
+  #bindDrawCanvasPointers(): void {
+    const { signal } = this.#canvasAbort;
+    attachCraftCanvasDefense(this.#drawCanvas, signal);
+
+    this.#drawCanvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.#drawCanvas.width <= 0 || shouldIgnoreCraftPointerDown(e)) return;
+        const nowMs = performance.now();
+        if (this.#palmTracker.isTouchBlocked(e, nowMs)) return;
+        if (this.activePointerId !== null) {
+          if (this.#palmTracker.shouldPenPreemptTouch(e, this.activePointerId, this.#activePointerType)) {
+            this.#finishActiveStroke(false, true);
+          } else {
+            return;
+          }
+        }
+        const norm = this.#telemetry.normalize(e, { isPointerDown: true });
+        const isErase =
+          norm.pointerType === 'pen' && (norm.buttonMode === 'eraser_tail' || norm.buttonMode === 'barrel');
+        if (isErase && this.strokes.length === 0) {
+          this.#telemetry.delete(e.pointerId);
+          this.#palmTracker.recordPenContactStart(e.pointerId, nowMs);
+          this.#palmTracker.recordPenContactEnd(e.pointerId, nowMs);
+          return;
+        }
+        if (norm.pointerType === 'pen') {
+          this.#palmTracker.recordPenContactStart(e.pointerId, nowMs);
+        }
+        try {
+          this.#drawCanvas.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic test pointers
+        }
+        this.#cachedDrawRect = null;
+        const basePt = this.#clientToTile(e.clientX, e.clientY);
+        const pt0: PatternTilePoint =
+          norm.pointerType === 'pen' && norm.hasRealPressure ? { ...basePt, p: norm.pressure } : basePt;
+        const seed = deriveSeed(9001, ++this.#strokeSeq);
+        this.activePointerId = e.pointerId;
+        this.#activePointerType = norm.pointerType;
+        this.#downSawButtons = didPointerDownSeeButtons(e);
+        this.#activeDabCount = 0;
+        this.#activeStroke = {
+          points: [pt0],
+          color: this.#activeColor,
+          sizePx: this.#brushSizePx,
+          seed,
+          ...(isErase ? { erase: true } : {}),
+        };
+        this.#cleanupWindowRelease = attachCraftWindowPointerRelease(
+          e.pointerId,
+          () => this.#finishActiveStroke(true, true),
+          () => this.#finishActiveStroke(false, true)
+        );
+        this.#stampLiveDab(pt0.x, pt0.y, resolvePatternStrokeSizePx(this.#activeStroke.sizePx, pt0.p));
+        this.#updateLiveTiledPreview();
+        this.#onDrawFeedback?.();
+      },
+      { signal }
+    );
+
+    this.#drawCanvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (this.activePointerId !== e.pointerId || !this.#activeStroke) return;
+        if (
+          isCraftStuckHoverMove(e, this.#downSawButtons) ||
+          (e.pointerType === 'mouse' && e.buttons === 0)
+        ) {
+          this.#finishActiveStroke(true, true);
+          return;
+        }
+        if (this.#activePointerType === 'pen') {
+          this.#palmTracker.refreshPenContact(e.pointerId, performance.now());
+        }
+        const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+        const list = events.length > 0 ? events : [e];
+        let drewAny = false;
+        for (const cev of list) {
+          const cx = Number.isFinite(cev.clientX) ? cev.clientX : e.clientX;
+          const cy = Number.isFinite(cev.clientY) ? cev.clientY : e.clientY;
+          const norm = this.#telemetry.normalize(toCoalescedPatternSample(cev, e), {
+            isHover: false,
+            fallbackEvent: e,
+          });
+          const basePt = this.#clientToTile(cx, cy);
+          const pt: PatternTilePoint =
+            norm.pointerType === 'pen' && norm.hasRealPressure ? { ...basePt, p: norm.pressure } : basePt;
+          const prev = this.#activeStroke.points[this.#activeStroke.points.length - 1];
+          const dist = prev ? Math.hypot(pt.x - prev.x, pt.y - prev.y) : 0;
+          if (dist < 2) continue;
+
+          const step = Math.max(2, this.#activeStroke.sizePx * 0.28);
+          const count = Math.max(1, Math.ceil(dist / step));
+          if (prev) {
+            const hasPressure = prev.p !== undefined || pt.p !== undefined;
+            const prevP = prev.p !== undefined && Number.isFinite(prev.p) && prev.p > 0 ? prev.p : 0.5;
+            const currP = pt.p !== undefined && Number.isFinite(pt.p) && pt.p > 0 ? pt.p : 0.5;
+            for (let k = 1; k <= count; k++) {
+              const t = k / count;
+              const segSizePx = hasPressure
+                ? resolvePatternStrokeSizePx(this.#activeStroke.sizePx, prevP + (currP - prevP) * t)
+                : this.#activeStroke.sizePx;
+              this.#stampLiveDab(prev.x + (pt.x - prev.x) * t, prev.y + (pt.y - prev.y) * t, segSizePx);
+            }
+          }
+          this.#activeStroke.points.push(pt);
+          drewAny = true;
+        }
+        if (drewAny) this.#updateLiveTiledPreview();
+      },
+      { signal }
+    );
+
+    this.#drawCanvas.addEventListener(
+      'pointerup',
+      (e) => {
+        if (this.activePointerId === e.pointerId) this.#finishActiveStroke(true, true);
+      },
+      { signal }
+    );
+    this.#drawCanvas.addEventListener(
+      'pointercancel',
+      (e) => {
+        if (this.activePointerId === e.pointerId) this.#finishActiveStroke(false, true);
+      },
+      { signal }
+    );
+    this.#drawCanvas.addEventListener(
+      'lostpointercapture',
+      (e) => {
+        if (this.activePointerId !== e.pointerId || isSafariZeroLostCapture(e)) return;
+        this.#finishActiveStroke(true, true);
+      },
+      { signal }
+    );
+  }
+
+  #stampLiveDab(x: number, y: number, sizePx: number): void {
     const stroke = this.#activeStroke;
     if (!stroke) return;
     const ctx = this.#drawCanvas.getContext('2d');
@@ -452,8 +583,8 @@ export class PatternStudioModal {
       ctx,
       x,
       y,
-      stroke.color,
-      stroke.sizePx,
+      stroke.erase ? this.#bgHex : stroke.color,
+      sizePx,
       deriveSeed(stroke.seed, this.#activeDabCount),
       this.#tiling,
       PATTERN_TILE_SIZE
@@ -481,9 +612,7 @@ export class PatternStudioModal {
   private commitCurrentPattern(): void {
     if (!this.#dialog.open) return;
     if (this.#activeStroke) {
-      this.strokes.push(this.#activeStroke);
-      this.#activeStroke = null;
-      this.activePointerId = null;
+      this.#finishActiveStroke(true, false);
     }
     if (this.strokes.length === 0 && this.#bgHex === DEFAULT_PATTERN_BG) return;
 

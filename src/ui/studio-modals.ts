@@ -52,7 +52,10 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
     ctx.haptics.trigger('bucket');
   };
   let stickerStudioRef: StickerStudioModal | null = null;
-  const closeFloatingDrawers = () => stickerStudioRef?.close();
+  const closeFloatingDrawers = () => {
+    ctx.hideHoverPreview?.();
+    stickerStudioRef?.close();
+  };
 
   const replayPlayer = new ReplayPlayer(ctx.shell, {
     onTapFeedback: tap,
@@ -93,18 +96,21 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       savePreferencesDebounced(p);
       syncRailBrushSizeButton(p);
       if (p.tier === 'create') ctx.syncPopoverUi();
+      ctx.refreshHoverPreview?.();
     },
     onSelectOpacity: (alpha) => {
       const p = ctx.getPrefs();
       p.brushOpacity = alpha;
       p.toolOpacities = { ...p.toolOpacities, [p.activeTool]: alpha };
       savePreferencesDebounced(p);
+      ctx.refreshHoverPreview?.();
     },
     onSelectBrushEdge: (edge) => {
       const p = ctx.getPrefs();
       p.brushEdge = edge;
       p.toolEdges = { ...p.toolEdges, [p.activeTool]: edge };
       savePreferences(p);
+      ctx.refreshHoverPreview?.();
     },
     onSelectColorHex: (hex, continuous) => ctx.selectActiveColor(hex, continuous),
     onSaveCustomSwatch: (hex) => {
@@ -191,6 +197,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
         await applyRestoredBackupState(ctx, bundle, restored, artworksCount);
       }),
     onBeforeOpen: () => {
+      ctx.hideHoverPreview?.();
       ctx.closePopovers();
       closeFloatingDrawers();
     },
@@ -368,6 +375,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
       if (patternMakerOpening || hasOtherOpenDialog()) return;
       patternMakerOpening = true;
       const ret = resolveVisibleReturnTrigger(null, ['btn-active-brush', 'btn-rail-brush-size']);
+      ctx.hideHoverPreview?.();
       ctx.closePopovers();
       closeFloatingDrawers();
       tap();
@@ -375,6 +383,7 @@ export function createStudioModals(ctx: StudioModalsContext): StudioModalsBundle
         .ensureCustomAssetsHydrated()
         .then(() => {
           if (ctx.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
+          ctx.hideHoverPreview?.();
           ctx.closePopovers();
           closeFloatingDrawers();
           rememberDialogReturnFocus('pattern-studio-dialog', ret);

@@ -112,6 +112,8 @@ export interface StudioAppActionHost {
   persistSceneMetaOnly: () => Promise<void>;
   hasSheetContent: () => boolean;
   clearAutoFillPending?: () => void;
+  hideHoverPreview?: () => void;
+  refreshHoverPreview?: () => void;
 }
 
 /** Builds toolbar action handlers cleanly outside `StudioApp` (`ARCH-ERGONOMICS-01`). */
@@ -136,6 +138,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     if (key === 'pattern') patternOpening = true;
     else galleryOpening = true;
     const ret = resolveVisibleReturnTrigger(null, fallbacks);
+    h.hideHoverPreview?.();
     h.closePopovers();
     if (disarm) h.disarmShapes();
     h.stickerStudio.close();
@@ -143,6 +146,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     void prepare()
       .then(() => {
         if (h.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
+        h.hideHoverPreview?.();
         h.closePopovers();
         h.stickerStudio.close();
         rememberDialogReturnFocus(dlgId, ret);
@@ -274,6 +278,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         'btn-compact-cutout',
         'btn-dock-addons',
       ]);
+      h.hideHoverPreview?.();
       h.closePopovers();
       h.disarmShapes();
       h.stickerStudio.close();
@@ -282,6 +287,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.foldStudio.open(h.getPrefs().tier);
     },
     onOpenStickerStudio: () => {
+      h.hideHoverPreview?.();
       h.closePopovers();
       h.disarmShapes();
       tapFeedback();
@@ -296,6 +302,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
         .ensureCustomAssetsHydrated()
         .then(() => {
           if (h.shell.dataset.strokeActive === 'true' || hasOtherOpenDialog()) return;
+          h.hideHoverPreview?.();
           h.closePopovers();
           h.stickerStudio.open(h.getPrefs().tier);
         })
@@ -350,6 +357,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       savePreferences(prefs);
       h.tierController.renderBrushControls(prefs);
       h.syncPopoverUi();
+      h.refreshHoverPreview?.();
       tapFeedback();
     },
     onSelectRainbowSub: (sub) => {
@@ -359,6 +367,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.syncPopoverUi();
       h.renderSwatches();
       h.closePopovers();
+      h.refreshHoverPreview?.();
       tapFeedback();
     },
     onUndo: () => {
@@ -439,9 +448,11 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       h.syncPopoverUi();
       h.syncUndoRedoUi();
       h.syncColoringUi();
+      h.refreshHoverPreview?.();
       tapFeedback();
     },
     onNewSheet: () => {
+      h.hideHoverPreview?.();
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();
@@ -465,6 +476,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       });
     },
     onBeforeOpenClear: () => {
+      h.hideHoverPreview?.();
       h.stickerStudio.close();
     },
     onConfirmClear: () => {
@@ -509,6 +521,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
       ),
     onOpenCurrentReplay: () => {
       if (hasOtherOpenDialog()) return;
+      h.hideHoverPreview?.();
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();
@@ -527,6 +540,7 @@ export function createStudioToolbarActions(h: StudioAppActionHost): DeskToolbarA
     onInstallApp: () => {
       if (hasOtherOpenDialog()) return;
       const ret = resolveVisibleReturnTrigger(null, ['btn-desk-menu']);
+      h.hideHoverPreview?.();
       h.closePopovers();
       h.stickerStudio.close();
       tapFeedback();

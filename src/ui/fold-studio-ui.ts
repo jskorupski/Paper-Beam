@@ -160,6 +160,7 @@ export class FoldStudioModal {
       },
       onTapFeedback: () => this.#onTapFeedback(),
       onCutFeedback: () => this.#onCutFeedback(),
+      onUndoLastCut: () => this.#undoLastCut(),
       syncControls: () => this.#syncControls(),
     });
 
@@ -243,12 +244,7 @@ export class FoldStudioModal {
     });
 
     bindTactileButtonTap(this.#undoBtn, this.#shell, () => {
-      if (this.ops.length > 0) {
-        this.ops.pop();
-        this.#onTapFeedback();
-        this.#redrawPreview();
-        this.#syncControls();
-      }
+      this.#undoLastCut();
     });
 
     bindTactileButtonTap(commit, this.#shell, () => {
@@ -294,6 +290,14 @@ export class FoldStudioModal {
       if (this.#dialog.open) return;
       if (this.#previewCanvas.width > 0) this.close();
     });
+  }
+
+  #undoLastCut(): void {
+    if (this.ops.length === 0) return;
+    this.ops.pop();
+    this.#onTapFeedback();
+    this.#redrawPreview();
+    this.#syncControls();
   }
 
   #getEffectivePaperStyle(): string {

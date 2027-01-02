@@ -10,7 +10,17 @@ import {
   STICKER_MAX_DIM,
 } from '../core/die-cut';
 import { compressAssetRgbaBuffer, decodeAssetRgbaToBytes } from '../core/rle-codec';
+import { type StylusPointerEventLike, StylusTelemetryTracker } from '../core/stylus-telemetry';
 import type { CuratedStickerDef, StickerAsset, StickerFinish, StudioTier, ThemeId } from '../core/types';
+import {
+  attachCraftCanvasDefense,
+  attachCraftWindowPointerRelease,
+  CraftPalmTracker,
+  didPointerDownSeeButtons,
+  isCraftStuckHoverMove,
+  isSafariZeroLostCapture,
+  shouldIgnoreCraftPointerDown,
+} from '../input/craft-canvas-guard';
 import { bindTactileButtonTap } from '../input/pointer-controller';
 import {
   bindRovingTablist,
@@ -26,8 +36,40 @@ import { byId, mkEl, setAttrs } from './dom-svg-helpers';
 import { showInfoToast } from './studio-toast';
 
 export const STICKER_DRAW_BUFFER_PX = STICKER_WORK_SIZE;
-const STICKER_STROKE_WIDTH_PX = Math.round(14 * (STICKER_WORK_SIZE / 320));
+export const STICKER_STROKE_WIDTH_PX = Math.round(14 * (STICKER_WORK_SIZE / 320));
+const STICKER_ERASER_WIDTH_MUL = 1.35;
 const STICKER_TRAY_THUMB_MAX_PX = 128;
+
+/** Resolves pressure-modulated Sticker Maker stroke width (`0.55 + 0.90 * p`, exact at `p = 0.5`). */
+export function resolveStickerStrokeWidthPx(pressure: number, isErase = false): number {
+  const base =
+    !Number.isFinite(pressure) || pressure <= 0 || pressure === 0.5
+      ? STICKER_STROKE_WIDTH_PX
+      : STICKER_STROKE_WIDTH_PX * (0.55 + 0.9 * Math.max(0.001, Math.min(1, pressure)));
+  return isErase ? base * STICKER_ERASER_WIDTH_MUL : base;
+}
+
+function mkSvg(tag: string, attrs: Record<string, string>): SVGElement {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  setAttrs(el, attrs);
+  return el;
+}
+
+function zeroCanvas(c: HTMLCanvasElement): void {
+  c.width = 0;
+  c.height = 0;
+}
+
+function toCoalescedStickerSample(cev: PointerEvent, parent: PointerEvent): StylusPointerEventLike {
+  if (cev === parent || (cev.pointerId === parent.pointerId && Boolean(cev.pointerType))) return cev;
+  return {
+    pointerId: parent.pointerId,
+    pointerType: cev.pointerType || parent.pointerType,
+    button: cev.button,
+    buttons: cev.buttons,
+    pressure: cev.pressure,
+  };
+}
 
 const THEME_ICONS: Record<ThemeId, string> = {
   animals: '#icon-theme-animals',
@@ -74,9 +116,18 @@ export class StickerStudioModal {
   #activeFinish: StickerFinish = 'matte';
   #activeColor = '#EE3233';
   private activePointerId: number | null = null;
+  #activePointerType: 'touch' | 'pen' | 'mouse' | null = null;
+  #activeIsErase = false;
+  #downSawButtons = false;
   #lastPoint: { x: number; y: number } | null = null;
   #cachedDrawRect: { left: number; top: number; width: number; height: number } | null = null;
   #hasDrawnInk = false;
+  #preTouchHasDrawnInk = false;
+  #touchBackupCanvas: HTMLCanvasElement | null = null;
+  #cleanupWindowRelease: (() => void) | null = null;
+  #palmTracker = new CraftPalmTracker();
+  #telemetry = new StylusTelemetryTracker();
+  #canvasAbort = new AbortController();
   #customCounter = 1;
 
   constructor(shell: HTMLElement, callbacks: StickerStudioCallbacks) {
@@ -125,26 +176,25 @@ export class StickerStudioModal {
     this.#clearBtn = clearBtn;
     this.#commitBtn = commitBtn;
 
-    bindTactileButtonTap(this.#packTabBtn, this.#shell, () => {
-      this.#callbacks.onTapFeedback();
-      this.setSubTab('pack');
-    });
-    bindTactileButtonTap(this.#ownTabBtn, this.#shell, () => {
-      this.#callbacks.onTapFeedback();
-      this.setSubTab('own');
-    });
+    for (const [btn, tab] of [
+      [this.#packTabBtn, 'pack'],
+      [this.#ownTabBtn, 'own'],
+    ] as const) {
+      bindTactileButtonTap(btn, this.#shell, () => {
+        this.#callbacks.onTapFeedback();
+        this.setSubTab(tab);
+      });
+    }
     this.#packTabBtn.setAttribute('aria-controls', 'sticker-pack-pane');
     this.#ownTabBtn.setAttribute('aria-controls', 'sticker-own-pane');
     this.#packPane.setAttribute('role', 'tabpanel');
     this.#ownPane.setAttribute('role', 'tabpanel');
     bindRovingTablist(byId('sticker-mode-switch'), (tabBtn) => {
-      const sub = tabBtn.dataset.stickerSubtab === 'own' ? 'own' : 'pack';
       this.#callbacks.onTapFeedback();
-      this.setSubTab(sub);
+      this.setSubTab(tabBtn.dataset.stickerSubtab === 'own' ? 'own' : 'pack');
     });
 
-    const finishEls = drawer.querySelectorAll<HTMLButtonElement>('[data-sticker-finish]');
-    for (const btn of finishEls) {
+    for (const btn of drawer.querySelectorAll<HTMLButtonElement>('[data-sticker-finish]')) {
       this.#finishBtns.push(btn);
       const finishAttr = btn.dataset.stickerFinish;
       if (finishAttr === 'matte' || finishAttr === 'sparkle' || finishAttr === 'holo') {
@@ -161,24 +211,13 @@ export class StickerStudioModal {
       this.close();
       focusNoScroll(findStickerDrawerTrigger());
     });
-
     bindTactileButtonTap(this.#clearBtn, this.#shell, () => {
       this.#clearDrawCanvas();
       this.#callbacks.onTapFeedback();
     });
-
-    bindTactileButtonTap(this.#commitBtn, this.#shell, () => {
-      this.#handleCommitCustomSticker();
-    });
-
+    bindTactileButtonTap(this.#commitBtn, this.#shell, () => this.#handleCommitCustomSticker());
     this.#bindCanvasPointers();
-    window.addEventListener(
-      'resize',
-      () => {
-        this.#cachedDrawRect = null;
-      },
-      { passive: true }
-    );
+    window.addEventListener('resize', () => (this.#cachedDrawRect = null), { passive: true });
   }
 
   isOpen(): boolean {
@@ -191,12 +230,8 @@ export class StickerStudioModal {
 
   setTier(tier: StudioTier): void {
     this.#activeTier = tier;
-    if (tier === 'play') {
-      this.setSubTab('pack');
-    }
-    if (this.isOpen()) {
-      this.#renderColorRow();
-    }
+    if (tier === 'play') this.setSubTab('pack');
+    if (this.isOpen()) this.#renderColorRow();
   }
 
   setSubTab(tab: 'pack' | 'own'): void {
@@ -209,9 +244,7 @@ export class StickerStudioModal {
     this.#packTabBtn.setAttribute('aria-selected', isPack ? 'true' : 'false');
     this.#ownTabBtn.setAttribute('aria-selected', isPack ? 'false' : 'true');
     syncRovingTablist(byId('sticker-mode-switch'));
-    this.activePointerId = null;
-    this.#lastPoint = null;
-    this.#cachedDrawRect = null;
+    this.#endActiveStroke(false);
     if (!isPack && this.#drawCanvas.width !== STICKER_DRAW_BUFFER_PX) {
       this.#drawCanvas.width = STICKER_DRAW_BUFFER_PX;
       this.#drawCanvas.height = STICKER_DRAW_BUFFER_PX;
@@ -232,12 +265,11 @@ export class StickerStudioModal {
   open(tier: StudioTier = 'play'): void {
     if (hasOtherOpenDialog()) return;
     this.#activeTier = tier;
+    this.#endActiveStroke(false);
+    this.#palmTracker.reset();
+    this.#telemetry.reset();
     this.#hasDrawnInk = false;
-    this.activePointerId = null;
-    this.#lastPoint = null;
-    this.#cachedDrawRect = null;
-    this.#drawCanvas.width = 0;
-    this.#drawCanvas.height = 0;
+    zeroCanvas(this.#drawCanvas);
 
     this.#renderThemeTabs();
     this.#renderGalleryGrid();
@@ -265,32 +297,22 @@ export class StickerStudioModal {
   }
 
   #teardownBuffers(): void {
-    this.activePointerId = null;
-    this.#lastPoint = null;
-    this.#cachedDrawRect = null;
-    // Release custom draw pad backing store (`CANVAS-MEM-01`)
-    this.#drawCanvas.width = 0;
-    this.#drawCanvas.height = 0;
+    this.#endActiveStroke(false);
+    this.#palmTracker.reset();
+    this.#telemetry.reset();
+    zeroCanvas(this.#drawCanvas);
     this.#teardownGridThumbCanvases();
   }
 
   #teardownGridThumbCanvases(): void {
-    const thumbs = this.#gridEl.querySelectorAll('canvas');
-    for (const c of thumbs) {
-      c.width = 0;
-      c.height = 0;
-    }
+    for (const c of this.#gridEl.querySelectorAll('canvas')) zeroCanvas(c);
     this.#gridEl.innerHTML = '';
   }
 
   #clearDrawCanvas(): void {
-    this.activePointerId = null;
-    this.#lastPoint = null;
+    this.#endActiveStroke(false);
     if (this.#drawCanvas.width <= 0) return;
-    const ctx = this.#drawCanvas.getContext('2d');
-    if (ctx) {
-      ctx.clearRect(0, 0, this.#drawCanvas.width, this.#drawCanvas.height);
-    }
+    this.#drawCanvas.getContext('2d')?.clearRect(0, 0, this.#drawCanvas.width, this.#drawCanvas.height);
     this.#hasDrawnInk = false;
     this.#syncCommitState();
   }
@@ -325,11 +347,8 @@ export class StickerStudioModal {
       setAttrs(btn, { 'aria-label': `${theme.label} Stickers`, 'aria-pressed': active ? 'true' : 'false' });
       btn.style.setProperty('--tab-accent', theme.accentHex);
 
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      setAttrs(svg, { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
-      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-      use.setAttribute('href', THEME_ICONS[theme.id]);
-      svg.appendChild(use);
+      const svg = mkSvg('svg', { class: 'btn-svg', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+      svg.appendChild(mkSvg('use', { href: THEME_ICONS[theme.id] }));
       btn.appendChild(svg);
 
       bindTactileButtonTap(btn, this.#shell, () => {
@@ -367,30 +386,25 @@ export class StickerStudioModal {
       const tctx = thumb.getContext('2d');
       if (tctx) {
         try {
-          if (thumbW === asset.width && thumbH === asset.height) {
-            const img = tctx.createImageData(asset.width, asset.height);
-            decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
-            tctx.putImageData(img, 0, 0);
-          } else {
-            const tmp = mkEl('canvas');
-            tmp.width = asset.width;
-            tmp.height = asset.height;
-            try {
-              const tmpCtx = tmp.getContext('2d');
-              if (tmpCtx) {
-                const img = tmpCtx.createImageData(asset.width, asset.height);
-                decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
-                tmpCtx.putImageData(img, 0, 0);
-                tctx.drawImage(tmp, 0, 0, thumbW, thumbH);
-              }
-            } finally {
-              tmp.width = 0;
-              tmp.height = 0;
+          const sameSize = thumbW === asset.width && thumbH === asset.height;
+          const src = sameSize ? thumb : mkEl('canvas');
+          if (!sameSize) {
+            src.width = asset.width;
+            src.height = asset.height;
+          }
+          try {
+            const sctx = sameSize ? tctx : src.getContext('2d');
+            if (sctx) {
+              const img = sctx.createImageData(asset.width, asset.height);
+              decodeAssetRgbaToBytes(asset.rgbaBytes, img.data, asset.width * asset.height);
+              sctx.putImageData(img, 0, 0);
+              if (!sameSize) tctx.drawImage(src, 0, 0, thumbW, thumbH);
             }
+          } finally {
+            if (!sameSize) zeroCanvas(src);
           }
         } catch {
-          thumb.width = 0;
-          thumb.height = 0;
+          zeroCanvas(thumb);
           continue;
         }
       }
@@ -398,17 +412,13 @@ export class StickerStudioModal {
 
       bindTactileButtonTap(btn, this.#shell, () => {
         this.#callbacks.onPlaceFeedback?.();
-        if (this.#callbacks.onSelectCustomSticker) {
-          this.#callbacks.onSelectCustomSticker(asset, asset.finish);
-        } else {
-          this.#callbacks.onCreateCustomSticker(asset);
-        }
+        if (this.#callbacks.onSelectCustomSticker) this.#callbacks.onSelectCustomSticker(asset, asset.finish);
+        else this.#callbacks.onCreateCustomSticker(asset);
       });
       this.#gridEl.appendChild(btn);
     }
 
-    const stickers = getStickersByTheme(this.#activeTheme);
-    for (const sticker of stickers) {
+    for (const sticker of getStickersByTheme(this.#activeTheme)) {
       const btn = mkEl('button');
       btn.type = 'button';
       btn.className = 'sticker-card-btn';
@@ -416,31 +426,12 @@ export class StickerStudioModal {
       btn.dataset.stickerId = sticker.id;
       btn.setAttribute('aria-label', `Place ${sticker.label} Sticker`);
 
-      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      setAttrs(svg, { viewBox: '0 0 100 100', class: 'sticker-thumb-svg', 'aria-hidden': 'true' });
-
-      const halo = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      setAttrs(halo, {
-        d: sticker.pathData,
-        fill: '#FFFDF9',
-        stroke: '#FFFDF9',
-        'stroke-width': '13',
-        'stroke-linejoin': 'round',
-        'stroke-linecap': 'round',
-      });
-
-      const art = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      setAttrs(art, {
-        d: sticker.pathData,
-        fill: sticker.fillHex,
-        stroke: '#2B241D',
-        'stroke-width': '3.5',
-        'stroke-linejoin': 'round',
-        'stroke-linecap': 'round',
-      });
-
-      svg.appendChild(halo);
-      svg.appendChild(art);
+      const svg = mkSvg('svg', { viewBox: '0 0 100 100', class: 'sticker-thumb-svg', 'aria-hidden': 'true' });
+      const common = { d: sticker.pathData, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+      svg.append(
+        mkSvg('path', { ...common, fill: '#FFFDF9', stroke: '#FFFDF9', 'stroke-width': '13' }),
+        mkSvg('path', { ...common, fill: sticker.fillHex, stroke: '#2B241D', 'stroke-width': '3.5' })
+      );
       btn.appendChild(svg);
 
       bindTactileButtonTap(btn, this.#shell, () => {
@@ -497,24 +488,79 @@ export class StickerStudioModal {
     };
   }
 
-  #drawSegment(from: { x: number; y: number }, to: { x: number; y: number }): void {
-    if (this.#drawCanvas.width <= 0) return;
-    const ctx = this.#drawCanvas.getContext('2d');
-    if (!ctx) return;
+  #releaseTouchBackup(): void {
+    if (!this.#touchBackupCanvas) return;
+    zeroCanvas(this.#touchBackupCanvas);
+    this.#touchBackupCanvas = null;
+  }
 
+  #captureTouchBackup(): void {
+    this.#releaseTouchBackup();
+    this.#preTouchHasDrawnInk = this.#hasDrawnInk;
+    if (!this.#hasDrawnInk || this.#drawCanvas.width <= 0 || this.#drawCanvas.height <= 0) return;
+    const backup = mkEl('canvas');
+    backup.width = this.#drawCanvas.width;
+    backup.height = this.#drawCanvas.height;
+    const bctx = backup.getContext('2d');
+    if (!bctx) {
+      zeroCanvas(backup);
+      return;
+    }
+    bctx.drawImage(this.#drawCanvas, 0, 0);
+    this.#touchBackupCanvas = backup;
+  }
+
+  #restoreTouchBackup(): void {
+    const ctx = this.#drawCanvas.width > 0 ? this.#drawCanvas.getContext('2d') : null;
+    if (ctx) {
+      ctx.clearRect(0, 0, this.#drawCanvas.width, this.#drawCanvas.height);
+      if (this.#touchBackupCanvas) ctx.drawImage(this.#touchBackupCanvas, 0, 0);
+    }
+    this.#releaseTouchBackup();
+    this.#hasDrawnInk = this.#preTouchHasDrawnInk;
+    this.#syncCommitState();
+  }
+
+  #endActiveStroke(revertTouch = false): void {
+    const pid = this.activePointerId;
+    const pType = this.#activePointerType;
+    this.#cleanupWindowRelease?.();
+    this.#cleanupWindowRelease = null;
+    if (pid !== null) {
+      if (pType === 'pen') this.#palmTracker.recordPenContactEnd(pid, performance.now());
+      this.#telemetry.delete(pid);
+    }
+    this.activePointerId = null;
+    this.#activePointerType = null;
+    this.#activeIsErase = false;
+    this.#downSawButtons = false;
+    this.#lastPoint = null;
+    this.#cachedDrawRect = null;
+    if (revertTouch && pType === 'touch') this.#restoreTouchBackup();
+    else this.#releaseTouchBackup();
+  }
+
+  #drawSegment(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    widthPx: number,
+    isErase: boolean
+  ): void {
+    const ctx = this.#drawCanvas.width > 0 ? this.#drawCanvas.getContext('2d') : null;
+    if (!ctx) return;
     ctx.save();
-    ctx.strokeStyle = this.#activeColor;
-    ctx.fillStyle = this.#activeColor;
-    ctx.lineWidth = STICKER_STROKE_WIDTH_PX;
+    if (isErase) ctx.globalCompositeOperation = 'destination-out';
+    const ink = isErase ? '#000000' : this.#activeColor;
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = ink;
+    ctx.lineWidth = widthPx;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-
+    ctx.beginPath();
     if (Math.hypot(to.x - from.x, to.y - from.y) < 0.5) {
-      ctx.beginPath();
-      ctx.arc(to.x, to.y, STICKER_STROKE_WIDTH_PX * 0.5, 0, Math.PI * 2);
+      ctx.arc(to.x, to.y, widthPx * 0.5, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      ctx.beginPath();
       ctx.moveTo(from.x, from.y);
       ctx.lineTo(to.x, to.y);
       ctx.stroke();
@@ -523,49 +569,122 @@ export class StickerStudioModal {
   }
 
   #bindCanvasPointers(): void {
-    this.#drawCanvas.addEventListener('pointerdown', (e) => {
-      if (this.#drawCanvas.width <= 0 || this.activePointerId !== null) return;
-      if (e.button > 0 && e.pointerType === 'mouse') return;
-      try {
-        this.#drawCanvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore synthetic test pointers
-      }
-      this.#cachedDrawRect = null;
-      const pt = this.#clientToCanvas(e.clientX, e.clientY);
-      this.activePointerId = e.pointerId;
-      this.#lastPoint = pt;
-      this.#drawSegment(pt, pt);
-      if (!this.#hasDrawnInk) {
-        this.#hasDrawnInk = true;
-        this.#syncCommitState();
-      }
-    });
+    const { signal } = this.#canvasAbort;
+    attachCraftCanvasDefense(this.#drawCanvas, signal);
 
-    this.#drawCanvas.addEventListener('pointermove', (e) => {
-      if (this.activePointerId !== e.pointerId || !this.#lastPoint) return;
-      const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
-      const list = events.length > 0 ? events : [e];
-      for (const cev of list) {
-        const pt = this.#clientToCanvas(cev.clientX, cev.clientY);
-        this.#drawSegment(this.#lastPoint, pt);
+    this.#drawCanvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (this.#drawCanvas.width <= 0 || shouldIgnoreCraftPointerDown(e)) return;
+        const nowMs = performance.now();
+        if (this.#palmTracker.isTouchBlocked(e, nowMs)) return;
+        if (this.activePointerId !== null) {
+          if (this.#palmTracker.shouldPenPreemptTouch(e, this.activePointerId, this.#activePointerType)) {
+            this.#endActiveStroke(true);
+          } else {
+            return;
+          }
+        }
+        const norm = this.#telemetry.normalize(e, { isPointerDown: true });
+        const isErase =
+          norm.pointerType === 'pen' && (norm.buttonMode === 'eraser_tail' || norm.buttonMode === 'barrel');
+        if (norm.pointerType === 'pen') {
+          this.#palmTracker.recordPenContactStart(e.pointerId, nowMs);
+        } else if (norm.pointerType === 'touch') {
+          this.#captureTouchBackup();
+        }
+        try {
+          this.#drawCanvas.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore synthetic test pointers
+        }
+        this.#cachedDrawRect = null;
+        const pt = this.#clientToCanvas(e.clientX, e.clientY);
+        this.activePointerId = e.pointerId;
+        this.#activePointerType = norm.pointerType;
+        this.#activeIsErase = isErase;
+        this.#downSawButtons = didPointerDownSeeButtons(e);
         this.#lastPoint = pt;
-      }
-    });
+        this.#cleanupWindowRelease = attachCraftWindowPointerRelease(
+          e.pointerId,
+          () => this.#endActiveStroke(false),
+          (ev) => this.#endActiveStroke(ev?.type === 'pointercancel')
+        );
+        if (!isErase || this.#hasDrawnInk) {
+          this.#drawSegment(pt, pt, resolveStickerStrokeWidthPx(norm.pressure, isErase), isErase);
+        }
+        if (!isErase && !this.#hasDrawnInk) {
+          this.#hasDrawnInk = true;
+          this.#syncCommitState();
+        }
+      },
+      { signal }
+    );
 
-    const endStroke = (e: PointerEvent) => {
-      if (this.activePointerId !== e.pointerId) return;
-      this.activePointerId = null;
-      this.#lastPoint = null;
-      this.#cachedDrawRect = null;
-    };
+    this.#drawCanvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (this.activePointerId !== e.pointerId || !this.#lastPoint) return;
+        if (
+          isCraftStuckHoverMove(e, this.#downSawButtons) ||
+          (e.pointerType === 'mouse' && e.buttons === 0)
+        ) {
+          this.#endActiveStroke(false);
+          return;
+        }
+        if (this.#activePointerType === 'pen') {
+          this.#palmTracker.refreshPenContact(e.pointerId, performance.now());
+        }
+        const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+        const list = events.length > 0 ? events : [e];
+        for (const cev of list) {
+          const cx = Number.isFinite(cev.clientX) ? cev.clientX : e.clientX;
+          const cy = Number.isFinite(cev.clientY) ? cev.clientY : e.clientY;
+          const norm = this.#telemetry.normalize(toCoalescedStickerSample(cev, e), {
+            isHover: false,
+            fallbackEvent: e,
+          });
+          const pt = this.#clientToCanvas(cx, cy);
+          if (!this.#activeIsErase || this.#hasDrawnInk) {
+            this.#drawSegment(
+              this.#lastPoint,
+              pt,
+              resolveStickerStrokeWidthPx(norm.pressure, this.#activeIsErase),
+              this.#activeIsErase
+            );
+          }
+          this.#lastPoint = pt;
+        }
+      },
+      { signal }
+    );
 
-    this.#drawCanvas.addEventListener('pointerup', endStroke);
-    this.#drawCanvas.addEventListener('pointercancel', endStroke);
-    this.#drawCanvas.addEventListener('lostpointercapture', endStroke);
+    this.#drawCanvas.addEventListener(
+      'pointerup',
+      (e) => {
+        if (this.activePointerId === e.pointerId) this.#endActiveStroke(false);
+      },
+      { signal }
+    );
+    this.#drawCanvas.addEventListener(
+      'pointercancel',
+      (e) => {
+        if (this.activePointerId === e.pointerId) this.#endActiveStroke(true);
+      },
+      { signal }
+    );
+    this.#drawCanvas.addEventListener(
+      'lostpointercapture',
+      (e) => {
+        if (this.activePointerId !== e.pointerId || isSafariZeroLostCapture(e)) return;
+        this.#endActiveStroke(false);
+      },
+      { signal }
+    );
   }
 
   #handleCommitCustomSticker(): void {
+    this.#endActiveStroke(false);
     if (this.#drawCanvas.width <= 0) return;
     const w = this.#drawCanvas.width;
     const h = this.#drawCanvas.height;
@@ -579,8 +698,7 @@ export class StickerStudioModal {
       rctx.drawImage(this.#drawCanvas, 0, 0);
       raw = rctx.getImageData(0, 0, w, h);
     } finally {
-      readCanvas.width = 0;
-      readCanvas.height = 0;
+      zeroCanvas(readCanvas);
     }
     const bounds = extractTrimmedStickerBounds(raw.data, w, h);
     if (!bounds) {
@@ -592,7 +710,6 @@ export class StickerStudioModal {
     const trimW = bounds.maxX - bounds.minX + 1;
     const trimH = bounds.maxY - bounds.minY + 1;
     const fitted = fitStickerDimensions(trimW, trimH, DIE_CUT_BORDER_PX, STICKER_MAX_DIM);
-
     const workCanvas = mkEl('canvas');
     workCanvas.width = fitted.canvasWidth;
     workCanvas.height = fitted.canvasHeight;
@@ -613,8 +730,7 @@ export class StickerStudioModal {
       );
       trimmed = wctx.getImageData(0, 0, fitted.canvasWidth, fitted.canvasHeight);
     } finally {
-      workCanvas.width = 0;
-      workCanvas.height = 0;
+      zeroCanvas(workCanvas);
     }
 
     const finish = this.#activeFinish;

@@ -240,6 +240,7 @@ function attachStudioViewportObservers(params: {
   isBlocked?: () => boolean;
   onEscape: () => void;
   onScrollOrResize?: () => void;
+  onLayoutInvalidated?: () => void;
   onHideFlush?: () => void;
 }): StudioViewportObserverHandle {
   const abort = new AbortController();
@@ -292,12 +293,14 @@ function attachStudioViewportObservers(params: {
     lastMatH = mat.h;
     pendingViewportFit = false;
     params.stack.invalidateCachedRect();
+    params.onLayoutInvalidated?.();
     params.syncDisplay(true);
   };
 
   const scheduleViewportSync = (isWindowResize = false) => {
     if (signal.aborted) return;
     params.stack.invalidateCachedRect();
+    params.onLayoutInvalidated?.();
     if (isWindowResize) {
       pendingWindowResize = true;
       if (isCurrentlyBlocked()) pendingViewportFit = true;
@@ -546,6 +549,8 @@ export function wireStudioViewportLifecycle(params: {
   syncColoringUi: () => void;
   onEscape: () => void;
   onHideFlush: () => void;
+  onStickerDrawerOpen?: () => void;
+  onLayoutInvalidated?: () => void;
   installGuard: (onResize: () => void, onClose: () => void) => { dispose: () => void } | undefined;
 }): {
   syncDisplay: (allowRotationExpand?: boolean, allowSameOrientationFit?: boolean) => void;
@@ -578,6 +583,7 @@ export function wireStudioViewportLifecycle(params: {
       },
     });
     params.setPrevMetrics(next.metrics);
+    params.onLayoutInvalidated?.();
   };
   const vpObs = attachStudioViewportObservers({
     paperMat: params.paperMat,
@@ -592,12 +598,17 @@ export function wireStudioViewportLifecycle(params: {
       params.stack.getActiveStrokeCount() > 0 ||
       Boolean(params.isPointerDragging?.()),
     onEscape: params.onEscape,
+    onLayoutInvalidated: params.onLayoutInvalidated,
     onHideFlush: params.onHideFlush,
   });
   params.setStickerVisibilityCb((open) => {
-    if (open) return;
+    if (open) {
+      params.onStickerDrawerOpen?.();
+      return;
+    }
     params.stack.invalidateCachedRect();
     syncCanvasBackingToDom(params.paperMat, params.stack);
+    params.onLayoutInvalidated?.();
     vpObs.flushPendingViewportFit();
   });
   const guardHandle = params.installGuard(

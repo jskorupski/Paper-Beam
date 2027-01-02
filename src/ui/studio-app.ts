@@ -186,6 +186,9 @@ export class StudioApp {
       restoreLatestArtwork: (force) => this.#restoreLatestArtwork(force),
       refreshSheetsCount: () => this.#refreshSheetsCount(),
       onChromePrefsChanged: () => this.#onChromePrefsChanged(),
+      hideHoverPreview: () => this.pointerCtrl?.hideHoverPreview(),
+      refreshHoverPreview: () => this.pointerCtrl?.refreshHoverPreview(),
+      invalidateHoverLayout: () => this.pointerCtrl?.invalidateHoverLayout(),
     };
     this.notebooks = createStudioNotebookController(wiringHost);
     this.notebooks.syncPointersFromPrefs();
@@ -283,6 +286,8 @@ export class StudioApp {
       syncPanRail: () => this.panRailCtrl.sync(),
       syncColoringUi: () => this.#syncColoringUi(),
       onEscape: () => AppBind.handleStudioEscapeOp(this.#modals.stickerStudio, this.#closePopovers),
+      onStickerDrawerOpen: () => this.pointerCtrl?.hideHoverPreview(),
+      onLayoutInvalidated: () => this.pointerCtrl?.invalidateHoverLayout(),
       onHideFlush: () => {
         if (this.stack.getActiveStrokeCount() === 0) void this.notebooks.flushIfDirty();
       },
@@ -321,6 +326,7 @@ export class StudioApp {
   #onChromePrefsChanged(): void {
     this.#markPendingViewportFit?.();
     this.stack.invalidateCachedRect();
+    this.pointerCtrl?.invalidateHoverLayout();
     this.#syncDisplay?.(true);
     this.#flushPendingViewportFit?.();
   }
@@ -340,11 +346,13 @@ export class StudioApp {
     this.#recentColors = recentColors;
     if (continuous) {
       if (uiChanged) this.#syncToolUi();
+      this.pointerCtrl?.refreshHoverPreview();
       savePreferencesDebounced(this.#prefs);
       return;
     }
     savePreferences(this.#prefs);
     this.#syncToolUi();
+    this.pointerCtrl?.refreshHoverPreview();
     if (this.#activePaletteTab === 'brights' && this.#rack.children.length > 0) {
       VpSync.syncBrightsRackSelection(this.#rack, hex, this.#prefs, this.stack.getActivePatternId() !== null);
     } else if (this.#activePaletteTab !== 'mix') {
@@ -355,6 +363,9 @@ export class StudioApp {
   #syncPaletteTabsUi(): void {
     this.#activePaletteTab = VpSync.syncPaletteTabsDom(this.#prefs.tier, this.#activePaletteTab, this.#rack);
     this.#modals.tierController.renderColorControls(this.#prefs, this.#activePaletteTab);
+    if (this.#activePaletteTab === 'mix' && !Desk.isPhoneViewport()) {
+      this.pointerCtrl?.hideHoverPreview();
+    }
   }
   #renderShapesUi = () => this.#shapeInteraction.renderPopover(this.#shell, () => this.#closePopovers());
   #disarmShapes = () => {
@@ -408,6 +419,7 @@ export class StudioApp {
   async #startFreshSheet(): Promise<void> {
     if (hasOtherOpenDialog()) return;
     prepDialogReturn('coloring-picker-dialog', ['btn-quick-new-sheet', 'btn-sheets-ribbon'], null, true);
+    this.pointerCtrl?.hideHoverPreview();
     this.#disarmShapes();
     this.#closePopovers();
     this.#modals.stickerStudio.close();
@@ -425,6 +437,7 @@ export class StudioApp {
     this.stack.setZoom(1, 0, 0);
     this.panRailCtrl.sync();
     VpSync.syncCanvasBackingToDom(this.#paperMat, this.stack);
+    this.pointerCtrl?.invalidateHoverLayout();
     this.#cachedMetrics = VpSync.measureViewportGridMetrics(this.#viewportGrid, this.stack);
   }
 
@@ -433,6 +446,7 @@ export class StudioApp {
   async #openReplayById(artworkId: string | null, speed: 1 | 2 | 4 = 1): Promise<void> {
     if (this.#replayOpening) return;
     this.#replayOpening = true;
+    this.pointerCtrl?.hideHoverPreview();
     try {
       await AppBind.openStudioReplayOp({
         artworkId,
@@ -469,7 +483,7 @@ export class StudioApp {
     }
   }
 
-  #applyBodyPrefs = () =>
+  #applyBodyPrefs = () => {
     VpSync.applyStudioBodyPrefs({
       shell: this.#shell,
       prefs: this.#prefs,
@@ -479,6 +493,10 @@ export class StudioApp {
       parentGate: this.#modals.parentGate,
       stack: this.stack,
     });
+    this.pointerCtrl?.invalidateHoverLayout();
+    if (this.#prefs.reducedMotion) this.pointerCtrl?.hideHoverPreview();
+    else this.pointerCtrl?.refreshHoverPreview();
+  };
 
   #ensureActiveLayerVisibleForMark(): void {
     const activeLayerIdx = this.stack.getActiveLayerIndex();
@@ -531,18 +549,23 @@ export class StudioApp {
     this.#modals.patternPicker.sync(this.#prefs, this.stack.getActivePatternId());
     this.#modals.tierController.renderBrushControls(this.#prefs);
     this.#syncPopoverUi();
+    this.pointerCtrl?.refreshHoverPreview();
   }
 
   #syncPopoverUi(): void {
     const sym = this.stack.getSymmetryMode();
     Desk.syncPopoverUiState(this.#prefs, sym);
     this.#modals.symmetryPopover.render(this.#prefs.tier, sym);
+    this.pointerCtrl?.refreshHoverPreview();
   }
 
   #syncUndoRedoUi = () => Desk.syncUndoRedoButtons(this.stack.canUndo(), this.stack.canRedo());
   #syncMuteUi = () => Desk.syncMuteButtonUi(this.#prefs.sfxEnabled);
 
   #onPopoverShown = (id: string): void => {
+    const isDockedDesktopTray =
+      (id === 'color-tray-popover' || id === 'desk-menu-popover') && !Desk.isPhoneViewport();
+    if (!isDockedDesktopTray) this.pointerCtrl?.hideHoverPreview();
     if (id === 'layers-popover') this.#modals.tierController.renderLayersPopover();
     if (id === 'brush-popover') {
       this.#modals.tierController.renderBrushControls(this.#prefs);
@@ -577,6 +600,7 @@ export class StudioApp {
     VpSync.schedulePaintDishHeightVar(this.#shell);
     this.stack.invalidateCachedRect();
     VpSync.syncCanvasBackingToDom(this.#paperMat, this.stack);
+    this.pointerCtrl?.invalidateHoverLayout();
     return true;
   }
 
@@ -625,6 +649,8 @@ export class StudioApp {
     this.#applyBodyPrefs();
     this.#syncAllUi();
     this.#syncDisplay?.(true);
+    this.pointerCtrl?.invalidateHoverLayout();
+    this.pointerCtrl?.refreshHoverPreview();
     Desk.scheduleContainerScrollCue(byId('tool-rail'));
   }
 }
