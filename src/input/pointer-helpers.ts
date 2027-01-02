@@ -6,6 +6,12 @@ import {
   type SmootherPointerType,
   type StrokeInputSession,
 } from '../core/stroke-smoother';
+import {
+  type NormalizeTelemetryOptions,
+  resolveStrokeOrientation,
+  type StylusPointerEventLike,
+  type StylusTelemetryTracker,
+} from '../core/stylus-telemetry';
 import type {
   BrushEdgeMode,
   BrushToolId,
@@ -16,6 +22,7 @@ import type {
 } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import type { PinchGestureController } from './pinch-gesture-controller';
+import type { ActivePenStrokeMeta } from './stylus-button-ops';
 import type { MachineAction, PointerSampleInput, TouchStateMachine } from './touch-state-machine';
 
 export const STICKER_TAP_SLOP_PX = 10;
@@ -31,9 +38,13 @@ export interface ActiveBrushParams {
   sizePx: number;
   opacity: number;
   brushEdge?: BrushEdgeMode;
+  /** Optional Studio eraser edge profile used by Momentary Soft Eraser & hardware-eraser hover. */
+  eraserBrushEdge?: BrushEdgeMode;
   pinchZoomEnabled: boolean;
   allowTwoFingerPan?: boolean;
   maxPinchZoom?: number;
+  /** Optional reduced-motion flag suppressing live stylus hover preview. */
+  reducedMotion?: boolean;
 }
 
 export interface PointerControllerCallbacks {
@@ -61,6 +72,10 @@ export interface PointerControllerCallbacks {
   onStrokeEnd: (cmd: StudioCommand) => void;
   onGestureActiveChange?: (active: boolean) => void;
   onStrokeActiveChange?: (active: boolean) => void;
+  /** Optional overlay-block predicate augmenting the built-in `isStylusHoverBlockedByOverlay()` check. */
+  isHoverOverlayBlocked?: () => boolean;
+  /** Optional reduced-motion predicate augmenting the built-in reduced-motion check. */
+  isReducedMotion?: () => boolean;
 }
 
 export interface PendingStickerCandidate {
@@ -68,6 +83,8 @@ export interface PendingStickerCandidate {
   stickerId: string;
   downSample: PointerSampleInput;
   downEvent: PointerEvent;
+  /** Normalized `pointerdown` stylus telemetry snapshotted for stroke promotion (`P1-1`). */
+  downMeta?: PointerSampleMeta;
   downClientX: number;
   downClientY: number;
   timerId: number;
@@ -197,8 +214,13 @@ export interface ActionDispatchHost {
   strokeSession: StrokeInputSession;
   extendBatcher: StrokeExtendBatcher;
   pinchCtrl: PinchGestureController;
+  telemetry: StylusTelemetryTracker;
   downClientPos: Map<number, { x: number; y: number }>;
+  activeStrokeParamsByPointer: Map<number, ActiveBrushParams>;
+  activePenStrokeMeta: Map<number, ActivePenStrokeMeta>;
   fireTapOnlyTool: (tool: BrushToolId, clientX: number, clientY: number) => void;
+  hideHoverPreview: () => void;
+  invalidateHoverLayout?: () => void;
   syncToolbarLock: () => void;
 }
 
@@ -207,18 +229,29 @@ export function dispatchPointerMachineActions(
   actions: readonly MachineAction[],
   e?: PointerEvent,
   params: ActiveBrushParams = host.callbacks.getParams(),
-  fallbackNowMs = performance.now()
+  fallbackNowMs = performance.now(),
+  overrideStartMeta?: PointerSampleMeta,
+  fallbackEvent?: PointerEvent
 ): void {
-  const isTapOnlyTool = params.tool === 'bucket' || params.tool === 'eyedropper';
-  const meta = pointerSampleMeta(e);
   for (let idx = 0; idx < actions.length; idx++) {
     const act = actions[idx];
+    const actParams =
+      'pointerId' in act ? (host.activeStrokeParamsByPointer.get(act.pointerId) ?? params) : params;
+    const isTapOnlyTool = actParams.tool === 'bucket' || actParams.tool === 'eyedropper';
     if (act.type === 'start_stroke') {
       if (isTapOnlyTool) continue;
       const startMs = act.samples[0]?.timestampMs ?? fallbackNowMs;
       const first = act.samples[0];
       if (!first) continue;
-      const pType = resolvePointerType(e?.pointerType);
+      const penMeta = host.activePenStrokeMeta.get(act.pointerId);
+      if (penMeta) penMeta.slotIndex = act.slotIndex;
+      const pType = resolvePointerType(e?.pointerType ?? fallbackEvent?.pointerType);
+      const startMeta =
+        overrideStartMeta ??
+        buildNormalizedSampleMeta(host.telemetry, e, actParams.tool, actParams.brushEdge, act.pointerId, {
+          isPointerDown: true,
+          fallbackEvent,
+        });
       const raw0 = host.stack.clientToLogical(first.clientX, first.clientY);
       const q0 = host.strokeSession.start(
         act.pointerId,
@@ -227,25 +260,37 @@ export function dispatchPointerMachineActions(
         raw0.y,
         startMs,
         first.timestampMs,
-        meta
+        startMeta
       );
       host.callbacks.onBeforeMarkStart?.();
       host.stack.beginStroke(
         act.pointerId,
         act.slotIndex,
-        params.tool,
-        params.subMode,
-        params.color,
-        params.sizePx,
-        params.opacity,
+        actParams.tool,
+        actParams.subMode,
+        actParams.color,
+        actParams.sizePx,
+        actParams.opacity,
         q0,
-        params.brushEdge
+        actParams.brushEdge
       );
       if (act.samples.length > 1) {
-        const rest = filterStrokeSamples(host.stack, host.strokeSession, act.pointerId, act.samples, 1, e);
+        const rest = filterStrokeSamples(
+          host.stack,
+          host.strokeSession,
+          host.telemetry,
+          act.pointerId,
+          actParams.tool,
+          actParams.brushEdge,
+          act.samples,
+          1,
+          e,
+          false,
+          { fallbackEvent }
+        );
         if (rest.length > 0) host.stack.extendStroke(act.pointerId, rest);
       }
-      host.callbacks.onStrokeSample(params.tool, 0.4);
+      host.callbacks.onStrokeSample(actParams.tool, 0.4);
     } else if (act.type === 'extend_stroke') {
       if (isTapOnlyTool) continue;
       host.extendBatcher.flush(act.pointerId);
@@ -254,15 +299,19 @@ export function dispatchPointerMachineActions(
       const qPts = filterStrokeSamples(
         host.stack,
         host.strokeSession,
+        host.telemetry,
         act.pointerId,
+        actParams.tool,
+        actParams.brushEdge,
         act.samples,
         0,
         e,
-        isEnding
+        isEnding,
+        { isPointerUp: isEnding, fallbackEvent }
       );
       if (qPts.length > 0) {
         host.stack.extendStroke(act.pointerId, qPts);
-        host.callbacks.onStrokeSample(params.tool, 0.7);
+        host.callbacks.onStrokeSample(actParams.tool, 0.7);
       }
     } else if (act.type === 'end_stroke') {
       host.extendBatcher.flush(act.pointerId);
@@ -274,33 +323,51 @@ export function dispatchPointerMachineActions(
         const upY = act.sample?.clientY ?? e?.clientY ?? down?.y ?? 0;
         const moved = down ? Math.hypot(upX - down.x, upY - down.y) : Number.POSITIVE_INFINITY;
         if (down !== undefined && (act.commitQuickDot || moved < 20)) {
-          host.fireTapOnlyTool(params.tool, upX, upY);
+          host.fireTapOnlyTool(actParams.tool, upX, upY);
         }
         continue;
       }
       host.downClientPos.delete(act.pointerId);
+      const endMeta = buildNormalizedSampleMeta(
+        host.telemetry,
+        e,
+        actParams.tool,
+        actParams.brushEdge,
+        act.pointerId,
+        { isPointerUp: true, fallbackEvent }
+      );
       if (act.commitQuickDot && act.sample) {
         const raw0 = host.stack.clientToLogical(act.sample.clientX, act.sample.clientY);
-        const q0 = quantizePointerSample(raw0.x, raw0.y, meta.pressure, meta.tiltX, meta.tiltY, 0);
+        const preTilt =
+          endMeta.tiltMag !== undefined || endMeta.tiltAzimuth !== undefined ? endMeta : undefined;
+        const q0 = quantizePointerSample(
+          raw0.x,
+          raw0.y,
+          endMeta.pressure,
+          endMeta.tiltX,
+          endMeta.tiltY,
+          0,
+          preTilt
+        );
         host.callbacks.onBeforeMarkStart?.();
         host.stack.beginStroke(
           act.pointerId,
           act.slotIndex ?? 0,
-          params.tool,
-          params.subMode,
-          params.color,
-          params.sizePx,
-          params.opacity,
+          actParams.tool,
+          actParams.subMode,
+          actParams.color,
+          actParams.sizePx,
+          actParams.opacity,
           q0,
-          params.brushEdge
+          actParams.brushEdge
         );
-        host.callbacks.onStrokeSample(params.tool, 0.5);
+        host.callbacks.onStrokeSample(actParams.tool, 0.5);
       } else {
-        const qTail = host.strokeSession.finishTail(act.pointerId, fallbackNowMs, meta);
+        const qTail = host.strokeSession.finishTail(act.pointerId, fallbackNowMs, endMeta);
         if (qTail) host.stack.extendStroke(act.pointerId, [qTail]);
       }
       host.strokeSession.delete(act.pointerId);
-      const cmd = host.stack.endStroke(act.pointerId, params.tier);
+      const cmd = host.stack.endStroke(act.pointerId, actParams.tier);
       if (cmd) host.callbacks.onStrokeEnd(cmd);
     } else if (act.type === 'cancel_stroke') {
       host.extendBatcher.delete(act.pointerId);
@@ -308,6 +375,7 @@ export function dispatchPointerMachineActions(
       host.downClientPos.delete(act.pointerId);
       host.stack.cancelStroke(act.pointerId);
     } else if (act.type === 'gesture_start') {
+      host.hideHoverPreview();
       host.downClientPos.clear();
       host.extendBatcher.flush();
       host.pinchCtrl.begin(
@@ -325,6 +393,7 @@ export function dispatchPointerMachineActions(
       host.pinchCtrl.update(host.stack, act.span, act.midX, act.midY);
     } else if (act.type === 'gesture_end') {
       host.pinchCtrl.end(host.stack);
+      host.invalidateHoverLayout?.();
       host.callbacks.onGestureActiveChange?.(false);
     }
   }
@@ -336,7 +405,9 @@ export interface CoalescedMoveHost {
   stack: CanvasStack;
   strokeSession: StrokeInputSession;
   extendBatcher: StrokeExtendBatcher;
+  telemetry: StylusTelemetryTracker;
   downClientPos: Map<number, { x: number; y: number }>;
+  activeStrokeParamsByPointer: Map<number, ActiveBrushParams>;
   viewportWidth?: number;
   viewportHeight?: number;
   ownsPointer: (pointerId: number) => boolean;
@@ -345,7 +416,9 @@ export interface CoalescedMoveHost {
     actions: readonly MachineAction[],
     e?: PointerEvent,
     params?: ActiveBrushParams,
-    fallbackNowMs?: number
+    fallbackNowMs?: number,
+    overrideStartMeta?: PointerSampleMeta,
+    fallbackEvent?: PointerEvent
   ) => void;
   syncToolbarLock: () => void;
 }
@@ -356,23 +429,24 @@ export function processCoalescedPointerMove(
   params: ActiveBrushParams,
   moveNowMs: number
 ): void {
+  const effectiveParams = host.activeStrokeParamsByPointer.get(e.pointerId) ?? params;
   const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
   const list = events.length > 0 ? events : [e];
-  const allowTwoFingerPan = params.allowTwoFingerPan ?? host.stack.getZoom() > 1;
-  const isTapOnlyTool = params.tool === 'bucket' || params.tool === 'eyedropper';
+  const allowTwoFingerPan = effectiveParams.allowTwoFingerPan ?? host.stack.getZoom() > 1;
+  const isTapOnlyTool = effectiveParams.tool === 'bucket' || effectiveParams.tool === 'eyedropper';
 
   let batchedPoints: QuantizedPoint[] | null = null;
   let lastGesture: Extract<MachineAction, { type: 'gesture_update' }> | null = null;
 
   const queueAndScheduleExtend = () => {
     if (!batchedPoints || batchedPoints.length === 0) return;
-    host.extendBatcher.queue(e.pointerId, batchedPoints, params.tool);
+    host.extendBatcher.queue(e.pointerId, batchedPoints, effectiveParams.tool);
     batchedPoints = null;
     host.extendBatcher.schedule();
   };
 
   const flushBatchedExtendNow = () => {
-    host.extendBatcher.queue(e.pointerId, batchedPoints, params.tool);
+    host.extendBatcher.queue(e.pointerId, batchedPoints, effectiveParams.tool);
     batchedPoints = null;
     host.extendBatcher.flush(e.pointerId);
   };
@@ -382,7 +456,7 @@ export function processCoalescedPointerMove(
     const act = lastGesture;
     lastGesture = null;
     host.extendBatcher.flush();
-    host.dispatchActions([act], e, params);
+    host.dispatchActions([act], e, effectiveParams);
   };
 
   for (let i = 0; i < list.length; i++) {
@@ -411,7 +485,7 @@ export function processCoalescedPointerMove(
         host.viewportWidth,
         host.viewportHeight
       ),
-      { pinchZoomEnabled: params.pinchZoomEnabled, allowTwoFingerPan }
+      { pinchZoomEnabled: effectiveParams.pinchZoomEnabled, allowTwoFingerPan }
     );
     if (host.machine.isPalmRejected(e.pointerId)) {
       host.downClientPos.delete(e.pointerId);
@@ -425,10 +499,15 @@ export function processCoalescedPointerMove(
         const filtered = filterStrokeSamples(
           host.stack,
           host.strokeSession,
+          host.telemetry,
           act.pointerId,
+          effectiveParams.tool,
+          effectiveParams.brushEdge,
           act.samples,
           0,
-          cev
+          cev,
+          false,
+          { fallbackEvent: e }
         );
         if (filtered.length > 0) batchedPoints.push(...filtered);
       } else if (act.type === 'gesture_update') {
@@ -437,7 +516,7 @@ export function processCoalescedPointerMove(
       } else if (act.type !== 'none') {
         flushBatchedExtendNow();
         flushBatchedGesture();
-        host.dispatchActions([act], cev, params, sampleTs);
+        host.dispatchActions([act], cev, effectiveParams, sampleTs, undefined, e);
       }
     }
   }
@@ -450,11 +529,45 @@ export function resolvePointerType(rawType: string | undefined): SmootherPointer
   return rawType === 'pen' || rawType === 'mouse' ? rawType : 'touch';
 }
 
-function pointerSampleMeta(e: PointerEvent | undefined): PointerSampleMeta {
+function withPointerId(e: StylusPointerEventLike, pointerId: number): StylusPointerEventLike {
+  if (e.pointerId === pointerId) return e;
   return {
-    pressure: e && Number.isFinite(e.pressure) && e.pressure > 0 ? e.pressure : 0.5,
-    tiltX: e && Number.isFinite(e.tiltX) ? e.tiltX : 0,
-    tiltY: e && Number.isFinite(e.tiltY) ? e.tiltY : 0,
+    pointerId,
+    pointerType: e.pointerType,
+    button: e.button,
+    buttons: e.buttons,
+    pressure: e.pressure,
+    tiltX: e.tiltX,
+    tiltY: e.tiltY,
+    twist: e.twist,
+    altitudeAngle: e.altitudeAngle,
+    azimuthAngle: e.azimuthAngle,
+    width: e.width,
+    height: e.height,
+  };
+}
+
+/** Normalizes a DOM or coalesced PointerEvent into `PointerSampleMeta` with locked Marker orientation. */
+export function buildNormalizedSampleMeta(
+  telemetry: StylusTelemetryTracker,
+  e: StylusPointerEventLike | undefined,
+  tool: BrushToolId,
+  brushEdge: BrushEdgeMode | undefined,
+  pointerId: number,
+  opts?: NormalizeTelemetryOptions
+): PointerSampleMeta {
+  if (!e) {
+    return { pressure: 0.5, tiltX: 0, tiltY: 0 };
+  }
+  const norm = telemetry.normalize(withPointerId(e, pointerId), opts);
+  const lockedSource = norm.pointerType === 'pen' ? telemetry.getLockedMarkerSource(pointerId) : undefined;
+  const orient = resolveStrokeOrientation(tool, norm, brushEdge, lockedSource);
+  return {
+    pressure: norm.pressure,
+    tiltX: finiteOr(e.tiltX, finiteOr(opts?.fallbackEvent?.tiltX, 0)),
+    tiltY: finiteOr(e.tiltY, finiteOr(opts?.fallbackEvent?.tiltY, 0)),
+    tiltMag: orient.tiltMag,
+    tiltAzimuth: orient.tiltAzimuth,
   };
 }
 
@@ -485,13 +598,17 @@ export function buildPointerSampleInput(
 function filterStrokeSamples(
   stack: CanvasStack,
   strokeSession: StrokeInputSession,
+  telemetry: StylusTelemetryTracker,
   pointerId: number,
+  tool: BrushToolId,
+  brushEdge: BrushEdgeMode | undefined,
   samples: readonly { clientX: number; clientY: number; timestampMs: number }[],
   startIdx: number,
   e: PointerEvent | undefined,
-  finishLast = false
+  finishLast = false,
+  normOpts?: NormalizeTelemetryOptions
 ): QuantizedPoint[] {
-  const meta = pointerSampleMeta(e);
+  const meta = buildNormalizedSampleMeta(telemetry, e, tool, brushEdge, pointerId, normOpts);
   const out: QuantizedPoint[] = [];
   for (let s = startIdx; s < samples.length; s++) {
     const smp = samples[s];

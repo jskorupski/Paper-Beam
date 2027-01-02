@@ -1,4 +1,10 @@
-import { StrokeInputSession } from '../core/stroke-smoother';
+import { type PointerSampleMeta, StrokeInputSession } from '../core/stroke-smoother';
+import {
+  isAllowedPenButton,
+  isMidAirBarrelHover,
+  type StylusButtonMode,
+  StylusTelemetryTracker,
+} from '../core/stylus-telemetry';
 import type { BrushToolId } from '../core/types';
 import type { CanvasStack } from '../render/canvas-stack';
 import { PinchGestureController } from './pinch-gesture-controller';
@@ -9,7 +15,6 @@ import {
   buildPointerSampleInput,
   type CoalescedMoveHost,
   canPromoteDeselectedTouch,
-  createTouchTakeoverMeta,
   dispatchPointerMachineActions,
   type PendingShapeCandidate,
   type PendingStickerCandidate,
@@ -18,7 +23,6 @@ import {
   resolvePointerType,
   SHAPE_PINCH_BUFFER_MS,
   SHAPE_PINCH_MOVE_PX,
-  STICKER_HOLD_DRAG_MS,
   STICKER_TAP_SLOP_PX,
   StrokeExtendBatcher,
   updateTakeoverMetaTravel,
@@ -29,7 +33,16 @@ import {
   type PointerLifecycleHost,
   promotePendingShapeCandidateOp,
   resolveActiveTouchDragOnDownOp,
+  tryHandleShapeDownOp,
+  tryHandleStickerDownOp,
 } from './pointer-lifecycle-ops';
+import {
+  type ActivePenStrokeMeta,
+  createActivePenStrokeMeta,
+  handlePenPointerMoveEntryOp,
+  preparePenContactDownOp,
+} from './stylus-button-ops';
+import { StylusHoverPreview } from './stylus-hover-preview';
 import { type MachineAction, type PointerSampleInput, TouchStateMachine } from './touch-state-machine';
 import { attachCanvasEdgeDefense } from './viewport-guard';
 
@@ -59,8 +72,16 @@ export class PointerController {
   #pendingStickerCandidate: PendingStickerCandidate | null = null;
   #pendingShapeCandidate: PendingShapeCandidate | null = null;
   #suppressedTouchPointers = new Set<number>();
+  #suppressedPenPointers = new Set<number>();
+  #midAirBarrelPointers = new Set<number>();
+  #penContactPointers = new Set<number>();
+  #penDownSawButtons = new Set<number>();
+  #activeStrokeParamsByPointer = new Map<number, ActiveBrushParams>();
+  #activePenStrokeMeta = new Map<number, ActivePenStrokeMeta>();
+  #telemetry = new StylusTelemetryTracker();
   #strokeSession = new StrokeInputSession();
   #extendBatcher: StrokeExtendBatcher;
+  #hoverPreview: StylusHoverPreview;
   #pinchCtrl = new PinchGestureController();
   #vpWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
   #vpHeight = typeof window !== 'undefined' ? window.innerHeight : 0;
@@ -115,6 +136,11 @@ export class PointerController {
     this.#extendBatcher = new StrokeExtendBatcher(stack, (tool, vel) =>
       this.#callbacks.onStrokeSample(tool, vel)
     );
+    this.#hoverPreview = new StylusHoverPreview(stage, canvas, stack, {
+      isOverlayBlocked: callbacks.isHoverOverlayBlocked,
+      isReducedMotion: callbacks.isReducedMotion,
+      isShapeArmed: callbacks.isShapeArmed,
+    });
     this.#lifecycleHost = {
       machine: this.machine,
       canvas: this.#canvas,
@@ -123,9 +149,15 @@ export class PointerController {
       downClientPos: this.#downClientPos,
       lastClientPos: this.#lastClientPos,
       suppressedTouchPointers: this.#suppressedTouchPointers,
+      suppressedPenPointers: this.#suppressedPenPointers,
+      midAirBarrelPointers: this.#midAirBarrelPointers,
       strokeSession: this.#strokeSession,
       extendBatcher: this.#extendBatcher,
       pinchCtrl: this.#pinchCtrl,
+      telemetry: this.#telemetry,
+      activeStrokeParamsByPointer: this.#activeStrokeParamsByPointer,
+      activePenStrokeMeta: this.#activePenStrokeMeta,
+      penDownSawButtons: this.#penDownSawButtons,
       viewportWidth: this.#vpWidth,
       viewportHeight: this.#vpHeight,
       getActiveStickerDragPointerId: () => this.#activeStickerDragPointerId,
@@ -149,10 +181,27 @@ export class PointerController {
         this.#deselectedTouchMeta = meta;
       },
       getPendingStickerCandidate: () => this.#pendingStickerCandidate,
+      setPendingStickerCandidate: (cand) => {
+        this.#pendingStickerCandidate = cand;
+      },
       getPendingShapeCandidate: () => this.#pendingShapeCandidate,
+      setPendingShapeCandidate: (cand) => {
+        this.#pendingShapeCandidate = cand;
+      },
       clearPendingStickerCandidate: () => this.#clearPendingStickerCandidate(),
       clearPendingShapeCandidate: () => this.#clearPendingShapeCandidate(),
       ownsPointer: (pid) => this.#ownsPointer(pid),
+      addPenContactPointer: (pid) => {
+        this.#penContactPointers.add(pid);
+      },
+      consumePenContactPointer: (pid) => this.#penContactPointers.delete(pid),
+      clearPenContactPointers: () => this.#penContactPointers.clear(),
+      cleanupPointerTracking: (pid) => this.#cleanupPointerTracking(pid),
+      recordLastClientPos: (pid, x, y) => this.#recordLastClientPos(pid, x, y),
+      capturePointer: (pid) => this.#capturePointer(pid),
+      getDisplayCssScale: () => this.#getDisplayCssScale(),
+      hideHoverPreview: () => this.#hoverPreview.hide(),
+      updateHoverFromEvent: (ev) => this.#updateHoverFromEvent(ev),
       dispatchActions: (acts, ev, prms, ts) => this.#dispatchActions(acts, ev, prms, ts),
       feedDownSampleToMachine: (s, ev, prms, pan) => this.#feedDownSampleToMachine(s, ev, prms, pan),
       syncToolbarLock: () => this.#syncToolbarLock(),
@@ -164,8 +213,13 @@ export class PointerController {
       strokeSession: this.#strokeSession,
       extendBatcher: this.#extendBatcher,
       pinchCtrl: this.#pinchCtrl,
+      telemetry: this.#telemetry,
       downClientPos: this.#downClientPos,
+      activeStrokeParamsByPointer: this.#activeStrokeParamsByPointer,
+      activePenStrokeMeta: this.#activePenStrokeMeta,
       fireTapOnlyTool: (tool, cx, cy) => this.#fireTapOnlyTool(tool, cx, cy),
+      hideHoverPreview: () => this.#hoverPreview.hide(),
+      invalidateHoverLayout: () => this.#hoverPreview.invalidateLayout(),
       syncToolbarLock: () => this.#syncToolbarLock(),
     };
     this.#coalescedMoveHost = {
@@ -173,27 +227,61 @@ export class PointerController {
       stack: this.#stack,
       strokeSession: this.#strokeSession,
       extendBatcher: this.#extendBatcher,
+      telemetry: this.#telemetry,
       downClientPos: this.#downClientPos,
+      activeStrokeParamsByPointer: this.#activeStrokeParamsByPointer,
       viewportWidth: this.#vpWidth,
       viewportHeight: this.#vpHeight,
       ownsPointer: (pid) => this.#ownsPointer(pid),
       recordLastClientPos: (pid, x, y) => this.#recordLastClientPos(pid, x, y),
-      dispatchActions: (acts, ev, prms, ts) => this.#dispatchActions(acts, ev, prms, ts),
+      dispatchActions: (acts, ev, prms, ts, ovMeta, fbEv) =>
+        this.#dispatchActions(acts, ev, prms, ts, ovMeta, fbEv),
       syncToolbarLock: () => this.#syncToolbarLock(),
     };
     this.#attachListeners();
   }
 
+  #cleanupPointerTracking(pointerId: number): void {
+    this.#telemetry.delete(pointerId);
+    this.#activeStrokeParamsByPointer.delete(pointerId);
+    this.#activePenStrokeMeta.delete(pointerId);
+    this.#penDownSawButtons.delete(pointerId);
+    this.#midAirBarrelPointers.delete(pointerId);
+  }
+
+  /** Synchronously hides the live stylus hover cursor (call when opening overlays/dialogs/sheets). */
+  hideHoverPreview(): void {
+    this.#hoverPreview.hide();
+  }
+
+  /** Refreshes the live stylus hover cursor after off-hand tool/color/size/edge changes. */
+  refreshHoverPreview(): void {
+    this.#hoverPreview.refresh(this.#callbacks.getParams(), this.#telemetry.hasDeviceSeenTwist());
+  }
+
+  /** Invalidates cached `.paper-mat` hover origin (call on camera zoom/pan/viewport changes). */
+  invalidateHoverLayout(): void {
+    this.#hoverPreview.invalidateLayout();
+  }
+
   dispose(): void {
     this.#listenerAbort.abort();
+    this.#hoverPreview.dispose();
     this.#clearPendingStickerCandidate();
     this.#clearPendingShapeCandidate();
     this.#pinchCtrl.dispose();
     this.#extendBatcher.dispose();
     this.#strokeSession.clear();
+    this.#telemetry.reset();
     this.#downClientPos.clear();
     this.#lastClientPos.clear();
     this.#suppressedTouchPointers.clear();
+    this.#suppressedPenPointers.clear();
+    this.#midAirBarrelPointers.clear();
+    this.#penContactPointers.clear();
+    this.#penDownSawButtons.clear();
+    this.#activeStrokeParamsByPointer.clear();
+    this.#activePenStrokeMeta.clear();
     this.#activeStickerTouchMeta = null;
     this.#activeShapeTouchMeta = null;
     this.#deselectedTouchMeta = null;
@@ -278,9 +366,25 @@ export class PointerController {
     actions: readonly MachineAction[],
     e?: PointerEvent,
     params: ActiveBrushParams = this.#callbacks.getParams(),
-    fallbackNowMs = performance.now()
+    fallbackNowMs = performance.now(),
+    overrideStartMeta?: PointerSampleMeta,
+    fallbackEvent?: PointerEvent
   ): void {
-    dispatchPointerMachineActions(this.#actionDispatchHost, actions, e, params, fallbackNowMs);
+    dispatchPointerMachineActions(
+      this.#actionDispatchHost,
+      actions,
+      e,
+      params,
+      fallbackNowMs,
+      overrideStartMeta,
+      fallbackEvent
+    );
+  }
+
+  #updateHoverFromEvent(e: PointerEvent): void {
+    const params = this.#callbacks.getParams();
+    const norm = this.#telemetry.normalize(e, { isHover: true });
+    this.#hoverPreview.updateFromEvent(e, norm, params, this.#telemetry.hasDeviceSeenTwist());
   }
 
   #syncViewportDims = (): void => {
@@ -291,6 +395,7 @@ export class PointerController {
     this.#lifecycleHost.viewportHeight = this.#vpHeight;
     this.#coalescedMoveHost.viewportWidth = this.#vpWidth;
     this.#coalescedMoveHost.viewportHeight = this.#vpHeight;
+    this.#hoverPreview.invalidateLayout();
     if (this.#pinchCtrl.isActive()) this.#pinchCtrl.refreshRect(this.#canvas);
   };
 
@@ -303,10 +408,47 @@ export class PointerController {
     }
 
     this.#canvas.addEventListener(
+      'pointerenter',
+      (e) => {
+        if (e.pointerType === 'pen') this.#hoverPreview.invalidateLayout();
+      },
+      { signal }
+    );
+    this.#canvas.addEventListener(
+      'pointerleave',
+      (e) => {
+        if (e.pointerType === 'pen') {
+          this.#midAirBarrelPointers.delete(e.pointerId);
+          this.#hoverPreview.hide();
+        }
+      },
+      { signal }
+    );
+    this.#canvas.addEventListener(
+      'pointerout',
+      (e) => {
+        if (e.pointerType === 'pen' && !this.#ownsPointer(e.pointerId)) {
+          this.#midAirBarrelPointers.delete(e.pointerId);
+          this.#hoverPreview.hide();
+        }
+      },
+      { signal }
+    );
+
+    this.#canvas.addEventListener(
       'pointerdown',
       (e) => {
-        if (e.button > 0 && e.pointerType === 'mouse') return;
         const pType = resolvePointerType(e.pointerType);
+        if (pType === 'mouse' && e.button > 0) return;
+        if (pType === 'pen' && !isAllowedPenButton(e.button)) return;
+        if (pType === 'pen' && isMidAirBarrelHover(e)) {
+          if (!this.#ownsPointer(e.pointerId)) {
+            this.#midAirBarrelPointers.add(e.pointerId);
+            this.#updateHoverFromEvent(e);
+          }
+          return;
+        }
+        this.#hoverPreview.hide();
         const nowMs = performance.now();
         const params = this.#callbacks.getParams();
         const allowTwoFingerPan = params.allowTwoFingerPan ?? this.#stack.getZoom() > 1;
@@ -363,20 +505,19 @@ export class PointerController {
           this.#callbacks.onFirstPointerDown();
           if (suppressTap) {
             if (pType === 'touch') this.#suppressedTouchPointers.add(e.pointerId);
+            if (pType === 'pen') this.#suppressedPenPointers.add(e.pointerId);
             return;
           }
         }
 
+        let effectiveParams = params;
+        let penButtonMode: StylusButtonMode = 'tip';
+        let isHardwareEraser = false;
         if (pType === 'pen') {
-          this.#deselectedTouchMeta = null;
-          const penActs = this.machine.recordPenActivity(nowMs);
-          if (penActs.length > 0) this.#dispatchActions(penActs, e, params, nowMs);
-          if (this.#pendingStickerCandidate?.downSample.pointerType === 'touch') {
-            this.#clearPendingStickerCandidate();
-          }
-          if (this.#pendingShapeCandidate?.downSample.pointerType === 'touch') {
-            this.#clearPendingShapeCandidate();
-          }
+          const penPrep = preparePenContactDownOp(this.#lifecycleHost, e, params, nowMs);
+          effectiveParams = penPrep.effectiveParams;
+          penButtonMode = penPrep.penButtonMode;
+          isHardwareEraser = penPrep.isHardwareEraser;
         }
         if (this.#pendingStickerCandidate?.pointerId === e.pointerId) {
           this.#clearPendingStickerCandidate();
@@ -412,117 +553,61 @@ export class PointerController {
           }
         }
 
+        const recordPenMeta = (mode: StylusButtonMode) => {
+          this.#activePenStrokeMeta.set(
+            e.pointerId,
+            createActivePenStrokeMeta(e.pointerId, nowMs, sampleInput, e, mode, false, -1)
+          );
+        };
+
         if (
+          !isHardwareEraser &&
           !promotedPendingCandidate &&
           !this.machine.isPalmInput(sampleInput) &&
           !this.machine.hasActiveTouchOrGesture() &&
           this.#activeShapePointerId === null &&
-          this.#pendingShapeCandidate === null
+          this.#pendingShapeCandidate === null &&
+          tryHandleShapeDownOp(
+            this.#lifecycleHost,
+            e,
+            sampleInput,
+            allowGesture,
+            nowMs,
+            penButtonMode,
+            recordPenMeta
+          )
         ) {
-          if (pType === 'touch' && allowGesture && this.#callbacks.isShapeArmed?.()) {
-            const timerId = window.setTimeout(() => {
-              promotePendingShapeCandidateOp(this.#lifecycleHost, e.pointerId);
-            }, SHAPE_PINCH_BUFFER_MS);
-            this.#pendingShapeCandidate = {
-              pointerId: e.pointerId,
-              downSample: sampleInput,
-              downEvent: e,
-              downClientX: e.clientX,
-              downClientY: e.clientY,
-              downMs: nowMs,
-              timerId,
-            };
-            this.#recordLastClientPos(e.pointerId, e.clientX, e.clientY);
-            this.#syncToolbarLock();
-            this.#capturePointer(e.pointerId);
-            return;
-          }
-          const pt = this.#stack.clientToLogical(e.clientX, e.clientY);
-          if (this.#callbacks.onShapePointerDown?.(pt)) {
-            this.#activeShapePointerId = e.pointerId;
-            this.#activeShapeTouchMeta =
-              pType === 'touch'
-                ? createTouchTakeoverMeta(e.pointerId, sampleInput, e, nowMs, {
-                    isTrail: Boolean(this.#callbacks.isShapeTrailMode?.()),
-                  })
-                : null;
-            this.#recordLastClientPos(e.pointerId, e.clientX, e.clientY);
-            this.#syncToolbarLock();
-            this.#capturePointer(e.pointerId);
-            return;
-          }
+          return;
         }
 
         if (
+          !isHardwareEraser &&
           !promotedPendingCandidate &&
           this.#stack.stickers.getInstances().length > 0 &&
           !this.machine.isPalmInput(sampleInput) &&
           !this.machine.hasActiveTouchOrGesture() &&
           this.#activeStickerDragPointerId === null &&
           this.#pendingStickerCandidate === null &&
-          this.#pendingShapeCandidate === null
+          this.#pendingShapeCandidate === null &&
+          tryHandleStickerDownOp(
+            this.#lifecycleHost,
+            e,
+            sampleInput,
+            params,
+            allowGesture,
+            nowMs,
+            penButtonMode,
+            recordPenMeta
+          )
         ) {
-          const pt = this.#stack.clientToLogical(e.clientX, e.clientY);
-          const stickerResult = this.#callbacks.onTrySelectOrDragStickerDown?.(
-            pt,
-            this.#getDisplayCssScale()
-          );
-          if (stickerResult === 'deselected') {
-            if (pType === 'touch') {
-              this.#suppressedTouchPointers.add(e.pointerId);
-              this.#deselectedTouchMeta = allowGesture
-                ? createTouchTakeoverMeta(e.pointerId, sampleInput, e, nowMs)
-                : null;
-            }
-            return;
-          }
-          if (stickerResult && typeof stickerResult === 'object' && stickerResult.kind === 'candidate') {
-            const timerId = window.setTimeout(() => {
-              const current = this.#pendingStickerCandidate;
-              if (!current || current.pointerId !== e.pointerId) return;
-              this.#pendingStickerCandidate = null;
-              const logicalPt = this.#stack.clientToLogical(current.downClientX, current.downClientY);
-              if (this.#callbacks.onCommitStickerCandidate?.(current.stickerId, logicalPt, true)) {
-                this.#activeStickerDragPointerId = e.pointerId;
-                this.#activeStickerTouchMeta =
-                  current.downSample.pointerType === 'touch'
-                    ? createTouchTakeoverMeta(e.pointerId, current.downSample, current.downEvent, 0, {
-                        arcTravel: Number.POSITIVE_INFINITY,
-                      })
-                    : null;
-              } else {
-                this.#lastClientPos.delete(e.pointerId);
-              }
-              this.#syncToolbarLock();
-            }, STICKER_HOLD_DRAG_MS);
-            this.#pendingStickerCandidate = {
-              pointerId: e.pointerId,
-              stickerId: stickerResult.stickerId,
-              downSample: sampleInput,
-              downEvent: e,
-              downClientX: e.clientX,
-              downClientY: e.clientY,
-              timerId,
-            };
-            this.#recordLastClientPos(e.pointerId, e.clientX, e.clientY);
-            this.#syncToolbarLock();
-            this.#capturePointer(e.pointerId);
-            return;
-          }
-          if (stickerResult === 'handled' || stickerResult === true) {
-            this.#activeStickerDragPointerId = e.pointerId;
-            this.#activeStickerTouchMeta =
-              pType === 'touch' ? createTouchTakeoverMeta(e.pointerId, sampleInput, e, nowMs) : null;
-            this.#recordLastClientPos(e.pointerId, e.clientX, e.clientY);
-            this.#syncToolbarLock();
-            this.#capturePointer(e.pointerId);
-            return;
-          }
+          return;
         }
 
-        if (params.tool === 'bucket' || params.tool === 'eyedropper') {
+        if (effectiveParams.tool === 'bucket' || effectiveParams.tool === 'eyedropper') {
           if (pType === 'pen') {
-            this.#fireTapOnlyTool(params.tool, e.clientX, e.clientY);
+            this.#suppressedPenPointers.add(e.pointerId);
+            this.#midAirBarrelPointers.delete(e.pointerId);
+            this.#fireTapOnlyTool(effectiveParams.tool, e.clientX, e.clientY);
             return;
           }
           if (this.machine.isPalmInput(sampleInput)) {
@@ -531,14 +616,20 @@ export class PointerController {
           }
           if (pType === 'mouse') {
             if (this.machine.hasActiveTouchOrGesture()) return;
-            this.#fireTapOnlyTool(params.tool, e.clientX, e.clientY);
+            this.#fireTapOnlyTool(effectiveParams.tool, e.clientX, e.clientY);
             return;
           }
           this.#downClientPos.set(e.pointerId, { x: e.clientX, y: e.clientY });
         }
 
+        if (pType === 'pen') {
+          this.#activePenStrokeMeta.set(
+            e.pointerId,
+            createActivePenStrokeMeta(e.pointerId, nowMs, sampleInput, e, penButtonMode, isHardwareEraser, 0)
+          );
+        }
         const actions = this.machine.handleDown(sampleInput, {
-          pinchZoomEnabled: params.pinchZoomEnabled,
+          pinchZoomEnabled: effectiveParams.pinchZoomEnabled,
           allowTwoFingerPan,
         });
         if (this.machine.hasPointer(e.pointerId)) {
@@ -548,7 +639,7 @@ export class PointerController {
         if (!this.machine.hasPointer(e.pointerId) || this.machine.isPalmRejected(e.pointerId)) {
           this.#downClientPos.delete(e.pointerId);
         }
-        this.#dispatchActions(actions, e, params, nowMs);
+        this.#dispatchActions(actions, e, effectiveParams, nowMs);
       },
       { signal }
     );
@@ -556,17 +647,22 @@ export class PointerController {
     this.#canvas.addEventListener(
       'pointermove',
       (e) => {
-        if (e.buttons === 0 && e.pointerType === 'mouse') {
-          if (this.#ownsPointer(e.pointerId)) {
-            handlePointerEndOp(this.#lifecycleHost, e, this.#lastClientPos.get(e.pointerId));
+        const pType = resolvePointerType(e.pointerType);
+        if (pType === 'mouse') {
+          this.#hoverPreview.hide();
+          if (e.buttons === 0) {
+            if (this.#ownsPointer(e.pointerId)) {
+              handlePointerEndOp(this.#lifecycleHost, e, this.#lastClientPos.get(e.pointerId));
+            }
+            return;
           }
-          return;
         }
         const moveNowMs = performance.now();
-        if (resolvePointerType(e.pointerType) === 'pen') {
-          this.machine.refreshPenActivity(moveNowMs);
+        if (pType === 'pen') {
+          if (handlePenPointerMoveEntryOp(this.#lifecycleHost, e, moveNowMs) === 'handled') return;
+        } else if (!this.#ownsPointer(e.pointerId)) {
+          return;
         }
-        if (!this.#ownsPointer(e.pointerId)) return;
         this.#recordLastClientPos(e.pointerId, e.clientX, e.clientY);
         if (this.#pendingShapeCandidate && this.#pendingShapeCandidate.pointerId === e.pointerId) {
           const dist = Math.hypot(
@@ -593,7 +689,7 @@ export class PointerController {
           this.#callbacks.onShapePointerMove?.(pt);
           return;
         }
-        const params = this.#callbacks.getParams();
+        const params = this.#activeStrokeParamsByPointer.get(e.pointerId) ?? this.#callbacks.getParams();
         if (this.#pendingStickerCandidate && this.#pendingStickerCandidate.pointerId === e.pointerId) {
           const dist = Math.hypot(
             e.clientX - this.#pendingStickerCandidate.downClientX,
@@ -605,6 +701,7 @@ export class PointerController {
           const pending = this.#clearPendingStickerCandidate();
           if (!pending || params.tool === 'bucket' || params.tool === 'eyedropper') {
             this.#lastClientPos.delete(e.pointerId);
+            this.#cleanupPointerTracking(e.pointerId);
             return;
           }
           const downActs = this.machine.handleDown(pending.downSample, {
@@ -613,9 +710,16 @@ export class PointerController {
           });
           if (!this.machine.hasPointer(e.pointerId)) {
             this.#lastClientPos.delete(e.pointerId);
+            this.#cleanupPointerTracking(e.pointerId);
             return;
           }
-          this.#dispatchActions(downActs, pending.downEvent, params);
+          this.#dispatchActions(
+            downActs,
+            pending.downEvent,
+            params,
+            pending.downSample.timestampMs,
+            pending.downMeta
+          );
         }
 
         processCoalescedPointerMove(this.#coalescedMoveHost, e, params, moveNowMs);

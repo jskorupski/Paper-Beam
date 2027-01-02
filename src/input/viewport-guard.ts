@@ -240,5 +240,15 @@ export function attachCanvasEdgeDefense(
     },
     { passive: false, signal }
   );
-  stage.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
+  const suppressContextMenu = (e: Event) => {
+    e.preventDefault();
+  };
+  const suppressAuxClick = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  stage.addEventListener('contextmenu', suppressContextMenu, { signal });
+  canvas.addEventListener('contextmenu', suppressContextMenu, { signal });
+  stage.addEventListener('auxclick', suppressAuxClick, { signal });
+  canvas.addEventListener('auxclick', suppressAuxClick, { signal });
 }

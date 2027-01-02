@@ -6,6 +6,7 @@ export interface HoldInterruptOptions {
   getActivePointerId: () => number | null;
   isActive?: () => boolean;
   onCancel: () => void;
+  onWindowPointerEnd?: (e: PointerEvent) => void;
 }
 
 export interface TimedHoldPointerOptions {
@@ -77,6 +78,17 @@ export function attachHoldInterruptListeners(options: HoldInterruptOptions): () 
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('blur', cancelIfActive, { signal });
+    const handleWinEnd = (e: PointerEvent): void => {
+      const activeId = getActivePointerId();
+      if (activeId === null || e.pointerId !== activeId) return;
+      if (options.onWindowPointerEnd) {
+        options.onWindowPointerEnd(e);
+      } else {
+        onCancel();
+      }
+    };
+    window.addEventListener('pointerup', handleWinEnd, { signal });
+    window.addEventListener('pointercancel', handleWinEnd, { signal });
   }
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener(
@@ -88,12 +100,22 @@ export function attachHoldInterruptListeners(options: HoldInterruptOptions): () 
     );
   }
   button.addEventListener(
+    'contextmenu',
+    (e) => {
+      if (isActive()) e.preventDefault();
+    },
+    { signal }
+  );
+  button.addEventListener(
     'lostpointercapture',
     (e) => {
       const activeId = getActivePointerId();
-      if (activeId !== null && e.pointerId === activeId) {
-        onCancel();
+      if (activeId === null || e.pointerId !== activeId) return;
+      if ((e.pointerType === 'touch' || e.pointerType === 'pen') && e.clientX === 0 && e.clientY === 0) {
+        // Safari 27.2 fires spurious (0, 0) lostpointercapture on touch/pen; temporary window listeners finish the hold.
+        return;
       }
+      onCancel();
     },
     { signal }
   );
@@ -112,6 +134,7 @@ export function bindTimedHoldPointer(options: TimedHoldPointerOptions): () => vo
   const { button, shell, durationMs, useCompletionTimer, canStart, onStart, onComplete, onShortRelease } =
     options;
   let activePointerId: number | null = null;
+  let downSawButtons = false;
   let startX = 0;
   let startY = 0;
   let startedAt = 0;
@@ -130,6 +153,7 @@ export function bindTimedHoldPointer(options: TimedHoldPointerOptions): () => vo
     }
     detachInterrupts?.();
     detachInterrupts = null;
+    downSawButtons = false;
     if (activePointerId !== null) {
       activePointerId = null;
       button.classList.remove('is-holding');
@@ -138,13 +162,34 @@ export function bindTimedHoldPointer(options: TimedHoldPointerOptions): () => vo
     options.onCancel?.();
   };
 
+  const onRelease = (e: PointerEvent): void => {
+    if (activePointerId !== e.pointerId) return;
+    const elapsed = performance.now() - startedAt;
+    const valid = isHoldTargetValid(button, shell);
+    cancel();
+    if (e.type === 'pointerup' && valid && elapsed >= durationMs) {
+      onComplete();
+      return;
+    }
+    if (e.type === 'pointerup' && elapsed < durationMs) {
+      onShortRelease?.();
+    }
+  };
+
   button.addEventListener('pointerdown', (e) => {
-    if (e.button > 0 && e.pointerType === 'mouse') return;
+    if (
+      typeof e.button === 'number' &&
+      e.button > 0 &&
+      (e.pointerType === 'mouse' || e.pointerType === 'pen')
+    ) {
+      return;
+    }
     if (!isHoldTargetValid(button, shell)) return;
     if (canStart && !canStart()) return;
 
     cancel();
     activePointerId = e.pointerId;
+    downSawButtons = typeof e.buttons === 'number' && Number.isFinite(e.buttons) && e.buttons > 0;
     startX = e.clientX;
     startY = e.clientY;
     startedAt = performance.now();
@@ -154,6 +199,7 @@ export function bindTimedHoldPointer(options: TimedHoldPointerOptions): () => vo
       button,
       getActivePointerId: () => activePointerId,
       onCancel: cancel,
+      onWindowPointerEnd: onRelease,
     });
     tryCaptureHoldPointer(button, e.pointerId);
     button.style.setProperty('--hold-deg', '8deg');
@@ -192,25 +238,20 @@ export function bindTimedHoldPointer(options: TimedHoldPointerOptions): () => vo
 
   button.addEventListener('pointermove', (e) => {
     if (activePointerId !== e.pointerId) return;
+    if (
+      e.pointerType === 'pen' &&
+      downSawButtons &&
+      e.buttons === 0 &&
+      !(typeof e.pressure === 'number' && Number.isFinite(e.pressure) && e.pressure > 0)
+    ) {
+      cancel();
+      return;
+    }
     const drift = Math.hypot(e.clientX - startX, e.clientY - startY);
     if (drift > HOLD_MOVE_CANCEL_PX || !isHoldTargetValid(button, shell)) {
       cancel();
     }
   });
-
-  const onRelease = (e: PointerEvent): void => {
-    if (activePointerId !== e.pointerId) return;
-    const elapsed = performance.now() - startedAt;
-    const valid = isHoldTargetValid(button, shell);
-    cancel();
-    if (e.type === 'pointerup' && valid && elapsed >= durationMs) {
-      onComplete();
-      return;
-    }
-    if (e.type === 'pointerup' && elapsed < durationMs) {
-      onShortRelease?.();
-    }
-  };
 
   button.addEventListener('pointerup', onRelease);
   button.addEventListener('pointercancel', onRelease);

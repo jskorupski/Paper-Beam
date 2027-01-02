@@ -202,6 +202,8 @@ html body.reduced-motion #app-shell *::after {
       .sticker-drawer,
       .shape-active-pill,
       .sticker-floating-delete,
+      .stylus-hover-layer,
+      #stylus-hover-cursor,
       .surprise-floating-reroll,
       .paper-mat > .folio-pill,
       #surprise-roller-bar,
